@@ -811,10 +811,10 @@ def test_describe_findings(tmp_path: Path) -> None:
     assert severities == sorted(severities, key=lambda s: s != "warning")
 
 
-def test_describe_after_sale() -> None:
+def test_describe_confounders() -> None:
     """
-    売れた後に決まる列が関わりの列と気付きから外れ, 値段を決めた理由の
-    列は気付きに出ることを確かめる関数
+    値段を少し動かし売れた数を大きく動かす交絡の列 (祝日の型, 気温の型) が
+    気付きに出ることを確かめる関数
 
     Parameters
     ----------
@@ -824,52 +824,81 @@ def test_describe_after_sale() -> None:
     ----------
     None
     """
-    # 値段を無作為に変えた記録の売れ残りの数 (売れた後に決まる列)
+    # 祝日 (値段を 3 割上げ, 売れた数を 3 倍ほどにする真偽の列)
+    rng = np.random.default_rng(5)
     frame = make_sales()
-    frame["stock_left"] = 200 - frame["units"]
-    summary = describe_price(
-        table_data(frame), "price", "units", product="product_id",
-        id="record_id"
-    )
-    columns = [item["column"] for item in summary["confounding"]]
-    assert "stock_left" not in columns
-    assert summary["excluded"] == ["stock_left"]
-    assert summary["findings"] == []
-
-    # 値段を決めた理由の列 (売れた数とも関わるが, 値段とより強く関わる)
-    rng = np.random.default_rng(2)
-    reason = rng.random(len(frame)) < 0.5
-    frame["clearance"] = reason
-    frame["price"] = np.where(reason, frame["price"] * 0.7, frame["price"])
+    base = frame["unit_cost"] / 0.6
+    holiday = rng.random(len(frame)) < 0.3
+    frame["holiday"] = holiday
+    frame["price"] = np.where(holiday, frame["price"] * 1.3, frame["price"])
     frame["units"] = rng.poisson(np.exp(
-        3.0 - 1.5 * np.log(frame["price"] / (frame["unit_cost"] / 0.6))
+        3.0 - 1.5 * np.log(frame["price"] / base) + np.where(holiday, 1.1, 0)
     ))
-    frame["stock_left"] = 200 - frame["units"]
     summary = describe_price(
         table_data(frame), "price", "units", product="product_id",
         id="record_id"
     )
     codes = {item["code"]: item for item in summary["findings"]}
-    assert codes["price_confounded"]["columns"] == ["clearance", "price"]
-    assert summary["excluded"] == ["stock_left"]
+    assert codes["price_confounded"]["columns"] == ["holiday", "price"]
+    assert summary["excluded"] == []
 
-    # 呼ぶ側が除く列と, 渡した関わりの列 (売れた後に決まる列も残す)
+    # 気温 (値段を少し, 売れた数を大きく動かす数の列)
+    frame = make_sales()
+    temperature = rng.normal(0.0, 1.0, len(frame))
+    frame["temperature"] = temperature
+    frame["price"] = frame["price"] * np.exp(0.05 * temperature)
+    frame["units"] = rng.poisson(np.exp(
+        3.0 - 1.5 * np.log(frame["price"] / base) + 0.6 * temperature
+    ))
     summary = describe_price(
         table_data(frame), "price", "units", product="product_id",
-        id="record_id", exclude="clearance"
+        id="record_id"
+    )
+    codes = {item["code"]: item for item in summary["findings"]}
+    assert codes["price_confounded"]["columns"] == ["temperature", "price"]
+
+
+def test_describe_exclude() -> None:
+    """
+    呼ぶ側が exclude で渡した売れた後に決まる列が関わりの列と気付きから
+    外れることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 値段を無作為に変えた記録の売れ残りの数 (渡さなければ気付きに出る)
+    frame = make_sales()
+    frame["stock_left"] = 200 - frame["units"]
+    data = table_data(frame)
+    summary = describe_price(
+        data, "price", "units", product="product_id", id="record_id"
+    )
+    codes = {item["code"]: item for item in summary["findings"]}
+    assert "stock_left" in codes["price_confounded"]["columns"]
+
+    # 除く列に渡すと外れる
+    summary = describe_price(
+        data, "price", "units", product="product_id", id="record_id",
+        exclude="stock_left"
     )
     columns = [item["column"] for item in summary["confounding"]]
-    assert "clearance" not in columns
-    assert "price_confounded" not in {
-        item["code"] for item in summary["findings"]
-    }
+    assert set(columns) == {"size", "group", "unit_cost"}
+    assert summary["excluded"] == ["stock_left"]
+    assert summary["findings"] == []
+
+    # 渡した関わりの列からも外し, excluded は実際に外した列だけ
     summary = describe_price(
-        table_data(frame), "price", "units", product="product_id",
-        columns=["stock_left", "size"], exclude=["size"]
+        data, "price", "units", product="product_id",
+        columns=["stock_left", "size"], exclude=["size", "group"]
     )
     columns = [item["column"] for item in summary["confounding"]]
     assert columns == ["stock_left"]
-    assert summary["excluded"] == []
+    assert summary["excluded"] == ["size"]
 
 
 def test_describe_narrow_and_few() -> None:
