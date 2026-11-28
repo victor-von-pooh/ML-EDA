@@ -458,6 +458,37 @@ def confounding_columns(
     return chosen
 
 
+def excluded_columns(frame: pd.DataFrame, exclude: Any) -> set[str]:
+    """
+    呼ぶ側が関わりの列から除く列を確かめる関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        列の名前を文字にそろえた表
+    exclude: Any
+        列の名前か並び, None の場合は無し
+
+    Returns
+    ----------
+    names: set[str]
+        除く列の名前
+
+    Raises
+    ----------
+    ValueError
+        渡した列が無い場合
+    """
+    # 渡した列の確かめ
+    if exclude is None:
+        return set()
+    names = [exclude] if isinstance(exclude, str) else list(exclude)
+    for name in names:
+        column_of(frame, name, "除く列")
+
+    return {str(name) for name in names}
+
+
 def listed(names: list[str]) -> str:
     """
     気付きの文に挙げる名前を, 上限まで並べた文字にする関数
@@ -683,7 +714,7 @@ def describe_price(
     source: Union[str, Path, Data], price: str, units: str,
     cost: Optional[str] = None, product: Optional[str] = None,
     columns: Any = None, id: Optional[str] = None,
-    loader: Optional[str] = None, **options: Any
+    exclude: Any = None, loader: Optional[str] = None, **options: Any
 ) -> dict:
     """
     値段を変えた記録の表の値段の幅と数, 売れた数, 値段と売れた数の
@@ -706,6 +737,8 @@ def describe_price(
         カテゴリの列
     id: Optional[str] = None
         行の id の列 (関わりの列から除く)
+    exclude: Any = None
+        関わりの列から除く列の名前か並び (売れた後に決まる列など)
     loader: Optional[str] = None
         読み込みの名前, None の場合は推定 (load_data と同じ)
     **options: Any
@@ -715,7 +748,7 @@ def describe_price(
     ----------
     summary: dict
         JSON にできる値段を変えた記録の要約 (price_stats, relation,
-        products, confounding, findings など)
+        products, confounding, excluded, findings など)
 
     Raises
     ----------
@@ -744,6 +777,9 @@ def describe_price(
     chosen = confounding_columns(
         frame, columns, list(given.values()), data.roles
     )
+    dropped = excluded_columns(frame, exclude)
+    excluded = [name for name, _ in chosen if name in dropped]
+    chosen = [item for item in chosen if item[0] not in dropped]
     price_all = numeric_values(picked["price"], given["price"], "値段の列")
     units_all = numeric_values(picked["units"], given["units"], "売れた数の列")
     cost_all = numeric_values(
@@ -866,6 +902,7 @@ def describe_price(
         "products": products,
         "cost_stats": costs,
         "confounding": confounding,
+        "excluded": excluded,
         "findings": findings,
         "source": dict(data.source),
     })
