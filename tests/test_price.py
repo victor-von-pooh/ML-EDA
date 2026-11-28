@@ -811,6 +811,67 @@ def test_describe_findings(tmp_path: Path) -> None:
     assert severities == sorted(severities, key=lambda s: s != "warning")
 
 
+def test_describe_after_sale() -> None:
+    """
+    売れた後に決まる列が関わりの列と気付きから外れ, 値段を決めた理由の
+    列は気付きに出ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 値段を無作為に変えた記録の売れ残りの数 (売れた後に決まる列)
+    frame = make_sales()
+    frame["stock_left"] = 200 - frame["units"]
+    summary = describe_price(
+        table_data(frame), "price", "units", product="product_id",
+        id="record_id"
+    )
+    columns = [item["column"] for item in summary["confounding"]]
+    assert "stock_left" not in columns
+    assert summary["excluded"] == ["stock_left"]
+    assert summary["findings"] == []
+
+    # 値段を決めた理由の列 (売れた数とも関わるが, 値段とより強く関わる)
+    rng = np.random.default_rng(2)
+    reason = rng.random(len(frame)) < 0.5
+    frame["clearance"] = reason
+    frame["price"] = np.where(reason, frame["price"] * 0.7, frame["price"])
+    frame["units"] = rng.poisson(np.exp(
+        3.0 - 1.5 * np.log(frame["price"] / (frame["unit_cost"] / 0.6))
+    ))
+    frame["stock_left"] = 200 - frame["units"]
+    summary = describe_price(
+        table_data(frame), "price", "units", product="product_id",
+        id="record_id"
+    )
+    codes = {item["code"]: item for item in summary["findings"]}
+    assert codes["price_confounded"]["columns"] == ["clearance", "price"]
+    assert summary["excluded"] == ["stock_left"]
+
+    # 呼ぶ側が除く列と, 渡した関わりの列 (売れた後に決まる列も残す)
+    summary = describe_price(
+        table_data(frame), "price", "units", product="product_id",
+        id="record_id", exclude="clearance"
+    )
+    columns = [item["column"] for item in summary["confounding"]]
+    assert "clearance" not in columns
+    assert "price_confounded" not in {
+        item["code"] for item in summary["findings"]
+    }
+    summary = describe_price(
+        table_data(frame), "price", "units", product="product_id",
+        columns=["stock_left", "size"], exclude=["size"]
+    )
+    columns = [item["column"] for item in summary["confounding"]]
+    assert columns == ["stock_left"]
+    assert summary["excluded"] == []
+
+
 def test_describe_narrow_and_few() -> None:
     """
     値段の種類が少ない記録と, 値段の幅の狭い記録の気付きが出ることを
@@ -856,7 +917,8 @@ def test_describe_errors() -> None:
     ----------
     None
     """
-    # 無い列, 同じ列, 数でない列, 除く列を関わりの列に渡す, 読み方の重ね
+    # 無い列, 同じ列, 数でない列, 除く列を関わりの列に渡す, 無い除く列,
+    # 読み方の重ね
     data = table_data(make_sales())
     with pytest.raises(ValueError, match="値段の列 none"):
         describe_price(data, "none", "units")
@@ -866,5 +928,7 @@ def test_describe_errors() -> None:
         describe_price(data, "group", "units")
     with pytest.raises(ValueError, match="渡せません"):
         describe_price(data, "price", "units", columns=["units"])
+    with pytest.raises(ValueError, match="除く列 none"):
+        describe_price(data, "price", "units", exclude="none")
     with pytest.raises(ValueError, match="読み込みの名前と設定"):
         describe_price(data, "price", "units", loader="csv")

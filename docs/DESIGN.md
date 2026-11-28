@@ -55,7 +55,7 @@ ML-EDA の今の設計と決まりをまとめる. まだやっていないこ�
 - `export_group_rows(source, path, columns, id=None, split=None, name=None, overwrite=False, loader=None, **options)`: 群分けの表を版 2 で書き出す. 形は下の「群分けの表」
 - `describe_groups(source, columns=None, k=None, labels=None, seed=0, repeats=5, stability="seed", fraction=0.8, loader=None, **options)`: 学習に通さず群の要約を返す. 形は下の「群の要約」
 - `describe_uplift(source, treatment, outcome, outcome_kind=None, columns=None, id=None, loader=None, **options)`: 介入の記録の表の処置の群と対照の群の行の数, 結果の平均と差, 特徴の釣り合いと気付きを返す. 形は下の「介入の記録の要約」
-- `describe_price(source, price, units, cost=None, product=None, columns=None, id=None, loader=None, **options)`: 値段を変えた記録の表の値段の幅と数, 売れた数, 値段と売れた数の関わり, 商品ごとの試した値段, 値段と他の列の関わりと気付きを返す. 形は下の「値段を変えた記録の要約」
+- `describe_price(source, price, units, cost=None, product=None, columns=None, id=None, exclude=None, loader=None, **options)`: 値段を変えた記録の表の値段の幅と数, 売れた数, 値段と売れた数の関わり, 商品ごとの試した値段, 値段と他の列の関わりと気付きを返す. 形は下の「値段を変えた記録の要約」
 - `describe_demand(source, product, date, units, stock=None, horizon=7, loader=None, **options)`: 需要の記録の表の日付の範囲, 売れた数, 曜日ごとの売れた数, 商品ごとの記録の日数と抜けの日, 在庫が 0 の日と気付きを返す. 形は下の「需要の記録の要約」
 - `read_image(path)`: ファイル 1 つの画像を numpy の配列にする低い層. 形は (高さ, 幅) か (高さ, 幅, チャンネル), 型は `uint8`, 書き込める写し. EXIF の向きを直し, パレットなどは RGB (透明があれば RGBA), 16 ビットと浮動小数は 0 から 255 に縮めた 1 チャンネル, 2 値は 0 と 255 にそろえる. 版 2 の書き出しと `load_item` の画像と同じ読み方
 
@@ -428,12 +428,12 @@ JSON にできる辞書を返す (nan と無限大は None). 鍵は次のとお�
 
 値段を変えた記録の表 (下の「値段を変えた記録の表」) を, 書き出す前に分析の段階で確かめる. 値段の幅と数, 売れた数, 値段と売れた数の関わり, 商品ごとの試した値段, 値段と他の列の関わりを返し, 値段を変える判断の学習に足りないこと (値段の誤り, 値段の種類と幅の不足, 無作為に近くない変え方) を気付きにする.
 
-- `describe_price(source, price, units, cost=None, product=None, columns=None, id=None, loader=None, **options)`: `source` は `describe_uplift` と同じ (表のファイルか, `load_data` で読んだ表の `Data`). 表と時系列でないデータは誤り
-- **列**: `price` は値段の列, `units` は売れた数の列, `cost` は原価の列 (任意), `product` は商品の id の列 (任意), `id` は行の id の列 (任意. 関わりの列から除くだけ). 列が無い, 2 つ以上が同じ列, 値段, 売れた数, 原価の列が数 (真偽値を除く) でない場合は誤り
+- `describe_price(source, price, units, cost=None, product=None, columns=None, id=None, exclude=None, loader=None, **options)`: `source` は `describe_uplift` と同じ (表のファイルか, `load_data` で読んだ表の `Data`). 表と時系列でないデータは誤り
+- **列**: `price` は値段の列, `units` は売れた数の列, `cost` は原価の列 (任意), `product` は商品の id の列 (任意), `id` は行の id の列 (任意. 関わりの列から除くだけ), `exclude` は関わりの列から除く列の名前か並び (任意. 売れた後に決まる列など. 無い列は誤り). 列が無い, 2 つ以上が同じ列, 値段, 売れた数, 原価の列が数 (真偽値を除く) でない場合は誤り
 - **使う行**: 値段と売れた数 (と `product` を渡した場合は商品の id) が分かり, 値段が 0 より大きい有限の数で, 売れた数が 0 以上の有限の数の行. 他の行は誤りにせず, 数えて除く. 原価の欠けた行と負か無限大の行は数えるが, 除かない (原価の要約からだけ除く)
 - **値段の幅** (`width`): (値段の最大 − 最小) / 値段の中央値. `product` を渡した場合は, 試した値段が 2 つ以上の商品ごとの幅の中央値 (商品ごとの値段の高さの違いを幅に数えないため)
 - **値段と売れた数の関わり** (`relation`): `correlation` は値段と売れた数の順位の相関 (Spearman). `elasticity` は売れた数が 0 より大きい行の log(売れた数) を log(値段) に当てた直線の傾き (値段を 1 % 上げたときに売れた数が何 % 変わるかの目安. `product` を渡した場合は商品ごとに平均を引いてから当てる). 行が 3 つ未満か, 値段が変わらない場合は None. `bins` は値段の段 (使う行を値段の順位 (同じ値段は平均の順位) で 5 つに等しく分けたもの. 書き出しの分割の層と同じ) ごとの `{bin, rows, price_min, price_max, price_mean, units_mean}` (行の無い段は書かない)
-- **値段と他の列の関わり** (`confounding`): `columns` を省くと, 値段, 売れた数, 原価, 商品の id, 行の id の列を除く全ての列のうち, 分析の型 (6 章の「列ごと」) が数, 真偽, カテゴリの列. 渡すと渡した列だけ (除く列と無い列は誤り). 関わりの強さは 6 章の「目的の列との関係」の回帰の数え方 (値段を目的と見る). `product` を渡した場合の値段は, 値段を商品ごとの値段の中央値で割った値 (商品の特徴が商品ごとの値段の高さと関わるのは, 値段を変えた記録の偏りではないため)
+- **値段と他の列の関わり** (`confounding`): `columns` を省くと, 値段, 売れた数, 原価, 商品の id, 行の id の列を除く全ての列のうち, 分析の型 (6 章の「列ごと」) が数, 真偽, カテゴリの列. 渡すと渡した列だけ (役割の列と無い列は誤り). どちらも `exclude` の列は除く. 省いた場合は, 売れた後に決まる列 (売れ残りの数など. 値段を無作為に変えても売れた数を通して値段と関わる) も除く. 売れた数との関わりの強さ (同じ回帰の数え方で売れた数を目的と見る) が 0.3 以上で, 値段との関わりの強さより大きい列をそう見る (値段を決めた理由の列は, 売れた数より値段と強く関わるので残る). 関わりの強さは 6 章の「目的の列との関係」の回帰の数え方 (値段を目的と見る). `product` を渡した場合の値段は, 値段を商品ごとの値段の中央値で割った値 (商品の特徴が商品ごとの値段の高さと関わるのは, 値段を変えた記録の偏りではないため)
 - **気付き**: 6 章の気付きと同じ形
     - `price_missing` (`warning`), `price_invalid` (`warning`. 値段が 0 以下か無限大), `units_invalid` (`warning`. 売れた数が負か無限大), `cost_invalid` (`warning`. 原価が欠けたか, 負か無限大), `product_missing` (`warning`): 書き出しでは誤りなので, 読み込む前の表で直すよう案内する
     - `units_missing` (`info`): 書き出しでは `split.unlabeled` で落とすか残す
@@ -457,6 +457,7 @@ JSON にできる辞書を返す (nan と無限大は None). 鍵は次のとお�
 | `products` | `product` を渡した場合の `count` (商品の数), `single_price` (試した値段が 1 つの商品の数), `width` (上の値段の幅), `rows` (商品ごとの `{product, rows, prices, price_min, price_max, units_mean}`. `product` は商品の id を文字にしたもの. 試した値段の数の少ない順, 同じなら商品の id の文字の順で最大 50 件). 渡さなければ None |
 | `cost_stats` | `cost` を渡した場合の, 原価の分かる使う行の `rows`, `mean` (原価の平均), `margin` (値段に対する (値段 − 原価) の割合の平均), `below` (値段が原価より低い行の数). 渡さなければ None |
 | `confounding` | 列ごとの `{column, type, strength}` の並び. 強さの大きい順 (None は最後) |
+| `excluded` | 売れた後に決まる列と見て関わりの列から除いた列の名前の並び (`columns` を渡した場合と `exclude` の列は入らない) |
 | `findings` | 上の気付きの並び (`warning` を先に) |
 | `source` | 読み込んだ場所と読み方 (`Data.source`) |
 

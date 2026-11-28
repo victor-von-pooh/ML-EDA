@@ -458,6 +458,69 @@ def confounding_columns(
     return chosen
 
 
+def excluded_columns(frame: pd.DataFrame, exclude: Any) -> set[str]:
+    """
+    呼ぶ側が関わりの列から除く列を確かめる関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        列の名前を文字にそろえた表
+    exclude: Any
+        列の名前か並び, None の場合は無し
+
+    Returns
+    ----------
+    names: set[str]
+        除く列の名前
+
+    Raises
+    ----------
+    ValueError
+        渡した列が無い場合
+    """
+    # 渡した列の確かめ
+    if exclude is None:
+        return set()
+    names = [exclude] if isinstance(exclude, str) else list(exclude)
+    for name in names:
+        column_of(frame, name, "除く列")
+
+    return {str(name) for name in names}
+
+
+def after_sale(
+    values: pd.Series, column_type: str, sold: pd.Series,
+    strength: Optional[float]
+) -> bool:
+    """
+    売れた後に決まる列 (売れ残りの数など) かを決める関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        使う行の列
+    column_type: str
+        列の分析の型
+    sold: pd.Series
+        使う行の売れた数
+    strength: Optional[float]
+        値段との関わりの強さ
+
+    Returns
+    ----------
+    after: bool
+        売れた数との関わりの強さが CONFOUNDED 以上で, 値段との関わりより
+        強い場合は True
+    """
+    # 売れた数との関わり (値段を決めた理由の列は値段とより強く関わる)
+    outcome = association(values, column_type, sold, "regression")
+    if outcome is None or outcome < CONFOUNDED:
+        return False
+
+    return strength is None or outcome > strength
+
+
 def listed(names: list[str]) -> str:
     """
     気付きの文に挙げる名前を, 上限まで並べた文字にする関数
@@ -683,7 +746,7 @@ def describe_price(
     source: Union[str, Path, Data], price: str, units: str,
     cost: Optional[str] = None, product: Optional[str] = None,
     columns: Any = None, id: Optional[str] = None,
-    loader: Optional[str] = None, **options: Any
+    exclude: Any = None, loader: Optional[str] = None, **options: Any
 ) -> dict:
     """
     値段を変えた記録の表の値段の幅と数, 売れた数, 値段と売れた数の
@@ -706,6 +769,8 @@ def describe_price(
         カテゴリの列
     id: Optional[str] = None
         行の id の列 (関わりの列から除く)
+    exclude: Any = None
+        関わりの列から除く列の名前か並び (売れた後に決まる列など)
     loader: Optional[str] = None
         読み込みの名前, None の場合は推定 (load_data と同じ)
     **options: Any
@@ -715,7 +780,7 @@ def describe_price(
     ----------
     summary: dict
         JSON にできる値段を変えた記録の要約 (price_stats, relation,
-        products, confounding, findings など)
+        products, confounding, excluded, findings など)
 
     Raises
     ----------
@@ -744,6 +809,8 @@ def describe_price(
     chosen = confounding_columns(
         frame, columns, list(given.values()), data.roles
     )
+    dropped = excluded_columns(frame, exclude)
+    chosen = [item for item in chosen if item[0] not in dropped]
     price_all = numeric_values(picked["price"], given["price"], "値段の列")
     units_all = numeric_values(picked["units"], given["units"], "売れた数の列")
     cost_all = numeric_values(
@@ -819,12 +886,20 @@ def describe_price(
     if keys is not None:
         groups = pd.Series(keys).astype(str)
         reference = reference / reference.groupby(groups).transform("median")
+    # (省いた場合は, 値段より売れた数と強く関わる列を売れた後に決まる列と
+    # 見て除く)
     table = frame[used].reset_index(drop=True)
     confounding = []
+    excluded = []
     for name, column_type in chosen:
         strength = association(
             table[name], column_type, reference, "regression"
         )
+        if columns is None and after_sale(
+            table[name], column_type, pd.Series(sold), strength
+        ):
+            excluded.append(name)
+            continue
         confounding.append(
             {"column": name, "type": column_type, "strength": strength}
         )
@@ -866,6 +941,7 @@ def describe_price(
         "products": products,
         "cost_stats": costs,
         "confounding": confounding,
+        "excluded": excluded,
         "findings": findings,
         "source": dict(data.source),
     })
