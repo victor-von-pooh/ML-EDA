@@ -50,11 +50,21 @@ STOPPED_RESULTS = ("stop", "handover")
 # 守りが働いた理由のつなぎ
 REASON_SEPARATOR = "; "
 
-# 理由の終わりの括弧 (観測の値など) と, 理由の中の数 (要素の番号と値)
-REASON_TAIL = re.compile(r"\s*\([^()]*\)\s*$")
-REASON_NUMBER = re.compile(
-    r"(?<![A-Za-z0-9_.])[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
-    r"(?![A-Za-z0-9_.])"
+# 値の入る理由の文の形と, 値を除いた理由の型 (ML-Found の守りの理由.
+# 要素の番号, 行動の番号, 例外の種類は残す. 他の形の文はそのまま)
+REASON_KINDS = (
+    (re.compile(r"(観測の要素 \d+ が範囲の外) \(.*\)", re.S), r"\1"),
+    (
+        re.compile(r"(行動の要素 \d+ を) \S+ から \S+ (に clip)", re.S),
+        r"\1 … から … \2",
+    ),
+    (
+        re.compile(r"(モデルのエラー) \(([A-Za-z_][\w.]*):.*\)", re.S),
+        r"\1 (\2)",
+    ),
+    (re.compile(r"(観測を数の配列にできない) \(.*\)", re.S), r"\1"),
+    (re.compile(r"(観測が数の配列でない) \(.*\)", re.S), r"\1"),
+    (re.compile(r"(モデルの出力を数にできない) \(.*\)", re.S), r"\1"),
 )
 
 # 行動の値ごとの数を返す, 異なる値の数の上限
@@ -1133,12 +1143,16 @@ def reason_kind(reason: str) -> str:
     Returns
     ----------
     kind: str
-        終わりの括弧を除き, 数を # にした文 (例: 観測の要素 # が範囲の外)
+        観測や行動の値と例外の文を除いた文 (例: 観測の要素 0 が範囲の外).
+        知らない形の文はそのまま
     """
-    # 終わりの括弧と数
-    kind = REASON_NUMBER.sub("#", REASON_TAIL.sub("", reason))
+    # 値の入る形に合えば値を除く
+    for pattern, replacement in REASON_KINDS:
+        if pattern.fullmatch(reason):
+            kind = pattern.sub(replacement, reason)
+            return kind
 
-    return kind
+    return reason
 
 
 def describe_guard(frame: pd.DataFrame) -> dict:

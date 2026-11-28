@@ -148,7 +148,7 @@ def test_reads_guarded_trajectory() -> None:
     assert summary["guard"]["results"] == {"ok": 6, "stop": 2}
     assert summary["guard"]["reasons"] == [
         {
-            "reason": "観測の要素 # が範囲の外", "count": 2,
+            "reason": "観測の要素 0 が範囲の外", "count": 2,
             "example": "観測の要素 0 が範囲の外 (3)",
         }
     ]
@@ -156,8 +156,8 @@ def test_reads_guarded_trajectory() -> None:
 
 def test_guard_reason_kinds() -> None:
     """
-    値の違う同じ理由が, 値を除いた理由の型で 1 つに数えられることを
-    確かめる関数
+    値だけ違う理由が 1 つの型に, 要素の番号か例外の種類の違う理由が別の型に
+    数えられることを確かめる関数
 
     Parameters
     ----------
@@ -167,32 +167,43 @@ def test_guard_reason_kinds() -> None:
     ----------
     None
     """
-    # 観測の値と clip の値の違う理由, 値の無い理由
+    # ML-Found の守りの理由の文の形
+    reasons = [
+        "観測の要素 0 が範囲の外 (-2.00754)",
+        "観測の要素 1 が範囲の外 (3.1e+08); 観測の要素 0 が範囲の外 (inf)",
+        "行動の要素 0 を 1.5 から 1 に clip",
+        "行動の要素 0 を -2.25 から -1 に clip",
+        "モデルのエラー (RuntimeError: shape (3,) vs (4,))",
+        "モデルのエラー (RuntimeError: size (2,) and (5,))",
+        "モデルのエラー (KeyError: 'obs')",
+        "観測を数の配列にできない (could not convert string to float: 'a')",
+        "観測が数の配列でない (<U3)",
+        "モデルの出力を数にできない (setting an array element (x))",
+        "行動 1 は選んでよい行動でない",
+        "行動 2 は選んでよい行動でない",
+        "観測の形 (3,) が (4,) と違う",
+    ]
     frame = pd.DataFrame({
-        "guard": ["fallback", "fallback", "clipped", "clipped", "fallback"],
-        "guard_reasons": [
-            "観測の要素 0 が範囲の外 (-2.00754)",
-            "観測の要素 1 が範囲の外 (3.1e+08); 観測の要素 0 が範囲の外 (2)",
-            "行動の要素 0 を 1.5 から 1 に clip",
-            "行動の要素 1 を -2.25 から -1 に clip",
-            "観測に有限でない値がある (float32 での丸めも含む)",
-        ],
+        "guard": ["fallback"] * len(reasons), "guard_reasons": reasons,
     })
     guard = trajectory_module.describe_guard(frame)
-    assert guard["reasons"] == [
-        {
-            "reason": "観測の要素 # が範囲の外", "count": 3,
-            "example": "観測の要素 0 が範囲の外 (-2.00754)",
-        },
-        {
-            "reason": "行動の要素 # を # から # に clip", "count": 2,
-            "example": "行動の要素 0 を 1.5 から 1 に clip",
-        },
-        {
-            "reason": "観測に有限でない値がある", "count": 1,
-            "example": "観測に有限でない値がある (float32 での丸めも含む)",
-        },
-    ]
+    counts = {item["reason"]: item["count"] for item in guard["reasons"]}
+    assert counts == {
+        "観測の要素 0 が範囲の外": 2,
+        "観測の要素 1 が範囲の外": 1,
+        "行動の要素 0 を … から … に clip": 2,
+        "モデルのエラー (RuntimeError)": 2,
+        "モデルのエラー (KeyError)": 1,
+        "観測を数の配列にできない": 1,
+        "観測が数の配列でない": 1,
+        "モデルの出力を数にできない": 1,
+        "行動 1 は選んでよい行動でない": 1,
+        "行動 2 は選んでよい行動でない": 1,
+        "観測の形 (3,) が (4,) と違う": 1,
+    }
+    examples = {item["reason"]: item["example"] for item in guard["reasons"]}
+    assert examples["観測の要素 0 が範囲の外"] == reasons[0]
+    assert examples["モデルのエラー (RuntimeError)"] == reasons[4]
 
 
 def test_reads_action_prob() -> None:
