@@ -50,6 +50,13 @@ STOPPED_RESULTS = ("stop", "handover")
 # 守りが働いた理由のつなぎ
 REASON_SEPARATOR = "; "
 
+# 理由の終わりの括弧 (観測の値など) と, 理由の中の数 (要素の番号と値)
+REASON_TAIL = re.compile(r"\s*\([^()]*\)\s*$")
+REASON_NUMBER = re.compile(
+    r"(?<![A-Za-z0-9_.])[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+    r"(?![A-Za-z0-9_.])"
+)
+
 # 行動の値ごとの数を返す, 異なる値の数の上限
 MAX_ACTION_VALUES = 50
 
@@ -1114,6 +1121,26 @@ def episode_rows(trajectory: Trajectory) -> list[dict]:
     return episodes
 
 
+def reason_kind(reason: str) -> str:
+    """
+    守りが働いた理由の文から値を除いた理由の型を返す関数
+
+    Parameters
+    ----------
+    reason: str
+        理由の文 (例: 観測の要素 0 が範囲の外 (-2.00754))
+
+    Returns
+    ----------
+    kind: str
+        終わりの括弧を除き, 数を # にした文 (例: 観測の要素 # が範囲の外)
+    """
+    # 終わりの括弧と数
+    kind = REASON_NUMBER.sub("#", REASON_TAIL.sub("", reason))
+
+    return kind
+
+
 def describe_guard(frame: pd.DataFrame) -> dict:
     """
     守りの結果と理由の数をまとめる関数
@@ -1127,7 +1154,8 @@ def describe_guard(frame: pd.DataFrame) -> dict:
     ----------
     guard: dict
         results (結果ごとの行の数. 知らない結果もそのまま数え, 空は
-        missing), reasons (理由ごとの行の数の並び. 多い順)
+        missing), reasons (値を除いた理由の型ごとの行の数と, 最初の理由の
+        文の並び. 多い順)
     """
     # 結果ごとの行の数
     results = {}
@@ -1135,18 +1163,21 @@ def describe_guard(frame: pd.DataFrame) -> dict:
         key = "missing" if value is None or pd.isna(value) else str(value)
         results[key] = results.get(key, 0) + 1
 
-    # 理由は ; でつないだものを分けて数える
+    # 理由は ; でつないだものを分け, 値を除いた型で数える
     reasons = {}
+    examples = {}
     if "guard_reasons" in frame:
         for text in frame["guard_reasons"].dropna():
             for reason in str(text).split(REASON_SEPARATOR):
                 if reason:
-                    reasons[reason] = reasons.get(reason, 0) + 1
+                    kind = reason_kind(reason)
+                    reasons[kind] = reasons.get(kind, 0) + 1
+                    examples.setdefault(kind, reason)
     guard = {
         "results": results,
         "reasons": [
-            {"reason": reason, "count": count}
-            for reason, count in sorted(
+            {"reason": kind, "count": count, "example": examples[kind]}
+            for kind, count in sorted(
                 reasons.items(), key=lambda pair: (-pair[1], pair[0])
             )
         ],

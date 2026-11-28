@@ -225,7 +225,7 @@ AR の端末などで物体の周りを撮った 1 回の撮影を 1 件とす�
 | `unknown_returns` | 報酬に nan か無限大を含み, 和が有限でないエピソードの数 |
 | `ends` | 終わり方ごとのエピソードの数 (`terminated`, `truncated`, `stop`, `handover`, `open`) |
 | `observations`, `actions` | 列ごとの `name`, `type`, `missing` (空の数), `nan`, `infinite`, 有限の値の `min`, `max`, `mean`, `std`, `median`, `counts` (整数の列で, 異なる値が 50 以下なら `{"value", "count"}` の並び. 他は None) |
-| `guard` | 守りの列のある表で, `results` (結果ごとの行の数. 知らない結果もそのまま数え, 空は `missing`) と `reasons` (理由ごとの `{"reason", "count"}` の並び. 多い順). 守りの列が無ければ None |
+| `guard` | 守りの列のある表で, `results` (結果ごとの行の数. 知らない結果もそのまま数え, 空は `missing`) と `reasons` (理由の型ごとの `{"reason", "count", "example"}` の並び. 多い順. 理由の型は, 理由の文から終わりの括弧 (観測の値など) を除き, 数 (要素の番号と値) を `#` にした文で, 値の違う同じ理由を 1 つに数える. `example` はその型の最初の理由の文). 守りの列が無ければ None |
 | `action_prob` | 確率の列のある表で, `missing` (空の数), `out_of_range` (0 より大きく 1 以下でない値の数. nan と無限大も含む. 1 件以上なら `notes` にも書く), 範囲の中の値の `min`, `max`, `mean`, `std`, `median`. 確率の列が無ければ None |
 | `per_episode` | エピソードごとの `episode`, `rows` (行の数), `length` (報酬のある行の数), `return` (報酬の和. 空を除き, 有限でなければ None), `end`, `seed` (最初の行の種か None) の並び (エピソードの順. 先頭の 1000 件まで) |
 | `per_episode_truncated` | エピソードが 1000 件を超え, `per_episode` を切ったか (切った場合は `notes` にも書く. 他の鍵の値は全てのエピソードで求める) |

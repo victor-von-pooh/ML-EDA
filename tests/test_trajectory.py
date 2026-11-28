@@ -147,7 +147,51 @@ def test_reads_guarded_trajectory() -> None:
     assert summary["actions"][0]["missing"] == 2
     assert summary["guard"]["results"] == {"ok": 6, "stop": 2}
     assert summary["guard"]["reasons"] == [
-        {"reason": "観測の要素 0 が範囲の外 (3)", "count": 2}
+        {
+            "reason": "観測の要素 # が範囲の外", "count": 2,
+            "example": "観測の要素 0 が範囲の外 (3)",
+        }
+    ]
+
+
+def test_guard_reason_kinds() -> None:
+    """
+    値の違う同じ理由が, 値を除いた理由の型で 1 つに数えられることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 観測の値と clip の値の違う理由, 値の無い理由
+    frame = pd.DataFrame({
+        "guard": ["fallback", "fallback", "clipped", "clipped", "fallback"],
+        "guard_reasons": [
+            "観測の要素 0 が範囲の外 (-2.00754)",
+            "観測の要素 1 が範囲の外 (3.1e+08); 観測の要素 0 が範囲の外 (2)",
+            "行動の要素 0 を 1.5 から 1 に clip",
+            "行動の要素 1 を -2.25 から -1 に clip",
+            "観測に有限でない値がある (float32 での丸めも含む)",
+        ],
+    })
+    guard = trajectory_module.describe_guard(frame)
+    assert guard["reasons"] == [
+        {
+            "reason": "観測の要素 # が範囲の外", "count": 3,
+            "example": "観測の要素 0 が範囲の外 (-2.00754)",
+        },
+        {
+            "reason": "行動の要素 # を # から # に clip", "count": 2,
+            "example": "行動の要素 0 を 1.5 から 1 に clip",
+        },
+        {
+            "reason": "観測に有限でない値がある", "count": 1,
+            "example": "観測に有限でない値がある (float32 での丸めも含む)",
+        },
     ]
 
 
