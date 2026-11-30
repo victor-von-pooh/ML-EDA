@@ -2788,8 +2788,8 @@ def transform_entry(
     kind = spec.get("kind")
     if kind == "capture":
         raise ValueError(
-            "撮影は normalize_capture(撮影, 写す先, steps=項目の steps) で"
-            "写してから read_capture で読んでください"
+            "撮影は normalize_capture(撮影, コピー先, steps=項目の steps) で"
+            "コピーしてから read_capture で読んでください"
         )
     if kind not in ("image", "mask", "point_cloud"):
         raise ValueError(f"項目 {name} の種類 {kind} には手順をかけられません")

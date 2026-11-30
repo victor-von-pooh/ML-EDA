@@ -333,7 +333,7 @@ def test_number_ids_stay_numbers(tmp_path: Path) -> None:
 
 def test_shown_rows(tmp_path: Path) -> None:
     """
-    見せただけの印の列がある表で, 反応と見せただけの記録に分けるかを
+    表示だけのフラグの列がある表で, 反応と表示だけの記録に分けるかを
     確かめる関数
 
     Parameters
@@ -345,7 +345,7 @@ def test_shown_rows(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 1 行 = 見せた品物 1 件. 欠けた印は偽, 真の行は強さを読まない
+    # 1 行 = 見せた品物 1 件. 欠けたフラグは偽, 真の行は強さを読まない
     path = write_csv(tmp_path / "r.csv", [
         "u,i,t,qty,seen",
         "a,x,2,1,",
@@ -381,7 +381,7 @@ def test_shown_rows(tmp_path: Path) -> None:
 
 def test_without_shown_column(tmp_path: Path) -> None:
     """
-    印を渡さない読み方が, 選んだ記録だけの今の読み方と同じかを確かめる
+    フラグを渡さない読み方が, 選んだ記録だけの今の読み方と同じかを確かめる
     関数
 
     Parameters
@@ -393,7 +393,7 @@ def test_without_shown_column(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 印の列の無い表と, 印の列があっても渡さない場合
+    # フラグの列の無い表と, フラグの列があっても渡さない場合
     plain = write_csv(tmp_path / "plain.csv", ["u,i,t", "a,x,1", "b,y,2"])
     marked = write_csv(
         tmp_path / "marked.csv", ["u,i,t,seen", "a,x,1,0", "b,y,2,1"]
@@ -415,7 +415,7 @@ def test_without_shown_column(tmp_path: Path) -> None:
 
 def test_shown_broken_values(tmp_path: Path) -> None:
     """
-    見せただけの印の壊れた値を除くか, 誤りで止まるかを確かめる関数
+    表示だけのフラグの壊れた値を除くか, 誤りで止まるかを確かめる関数
 
     Parameters
     ----------
@@ -426,7 +426,7 @@ def test_shown_broken_values(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 読めない印の行は除き, 欠けた印は偽
+    # 読めないフラグの行は除き, 欠けたフラグは偽
     path = write_csv(tmp_path / "r.csv", [
         "u,i,t,seen", "a,x,1,0", "a,y,1,yes", "a,z,1,", "a,w,1,2",
         "b,y,2, 1 ",
@@ -438,10 +438,10 @@ def test_shown_broken_values(tmp_path: Path) -> None:
     summary = describe_reactions(reactions)
     assert summary["dropped"]["unreadable_shown"] == 2
     assert summary["dropped"]["total"] == 2
-    assert any("印 (seen) を読めない 2 行" in note
+    assert any("フラグ (seen) を読めない 2 行" in note
                for note in summary["notes"])
 
-    # どの値も読めない印, 全て欠けた印, 選んだ反応が残らない表は誤り
+    # どの値も読めないフラグ, 全て欠けたフラグ, 選んだ反応が残らない表は誤り
     cases = {
         "unreadable.csv": (["a,x,1,yes", "b,y,2,no"], "読めません"),
         "absent.csv": (["a,x,1,", "b,y,2,"], "全て欠けて"),
@@ -452,14 +452,14 @@ def test_shown_broken_values(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match=message):
             load_reactions(broken, "u", "i", "t", shown="seen")
 
-    # 欠けた行を除いた後で判定 (印の残る行は欠けた利用者の行だけ)
+    # 欠けた行を除いた後で判定 (フラグの残る行は欠けた利用者の行だけ)
     late = write_csv(
         tmp_path / "late.csv", ["u,i,t,seen", ",x,1,1", "a,y,2,"]
     )
     with pytest.raises(ValueError, match="全て欠けて"):
         load_reactions(late, "u", "i", "t", shown="seen")
 
-    # 無い列, 他の役割と同じ列, 印無しの提示は誤り
+    # 無い列, 他の役割と同じ列, フラグ無しの提示は誤り
     with pytest.raises(ValueError, match="flag"):
         load_reactions(path, "u", "i", "t", shown="flag")
     with pytest.raises(ValueError, match="別々の列"):
@@ -470,7 +470,7 @@ def test_shown_broken_values(tmp_path: Path) -> None:
 
 def test_shown_conflict_and_duplicate() -> None:
     """
-    選んだ行と重なる見せただけの行と, 同じ見せただけの行を除くかを
+    選んだ行と重なる表示だけの行と, 同じ表示だけの行を除くかを
     確かめる関数
 
     Parameters
@@ -531,7 +531,7 @@ def test_shown_datetime_conflict(tmp_path: Path) -> None:
 
 def test_shown_presentation(tmp_path: Path) -> None:
     """
-    提示の列で, 時刻の違う選んだ行と見せただけの行を結び付けるかを
+    提示の列で, 時刻の違う選んだ行と表示だけの行を結び付けるかを
     確かめる関数
 
     Parameters
@@ -576,7 +576,7 @@ def test_shown_presentation(tmp_path: Path) -> None:
 
 def test_shown_nullable_types() -> None:
     """
-    nullable の boolean と Int64 の印を読めるかを確かめる関数
+    nullable の boolean と Int64 のフラグを読めるかを確かめる関数
 
     Parameters
     ----------
@@ -586,7 +586,7 @@ def test_shown_nullable_types() -> None:
     ----------
     None
     """
-    # 欠けた印 (pd.NA) は偽, 読めない数 (2) は除く
+    # 欠けたフラグ (pd.NA) は偽, 読めない数 (2) は除く
     frame = pd.DataFrame({
         "u": [1, 1, 2, 2], "i": [10, 11, 10, 11],
         "t": [1.0, 1.0, 2.0, 2.0],
