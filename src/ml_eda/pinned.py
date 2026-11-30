@@ -175,7 +175,7 @@ def copy_entry(source: Path, parent: int, name: str) -> None:
                 else:
                     raise OSError(
                         f"{entry.path} は普通のファイルでもディレクトリでも"
-                        "ないので写しません"
+                        "ないのでコピーしません"
                     )
     finally:
         os.close(fd)

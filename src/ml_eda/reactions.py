@@ -12,13 +12,13 @@ from ml_eda.loaders import load_data
 from ml_eda.profile import to_json
 from ml_eda.trajectory import number_summary
 
-# 列の役割 (要る 3 つと, 任意の反応の強さ, 見せただけの印と提示)
+# 列の役割 (要る 3 つと, 任意の反応の強さ, 表示だけのフラグと提示)
 REQUIRED_ROLES = ("user", "item", "time")
 STRENGTH_ROLE = "reaction"
 SHOWN_ROLE = "shown"
 PRESENTATION_ROLE = "presentation"
 
-# 見せただけの印として読む文字 (前後の空白と大文字小文字を問わない)
+# 表示だけのフラグとして読む文字 (前後の空白と大文字小文字を問わない)
 SHOWN_TEXT = {"true": True, "1": True, "false": False, "0": False}
 
 # 反応の数の分布の区切り (下の端. 最後は上の端が無い)
@@ -50,14 +50,14 @@ class Reactions:
     dropped_not_positive: int
     # 欠けでない値のうち, 日時として読めなかった時刻の数
     unreadable_time: int = 0
-    # 見せただけの記録の表 (user, item, time と, 提示の列があれば
-    # presentation. 時刻の順. 印が無ければ None)
+    # 表示だけの記録の表 (user, item, time と, 提示の列があれば
+    # presentation. 時刻の順. フラグが無ければ None)
     shown: Optional[pd.DataFrame] = None
-    # 見せただけの印を読めないので除いた行の数
+    # 表示だけのフラグを読めないので除いた行の数
     dropped_shown: int = 0
-    # 選んだ行と重なるので除いた見せただけの行の数
+    # 選んだ行と重なるので除いた表示だけの行の数
     dropped_conflict: int = 0
-    # 同じ見せただけの行の 2 行目からとして除いた行の数
+    # 同じ表示だけの行の 2 行目からとして除いた行の数
     dropped_duplicate: int = 0
     # 読み込んだ場所と読み方 (load_data の Data.source)
     source: dict = field(default_factory=dict)
@@ -84,9 +84,9 @@ def role_columns(
     reaction: Optional[Hashable]
         反応の強さの列 (None は無し)
     shown: Optional[Hashable] = None
-        見せただけの印の列 (None は無し)
+        表示だけのフラグの列 (None は無し)
     presentation: Optional[Hashable] = None
-        提示の列 (None は無し. 印の列が要る)
+        提示の列 (None は無し. フラグの列が要る)
 
     Returns
     ----------
@@ -96,7 +96,7 @@ def role_columns(
     Raises
     ----------
     ValueError
-        列の名前が None の場合, 同じ列を 2 つの役割に渡した場合と, 印の
+        列の名前が None の場合, 同じ列を 2 つの役割に渡した場合と, フラグの
         列無しで提示の列を渡した場合
     """
     # 要る 3 つの列は名前が要る
@@ -113,14 +113,14 @@ def role_columns(
     named = [name for name in columns.values() if name is not None]
     if len(set(named)) < len(named):
         raise ValueError(
-            "反応の表の利用者, 品物, 時刻, 反応の強さ, 見せただけの印, 提示"
+            "反応の表の利用者, 品物, 時刻, 反応の強さ, 表示だけのフラグ, 提示"
             "には, 別々の列を渡してください"
         )
 
-    # 提示は見せただけの記録を結び付けるためのもの
+    # 提示は表示だけの記録を結び付けるためのもの
     if presentation is not None and shown is None:
         raise ValueError(
-            "提示の列は, 見せただけの印の列と一緒に渡してください"
+            "提示の列は, 表示だけのフラグの列と一緒に渡してください"
         )
 
     return columns
@@ -208,17 +208,17 @@ def read_time(series: pd.Series, name: Hashable) -> tuple[pd.Series, str]:
 
 def shown_value(value: Any) -> Optional[bool]:
     """
-    見せただけの印の欠けでない値 1 つを真偽にする関数
+    表示だけのフラグの欠けでない値 1 つを真偽にする関数
 
     Parameters
     ----------
     value: Any
-        印の列の欠けでない値
+        フラグの列の欠けでない値
 
     Returns
     ----------
     mark: Optional[bool]
-        真 (見せただけ), 偽 (選んだ反応), 読めなければ None
+        真 (表示だけ), 偽 (選んだ反応), 読めなければ None
     """
     # 真偽, 数の 1 と 0, 文字の true, false, 1, 0 (他は読めない)
     mark = None
@@ -234,30 +234,30 @@ def shown_value(value: Any) -> Optional[bool]:
 
 def read_shown(series: pd.Series, name: Hashable) -> pd.Series:
     """
-    見せただけの印の列を真偽にする関数
+    表示だけのフラグの列を真偽にする関数
 
     Parameters
     ----------
     series: pd.Series
-        欠けた行を除いた後の印の列
+        欠けた行を除いた後のフラグの列
     name: Hashable
         元の列の名前 (誤りの文に使う)
 
     Returns
     ----------
     marks: pd.Series
-        真, 偽か, 読めない値は None の列 (object). 欠けた印は偽
+        真, 偽か, 読めない値は None の列 (object). 欠けたフラグは偽
 
     Raises
     ----------
     ValueError
-        全ての印が欠けている場合と, 欠けでない印がどれも読めない場合
+        全てのフラグが欠けている場合と, 欠けでないフラグがどれも読めない場合
     """
-    # 欠けた印は偽 (見せた行だけに印を付けた表), 他は値ごとに読む
+    # 欠けたフラグは偽 (見せた行だけにフラグを付けた表), 他は値ごとに読む
     missing = series.isna().to_numpy()
     if len(series) and missing.all():
         raise ValueError(
-            f"見せただけの印の列 {name} の値が全て欠けています"
+            f"表示だけのフラグの列 {name} の値が全て欠けています"
         )
     marks = pd.Series(
         [False if absent else shown_value(value)
@@ -267,7 +267,7 @@ def read_shown(series: pd.Series, name: Hashable) -> pd.Series:
     readable = marks.notna().to_numpy()
     if (~missing).any() and not (readable & ~missing).any():
         raise ValueError(
-            f"見せただけの印の列 {name} を true, false, 1, 0 として読めません"
+            f"表示だけのフラグの列 {name} を true, false, 1, 0 として読めません"
         )
 
     return marks
@@ -275,12 +275,12 @@ def read_shown(series: pd.Series, name: Hashable) -> pd.Series:
 
 def shown_keys(table: pd.DataFrame) -> list:
     """
-    見せただけの行と選んだ行を照らす列の並びを返す関数
+    表示だけの行と選んだ行を照らす列の並びを返す関数
 
     Parameters
     ----------
     table: pd.DataFrame
-        反応の表か見せただけの記録の表
+        反応の表か表示だけの記録の表
 
     Returns
     ----------
@@ -299,26 +299,26 @@ def tidy_shown(
     shown: pd.DataFrame, chosen: pd.DataFrame, notes: list
 ) -> tuple[pd.DataFrame, int, int]:
     """
-    選んだ行と重なる見せただけの行と, 同じ見せただけの行の 2 行目からを
+    選んだ行と重なる表示だけの行と, 同じ表示だけの行の 2 行目からを
     除く関数
 
     Parameters
     ----------
     shown: pd.DataFrame
-        見せただけの行
+        表示だけの行
     chosen: pd.DataFrame
-        印が偽の行 (反応の強さで除く前)
+        フラグが偽の行 (反応の強さで除く前)
     notes: list
         気付きの並び (除いた行があれば足す)
 
     Returns
     ----------
     kept: pd.DataFrame
-        残した見せただけの記録の表 (時刻の順)
+        残した表示だけの記録の表 (時刻の順)
     conflict: int
         選んだ行と重なるので除いた行の数
     duplicate: int
-        同じ見せただけの行の 2 行目からとして除いた行の数
+        同じ表示だけの行の 2 行目からとして除いた行の数
     """
     # 選んだ行と同じ提示の同じ品物の行の除外 (強さで反応から外れた行も
     # 選んだ記録なので, 選ばなかった負の例にしない)
@@ -328,17 +328,17 @@ def tidy_shown(
     conflict = int(inside.sum())
     if conflict:
         notes.append(
-            f"選んだ行と同じ提示の同じ品物の見せただけの {conflict} 行を"
+            f"選んだ行と同じ提示の同じ品物の表示だけの {conflict} 行を"
             "除きました"
         )
     kept = shown[~inside]
 
-    # 同じ提示の同じ品物の見せただけの行は 1 行に
+    # 同じ提示の同じ品物の表示だけの行は 1 行に
     repeated = kept.duplicated(keys).to_numpy()
     duplicate = int(repeated.sum())
     if duplicate:
         notes.append(
-            f"同じ提示の同じ品物の見せただけの行の 2 行目から {duplicate} 行"
+            f"同じ提示の同じ品物の表示だけの行の 2 行目から {duplicate} 行"
             "を除きました"
         )
     kept = kept[~repeated].sort_values("time", kind="stable")
@@ -371,10 +371,10 @@ def load_reactions(
     loader: Optional[str] = None
         読み込みの名前, None の場合は推定 (load_data と同じ)
     shown: Optional[Hashable] = None
-        見せただけの印の列 (真は見せただけ, 偽と欠けは選んだ反応), None
+        表示だけのフラグの列 (真は表示だけ, 偽と欠けは選んだ反応), None
         の場合は全ての行を選んだ反応とみなす
     presentation: Optional[Hashable] = None
-        提示の列 (印の列が要る), None の場合は利用者と時刻の組で 1 回の
+        提示の列 (フラグの列が要る), None の場合は利用者と時刻の組で 1 回の
         提示を決める
     **options: Any
         読み込みの設定 (load_data と同じ)
@@ -382,14 +382,14 @@ def load_reactions(
     Returns
     ----------
     reactions: Reactions
-        残した反応の表 (時刻の順), 見せただけの記録の表 (印があれば),
+        残した反応の表 (時刻の順), 表示だけの記録の表 (フラグがあれば),
         列の名前, 時刻の型, 除いた行の数, 気付き
 
     Raises
     ----------
     ValueError
         列の名前の誤り, 表に列が無い場合, 時刻が数でも日時でもない場合と,
-        見せただけの印が全て欠けているかどれも読めない場合と, 印がある
+        表示だけのフラグが全て欠けているかどれも読めない場合と, フラグがある
         表で選んだ反応が残らない場合
     """
     # 列の名前と表
@@ -403,7 +403,7 @@ def load_reactions(
     if missing:
         raise ValueError(
             f"反応の表に {', '.join(missing)} の列がありません. 利用者, "
-            "品物, 時刻, 反応の強さ, 見せただけの印, 提示の列の名前を直して"
+            "品物, 時刻, 反応の強さ, 表示だけのフラグ, 提示の列の名前を直して"
             "ください"
         )
     repeated = [
@@ -443,7 +443,7 @@ def load_reactions(
             "読めず, 欠けとみなしました"
         )
 
-    # 見せただけの印を読めない行の除外と, 印での分け方 (欠けた印は偽)
+    # 表示だけのフラグを読めない行の除外と, フラグでの分け方 (欠けたフラグは偽)
     shown_table, chosen_rows, dropped_shown = None, None, 0
     if SHOWN_ROLE in table:
         marks = read_shown(table[SHOWN_ROLE], columns[SHOWN_ROLE])
@@ -451,7 +451,7 @@ def load_reactions(
         dropped_shown = int((~readable).sum())
         if dropped_shown:
             notes.append(
-                f"見せただけの印 ({columns[SHOWN_ROLE]}) を読めない "
+                f"表示だけのフラグ ({columns[SHOWN_ROLE]}) を読めない "
                 f"{dropped_shown} 行を除きました"
             )
         marked = np.array([mark is True for mark in marks], dtype=bool)
@@ -477,13 +477,13 @@ def load_reactions(
     table = table.sort_values("time", kind="stable").reset_index(drop=True)
     if table.empty and shown_table is not None:
         raise ValueError(
-            "見せただけの印がある表で, 選んだ反応が 1 行も残りません. 印の"
-            "列と値を確かめてください"
+            "表示だけのフラグがある表で, 選んだ反応が 1 行も残りません. フラグの"
+            "列と値を確認してください"
         )
     if table.empty:
         notes.append("反応として残る行がありません")
 
-    # 選んだ行と重なる見せただけの行と, 同じ見せただけの行の除外
+    # 選んだ行と重なる表示だけの行と, 同じ表示だけの行の除外
     dropped_conflict, dropped_duplicate = 0, 0
     if shown_table is not None:
         shown_table, dropped_conflict, dropped_duplicate = tidy_shown(
@@ -653,7 +653,7 @@ def describe_time(time: pd.Series, kind: str) -> dict:
 
 def describe_shown(reactions: Reactions) -> Optional[dict]:
     """
-    見せただけの記録の数と, 反応との結び付きをまとめる関数
+    表示だけの記録の数と, 反応との結び付きをまとめる関数
 
     Parameters
     ----------
@@ -664,9 +664,9 @@ def describe_shown(reactions: Reactions) -> Optional[dict]:
     ----------
     summary: Optional[dict]
         negatives, users, items, by (提示の決め方), presentations,
-        chosen_presentations, unseen_items. 印の列が無ければ None
+        chosen_presentations, unseen_items. フラグの列が無ければ None
     """
-    # 印の列が無い場合は要約無し
+    # フラグの列が無い場合は要約無し
     shown, frame = reactions.shown, reactions.frame
     if shown is None:
         return None
@@ -756,11 +756,11 @@ def describe_reactions(reactions: Reactions) -> dict:
             "利用者か品物が 1 つだけなので, 並べて確かめられません"
         )
 
-    # 反応の表に無い品物の見せただけの行は, 骨組みが使えないので気付きに
+    # 反応の表に無い品物の表示だけの行は, 骨組みが使えないので気付きに
     unseen = summary["shown"]["unseen_items"] if summary["shown"] else 0
     if unseen:
         summary["notes"].append(
-            f"反応の表に無い品物の見せただけの行が {unseen} 行あり, 品物の"
+            f"反応の表に無い品物の表示だけの行が {unseen} 行あり, 品物の"
             "番号が無いので負の例と評価に使えません"
         )
     summary = to_json(summary)
