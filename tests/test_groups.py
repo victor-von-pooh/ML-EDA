@@ -216,7 +216,7 @@ def test_describe_errors() -> None:
     with pytest.raises(ValueError, match="repeats"):
         describe_groups(data, ["x"], k=2, repeats=0)
     for method in ("bootstrap", "Seed", None):
-        with pytest.raises(ValueError, match="数え方 stability"):
+        with pytest.raises(ValueError, match="算出方法 stability"):
             describe_groups(data, ["x"], k=2, stability=method)
     for fraction in (0, 1.5, -0.1, True, "0.5", float("nan")):
         with pytest.raises(ValueError, match="fraction"):
@@ -227,7 +227,7 @@ def test_describe_errors() -> None:
     assert describe_groups(
         data, ["x"], k=2, fraction=None
     )["stability"]["fraction"] is None
-    with pytest.raises(ValueError, match="数え方 stability"):
+    with pytest.raises(ValueError, match="算出方法 stability"):
         describe_groups(data, ["x"], labels=[0, 1, 1], stability="bogus")
     with pytest.raises(ValueError, match="fraction"):
         describe_groups(data, ["x"], labels=[0, 1, 1], stability="sample",
@@ -586,7 +586,7 @@ def test_sample_sizes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_width_limit_with_labels() -> None:
     """
-    群を渡した場合も, 符号化した行の幅の上限で止まるかを確かめる関数
+    群を渡した場合も, エンコード後の列数の上限で止まるかを確かめる関数
 
     Parameters
     ----------

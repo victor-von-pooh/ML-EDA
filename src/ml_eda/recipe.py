@@ -1581,12 +1581,12 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
     treatment = recipe.get("treatment")
     if not isinstance(target, str) or not target:
         raise ValueError(
-            "効果を見積もる (task: uplift) には結果の列 (target) が要ります"
+            "効果を見積もる (task: uplift) には結果の列 (target) が必要です"
         )
     if not isinstance(treatment, str) or not treatment:
         raise ValueError(
             "効果を見積もる (task: uplift) には処置の列 (treatment) の名前 "
-            f"(文字) が要ります: {treatment}"
+            f"(文字) が必要です: {treatment}"
         )
     if treatment in (target, recipe.get("id")):
         raise ValueError(
@@ -1659,7 +1659,7 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     if not isinstance(recipe.get("price"), str) or not recipe["price"]:
         raise ValueError(
             "値段を変える判断 (task: price) には値段の列 (price) の名前 "
-            f"(文字) が要ります: {recipe.get('price')}"
+            f"(文字) が必要です: {recipe.get('price')}"
         )
     for key in ("cost", "product"):
         name = recipe.get(key)
@@ -1923,7 +1923,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     # 書かないと前と後の様子と書き出しの全てで誤りになるため)
     if unlabeled == "keep" and not loaded.get("target"):
         raise ValueError(
-            "split.unlabeled: keep には目的変数が要ります (レシピに target "
+            "split.unlabeled: keep には目的変数が必要です (レシピに target "
             "を書く. 目的変数の欠損した行を残すため)"
         )
 

@@ -263,7 +263,7 @@ def assign_splits(
     if method == "time":
         time = roles.get("time")
         if not time:
-            raise ValueError("時刻の順の分割には日時の列が要ります")
+            raise ValueError("時刻の順の分割には日時の列が必要です")
         times = pd.to_datetime(frame[time], utc=True)
         order = np.argsort(times.to_numpy(), kind="stable")
         labels = label_by_position(frame.index, order, n_valid, n_test)
@@ -293,7 +293,7 @@ def assign_splits(
     if method == "stratified":
         target = roles.get("target")
         if not target:
-            raise ValueError("層化の分割には目的変数が要ります")
+            raise ValueError("層化の分割には目的変数が必要です")
         groups = [
             group.index
             for _, group in frame.groupby(frame[target].astype(str))
@@ -459,7 +459,7 @@ def group_time_splits(
     time = roles.get("time")
     if not time or time not in frame.columns:
         raise ValueError(
-            "グループと時刻の組の分割 (group_time) には日時の列が要ります"
+            "グループと時刻の組の分割 (group_time) には日時の列が必要です"
         )
     codes = group_codes(frame, split)
     column = frame[split["column"]]
@@ -535,7 +535,7 @@ def stratified_group_splits(
     target = roles.get("target")
     if not target:
         raise ValueError(
-            "グループの層化の分割 (stratified_group) には目的変数が要ります"
+            "グループの層化の分割 (stratified_group) には目的変数が必要です"
         )
     codes = group_codes(frame, split)
     values = frame[target].astype(str).to_numpy()
@@ -795,7 +795,7 @@ def anomaly_counts(count: int, valid: float, test: float) -> tuple[int, int]:
     # 割合の比での四捨五入 (0.5 は切り上げ)
     if count and valid + test <= 0:
         raise ValueError(
-            "異常の行を置く検証用かテスト用が要ります (valid か test の割合を"
+            "異常の行を置く検証用かテスト用が必要です (valid か test の割合を"
             "0 より大きくする. 異常の行は学習用に入れないため)"
         )
     if not count:
@@ -2610,7 +2610,7 @@ def prepare(
     keep = recipe["split"].get("unlabeled", "drop") == "keep"
     if keep and not target:
         raise ValueError(
-            "split.unlabeled: keep には目的変数が要ります (目的変数の欠損した"
+            "split.unlabeled: keep には目的変数が必要です (目的変数の欠損した"
             "行を残すため)"
         )
 
@@ -2728,7 +2728,7 @@ def prepare(
         if not pd.api.types.is_numeric_dtype(result[name]):
             notes.append(
                 f"{name} は数値ではありません ({result[name].dtype}). "
-                "学習の前に符号化 (one_hot, label_encode) か日時の分解を"
+                "学習の前にエンコード (one_hot, label_encode) か日時の分解を"
                 "してください"
             )
         elif result[name].isna().any():

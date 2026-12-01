@@ -769,7 +769,7 @@ def test_unlabeled_split_cases(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="drop, keep, normal"):
         prepare(table(frame), {"split": {"method": "none",
                                          "unlabeled": "yes"}})
-    with pytest.raises(ValueError, match="目的変数が要ります"):
+    with pytest.raises(ValueError, match="目的変数が必要です"):
         prepare(table(frame), {"split": {"method": "none",
                                          "unlabeled": "keep"}})
 

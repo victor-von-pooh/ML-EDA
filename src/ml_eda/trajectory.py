@@ -702,7 +702,7 @@ def parquet_table(raw: bytes) -> Any:
         import pyarrow.parquet as pq
     except ImportError as error:
         raise ImportError(
-            "parquet を読むには pyarrow が要ります (pip install pyarrow)"
+            "parquet を読むには pyarrow が必要です (pip install pyarrow)"
         ) from error
     try:
         rows = pq.ParquetFile(pa.BufferReader(raw)).metadata.num_rows

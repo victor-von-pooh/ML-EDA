@@ -685,7 +685,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
 
                 if not has_subword():
                     raise ValueError(
-                        "部分語 (unit: subword) には tokenizers が要ります "
+                        "部分語 (unit: subword) には tokenizers が必要です "
                         "(pip install tokenizers)"
                     )
 

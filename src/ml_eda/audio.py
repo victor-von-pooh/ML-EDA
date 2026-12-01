@@ -190,7 +190,7 @@ def library_chunks(path: Path) -> dict:
         ):
             raise ValueError(
                 f"{path.name} の MP3 は, この libsndfile ({version}) では"
-                "読めません (1.1 以上が要ります)"
+                "読めません (1.1 以上が必要です)"
             )
 
     # ヘッダーと中身の形式

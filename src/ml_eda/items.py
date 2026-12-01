@@ -320,7 +320,7 @@ def split_items(
             f"ください: {method}"
         )
     if method == "group" and not groups:
-        raise ValueError("group の分割には groups (件の id からグループ) が要ります")
+        raise ValueError("group の分割には groups (件の id からグループ) が必要です")
     missing = [key for key in ids if groups and key not in groups]
     if missing:
         raise ValueError(

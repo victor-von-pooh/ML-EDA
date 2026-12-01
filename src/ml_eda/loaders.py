@@ -1097,7 +1097,7 @@ def load_parquet(path: Path, **options: Any) -> Data:
         frame = pd.read_parquet(path)
     except ImportError as error:
         raise ImportError(
-            "parquet を読むには pyarrow が要ります (pip install pyarrow)"
+            "parquet を読むには pyarrow が必要です (pip install pyarrow)"
         ) from error
     data = finish_table(frame, options)
 
@@ -1167,7 +1167,7 @@ def load_excel(path: Path, **options: Any) -> Data:
             frame = pd.read_excel(book, sheet_name=sheet)
     except ImportError as error:
         raise ImportError(
-            "Excel を読むには openpyxl が要ります (pip install openpyxl)"
+            "Excel を読むには openpyxl が必要です (pip install openpyxl)"
         ) from error
     data = finish_table(frame, options)
     data.source = {**data.source, "sheets": names, "sheet": current}

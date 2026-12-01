@@ -38,10 +38,10 @@ ITERATIONS = 100
 SAMPLE = 2000
 FRACTION = 0.8
 
-# 群の安定性の数え方 (ML-Quest の問題の設定の答え group.stability の値)
+# 群の安定性の算出方法 (ML-Quest の問題の設定の答え group.stability の値)
 STABILITY_METHODS = ("seed", "sample")
 
-# 符号化した行の幅の上限 (種類の値の多い列で表が大きくなりすぎないため)
+# エンコード後の列数の上限 (種類の値の多い列で表が大きくなりすぎないため)
 MAX_WIDTH = 1000
 
 # 値の多い種類の列とみなす, 行の数に対する異なる値の数の割合
@@ -444,7 +444,7 @@ def encode_rows(frame: pd.DataFrame, encoding: dict) -> np.ndarray:
     Returns
     ----------
     features: np.ndarray
-        (行の数, 符号化した行の幅) の float64 (float32 に丸めた値. 数の
+        (行の数, エンコード後の列数) の float64 (float32 に丸めた値. 数の
         列は標準化して欠けた値は 0, 種類の列は値ごとの 0 と 1)
     """
     # 数の列を前に, 種類の列を後ろに並べる
@@ -886,7 +886,7 @@ def check_count(value: Any, label: str, lowest: int) -> int:
 
 def check_method(method: Any, fraction: Any) -> Optional[float]:
     """
-    群の安定性の数え方と, 引く行の割合を確かめる関数
+    群の安定性の算出方法と, 引く行の割合を確かめる関数
 
     Parameters
     ----------
@@ -908,7 +908,7 @@ def check_method(method: Any, fraction: Any) -> Optional[float]:
     # 割合は sample だけで確かめる (真偽値は数とみなさない)
     if method not in STABILITY_METHODS:
         raise ValueError(
-            f"グループの安定性の数え方 stability は {', '.join(STABILITY_METHODS)}"
+            f"グループの安定性の算出方法 stability は {', '.join(STABILITY_METHODS)}"
             f" のどれかにしてください (今は {method})"
         )
     if method != "sample":
@@ -957,7 +957,7 @@ def describe_groups(
     repeats: int = REPEATS
         群の安定性を数える作り直しの回数 (1 以上)
     stability: str = "seed"
-        群の安定性の数え方 (ML-Quest の問題の設定の答え group.stability と
+        群の安定性の算出方法 (ML-Quest の問題の設定の答え group.stability と
         同じ値. seed は種を変えて, sample は行の fraction の割合を引き直して
         作り直す)
     fraction: Optional[float] = FRACTION
@@ -976,7 +976,7 @@ def describe_groups(
     ----------
     ValueError
         列の誤り, 群の数の誤り, 群の数が行の数より多い場合, 符号化した行の
-        幅が大きすぎる場合, 群の割り当ての誤り, 安定性の数え方の誤り
+        幅が大きすぎる場合, 群の割り当ての誤り, 安定性の算出方法の誤り
     """
     # 表と群を作る列
     if isinstance(source, ItemDataset):
@@ -1006,7 +1006,7 @@ def describe_groups(
     )
     if width > MAX_WIDTH:
         raise ValueError(
-            f"符号化した行の幅が {width} で, 上限 {MAX_WIDTH} を超えます. "
+            f"エンコード後の列数が {width} で, 上限 {MAX_WIDTH} を超えます. "
             "値の多い種類の列をグループを作る列から外してください"
         )
     features = encode_rows(frame, encoding)
