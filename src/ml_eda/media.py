@@ -990,10 +990,10 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                     "severity": "warning", "code": "sparse_classes",
                     "message": (
                         f"読めた写真が {SPARSE_CLASS} 枚未満の種類が "
-                        f"{len(sparse)} 個あります (例: {listed}). 似た写真を"
-                        "探すでは索引と問いの両方に配れず, 同じ種類を正解に"
-                        "する評価で正解が無くなるので, 写真を足すか種類を"
-                        "まとめてください"
+                        f"{len(sparse)} 個あります (例: {listed}). 似た写真の"
+                        "検索では, 索引とクエリの両方に振り分けられず, 同じ"
+                        "種類を正解にする評価で正解が無くなります. 写真を"
+                        "足すか, 種類をまとめてください"
                     ),
                     "columns": ["label"],
                 })
