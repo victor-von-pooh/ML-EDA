@@ -222,7 +222,7 @@ def unit_label(candidate: dict) -> str:
         文字, 語, 部分語 (部分語は語彙の大きさも)
     """
     # 部分語は語彙の大きさで区別
-    names = {"char": "文字", "word": "語", "subword": "部分語"}
+    names = {"char": "文字", "word": "語", "subword": "サブワード"}
     label = names.get(candidate["unit"], candidate["unit"])
     if candidate["unit"] == "subword":
         label += f" (語彙 {candidate['vocabulary']})"
@@ -336,7 +336,7 @@ def compare_tokenizers(
         ]
     else:
         notes.append(
-            "tokenizers が無いので, 部分語は比べていません "
+            "tokenizers が無いので, サブワードは比べていません "
             "(pip install tokenizers)"
         )
     candidates: list[dict] = []

@@ -2266,8 +2266,8 @@ def run_step(
             text = roles.get("text")
             if text and text in params["columns"] and not step.changes_rows:
                 raise ValueError(
-                    f"文の列 {text} は表の手順では変えられません. 中身の"
-                    "手順 (item_steps の normalize_text など) を使ってください"
+                    f"文の列 {text} は表の手順では変えられません. 1 件ごとの"
+                    "前処理 (item_steps の normalize_text など) を使ってください"
                 )
         state: dict = {}
         if step.fit is not None:
@@ -2373,7 +2373,7 @@ def apply_recipe(
         frame = frame[labeled]
         if frame.empty:
             raise ValueError(
-                "発注を決める日の行がありません (直前の期間と予測期間の売れた"
+                "発注を決める日の行がありません (直前の期間と予測期間の販売"
                 "数が揃う日が無い. 記録の短い商品と欠損日を確認する)"
             )
     if frame.empty:
