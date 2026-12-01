@@ -149,7 +149,7 @@ def soundfile_module() -> Any:
     except ImportError as error:
         raise ImportError(
             "WAVE の他の音声 (FLAC, MP3, Ogg, AIFF) を読むには soundfile が"
-            "要ります (pip install soundfile か ml-eda[audio])"
+            "必要です (pip install soundfile か ml-eda[audio])"
         ) from error
 
     return module

@@ -1384,9 +1384,9 @@ def check_step_params(
     if unknown:
         raise ValueError(
             f"手順 {index + 1} ({step['op']}) に対応していない引数があります: "
-            f"{', '.join(unknown)} (この版の ML-EDA が知る引数は "
+            f"{', '.join(unknown)} (この版の ML-EDA が対応する引数は "
             f"{', '.join(sorted(STEPS[step['op']].params)) or '無し'}. "
-            "新しい版の ML-EDA で書いたレシピなら, ML-EDA を上げて"
+            "新しい版の ML-EDA で書いたレシピなら, ML-EDA を更新して"
             "ください)"
         )
     if empty:
@@ -1433,7 +1433,7 @@ def check_item_step_params(
     if unknown:
         raise ValueError(
             f"中身の手順 {index + 1} ({step['op']}) に対応していない引数があります: "
-            f"{', '.join(unknown)} (この版の ML-EDA が知る引数は "
+            f"{', '.join(unknown)} (この版の ML-EDA が対応する引数は "
             f"{', '.join(sorted(params)) or '無し'}. 新しい版の ML-EDA で"
             "書いたレシピなら, ML-EDA を更新してください)"
         )
@@ -1654,7 +1654,7 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     if not isinstance(target, str) or not target:
         raise ValueError(
             "値段を変える判断 (task: price) には販売数の列 (target) が"
-            "要ります"
+            "必要です"
         )
     if not isinstance(recipe.get("price"), str) or not recipe["price"]:
         raise ValueError(
@@ -1713,7 +1713,7 @@ def column_key(recipe: dict, key: str, label: str) -> str:
     if not isinstance(name, str) or not name:
         raise ValueError(
             f"需要の予測 (task: demand) には{label} ({key}) の名前 (文字) が"
-            f"要ります: {name}"
+            f"必要です: {name}"
         )
 
     return name
