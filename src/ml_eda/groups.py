@@ -216,7 +216,7 @@ def column_notes(frame: pd.DataFrame) -> list[str]:
     lacking = int(frame.isna().any(axis=1).sum())
     if lacking:
         notes.append(
-            f"グループを作る列に欠損した値のある行が {lacking} 行あります (数の列"
+            f"グループを作る列に欠損値のある行が {lacking} 行あります (数の列"
             f"は平均に, 種類の列は {MISSING} という 1 つの値にしてグループを"
             "作ります)"
         )
@@ -292,7 +292,7 @@ def export_group_rows(
     else:
         keys = data.frame[id].reset_index(drop=True)
         if keys.isna().any():
-            raise ValueError(f"行を見分ける列 {id} に欠損した値があります")
+            raise ValueError(f"行を見分ける列 {id} に欠損値があります")
         ids = [str(key) for key in keys]
         if len(set(ids)) < len(ids):
             raise ValueError(f"行を見分ける列 {id} に同じ値があります")
@@ -386,7 +386,7 @@ def dataset_frame(dataset: ItemDataset) -> tuple[pd.DataFrame, list]:
     if dataset.info.get("role") != "group":
         raise ValueError(
             f"役割 (role) が {dataset.info.get('role')} のデータセットです. "
-            "グループの要約は, 役割が group のデータセットでだけ求められます"
+            "グループの要約は, 役割が group のデータセットに限って求めます"
         )
     names = [key for key, spec in dataset.entries.items()
              if spec.get("role") == "input"]
@@ -834,7 +834,7 @@ def given_labels(
             "違います"
         )
     if values.isna().any():
-        raise ValueError("グループの割り当てに欠損した値があります")
+        raise ValueError("グループの割り当てに欠損値があります")
 
     # 群の値の小さい順 (数と文字が混ざれば文字の順)
     distinct = list(dict.fromkeys(values))

@@ -210,7 +210,7 @@ def resolve_columns(
             if fixed is not None and fixed in names:
                 raise ValueError(
                     f"{label} {fixed} は手順で変えられません (書き出しには"
-                    "元の値を置くため. 落とす drop_columns は使える)"
+                    "元の値を置くため. 削除する drop_columns は使える)"
                 )
         return names
 
@@ -1432,13 +1432,13 @@ def check_item_step_params(
     )
     if unknown:
         raise ValueError(
-            f"中身の手順 {index + 1} ({step['op']}) に対応していない引数があります: "
+            f"1 件ごとの前処理の手順 {index + 1} ({step['op']}) に対応していない引数があります: "
             f"{', '.join(unknown)} (この版の ML-EDA が対応する引数は "
             f"{', '.join(sorted(params)) or '無し'}. 新しい版の ML-EDA で"
             "書いたレシピなら, ML-EDA を更新してください)"
         )
     if empty:
-        check_empty_params(f"中身の手順 {index + 1} ({step['op']})", step)
+        check_empty_params(f"1 件ごとの前処理の手順 {index + 1} ({step['op']})", step)
 
 
 def check_recipe_steps(
@@ -1535,7 +1535,7 @@ def check_anomaly_recipe(
     # 分割のしかたと行の id の列
     if method not in ANOMALY_METHODS:
         raise ValueError(
-            "異常の検知の分割のしかたは random だけです (正常の行を無作為に"
+            "異常の検知の分割の方法は random だけです (正常の行を無作為に"
             f"分け, 異常の行を検証用とテスト用に置く): {method}"
         )
 
@@ -1680,7 +1680,7 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     # 分割のしかた (値段の段で層を作る)
     if method not in PRICE_METHODS:
         raise ValueError(
-            "値段を変える判断の分割のしかたは stratified だけです (値段の区分"
+            "値段を変える判断の分割の方法は stratified だけです (値段の区分"
             f"で層を作り, 値段が分割ごとに偏らないようにする): {method}"
         )
 
@@ -1845,7 +1845,7 @@ def check_demand_recipe(recipe: dict, task: str, method: str) -> None:
     # 分割のしかた (発注を決める日の時刻の順)
     if method not in DEMAND_METHODS:
         raise ValueError(
-            "需要の予測の分割のしかたは time だけです (発注を決める日の時刻の"
+            "需要の予測の分割の方法は time だけです (発注を決める日の時刻の"
             f"順に分け, 予測期間が後の分割に入らないようにする): {method}"
         )
 
@@ -1924,7 +1924,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     if unlabeled == "keep" and not loaded.get("target"):
         raise ValueError(
             "split.unlabeled: keep には目的変数が必要です (レシピに target "
-            "を書く. 目的変数の欠損した行を残すため)"
+            "を書く. 目的変数に欠損のある行を残すため)"
         )
 
     return loaded

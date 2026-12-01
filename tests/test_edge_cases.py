@@ -558,7 +558,7 @@ def test_transform_needs_columns(tmp_path: Path) -> None:
         load_dataset(tmp_path / "ds").transform(frame[["a"]])
 
     # 列を落とす手順の auto は誤り
-    with pytest.raises(ValueError, match="落とす列"):
+    with pytest.raises(ValueError, match="削除する列"):
         prepare(table(frame), {"steps": [{"op": "drop_columns",
                                           "columns": "auto"}]})
 
@@ -909,7 +909,7 @@ def test_empty_step_params() -> None:
         {"op": "resize", "width": 4, "height": 4},
         {"op": "vocabulary", "length": 8, "max_tokens": None},
     ]}
-    with pytest.raises(ValueError, match=r"中身の手順 2 \(vocabulary\) "
+    with pytest.raises(ValueError, match=r"1 件ごとの前処理の手順 2 \(vocabulary\) "
                                          r"の引数 max_tokens が空"):
         load_recipe(recipe)
 
@@ -971,7 +971,7 @@ def test_dataset_recipe_params(tmp_path: Path) -> None:
     # 中身の手順の知らない引数も止まる
     written["item_steps"] = [{"op": "vocabulary", "length": 8, "lang": "ja"}]
     place.write_text(yaml.safe_dump(written), encoding="utf-8")
-    with pytest.raises(ValueError, match=r"中身の手順 1 \(vocabulary\).*"
+    with pytest.raises(ValueError, match=r"1 件ごとの前処理の手順 1 \(vocabulary\).*"
                                          r"lang"):
         load_dataset(tmp_path / "ds")
 
@@ -1002,7 +1002,7 @@ def test_unknown_item_step_params() -> None:
         {"op": "resize", "width": 4, "height": 4},
         {"op": "vocabulary", "length": 8, "max_token": 100},
     ]}
-    with pytest.raises(ValueError, match=r"中身の手順 2 \(vocabulary\).*"
+    with pytest.raises(ValueError, match=r"1 件ごとの前処理の手順 2 \(vocabulary\).*"
                                          r"max_token"):
         load_recipe(recipe)
 

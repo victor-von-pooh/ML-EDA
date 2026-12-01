@@ -178,7 +178,7 @@ def stock_values(values: pd.Series, name: str) -> pd.Series:
     if missing:
         raise ValueError(
             f"在庫の数の列 {name} に欠損があります ({missing} 行). 読み込む"
-            "前の表で埋めるか落としてください"
+            "前の表で埋めるか削除してください"
         )
     array = stock.to_numpy()
     wrong = ~np.isfinite(array) | (array < 0)
@@ -481,7 +481,7 @@ def value_findings(
     findings = []
     checks = [
         ("product_missing", missing["product"], "product", "商品の id の列",
-         "欠損した行"),
+         "欠損のある行"),
         ("date_missing", missing["date"] + invalid["date"], "date",
          "日付の列", "欠損したか, 読めないか, 時刻のある行"),
         ("duplicate_days", duplicates, "date", "日付の列",
@@ -503,7 +503,7 @@ def value_findings(
     if missing["units"]:
         findings.append(finding(
             "info", "units_missing",
-            f"販売数の列 {names['units']} の欠損した行が {missing['units']} "
+            f"販売数の列 {names['units']} に欠損のある行が {missing['units']} "
             "行あります. 書き出しでは記録の無い日 (欠損日) と同じく, その"
             "日を含む期間の合計を作りません", [names["units"]]
         ))

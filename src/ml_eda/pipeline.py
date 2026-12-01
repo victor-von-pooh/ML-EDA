@@ -1780,7 +1780,7 @@ def check_demand_steps(steps: list) -> None:
         raise ValueError(
             "需要の予測 (task: demand) の lag は, 値を学ぶ最初の手順より前に"
             f"置いてください (手順 {', '.join(map(str, late))}). 過去の"
-            "販売数は日ごとの全ての行でラグ, 発注を決める日の行に"
+            "販売数は日ごとの全ての行でラグを取り, 発注を決める日の行に"
             "絞るのはその後のため"
         )
 
@@ -2191,7 +2191,7 @@ def overlap_findings(
                 f"同じ画像 (ファイルの中身が同じ) が {overlap['values']} "
                 f"種類 (計 {overlap['rows']} 枚) 複数の分割にまたがります. "
                 "検証用に学習用と同じ画像があると正解率が実際より高く出るので, "
-                "分割の前に drop_duplicates (columns: [digest]) で落として"
+                "分割の前に drop_duplicates (columns: [digest]) で削除して"
                 "ください",
                 ["digest"]
             ))
@@ -2236,7 +2236,7 @@ def run_step(
         if spec["op"] == "drop_columns" and params.get("columns") in (
             None, "auto"
         ):
-            raise ValueError("落とす列の名前を columns に書いてください")
+            raise ValueError("削除する列の名前を columns に書いてください")
         if "columns" in step.params and spec["op"] not in (
             "drop_missing", "drop_duplicates"
         ):
@@ -2507,7 +2507,7 @@ def unlabeled_split(
         applied = reader.transform(source)
     except ValueError as error:
         raise ValueError(
-            f"目的変数の欠損した行 ({UNLABELED}) の前処理で失敗しました: "
+            f"目的変数に欠損のある行 ({UNLABELED}) の前処理で失敗しました: "
             f"{error}"
         ) from error
     dropped = set(applied.attrs.get("dropped", {}))
@@ -2770,7 +2770,7 @@ def prepare(
         if skipped["boundary"]:
             notes.append(
                 f"予測期間が分割の境目をまたぐ {skipped['boundary']} 行を"
-                "落としました (予測期間の販売数が後の分割の日に入らない"
+                "削除しました (予測期間の販売数が後の分割の日に入らない"
                 "ように. interval を horizon 以上にすると落ちません)"
             )
     prepared = Prepared(

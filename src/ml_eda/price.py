@@ -101,7 +101,7 @@ def price_values(values: pd.Series, name: str) -> pd.Series:
     if missing:
         raise ValueError(
             f"値段の列 {name} に欠損があります ({missing} 行). 読み込む前の"
-            "表から落としてください"
+            "表から削除してください"
         )
     wrong = ~np.isfinite(prices.to_numpy()) | (prices.to_numpy() <= 0)
     if wrong.any():
@@ -142,7 +142,7 @@ def cost_values(values: pd.Series, name: str) -> pd.Series:
     if missing:
         raise ValueError(
             f"原価の列 {name} に欠損があります ({missing} 行). 読み込む前の"
-            "表で埋めるか落としてください"
+            "表で埋めるか削除してください"
         )
     wrong = ~np.isfinite(costs.to_numpy()) | (costs.to_numpy() < 0)
     if wrong.any():
@@ -218,7 +218,7 @@ def product_values(values: pd.Series, name: str) -> pd.Series:
     if missing:
         raise ValueError(
             f"商品の id の列 {name} に欠損があります ({missing} 行). 読み込む"
-            "前の表で埋めるか落としてください"
+            "前の表で埋めるか削除してください"
         )
     products = values
 
@@ -536,7 +536,7 @@ def value_findings(
     fix = "書き出しではエラーになるので, 読み込む前の表で直してください"
     findings = []
     checks = [
-        ("price_missing", missing["price"], "price", "値段の列", "欠損した行"),
+        ("price_missing", missing["price"], "price", "値段の列", "欠損のある行"),
         ("price_invalid", invalid["price"], "price", "値段の列",
          "0 以下か無限大の行"),
         ("units_invalid", invalid["units"], "units", "販売数の列",
@@ -544,7 +544,7 @@ def value_findings(
         ("cost_invalid", (missing["cost"] or 0) + (invalid["cost"] or 0),
          "cost", "原価の列", "欠損したか, 負か無限大の行"),
         ("product_missing", missing["product"], "product", "商品の id の列",
-         "欠損した行"),
+         "欠損のある行"),
     ]
     for code, count, key, label, kind in checks:
         if count:
@@ -558,8 +558,8 @@ def value_findings(
     if missing["units"]:
         findings.append(finding(
             "info", "units_missing",
-            f"販売数の列 {names['units']} の欠損した行が {missing['units']} "
-            "行あります. 書き出しでは split.unlabeled で落とすか unlabeled "
+            f"販売数の列 {names['units']} に欠損のある行が {missing['units']} "
+            "行あります. 書き出しでは split.unlabeled で削除するか unlabeled "
             "の分割に残します", [names["units"]]
         ))
 

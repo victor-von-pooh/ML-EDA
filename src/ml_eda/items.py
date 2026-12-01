@@ -888,7 +888,7 @@ def entry_steps(item_steps: Any, kinds: dict) -> dict[str, list]:
     for name, listed in item_steps.items():
         if name not in kinds:
             raise ValueError(
-                f"項目 {name} には中身の手順を渡せません (渡せるもの: "
+                f"項目 {name} には 1 件ごとの前処理を渡せません (渡せるもの: "
                 f"{', '.join(kinds)})"
             )
         checked = check_entry_steps(listed, kinds[name])

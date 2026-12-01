@@ -139,7 +139,7 @@ def test_summary_rows_like_the_skeleton(tmp_path: Path) -> None:
         "ari_min": 1.0
     }
     assert summary["silhouette"] > 0.5
-    assert any("欠損した値のある行が 2 行" in note
+    assert any("欠損値のある行が 2 行" in note
                for note in summary["notes"])
 
 
@@ -176,7 +176,7 @@ def test_given_labels(tmp_path: Path) -> None:
     # 割り当ての誤り
     with pytest.raises(ValueError, match="行の数"):
         describe_groups(data, ["x"], labels=[0, 1])
-    with pytest.raises(ValueError, match="欠損した値"):
+    with pytest.raises(ValueError, match="欠損値"):
         describe_groups(data, ["x"], labels=[0, 1, None, 0, 1])
     with pytest.raises(ValueError, match="グループの列"):
         describe_groups(data, ["x"], labels="nothing")
@@ -396,7 +396,7 @@ def test_export_errors(tmp_path: Path) -> None:
         "share": [1, 2, 3], "split": [1, 2, 3],
     }))
     target = tmp_path / "ds"
-    with pytest.raises(ValueError, match="欠損した値"):
+    with pytest.raises(ValueError, match="欠損値"):
         export_group_rows(data, target, ["x"], id="key")
     data.frame.loc[2, "key"] = "b"
     with pytest.raises(ValueError, match="同じ値"):

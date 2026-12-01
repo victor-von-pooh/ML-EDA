@@ -702,7 +702,7 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
         findings.append({
             "severity": "warning", "code": "silent_items",
             "message": (
-                f"サンプルの {result['sampled']} 件のうち {result['silent']} 件が"
+                f"見本の {result['sampled']} 件のうち {result['silent']} 件が"
                 "ほぼ無音です (RMS が約 -60 dBFS 未満). 録音の失敗でないかを"
                 "確認してください"
             ),
@@ -712,7 +712,7 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
         findings.append({
             "severity": "info", "code": "clipped_items",
             "message": (
-                f"サンプルの {result['sampled']} 件のうち {result['clipped']} 件で"
+                f"見本の {result['sampled']} 件のうち {result['clipped']} 件で"
                 f", 標本の {CLIPPED_SHARE:.0%} 以上が音の大きさの上限 (形式の満点) に"
                 "張り付いています (音が割れている). 録音の大きさを確認して"
                 "ください"

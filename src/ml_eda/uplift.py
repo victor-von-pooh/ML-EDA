@@ -102,7 +102,7 @@ def treatment_values(values: pd.Series, name: str) -> pd.Series:
     if missing:
         raise ValueError(
             f"処置の列 {name} に欠損があります ({missing} 行). 読み込む"
-            "前の表から落としてください"
+            "前の表から削除してください"
         )
     labels, others = zero_one(values)
     if labels is None:
@@ -481,7 +481,7 @@ def post_treatment_findings(
                 f"{to_outcome:.2f})"
             )
         elif splits_constant(column, treated):
-            reason = "片方のグループでだけ値が変わります"
+            reason = "処置群か対照群の片方でだけ値が変わります"
         if reason is None:
             continue
         findings.append(finding(
@@ -524,8 +524,8 @@ def group_findings(
     findings = [finding(
         "warning", "small_group",
         f"処置群が {treated_rows} 行, 対照群が {control_rows} 行です "
-        f"(処置の割合 {rate:.1%}). グループの行が少ないと効果の差が揺れ, 分割に"
-        "両方のグループを置けないことがあります. 記録を足すか, 配った割合を"
+        f"(処置の割合 {rate:.1%}). 処置群か対照群の行が少ないと効果の差が揺れ, 分割に"
+        "処置群と対照群の両方を置けないことがあります. 記録を足すか, 配った割合を"
         "確認してください", [treatment]
     )]
 
@@ -603,15 +603,15 @@ def missing_findings(
     if treatment_missing:
         findings.append(finding(
             "warning", "treatment_missing",
-            f"処置の列 {treatment} の欠損した行が {treatment_missing} 行あり"
-            "ます. 書き出しではエラーになるので, 読み込む前の表から落として"
+            f"処置の列 {treatment} に欠損のある行が {treatment_missing} 行あり"
+            "ます. 書き出しではエラーになるので, 読み込む前の表から削除して"
             "ください", [treatment]
         ))
     if outcome_missing:
         findings.append(finding(
             "info", "outcome_missing",
-            f"結果の列 {outcome} の欠損した行が {outcome_missing} 行あります. "
-            "書き出しでは split.unlabeled で落とすか unlabeled の分割に"
+            f"結果の列 {outcome} に欠損のある行が {outcome_missing} 行あります. "
+            "書き出しでは split.unlabeled で削除するか unlabeled の分割に"
             "残します", [outcome]
         ))
 

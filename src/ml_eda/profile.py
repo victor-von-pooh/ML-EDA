@@ -1123,7 +1123,7 @@ def find_issues(result: dict, target: Optional[str]) -> list[dict]:
     # 重複した行
     duplicates = result["overview"]["duplicate_rows"]
     if duplicates:
-        where = "サンプルの中に" if result["overview"]["sampled"] else ""
+        where = "見本の中に" if result["overview"]["sampled"] else ""
         findings.append(finding(
             "warning", "duplicate_rows",
             f"{where}全く同じ行が {duplicates} 行あります. 学習用と検証用に同じ行が"
@@ -1155,7 +1155,7 @@ def find_issues(result: dict, target: Optional[str]) -> list[dict]:
             f"{by} ごとの {series['series_count']} 本の系列が同じ時刻に"
             "並んでいます. ラグや移動平均は lag の by に "
             f"[{by}] を書いて系列ごとにしてください (書かないと, 別の系列の"
-            "値をラグて使います). 間隔と自己相関は最も長い系列で求めました",
+            "値をラグとして使います). 間隔と自己相関は最も長い系列で求めました",
             [by]
         ))
     if series and (series["gaps"] or series["duplicates"]):
@@ -1215,7 +1215,7 @@ def column_issues(name: str, info: dict, target: Optional[str]) -> list:
         findings.append(finding(
             "warning", "high_missing",
             f"{name} は {info['missing_ratio']:.0%} が欠損しています. "
-            "列を落とすか, 補完するか (欠損したことを表す列も足す) を"
+            "列を削除するか, 補完するか (欠損したことを表す列も足す) を"
             "検討してください", [name]
         ))
     if kind in ("constant", "empty"):
@@ -1347,7 +1347,7 @@ def target_issues(result: dict, target: str) -> list:
                 f"{item['column']} は目的変数 {target} とほぼ同じ情報を"
                 f"持っています (関連の強さ {item['strength']:.2f}). 予測の"
                 "ときに手に入らない情報 (答えから作った列など) なら, "
-                "落としてください", [item["column"], target]
+                "削除してください", [item["column"], target]
             ))
 
     return findings
