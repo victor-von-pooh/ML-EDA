@@ -303,7 +303,7 @@ def test_empty_and_single(tmp_path: Path) -> None:
     summary = describe_reactions(
         load_reactions(path, user="u", item="i", time="t")
     )
-    assert any("並べて確認られません" in note for note in summary["notes"])
+    assert any("並べて確認できません" in note for note in summary["notes"])
 
 
 def test_number_ids_stay_numbers(tmp_path: Path) -> None:
@@ -376,7 +376,7 @@ def test_shown_rows(tmp_path: Path) -> None:
     }
     assert (summary["rows"] == summary["reactions"]
             + summary["shown"]["negatives"] + summary["dropped"]["total"])
-    assert any("反応の表に無い品物" in note for note in summary["notes"])
+    assert any("反応の表に無いアイテム" in note for note in summary["notes"])
 
 
 def test_without_shown_column(tmp_path: Path) -> None:

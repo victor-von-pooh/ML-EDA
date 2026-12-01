@@ -113,7 +113,7 @@ def role_columns(
     named = [name for name in columns.values() if name is not None]
     if len(set(named)) < len(named):
         raise ValueError(
-            "反応の表の利用者, 品物, 時刻, 反応の強さ, 表示だけのフラグ, 提示"
+            "反応の表の利用者, アイテム, 時刻, 反応の強さ, 表示だけのフラグ, 提示"
             "には, 別々の列を渡してください"
         )
 
@@ -328,7 +328,7 @@ def tidy_shown(
     conflict = int(inside.sum())
     if conflict:
         notes.append(
-            f"選んだ行と同じ提示の同じ品物の表示だけの {conflict} 行を"
+            f"選んだ行と同じ提示の同じアイテムの表示だけの {conflict} 行を"
             "除きました"
         )
     kept = shown[~inside]
@@ -338,7 +338,7 @@ def tidy_shown(
     duplicate = int(repeated.sum())
     if duplicate:
         notes.append(
-            f"同じ提示の同じ品物の表示だけの行の 2 行目から {duplicate} 行"
+            f"同じ提示の同じアイテムの表示だけの行の 2 行目から {duplicate} 行"
             "を除きました"
         )
     kept = kept[~repeated].sort_values("time", kind="stable")
@@ -403,7 +403,7 @@ def load_reactions(
     if missing:
         raise ValueError(
             f"反応の表に {', '.join(missing)} の列がありません. 利用者, "
-            "品物, 時刻, 反応の強さ, 表示だけのフラグ, 提示の列の名前を直して"
+            "アイテム, 時刻, 反応の強さ, 表示だけのフラグ, 提示の列の名前を直して"
             "ください"
         )
     repeated = [
@@ -433,8 +433,8 @@ def load_reactions(
     dropped_missing = rows - len(table)
     if dropped_missing:
         names = (
-            "利用者, 品物, 時刻か提示" if PRESENTATION_ROLE in table
-            else "利用者, 品物か時刻"
+            "利用者, アイテム, 時刻か提示" if PRESENTATION_ROLE in table
+            else "利用者, アイテムか時刻"
         )
         notes.append(f"{names}の欠損した {dropped_missing} 行を除きました")
     if unreadable:
@@ -753,15 +753,15 @@ def describe_reactions(reactions: Reactions) -> dict:
     # 並べて確かめるには, 利用者と品物が 2 つ以上要る
     if total and (users < 2 or items < 2):
         summary["notes"].append(
-            "利用者か品物が 1 つだけなので, 並べて確認られません"
+            "利用者かアイテムが 1 つだけなので, 並べて確認できません"
         )
 
     # 反応の表に無い品物の表示だけの行は, 骨組みが使えないので気付きに
     unseen = summary["shown"]["unseen_items"] if summary["shown"] else 0
     if unseen:
         summary["notes"].append(
-            f"反応の表に無い品物の表示だけの行が {unseen} 行あり, 品物の"
-            "番号が無いので負の例と評価に使えません"
+            f"反応の表に無いアイテムの表示だけの行が {unseen} 行あり, アイテムの"
+            "番号が無いので負例と評価に使えません"
         )
     summary = to_json(summary)
 

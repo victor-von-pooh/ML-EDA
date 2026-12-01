@@ -1082,7 +1082,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
             findings.append({
                 "severity": "info", "code": "empty_items",
                 "message": (
-                    f"空の文が {empty} 件あります. 全てが詰め物になるので, "
+                    f"空の文が {empty} 件あります. 全てがパディングになるので, "
                     f"filter_rows ({data.roles.get('length', 'length')} が 0 "
                     "より大きい) で除くことを検討してください"
                 ),

@@ -825,12 +825,12 @@ def order_rows(frame: pd.DataFrame, notes: list) -> pd.DataFrame:
             (keys[1:, 0] == keys[:-1, 0]) & (keys[1:, 1] >= keys[:-1, 1])
         )
         if not bool(later.all()):
-            notes.append("行がエピソード, 歩の順でないので並べ直しました")
+            notes.append("行がエピソード, ステップの順でないので並べ直しました")
             ordered = frame.sort_values(
                 ["episode", "step"], kind="stable"
             ).reset_index(drop=True)
     if bool(ordered.duplicated(["episode", "step"]).any()):
-        notes.append("同じエピソードの同じ歩の行が重なっています")
+        notes.append("同じエピソードの同じステップの行が重なっています")
 
     return ordered
 

@@ -4492,7 +4492,7 @@ class DatasetPlace:
                 shape, _, dtype = np.lib.format.read_array_header_2_0(file)
             else:
                 raise ValueError(
-                    f"{name} の .npy の版 {version} は頭だけでは読めません"
+                    f"{name} の .npy の版 {version} は先頭だけでは読めません"
                 )
 
         # 物体型の配列の断り (パスで読む場合 (allow_pickle=False) と同じ)
