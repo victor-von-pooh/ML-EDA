@@ -457,7 +457,7 @@ def test_recipe_errors(change: dict, message: str) -> None:
         (make_readings([0, 1, 0]), "missing", "ありません"),
         (
             make_readings([0, 1, 0]).assign(reading_id=["a", None, "b"]),
-            "reading_id", "欠け"
+            "reading_id", "欠損"
         ),
         (
             make_readings([0, 1, 0]).rename(columns={"reading_id": "row_id"}),

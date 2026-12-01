@@ -488,14 +488,14 @@ def test_keep_unlabeled(tmp_path: Path) -> None:
 @pytest.mark.parametrize("change, message", [
     ({"price": 0.0}, "値段の列 price に 0 以下"),
     ({"price": -5.0}, "値段の列 price に 0 以下"),
-    ({"price": np.nan}, "値段の列 price に欠け"),
+    ({"price": np.nan}, "値段の列 price に欠損"),
     ({"price": np.inf}, "値段の列 price に 0 以下か無限大"),
-    ({"units": -1}, "売れた数の列 units に負"),
-    ({"units": np.inf}, "売れた数の列 units に負か無限大"),
+    ({"units": -1}, "販売数の列 units に負"),
+    ({"units": np.inf}, "販売数の列 units に負か無限大"),
     ({"unit_cost": -1.0}, "原価の列 unit_cost に負"),
     ({"unit_cost": np.inf}, "原価の列 unit_cost に負か無限大"),
-    ({"unit_cost": np.nan}, "原価の列 unit_cost に欠け"),
-    ({"product_id": None}, "商品の id の列 product_id に欠け"),
+    ({"unit_cost": np.nan}, "原価の列 unit_cost に欠損"),
+    ({"product_id": None}, "商品の id の列 product_id に欠損"),
 ])
 def test_value_errors(change: dict, message: str) -> None:
     """
@@ -523,7 +523,7 @@ def test_value_errors(change: dict, message: str) -> None:
 
 @pytest.mark.parametrize("name, values, message", [
     ("price", ["a"] * 600, "値段の列 price が数ではありません"),
-    ("units", ["a"] * 600, "売れた数の列 units が数ではありません"),
+    ("units", ["a"] * 600, "販売数の列 units が数ではありません"),
     ("unit_cost", [True] * 600, "原価の列 unit_cost が数ではありません"),
     ("price_raw", [1.0] * 600, "price_raw の列があります"),
 ])
@@ -625,7 +625,7 @@ def test_auto_columns() -> None:
 
 @pytest.mark.parametrize("change, message", [
     ({"price": None}, "値段の列 \\(price\\)"),
-    ({"target": None}, "売れた数の列 \\(target\\)"),
+    ({"target": None}, "販売数の列 \\(target\\)"),
     ({"price": "units"}, "違う列"),
     ({"cost": "price"}, "違う列"),
     ({"product": "record_id"}, "違う列"),

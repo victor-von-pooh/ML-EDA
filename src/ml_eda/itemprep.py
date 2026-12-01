@@ -665,7 +665,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
         op = spec.get("op") if isinstance(spec, dict) else spec
         step = ITEM_STEPS.get(op) if isinstance(op, str) else None
         if step is None or step.kind != kind:
-            raise ValueError(f"{kind} に使えない中身の手順です: {op}")
+            raise ValueError(f"{kind} に使えない 1 件ごとの前処理です: {op}")
         missing = [name for name in step.required if spec.get(name) is None]
         if missing:
             raise ValueError(
@@ -685,7 +685,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
 
                 if not has_subword():
                     raise ValueError(
-                        "部分語 (unit: subword) には tokenizers が要ります "
+                        "部分語 (unit: subword) には tokenizers が必要です "
                         "(pip install tokenizers)"
                     )
 
@@ -1043,17 +1043,17 @@ def check_entry_steps(steps: Any, kind: str) -> list[dict]:
     """
     # 項目の種類ごとに使える手順 (ファイルに残せるもの)
     if kind not in ENTRY_STEPS:
-        raise ValueError(f"項目の種類 {kind} には中身の手順をかけられません")
+        raise ValueError(f"項目の種類 {kind} には 1 件ごとの前処理をかけられません")
     usable = ENTRY_STEPS[kind]
     if not isinstance(steps, list):
-        raise ValueError("中身の手順は手順の並び (リスト) にしてください")
+        raise ValueError("1 件ごとの前処理は手順の並び (リスト) にしてください")
     checked = []
     for spec in steps:
         spec = {"op": spec} if isinstance(spec, str) else spec
         op = spec.get("op") if isinstance(spec, dict) else None
         if op not in usable or op not in ITEM_STEPS:
             raise ValueError(
-                f"{kind} の項目に使えない中身の手順です: {op} (使えるもの: "
+                f"{kind} の項目に使えない 1 件ごとの前処理です: {op} (使えるもの: "
                 f"{', '.join(usable)})"
             )
         step = ITEM_STEPS[op]
@@ -1062,7 +1062,7 @@ def check_entry_steps(steps: Any, kind: str) -> list[dict]:
         unknown = sorted(set(spec) - {"op", *step.params})
         if unknown:
             raise ValueError(
-                f"{op} に知らない引数があります: {', '.join(unknown)} (使える"
+                f"{op} に対応していない引数があります: {', '.join(unknown)} (使える"
                 f"もの: {', '.join(step.params) or '無し'})"
             )
         missing = [name for name in step.required if spec.get(name) is None]

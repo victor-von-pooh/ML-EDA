@@ -966,8 +966,8 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                     "message": (
                         f"同じ画像 (ファイルの中身が同じ) が {repeated} 件"
                         "あります (2 回目以降の数). 学習用と検証用に分かれる"
-                        "と正解率が甘くなるので, drop_duplicates (columns: "
-                        "[digest]) で落としてください"
+                        "と正解率が実際より高く出るので, drop_duplicates (columns: "
+                        "[digest]) で除いてください"
                     ),
                     "columns": ["digest"],
                 })
@@ -1073,8 +1073,8 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "severity": "warning", "code": "duplicate_items",
                 "message": (
                     f"同じ文が {repeated} 件あります (2 回目以降の数). "
-                    "学習用と検証用に分かれると正解率が甘くなるので, "
-                    f"drop_duplicates (columns: [{text}]) で落としてください"
+                    "学習用と検証用に分かれると正解率が実際より高く出るので, "
+                    f"drop_duplicates (columns: [{text}]) で除いてください"
                 ),
                 "columns": [text],
             })
@@ -1082,7 +1082,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
             findings.append({
                 "severity": "info", "code": "empty_items",
                 "message": (
-                    f"空の文が {empty} 件あります. 全てが詰め物になるので, "
+                    f"空の文が {empty} 件あります. 全てがパディングになるので, "
                     f"filter_rows ({data.roles.get('length', 'length')} が 0 "
                     "より大きい) で除くことを検討してください"
                 ),
@@ -1112,7 +1112,7 @@ def register_collections() -> None:
                    "フォルダの全てのファイルを読む時間を省く. 同じ画像の"
                    "気付きは出ない)",
          "follow_links": FOLLOW_LINKS_HELP},
-        "画像 (1 枚か, <クラス>/<画像> のディレクトリ. Pillow が要る)"
+        "画像 (1 枚か, <クラス>/<画像> のディレクトリ. Pillow が必要)"
     ))
     register_loader(Loader(
         "text_lines", "text", (".txt",), sniff_text, load_text,

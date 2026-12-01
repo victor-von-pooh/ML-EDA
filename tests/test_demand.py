@@ -417,9 +417,9 @@ def test_keep_unlabeled(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("change", "message"), [
     ({"units": [-1]}, "負か無限大"),
-    ({"stock": [np.nan]}, "在庫の数の列 stock に欠け"),
+    ({"stock": [np.nan]}, "在庫の数の列 stock に欠損"),
     ({"stock": [-2.0]}, "在庫の数の列 stock に負か無限大"),
-    ({"product_id": [None]}, "商品の id の列 product_id に欠け"),
+    ({"product_id": [None]}, "商品の id の列 product_id に欠損"),
     ({"date": ["2024-01-01 10:00"]}, "時刻のある行"),
     ({"date": ["not a date"]}, "読めない行"),
 ])

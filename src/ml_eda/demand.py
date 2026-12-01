@@ -102,7 +102,7 @@ def demand_dates(values: pd.Series, name: str) -> pd.Series:
     unread = int((days.isna().to_numpy() & ~timed).sum())
     if unread:
         raise ValueError(
-            f"日付の列 {name} に欠けたか読めない行があります ({unread} 行). "
+            f"日付の列 {name} に欠損したか読めない行があります ({unread} 行). "
             "読み込む前の表で直してください"
         )
     if timed.any():
@@ -137,13 +137,13 @@ def demand_units(values: pd.Series, name: str) -> pd.Series:
         数でない場合と, 負か無限大の値がある場合
     """
     # 負か無限大の値 (欠けは記録の無い日と同じに扱う)
-    units = numeric_values(values, name, "売れた数の列")
+    units = numeric_values(values, name, "販売数の列")
     array = units.to_numpy()
     wrong = ~np.isnan(array) & (~np.isfinite(array) | (array < 0))
     if wrong.any():
         examples = values[wrong].astype(str).unique().tolist()[:3]
         raise ValueError(
-            f"売れた数の列 {name} に負か無限大の値があります "
+            f"販売数の列 {name} に負か無限大の値があります "
             f"({int(wrong.sum())} 行. 例: {', '.join(examples)}). 読み込む"
             "前の表で直してください"
         )
@@ -177,8 +177,8 @@ def stock_values(values: pd.Series, name: str) -> pd.Series:
     missing = int(stock.isna().sum())
     if missing:
         raise ValueError(
-            f"在庫の数の列 {name} に欠けがあります ({missing} 行). 読み込む"
-            "前の表で埋めるか落としてください"
+            f"在庫の数の列 {name} に欠損があります ({missing} 行). 読み込む"
+            "前の表で埋めるか削除してください"
         )
     array = stock.to_numpy()
     wrong = ~np.isfinite(array) | (array < 0)
@@ -477,19 +477,19 @@ def value_findings(
         stock_invalid, units_missing の気付き
     """
     # 書き出しでは誤りになるもの
-    fix = "書き出しでは誤りになるので, 読み込む前の表で直してください"
+    fix = "書き出しではエラーになるので, 読み込む前の表で直してください"
     findings = []
     checks = [
         ("product_missing", missing["product"], "product", "商品の id の列",
-         "欠けた行"),
+         "欠損のある行"),
         ("date_missing", missing["date"] + invalid["date"], "date",
-         "日付の列", "欠けたか, 読めないか, 時刻のある行"),
+         "日付の列", "欠損したか, 読めないか, 時刻のある行"),
         ("duplicate_days", duplicates, "date", "日付の列",
          "同じ商品の同じ日の行 (2 つ目より後)"),
-        ("units_invalid", invalid["units"], "units", "売れた数の列",
+        ("units_invalid", invalid["units"], "units", "販売数の列",
          "負か無限大の行"),
         ("stock_invalid", (missing["stock"] or 0) + (invalid["stock"] or 0),
-         "stock", "在庫の数の列", "欠けたか, 負か無限大の行"),
+         "stock", "在庫の数の列", "欠損したか, 負か無限大の行"),
     ]
     for code, count, key, label, kind in checks:
         if count:
@@ -503,8 +503,8 @@ def value_findings(
     if missing["units"]:
         findings.append(finding(
             "info", "units_missing",
-            f"売れた数の列 {names['units']} の欠けた行が {missing['units']} "
-            "行あります. 書き出しでは記録の無い日 (抜けの日) と同じく, その"
+            f"販売数の列 {names['units']} に欠損のある行が {missing['units']} "
+            "行あります. 書き出しでは記録の無い日 (欠損日) と同じく, その"
             "日を含む期間の合計を作りません", [names["units"]]
         ))
 
@@ -538,11 +538,11 @@ def history_findings(
     if products["gapped"]:
         findings.append(finding(
             "warning", "date_gaps",
-            f"記録の無い日 (抜けの日) のある商品が {products['gaps']} 件"
-            f"あります ({listed(products['gapped'])}. 抜けの日は計 "
-            f"{products['missing_days']} 日). 抜けの日を含む先の期間と前の"
+            f"記録の無い日 (欠損日) のある商品が {products['gaps']} 件"
+            f"あります ({listed(products['gapped'])}. 欠損日は計 "
+            f"{products['missing_days']} 日). 欠損日を含む予測期間と前の"
             "期間は合計を作れず, 書き出しの行が減ります. 売れなかった日なら"
-            ", 読み込む前の表に売れた数 0 の行を足してください",
+            ", 読み込む前の表に販売数 0 の行を足してください",
             [names["product"], names["date"]]
         ))
 
@@ -550,9 +550,9 @@ def history_findings(
     if products["shorts"]:
         findings.append(finding(
             "warning", "short_history",
-            f"記録の日数が {SHORT_FACTOR * horizon} 日 (先の期間の "
+            f"記録の日数が {SHORT_FACTOR * horizon} 日 (予測期間の "
             f"{SHORT_FACTOR} 倍) 未満の商品が {products['short']} 件あります"
-            f" ({listed(products['shorts'])}). 前の期間と先の期間で "
+            f" ({listed(products['shorts'])}). 直前の期間と予測期間で "
             f"{2 * horizon} 日を使うので, 発注を決める日の行がわずかか, "
             "作れません", [names["product"]]
         ))
@@ -562,8 +562,8 @@ def history_findings(
         findings.append(finding(
             "warning", "stockout_days",
             f"在庫が 0 の日が {stockout['rows']} 行 ({stockout['products']} "
-            "件の商品) あります. その日の売れた数は需要より少なく記録され"
-            "るので, 学んだ需要が少なめになります (書き出しでは, 先の期間に"
+            "件の商品) あります. その日の販売数は需要より少なく記録され"
+            "るので, 学んだ需要が少なめになります (書き出しでは, 予測期間に"
             "在庫が 0 の日を含む行の数を説明の demand に残します)",
             [names["stock"]]
         ))
@@ -626,16 +626,16 @@ def describe_demand(
     given = {key: str(name) for key, name in names.items() if name is not None}
     if len(set(given.values())) != len(given):
         raise ValueError(
-            "商品の id, 日付, 売れた数, 在庫の数の列は違う列にしてください"
+            "商品の id, 日付, 販売数, 在庫の数の列は違う列にしてください"
         )
     labels = {"product": "商品の id の列", "date": "日付の列",
-              "units": "売れた数の列", "stock": "在庫の数の列"}
+              "units": "販売数の列", "stock": "在庫の数の列"}
     picked = {
         key: column_of(frame, name, labels[key])
         for key, name in given.items()
     }
     days, timed = date_values(picked["date"])
-    units_all = numeric_values(picked["units"], given["units"], "売れた数の列")
+    units_all = numeric_values(picked["units"], given["units"], "販売数の列")
     stock_all = numeric_values(
         picked["stock"], given["stock"], "在庫の数の列"
     ) if stock is not None else None
@@ -775,7 +775,7 @@ def check_demand_values(
         column_of(frame, names["date"], "日付の列"), names["date"]
     )
     units = demand_units(
-        column_of(frame, names["target"], "売れた数の列"), names["target"]
+        column_of(frame, names["target"], "販売数の列"), names["target"]
     )
     stock = stock_values(
         column_of(frame, names["stock"], "在庫の数の列"), names["stock"]

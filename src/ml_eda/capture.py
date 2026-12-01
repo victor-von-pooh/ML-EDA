@@ -1017,7 +1017,7 @@ def register_capture() -> None:
         {"min_confidence": "信頼できる深度とする信頼度 (0 から 255. 既定 128)",
          "follow_links": FOLLOW_LINKS_HELP},
         "多視点の撮影 (transforms.json を持つディレクトリか, それを並べた"
-        "ディレクトリ. 深度を読むには Pillow が要る)",
+        "ディレクトリ. 深度を読むには Pillow が必要)",
         sniff_options=("follow_links",)
     ))
 

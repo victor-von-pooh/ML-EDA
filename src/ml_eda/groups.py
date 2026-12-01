@@ -38,10 +38,10 @@ ITERATIONS = 100
 SAMPLE = 2000
 FRACTION = 0.8
 
-# 群の安定性の数え方 (ML-Quest の問題の設定の答え group.stability の値)
+# 群の安定性の算出方法 (ML-Quest の問題の設定の答え group.stability の値)
 STABILITY_METHODS = ("seed", "sample")
 
-# 符号化した行の幅の上限 (種類の値の多い列で表が大きくなりすぎないため)
+# エンコード後の列数の上限 (種類の値の多い列で表が大きくなりすぎないため)
 MAX_WIDTH = 1000
 
 # 値の多い種類の列とみなす, 行の数に対する異なる値の数の割合
@@ -85,7 +85,7 @@ def table_of(
         data = load_data(source, loader=loader, **options)
     if data.kind not in TABLE_KINDS:
         raise ValueError(
-            f"群を作るデータは表にしてください ({data.kind} のデータです)"
+            f"グループを作るデータは表にしてください ({data.kind} のデータです)"
         )
 
     return data
@@ -123,12 +123,12 @@ def group_columns(
     else:
         names = list(columns)
     if not names:
-        raise ValueError("群を作る列の名前を渡してください")
+        raise ValueError("グループを作る列の名前を渡してください")
     texts = [str(name) for name in names]
     if len(set(texts)) < len(texts):
-        raise ValueError("群を作る列に同じ列を 2 回渡さないでください")
+        raise ValueError("グループを作る列に同じ列を 2 回渡さないでください")
     if id is not None and str(id) in texts:
-        raise ValueError("行を見分ける列は群を作る列に入れないでください")
+        raise ValueError("行を見分ける列はグループを作る列に入れないでください")
 
     # 表にある列で, 群の要約と 1 件の辞書の鍵と重ならない名前
     wanted = names + ([id] if id is not None else [])
@@ -148,7 +148,7 @@ def group_columns(
              if text in SUMMARY_COLUMNS or text in RESERVED]
     if taken:
         raise ValueError(
-            f"群を作る列 {', '.join(taken)} は群の要約か 1 件の鍵 ("
+            f"グループを作る列 {', '.join(taken)} はグループの要約か 1 件の鍵 ("
             f"{', '.join(dict.fromkeys(SUMMARY_COLUMNS + RESERVED))}) と"
             "同じ名前です. 名前を変えた列を作ってから選んでください"
         )
@@ -216,8 +216,8 @@ def column_notes(frame: pd.DataFrame) -> list[str]:
     lacking = int(frame.isna().any(axis=1).sum())
     if lacking:
         notes.append(
-            f"群を作る列に欠けた値のある行が {lacking} 行あります (数の列"
-            f"は平均に, 種類の列は {MISSING} という 1 つの値にして群を"
+            f"グループを作る列に欠損値のある行が {lacking} 行あります (数の列"
+            f"は平均に, 種類の列は {MISSING} という 1 つの値にしてグループを"
             "作ります)"
         )
     for name in frame.columns:
@@ -228,7 +228,7 @@ def column_notes(frame: pd.DataFrame) -> list[str]:
         ):
             notes.append(
                 f"種類の列 {name} は値が {distinct} 種類あり, 行を見分ける"
-                "列のように多いです. 群を作る列から外すか, 値をまとめて"
+                "列のように多いです. グループを作る列から外すか, 値をまとめて"
                 "ください"
             )
 
@@ -284,7 +284,7 @@ def export_group_rows(
     frame = data.frame[names].reset_index(drop=True).copy()
     frame.columns = [str(column) for column in names]
     if frame.empty:
-        raise ValueError("群を作る表に行がありません")
+        raise ValueError("グループを作る表に行がありません")
 
     # 件の id (行を見分ける列か行の位置)
     if id is None:
@@ -292,13 +292,13 @@ def export_group_rows(
     else:
         keys = data.frame[id].reset_index(drop=True)
         if keys.isna().any():
-            raise ValueError(f"行を見分ける列 {id} に欠けた値があります")
+            raise ValueError(f"行を見分ける列 {id} に欠損値があります")
         ids = [str(key) for key in keys]
         if len(set(ids)) < len(ids):
             raise ValueError(f"行を見分ける列 {id} に同じ値があります")
     if (split or {}).get("method") == "group":
         raise ValueError(
-            "群分けの表の分割は random か none にしてください (グループの"
+            "クラスタリングの表の分割は random か none にしてください (グループの"
             "列を持たないため)"
         )
     labels, split_info, notices = split_items(ids, None, split)
@@ -385,8 +385,8 @@ def dataset_frame(dataset: ItemDataset) -> tuple[pd.DataFrame, list]:
     # 群分けのデータセットの入力の項目だけ
     if dataset.info.get("role") != "group":
         raise ValueError(
-            f"受け持ちが {dataset.info.get('role')} のデータセットです. "
-            "群の要約は受け持ちが group のデータセットで求めます"
+            f"役割 (role) が {dataset.info.get('role')} のデータセットです. "
+            "グループの要約は, 役割が group のデータセットに限って求めます"
         )
     names = [key for key, spec in dataset.entries.items()
              if spec.get("role") == "input"]
@@ -444,7 +444,7 @@ def encode_rows(frame: pd.DataFrame, encoding: dict) -> np.ndarray:
     Returns
     ----------
     features: np.ndarray
-        (行の数, 符号化した行の幅) の float64 (float32 に丸めた値. 数の
+        (行の数, エンコード後の列数) の float64 (float32 に丸めた値. 数の
         列は標準化して欠けた値は 0, 種類の列は値ごとの 0 と 1)
     """
     # 数の列を前に, 種類の列を後ろに並べる
@@ -827,14 +827,14 @@ def given_labels(
     elif labels in frame.columns:
         values = frame[labels].reset_index(drop=True)
     else:
-        raise ValueError(f"表に群の列 {labels} がありません")
+        raise ValueError(f"表にグループの列 {labels} がありません")
     if len(values) != len(frame):
         raise ValueError(
-            f"群の割り当ての数 {len(values)} が行の数 {len(frame)} と"
+            f"グループの割り当ての数 {len(values)} が行の数 {len(frame)} と"
             "違います"
         )
     if values.isna().any():
-        raise ValueError("群の割り当てに欠けた値があります")
+        raise ValueError("グループの割り当てに欠損値があります")
 
     # 群の値の小さい順 (数と文字が混ざれば文字の順)
     distinct = list(dict.fromkeys(values))
@@ -886,7 +886,7 @@ def check_count(value: Any, label: str, lowest: int) -> int:
 
 def check_method(method: Any, fraction: Any) -> Optional[float]:
     """
-    群の安定性の数え方と, 引く行の割合を確かめる関数
+    群の安定性の算出方法と, 引く行の割合を確かめる関数
 
     Parameters
     ----------
@@ -908,7 +908,7 @@ def check_method(method: Any, fraction: Any) -> Optional[float]:
     # 割合は sample だけで確かめる (真偽値は数とみなさない)
     if method not in STABILITY_METHODS:
         raise ValueError(
-            f"群の安定性の数え方 stability は {', '.join(STABILITY_METHODS)}"
+            f"グループの安定性の算出方法 stability は {', '.join(STABILITY_METHODS)}"
             f" のどれかにしてください (今は {method})"
         )
     if method != "sample":
@@ -957,7 +957,7 @@ def describe_groups(
     repeats: int = REPEATS
         群の安定性を数える作り直しの回数 (1 以上)
     stability: str = "seed"
-        群の安定性の数え方 (ML-Quest の問題の設定の答え group.stability と
+        群の安定性の算出方法 (ML-Quest の問題の設定の答え group.stability と
         同じ値. seed は種を変えて, sample は行の fraction の割合を引き直して
         作り直す)
     fraction: Optional[float] = FRACTION
@@ -976,7 +976,7 @@ def describe_groups(
     ----------
     ValueError
         列の誤り, 群の数の誤り, 群の数が行の数より多い場合, 符号化した行の
-        幅が大きすぎる場合, 群の割り当ての誤り, 安定性の数え方の誤り
+        幅が大きすぎる場合, 群の割り当ての誤り, 安定性の算出方法の誤り
     """
     # 表と群を作る列
     if isinstance(source, ItemDataset):
@@ -996,7 +996,7 @@ def describe_groups(
     frame = table[names].copy()
     frame.columns = [str(name) for name in names]
     if frame.empty:
-        raise ValueError("群を作る表に行がありません")
+        raise ValueError("グループを作る表に行がありません")
     notes = column_notes(frame)
 
     # 符号化 (全ての行で決める. 幅は表を作る前に確かめる)
@@ -1006,8 +1006,8 @@ def describe_groups(
     )
     if width > MAX_WIDTH:
         raise ValueError(
-            f"符号化した行の幅が {width} で, 上限 {MAX_WIDTH} を超えます. "
-            "値の多い種類の列を群を作る列から外してください"
+            f"エンコード後の列数が {width} で, 上限 {MAX_WIDTH} を超えます. "
+            "値の多い種類の列をグループを作る列から外してください"
         )
     features = encode_rows(frame, encoding)
 
@@ -1017,11 +1017,11 @@ def describe_groups(
     found = None
     fraction = check_method(stability, fraction)
     if labels is None:
-        count = check_count(k, "群の数 k", 2)
+        count = check_count(k, "グループの数 k", 2)
         repeats = check_count(repeats, "作り直しの回数 repeats", 1)
         if count > len(frame):
             raise ValueError(
-                f"群の数 {count} が行の数 {len(frame)} より多いです"
+                f"グループの数 {count} が行の数 {len(frame)} より多いです"
             )
         positions = assign(features, kmeans(features, count, rng))
         keys = list(range(count))
@@ -1030,7 +1030,7 @@ def describe_groups(
     else:
         if k is not None:
             raise ValueError(
-                "群の割り当て (labels) を渡す場合は, 群の数 k を渡さないで"
+                "グループの割り当て (labels) を渡す場合は, グループの数 k を渡さないで"
                 "ください"
             )
         positions, keys = given_labels(table, labels)
@@ -1039,9 +1039,9 @@ def describe_groups(
     )
     empty = [row["group"] for row in rows[:-1] if row["rows"] == 0]
     if empty:
-        notes.append(f"行の無い群が {len(empty)} 個あります")
+        notes.append(f"行の無いグループが {len(empty)} 個あります")
     if len(keys) < 2:
-        notes.append("群が 1 つだけで, 群を比べられません")
+        notes.append("グループが 1 つだけで, グループを比べられません")
 
     # 群の安定性とまとまり (点を選ぶ乱数は種から作り直す. ML-Quest の
     # 骨組みと同じ)

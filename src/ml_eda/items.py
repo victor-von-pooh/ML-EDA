@@ -120,7 +120,7 @@ def notice(code: str, count: int, message: str, **detail: Any) -> dict:
     """
     # 知らない種類は作らない (使う側が種類で見分けるため)
     if code not in NOTICE_CODES:
-        raise ValueError(f"知らない注意の種類です: {code}")
+        raise ValueError(f"対応していない注意の種類です: {code}")
     found = {"code": code, "count": int(count), "message": message, **detail}
 
     return found
@@ -320,7 +320,7 @@ def split_items(
             f"ください: {method}"
         )
     if method == "group" and not groups:
-        raise ValueError("group の分割には groups (件の id からグループ) が要ります")
+        raise ValueError("group の分割には groups (件の id からグループ) が必要です")
     missing = [key for key in ids if groups and key not in groups]
     if missing:
         raise ValueError(
@@ -344,7 +344,7 @@ def split_items(
                 f"同じグループが {overlap['values']} 個 (計 "
                 f"{overlap['rows']} 件) 複数の分割にまたがります (例: "
                 f"{', '.join(overlap['examples'])}). 新しい物や現場に"
-                "当てはめる力を甘く測るので, 分割を group にしてください",
+                "当てはめる性能を実際より高く測ってしまうので, 分割を group にしてください",
                 groups=int(overlap["values"])
             ))
     for name in ("valid", "test"):
@@ -888,7 +888,7 @@ def entry_steps(item_steps: Any, kinds: dict) -> dict[str, list]:
     for name, listed in item_steps.items():
         if name not in kinds:
             raise ValueError(
-                f"項目 {name} には中身の手順を渡せません (渡せるもの: "
+                f"項目 {name} には 1 件ごとの前処理を渡せません (渡せるもの: "
                 f"{', '.join(kinds)})"
             )
         checked = check_entry_steps(listed, kinds[name])

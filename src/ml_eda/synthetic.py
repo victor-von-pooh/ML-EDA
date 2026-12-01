@@ -213,7 +213,7 @@ def sample_surface(
         points = center + shape["radius"] * normal
         return points
     if shape["type"] != "box":
-        raise ValueError(f"知らない形です: {shape['type']}")
+        raise ValueError(f"対応していない形です: {shape['type']}")
     half = np.asarray(shape["size"], dtype=np.float64) / 2
     areas = np.array([half[1] * half[2], half[0] * half[2],
                       half[0] * half[1]])

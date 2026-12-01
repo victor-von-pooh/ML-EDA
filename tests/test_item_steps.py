@@ -251,7 +251,7 @@ def test_step_errors(tmp_path: Path) -> None:
         ({"image": [{"op": "normalize"}]}, "使えない"),
         ({"image": [{"op": "sample_points", "points": 8}]}, "使えない"),
         ({"image": [{"op": "resize", "width": 8, "height": 8,
-                     "method": "nearest"}]}, "知らない引数"),
+                     "method": "nearest"}]}, "対応していない引数"),
         ({"image": [{"op": "resize", "width": 8}]}, "height"),
         ({"image": [{"op": "resize", "width": 0, "height": 8}]}, "整数"),
         ({"image": [{"op": "resize", "width": "8", "height": 8}]}, "整数"),
