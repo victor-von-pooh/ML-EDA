@@ -1062,7 +1062,7 @@ def check_entry_steps(steps: Any, kind: str) -> list[dict]:
         unknown = sorted(set(spec) - {"op", *step.params})
         if unknown:
             raise ValueError(
-                f"{op} に知らない引数があります: {', '.join(unknown)} (使える"
+                f"{op} に対応していない引数があります: {', '.join(unknown)} (使える"
                 f"もの: {', '.join(step.params) or '無し'})"
             )
         missing = [name for name in step.required if spec.get(name) is None]

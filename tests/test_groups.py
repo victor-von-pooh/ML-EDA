@@ -139,7 +139,7 @@ def test_summary_rows_like_the_skeleton(tmp_path: Path) -> None:
         "ari_min": 1.0
     }
     assert summary["silhouette"] > 0.5
-    assert any("欠けた値のある行が 2 行" in note
+    assert any("欠損した値のある行が 2 行" in note
                for note in summary["notes"])
 
 
@@ -176,9 +176,9 @@ def test_given_labels(tmp_path: Path) -> None:
     # 割り当ての誤り
     with pytest.raises(ValueError, match="行の数"):
         describe_groups(data, ["x"], labels=[0, 1])
-    with pytest.raises(ValueError, match="欠けた値"):
+    with pytest.raises(ValueError, match="欠損した値"):
         describe_groups(data, ["x"], labels=[0, 1, None, 0, 1])
-    with pytest.raises(ValueError, match="群の列"):
+    with pytest.raises(ValueError, match="グループの列"):
         describe_groups(data, ["x"], labels="nothing")
     with pytest.raises(ValueError, match="k を渡さないで"):
         describe_groups(data, ["x"], labels="g", k=2)
@@ -202,14 +202,14 @@ def test_describe_errors() -> None:
     }))
     with pytest.raises(ValueError, match="列の名前を渡して"):
         describe_groups(data, k=2)
-    with pytest.raises(ValueError, match="群の要約か 1 件の鍵"):
+    with pytest.raises(ValueError, match="グループの要約か 1 件の鍵"):
         describe_groups(data, ["rows"], k=2)
     with pytest.raises(ValueError, match="列がありません"):
         describe_groups(data, ["y"], k=2)
     with pytest.raises(ValueError, match="2 回"):
         describe_groups(data, ["x", "x"], k=2)
     for k in (None, 1, 2.0, True):
-        with pytest.raises(ValueError, match="群の数 k"):
+        with pytest.raises(ValueError, match="グループの数 k"):
             describe_groups(data, ["x"], k=k)
     with pytest.raises(ValueError, match="行の数 3 より多い"):
         describe_groups(data, ["x"], k=4)
@@ -261,7 +261,7 @@ def test_empty_groups_note() -> None:
     assert sorted(row["rows"] for row in summary["groups"][:-1]) == [0, 3]
     empty = [row for row in summary["groups"] if row["rows"] == 0][0]
     assert empty["x"] is None and empty["stability"] is None
-    assert any("行の無い群" in note for note in summary["notes"])
+    assert any("行の無いグループ" in note for note in summary["notes"])
 
 
 @pytest.mark.parametrize("parquet", [True, False])
@@ -396,17 +396,17 @@ def test_export_errors(tmp_path: Path) -> None:
         "share": [1, 2, 3], "split": [1, 2, 3],
     }))
     target = tmp_path / "ds"
-    with pytest.raises(ValueError, match="欠けた値"):
+    with pytest.raises(ValueError, match="欠損した値"):
         export_group_rows(data, target, ["x"], id="key")
     data.frame.loc[2, "key"] = "b"
     with pytest.raises(ValueError, match="同じ値"):
         export_group_rows(data, target, ["x"], id="key")
-    with pytest.raises(ValueError, match="群を作る列に入れないで"):
+    with pytest.raises(ValueError, match="グループを作る列に入れないで"):
         export_group_rows(data, target, ["x", "key"], id="key")
     with pytest.raises(ValueError, match="random か none"):
         export_group_rows(data, target, ["x"], split={"method": "group"})
     for name in ("share", "split"):
-        with pytest.raises(ValueError, match="群の要約か 1 件の鍵"):
+        with pytest.raises(ValueError, match="グループの要約か 1 件の鍵"):
             export_group_rows(data, target, [name])
     with pytest.raises(ValueError, match="読み込みの名前と設定"):
         export_group_rows(data, target, ["x"], loader="csv")
@@ -439,7 +439,7 @@ def test_not_group_dataset(tmp_path: Path) -> None:
     info["role"] = "predict"
     place.write_text(yaml.safe_dump(info, allow_unicode=True),
                      encoding="utf-8")
-    with pytest.raises(ValueError, match="受け持ちが predict"):
+    with pytest.raises(ValueError, match="役割 \\(role\\) が predict"):
         describe_groups(load_items(tmp_path / "ds"), k=2)
 
 

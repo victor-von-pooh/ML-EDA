@@ -100,7 +100,7 @@ def price_values(values: pd.Series, name: str) -> pd.Series:
     missing = int(prices.isna().sum())
     if missing:
         raise ValueError(
-            f"値段の列 {name} に欠けがあります ({missing} 行). 読み込む前の"
+            f"値段の列 {name} に欠損があります ({missing} 行). 読み込む前の"
             "表から落としてください"
         )
     wrong = ~np.isfinite(prices.to_numpy()) | (prices.to_numpy() <= 0)
@@ -141,7 +141,7 @@ def cost_values(values: pd.Series, name: str) -> pd.Series:
     missing = int(costs.isna().sum())
     if missing:
         raise ValueError(
-            f"原価の列 {name} に欠けがあります ({missing} 行). 読み込む前の"
+            f"原価の列 {name} に欠損があります ({missing} 行). 読み込む前の"
             "表で埋めるか落としてください"
         )
     wrong = ~np.isfinite(costs.to_numpy()) | (costs.to_numpy() < 0)
@@ -178,12 +178,12 @@ def units_values(values: pd.Series, name: str) -> pd.Series:
         数でない場合と, 負か無限大の値がある場合
     """
     # 負か無限大の値
-    numbers = numeric_values(values, name, "売れた数の列").to_numpy()
+    numbers = numeric_values(values, name, "販売数の列").to_numpy()
     wrong = ~np.isfinite(numbers) | (numbers < 0)
     if wrong.any():
         examples = values[wrong].astype(str).unique().tolist()[:3]
         raise ValueError(
-            f"売れた数の列 {name} に負か無限大の値があります "
+            f"販売数の列 {name} に負か無限大の値があります "
             f"({int(wrong.sum())} 行. 例: {', '.join(examples)}). 読み込む"
             "前の表で直してください"
         )
@@ -217,7 +217,7 @@ def product_values(values: pd.Series, name: str) -> pd.Series:
     missing = int(values.isna().sum())
     if missing:
         raise ValueError(
-            f"商品の id の列 {name} に欠けがあります ({missing} 行). 読み込む"
+            f"商品の id の列 {name} に欠損があります ({missing} 行). 読み込む"
             "前の表で埋めるか落としてください"
         )
     products = values
@@ -450,7 +450,7 @@ def confounding_columns(
         column = column_of(frame, name, "関わりの列")
         if str(name) in reserved:
             raise ValueError(
-                "関わりの列に値段, 売れた数, 原価, 商品の id, 行の id の列は"
+                "関わりの列に値段, 販売数, 原価, 商品の id, 行の id の列は"
                 f"渡せません: {name}"
             )
         chosen.append((str(name), infer_type(column, roles)))
@@ -533,18 +533,18 @@ def value_findings(
         product_missing, units_missing の気付き
     """
     # 書き出しでは誤りになるもの
-    fix = "書き出しでは誤りになるので, 読み込む前の表で直してください"
+    fix = "書き出しではエラーになるので, 読み込む前の表で直してください"
     findings = []
     checks = [
-        ("price_missing", missing["price"], "price", "値段の列", "欠けた行"),
+        ("price_missing", missing["price"], "price", "値段の列", "欠損した行"),
         ("price_invalid", invalid["price"], "price", "値段の列",
          "0 以下か無限大の行"),
-        ("units_invalid", invalid["units"], "units", "売れた数の列",
+        ("units_invalid", invalid["units"], "units", "販売数の列",
          "負か無限大の行"),
         ("cost_invalid", (missing["cost"] or 0) + (invalid["cost"] or 0),
-         "cost", "原価の列", "欠けたか, 負か無限大の行"),
+         "cost", "原価の列", "欠損したか, 負か無限大の行"),
         ("product_missing", missing["product"], "product", "商品の id の列",
-         "欠けた行"),
+         "欠損した行"),
     ]
     for code, count, key, label, kind in checks:
         if count:
@@ -558,7 +558,7 @@ def value_findings(
     if missing["units"]:
         findings.append(finding(
             "info", "units_missing",
-            f"売れた数の列 {names['units']} の欠けた行が {missing['units']} "
+            f"販売数の列 {names['units']} の欠損した行が {missing['units']} "
             "行あります. 書き出しでは split.unlabeled で落とすか unlabeled "
             "の分割に残します", [names["units"]]
         ))
@@ -596,7 +596,7 @@ def range_findings(
         findings.append(finding(
             "warning", "few_prices",
             f"値段の種類が {distinct} つです ({MIN_PRICES} つ未満). 値段を"
-            "変えたときの売れた数の曲がり方を学べないので, 試す値段を"
+            "変えたときの販売数の曲がり方を学べないので, 試す値段を"
             "増やしてください", [price]
         ))
 
@@ -657,7 +657,7 @@ def confounded_findings(
         "warning", "price_confounded",
         f"値段と {listed(names)} が強く関わっています (関わりの強さが "
         f"{CONFOUNDED} 以上). 値段を無作為に近く変えた記録に見えないので, "
-        "変え方を確かめてください (偏りのある値段の記録は今の約束の外です)",
+        "変え方を確認してください (偏りのある値段の記録は今の約束の外です)",
         names + [price]
     )]
 
@@ -765,10 +765,10 @@ def describe_price(
     given = {key: str(name) for key, name in names.items() if name is not None}
     if len(set(given.values())) != len(given):
         raise ValueError(
-            "値段, 売れた数, 原価, 商品の id, 行の id の列は違う列にして"
+            "値段, 販売数, 原価, 商品の id, 行の id の列は違う列にして"
             "ください"
         )
-    labels = {"price": "値段の列", "units": "売れた数の列", "cost": "原価の列",
+    labels = {"price": "値段の列", "units": "販売数の列", "cost": "原価の列",
               "product": "商品の id の列", "id": "行の id の列"}
     picked = {
         key: column_of(frame, name, labels[key])
@@ -781,7 +781,7 @@ def describe_price(
     excluded = [name for name, _ in chosen if name in dropped]
     chosen = [item for item in chosen if item[0] not in dropped]
     price_all = numeric_values(picked["price"], given["price"], "値段の列")
-    units_all = numeric_values(picked["units"], given["units"], "売れた数の列")
+    units_all = numeric_values(picked["units"], given["units"], "販売数の列")
     cost_all = numeric_values(
         picked["cost"], given["cost"], "原価の列"
     ) if cost is not None else None

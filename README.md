@@ -1,35 +1,35 @@
 # ML-EDA
 
-「機械学習を全て GUI 上で行う」うちの「データの分析」の段階のライブラリ. 機械学習に使うデータを読み込み, 分析し, 前処理して学習用に書き出す. 画面のアプリは [ML-Fathom](https://github.com/victor-von-pooh/ML-Fathom).
+「機械学習を全て GUI 上で行う」構想のうち, 「データの分析」の段階を担うライブラリ. 機械学習に使うデータを読み込み, 分析し, 前処理して学習用に書き出す. 画面のアプリは [ML-Fathom](https://github.com/victor-von-pooh/ML-Fathom).
 
 ## できること
 
-表, 時系列, 画像, 文, 点群, 音声のように形の違うデータを読み込み, 探索的に分析し (EDA), 前処理のレシピで学習用のデータセットに書き出す. 書き出したデータセットは, [ML-Found](https://github.com/victor-von-pooh/ML-Found) の学習スクリプトがそのまま読み込める.
+表, 時系列, 画像, 文, 点群, 音声のように形式の違うデータを読み込み, 探索的に分析する (EDA). 分析したデータは, 前処理のレシピに従って学習用のデータセットに書き出す. 書き出したデータセットは, [ML-Found](https://github.com/victor-von-pooh/ML-Found) の学習スクリプトがそのまま読み込める.
 
-- **読み込み**: 拡張子と中身から形を判定する (csv, tsv, json, jsonl, parquet, xlsx, npy など. 文字コードと区切り文字も推定)
-- **分析**: 列の型の推定, 統計とヒストグラム, 相関, 目的の列との関連の強さ, 時系列の間隔と周期, 気付き (欠損の多い列, ID らしい列, リークの疑い, クラスの偏りなど)
-- **前処理**: 手順の並び (レシピ) を YAML で書く. 値を学ぶ手順 (標準化, 欠損の補完など) は分割した後の学習用のデータだけで当てはめ, 検証用とテスト用には同じ値を使う
-- **書き出し**: 分割ごとのデータと, 当てはめた値を含むレシピと, 説明 (`dataset.yaml`) を 1 つのディレクトリに書く
-- **ファイルの組**: 画像と領域, 多視点の撮影と点群のように正解がファイルのデータを, データセットの版 2 で書き出して読む. 項目ごとの中身の手順 (大きさをそろえるなど) をかけると版 3
-- **モデルに要るもの**: 書き出したデータセットから, モデルの入力の形と出す値の数を, 分割のデータを読まずに返す (`model_inputs`)
-- **推論のときの同じ前処理**: 新しいデータに, 学習のときと同じレシピと中身の手順をかける
-- **記録した軌跡**: 強化学習の 1 歩が 1 行の軌跡 (ML-Found が評価で書くものと, 手元の CSV と Parquet) を読み, エピソードの長さ, 報酬の和, 観測と行動の値, 守りの結果, 行動を選んだ確率の列の有無と範囲を要約する
-- **並べるの反応の表**: 推薦の学習に使う 1 行が 1 つの反応の表を, ML-Quest の並べるの骨組みと同じ決まりで読み, 利用者, 品物, 反応の数, 利用者ごとの数の分布, 品物の人気の偏り, 時刻の範囲, 除いた行の数を要約する. 見せたが選ばれなかった品物のフラグの列があれば, 負の例と評価に使える表示だけの記録の表にする
-- **群分けの表**: 群分け (まとめる) の 1 行が 1 つの対象の表を, 分析の保存として版 2 のデータセットに書き出して読み (学習には表のファイルを渡す), 学習の前に列の特徴をそのまま k-means で分けた群 (か渡した群) の要約 (群ごとの行の数, 割合, 安定性, 列の平均と最も多い値) を, ML-Quest のまとめるの骨組みの群の要約と同じ形で返す
-- **異常の検知の表**: 正常の行が多く, 異常の正解が無いか少しだけある表を分析し (異常の行の数と割合, 正解の列の誤りなどの気付き), 学習用には正常の行だけを置き, 異常の行を検証用とテスト用に配って書き出す (`task: anomaly`)
-- **介入の記録の表**: クーポンを無作為に配った記録のような, 処置の列と結果の列を持つ表を分析し (処置の群と対照の群の行の数, 結果の差, 特徴の釣り合い, 処置の後に決まる列などの気付き), 全ての分割に両方の群を置いて書き出す (`task: uplift`)
-- **値段を変えた記録の表**: 試しに値段を変えた売れ行きの記録 (商品の特徴, 値段, 売れた数, 原価) を分析し (値段の幅と数, 値段と売れた数の関わり, 商品ごとの試した値段, 値段と他の列の関わりなどの気付き), 値段を入力に入れて売れた数を予測する学習のために, 値段が分割ごとに偏らないように書き出す (`task: price`)
-- **需要の記録の表**: 商品ごとの日ごとの売れた数の記録 (商品の id, 日付, 売れた数, 商品の特徴, 在庫の数) を分析し (日付の範囲, 曜日ごとの売れた数, 商品ごとの記録の日数と抜けの日, 在庫が 0 の日などの気付き), 先の期間の需要を分位点で予測する学習のために, (商品, 発注を決める日) の行を, 先の期間が分割の境目をまたがないように書き出す (`task: demand`)
+- **読み込み**: 拡張子と中身からデータの形式を判定する (csv, tsv, json, jsonl, parquet, xlsx, npy など. 文字コードと区切り文字も推定)
+- **分析**: 列の型を推定し, 統計量, ヒストグラム, 相関, 目的変数との関連の強さ, 時系列の間隔と周期を求める. 気付き (欠損の多い列, ID らしい列, リークの疑い, クラスの偏りなど) も挙げる
+- **前処理**: 前処理の手順を並べたもの (レシピ) を YAML で書く. 標準化や欠損の補完のようにデータから値を求める手順は, 分割した後の学習用データだけで当てはめ, 検証用とテスト用のデータには同じ値を使う
+- **書き出し**: 次の 3 つを 1 つのディレクトリに書き出す. 分割ごとのデータ, 当てはめた値を含むレシピ, データセットの説明 (`dataset.yaml`)
+- **ファイルの組**: 画像と領域, 多視点の撮影と点群のように, 正解がファイルになっているデータを, データセットの版 2 の形式で書き出して読む. 1 件ごとの前処理 (大きさをそろえるなど) をかけた場合は版 3 になる
+- **モデルに必要な情報**: 書き出したデータセットから, モデルの入力の形状と出力の数を返す. 分割したデータそのものは読まない (`model_inputs`)
+- **推論時の前処理**: 新しいデータに, 学習時と同じレシピと1 件ごとの前処理をかける
+- **記録した軌跡**: 強化学習の軌跡を, 1 ステップを 1 行とする表として読む (ML-Found が評価時に書き出すものと, 手元の CSV や Parquet). 次の項目を要約する: エピソードの長さ, 報酬の和, 観測と行動の値, ガード (安全上の制約) の結果, 行動を選んだ確率の列の有無と値の範囲
+- **ランキングの反応の表**: 推薦の学習に使う, 1 行が 1 つの反応である表を, ML-Quest のランキングの雛形と同じ決まりで読む. 利用者の数, 品物の数, 反応の数, 利用者ごとの反応の数の分布, 品物の人気の偏り, 時刻の範囲, 除いた行の数を要約する. 表示したが選ばれなかった品物を示すフラグの列があれば, その行を表示だけの記録として分ける. この記録は負例と評価に使える
+- **クラスタリングの表**: 1 行が 1 つの対象であるクラスタリング用の表を, 分析結果の保存のために版 2 のデータセットとして書き出して読む (学習には元の表のファイルを渡す). 学習の前に, 列の特徴量をそのまま k-means で分けたグループ (または指定したグループ) を要約する. 要約にはグループごとの行の数, 割合, 安定性, 列の平均または最頻値が入り, ML-Quest のクラスタリングの雛形が返すグループの要約と同じ形になる
+- **異常検知の表**: 正常な行が大半で, 異常の正解ラベルが無いか少ししかない表を分析する (異常な行の数と割合, 正解ラベルの列の誤りなど). 書き出すときは, 学習用データには正常な行だけを入れ, 異常な行は検証用とテスト用に振り分ける (`task: anomaly`)
+- **介入の記録の表**: クーポンを無作為に配った記録のように, 処置の列と結果の列を持つ表を分析する (処置群と対照群の行の数, 結果の差, 特徴量のバランス, 処置の後に決まる列など). 書き出すときは, 全ての分割に処置群と対照群の両方を入れる (`task: uplift`)
+- **値段を変えた記録の表**: 試しに値段を変えたときの売れ行きの記録 (商品の特徴, 値段, 販売数, 原価) を分析する (値段の幅と種類の数, 値段と販売数の関係, 商品ごとに試した値段, 値段と他の列の関係など). 値段を入力に含めて販売数を予測する学習のために, 値段が分割ごとに偏らないように書き出す (`task: price`)
+- **需要の記録の表**: 商品ごと, 日ごとの販売数の記録 (商品の ID, 日付, 販売数, 商品の特徴, 在庫数) を分析する (日付の範囲, 曜日ごとの販売数, 商品ごとの記録日数と欠損日, 在庫が 0 の日など). 将来の期間の需要を分位点で予測する学習のために, 1 行を (商品, 発注を決める日) の組として書き出す. このとき, 予測する期間が分割の境目をまたがないようにする (`task: demand`)
 
 ## どのアプリから使われるか
 
-| 相手 | 使うもの |
+| アプリ | 使う機能 |
 | --- | --- |
-| ML-Fathom (データの分析) | 読み込み, 分析, 前処理のレシピ, 書き出し, 表の 1 ページ (`frame_view`), 書き出したデータセットの一覧と `model_inputs`, 群の要約 (`describe_groups`), 介入の記録の要約 (`describe_uplift`), 値段を変えた記録の要約 (`describe_price`), 需要の記録の要約 (`describe_demand`) |
-| ML-Quest (問題の設定) | データの読み方 (`Data.source`), レシピの雛形と書き戻し, ファイルの組の書き出しの設定. 手元のデータの答えの候補 |
-| ML-CreateArchitecture (モデルの作成) | `model_inputs` でモデルの定義の入力と出力をデータセットに合わせる |
-| ML-Found | `task_from_dataset` が `dataset.yaml` を読む (`ml_eda` は使わない). 評価の軌跡 (`trajectories/`) は ML-EDA が読む |
-| ML-Inference, ML-Provide | 書き出したデータセットの読み込み (`load_dataset`, `load_items`), 推論のときの同じ前処理, 書き出し (`export_dataset` など). ML-Inference は群の要約の形 (`describe_groups`) も使う |
+| ML-Fathom (データの分析) | 読み込み, 分析, 前処理のレシピ, 書き出し, 表の 1 ページ分の表示 (`frame_view`), 書き出したデータセットの一覧, `model_inputs`, グループの要約 (`describe_groups`), 介入の記録の要約 (`describe_uplift`), 値段を変えた記録の要約 (`describe_price`), 需要の記録の要約 (`describe_demand`) |
+| ML-Quest (問題の設定) | データの読み込み設定 (`Data.source`), レシピの雛形と書き戻し, ファイルの組を書き出すときの設定, 手元のデータから作る回答の候補 |
+| ML-CreateArchitecture (モデルの作成) | `model_inputs` を使い, モデル定義の入力と出力をデータセットに合わせる |
+| ML-Found | `task_from_dataset` が `dataset.yaml` を読む (`ml_eda` は使わない). 逆に, ML-Found が評価時に書く軌跡 (`trajectories/`) を ML-EDA が読む |
+| ML-Inference, ML-Provide | 書き出したデータセットの読み込み (`load_dataset`, `load_items`), 推論時の前処理, 書き出し (`export_dataset` など). ML-Inference はグループの要約の形式 (`describe_groups`) も使う |
 
 ## 導入
 
@@ -38,11 +38,11 @@ git clone https://github.com/victor-von-pooh/ML-EDA.git
 cd ML-EDA
 python -m venv .venv
 source .venv/bin/activate
-pip install -e ".[all]"     # parquet, Excel, 画像, 文の部分語, WAVE の他の音声も使う場合 (使うだけなら pip install -e . でもよい)
+pip install -e ".[all]"     # parquet, Excel, 画像, 文のサブワード分割, WAVE 以外の音声も使う場合 (基本の機能だけなら pip install -e . でもよい)
 pip install -e ".[dev,all]" # テストも動かす場合
 ```
 
-PyPI には公開していないので, 別の環境 (学習のプロジェクトなど) には `pip install "ml-eda[all] @ git+https://github.com/victor-von-pooh/ML-EDA.git"` で入れる. Python 3.10 以上.
+PyPI には公開していない. 別の環境 (学習用のプロジェクトなど) に入れるときは `pip install "ml-eda[all] @ git+https://github.com/victor-von-pooh/ML-EDA.git"` を使う. Python 3.10 以上が必要.
 
 ## 使い方
 
@@ -51,8 +51,8 @@ PyPI には公開していないので, 別の環境 (学習のプロジェク�
 ```python
 from ml_eda import detect, load_data, profile
 
-detect("titanic.csv")                 # 読める読み込みの候補 (確からしい順)
-data = load_data("titanic.csv")       # 形を判定して読み込む (Data)
+detect("titanic.csv")                 # 使える読み込み方の候補 (可能性の高い順)
+data = load_data("titanic.csv")       # 形式を判定して読み込む (Data)
 data.kind                             # table, timeseries など
 data.frame                            # pandas の DataFrame
 result = profile(data, target="Survived")   # JSON にできる辞書
@@ -61,9 +61,20 @@ for item in result["findings"]:       # 気付き
     print(item["severity"], item["code"], item["message"])
 ```
 
-`profile` の結果は `overview` (行数, 重複など), `columns` (列ごとの型と統計), `correlations` (数値の列の相関), `associations` (カテゴリの列の関連), `target` (目的の列の分布と, 各列との関連の強さの順位), `timeseries` (時系列の間隔, 抜け, 周期の候補), `anomaly` (`task="anomaly"` の場合の, 異常の正解の付いた行と異常の行の数と割合), `findings` (気付き).
+`profile` の結果には次のキーがある.
 
-日時の列を持つ表は時系列として読み, 時刻の順に並べる (`time_column` で列を指定, `kind="table"` で時系列にしない). 読み込みの設定は `load_data(path, sep=";", encoding="cp932")` のように渡す. 画像, 文, 点群, 撮影, 音声のディレクトリの中の, 読み込んだディレクトリの外を指すシンボリックリンクは既定で読まず, 理由を表の `error` に残す (共有の保存先へのリンクを読むには `load_data(path, follow_links=True)`. 版 2 の書き出しと `normalize_capture` も既定で外を写さず, 引数 `follow_links=True` でたどる).
+- `overview`: 行数, 重複など
+- `columns`: 列ごとの型と統計量
+- `correlations`: 数値の列どうしの相関
+- `associations`: カテゴリの列どうしの関連
+- `target`: 目的変数の分布と, 各列との関連の強さの順位
+- `timeseries`: 時系列の間隔, 欠損, 周期の候補
+- `anomaly`: `task="anomaly"` の場合に, 正解ラベルの付いた行の数と, 異常な行の数と割合
+- `findings`: 気付き
+
+日時の列を持つ表は時系列として読み, 時刻の順に並べる. 列は `time_column` で指定でき, `kind="table"` を渡すと時系列として扱わない. 読み込みの設定は `load_data(path, sep=";", encoding="cp932")` のように渡す.
+
+画像, 文, 点群, 撮影, 音声のディレクトリの中にある, 読み込んだディレクトリの外を指すシンボリックリンクは, 既定では読まない. 読まなかった理由は表の `error` に残す. 共有の保存先へのリンクを読むには `load_data(path, follow_links=True)` とする. 版 2 の書き出しと `normalize_capture` も, 既定ではディレクトリの外のファイルをコピーせず, 引数 `follow_links=True` を渡すとリンクをたどる.
 
 ### 前処理と書き出し
 
@@ -84,17 +95,25 @@ split: {method: stratified, valid: 0.2, test: 0.1, seed: 0}
 ```python
 from ml_eda import export_dataset, preview
 
-preview(data, "recipe.yaml", 4)      # 4 つ目の手順の前と後
+preview(data, "recipe.yaml", 4)      # 4 つ目の手順をかける前と後
 export_dataset(data, "recipe.yaml", "datasets/titanic")
 ```
 
-使える手順は `describe_steps()` で一覧にできる (列を落とす, 行を絞る, 型を変える, 欠損の補完と行の削除, 重複の削除, 外れ値の切り詰め, 対数, 標準化, 最小と最大の正規化, ワンホット, 番号付け, 日時の分解, 時系列の過去の値と移動平均). `columns: auto` は目的の列などを除く, 手順に合う型 (数値かカテゴリ) の列.
+使える手順は `describe_steps()` で一覧にできる (列の削除, 行の絞り込み, 型の変換, 欠損の補完と欠損行の削除, 重複の削除, 外れ値の切り詰め, 対数変換, 標準化, 最小最大正規化, ワンホットエンコード, ラベルエンコード, 日時の分解, 時系列のラグと移動平均). `columns: auto` は, 目的変数などを除いた列のうち, 手順に合う型 (数値かカテゴリ) の列を指す.
 
-分割は `random`, `stratified` (目的の列の割合を保つ), `time` (時刻の順. 最後の部分を検証用とテスト用に), `group` (`column` の値ごとに同じ分割), `group_time` (`column` の値ごとに同じ分割にし, 後から現れた値を検証用とテスト用に), `stratified_group` (`column` の値ごとに同じ分割にし, 目的の列の割合も近くする), `none`.
+分割の方法は次の通り.
 
-目的の列の欠けた行は既定 (`unlabeled: drop`) で落とす. 分割に `unlabeled: keep` を書くと, 落とさずに `unlabeled` の分割 (`unlabeled.parquet`) に残す (半教師あり学習や異常の検知のため). 前処理の値は学習用だけで当てはめ, 正解の無い行には推論のときと同じようにかける. `tensors("unlabeled")` は特徴量だけを返す.
+- `random`: 無作為に分ける
+- `stratified`: 目的変数の割合を保って分ける
+- `time`: 時刻の順に分け, 最後の部分を検証用とテスト用にする
+- `group`: `column` の値が同じ行を同じ分割に入れる
+- `group_time`: `column` の値が同じ行を同じ分割に入れ, 後から現れた値を検証用とテスト用にする
+- `stratified_group`: `column` の値が同じ行を同じ分割に入れ, 目的変数の割合もなるべくそろえる
+- `none`: 分けない
 
-異常の検知 (正常の行が多く, 異常の正解が無いか少しだけある表) は `task: anomaly` で書く. 正解の列 (`target`) は異常を 1 か真, 正常を 0 か偽にし, 正解の無い表は書かない (全ての行を正常と見なす). 分割は `random` だけで, 学習用には正常の行だけを置き, 異常の行は検証用とテスト用に配る. `unlabeled: normal` は正解の欠けた行を正常と見なす. レシピの `id` に行の id の列を書くと, 全ての分割に元の値のまま残る (書かなければ行の位置の `row_id`). `dataset.yaml` の `anomaly` に分割ごとの正常, 正常と見なした行, 異常の行の数が入る.
+目的変数が欠損した行は, 既定 (`unlabeled: drop`) では除く. 分割の設定に `unlabeled: keep` を書くと, 除かずに `unlabeled` の分割 (`unlabeled.parquet`) に残す (半教師あり学習や異常検知のため). 前処理の値は学習用データだけで当てはめ, 正解の無い行には推論時と同じようにかける. `tensors("unlabeled")` は特徴量だけを返す.
+
+異常検知 (正常な行が大半で, 異常の正解ラベルが無いか少ししかない表) は `task: anomaly` で書く. 正解ラベルの列 (`target`) は, 異常を 1 か真, 正常を 0 か偽にする. 正解ラベルの無い表では `target` を書かず, 全ての行を正常と見なす. 分割の方法は `random` だけで, 学習用データには正常な行だけを入れ, 異常な行は検証用とテスト用に振り分ける. `unlabeled: normal` を書くと, 正解ラベルが欠損した行を正常と見なす. レシピの `id` に行の ID の列を書くと, その列は全ての分割に元の値のまま残る (書かなければ行の位置を表す `row_id` が入る). `dataset.yaml` の `anomaly` には, 分割ごとに正常な行, 正常と見なした行, 異常な行の数が入る.
 
 ```yaml
 task: anomaly
@@ -105,7 +124,7 @@ steps:
 split: {method: random, valid: 0.2, test: 0.2, seed: 0, unlabeled: normal}
 ```
 
-効果を見積もる (クーポンを配ったときに顧客ごとに買う確率や額がどれだけ上がるか) は `task: uplift` で書く. 処置は無作為に配った記録を前提にする. 結果の列 (`target`) と処置の列 (`treatment`. 配ったら 1 か真, 配らなければ 0 か偽) を必ず書き, 結果の種類 (`outcome`) は `binary` (買ったかの 0 と 1) か `amount` (買った額. 書かなければ値から決める). 分割は `stratified` だけで, 処置 (`binary` は処置と結果の組) で層を作り, 全ての分割に処置の群と対照の群を置く. 処置の列は学習に使う列から除き, 全ての分割に元の値の 0 と 1 で残る (`dataset.treatment(split)`). 行の id は異常の検知と同じ. `dataset.yaml` の `uplift` に分割ごとの群の行の数, 結果の平均と差が入る.
+介入の効果の推定 (クーポンを配ったときに, 顧客ごとに購入の確率や金額がどれだけ上がるか) は `task: uplift` で書く. 処置は無作為に割り当てた記録であることを前提にする. 結果の列 (`target`) と処置の列 (`treatment`. 配った場合は 1 か真, 配らなかった場合は 0 か偽) は必ず書く. 結果の種類 (`outcome`) は `binary` (購入したかを表す 0 と 1) か `amount` (購入額) で, 書かなければ値から決める. 分割の方法は `stratified` だけで, 処置 (`binary` では処置と結果の組) で層を作り, 全ての分割に処置群と対照群を入れる. 処置の列は学習に使う列から除き, 全ての分割に元の 0 と 1 の値で残す (`dataset.treatment(split)`). 行の ID の扱いは異常検知と同じ. `dataset.yaml` の `uplift` には, 分割ごとの各群の行の数, 結果の平均と差が入る.
 
 ```yaml
 task: uplift
@@ -122,13 +141,13 @@ split: {method: stratified, valid: 0.2, test: 0.2, seed: 0}
 from ml_eda import describe_uplift
 
 summary = describe_uplift("coupons.csv", "coupon", "bought", id="customer_id")
-summary["groups"]      # treated と control の rows と mean (結果の平均)
-summary["effect"]      # 結果の平均の差 (処置の群 - 対照の群)
-summary["balance"]     # 列ごとの標準化した平均の差 (smd) の大きい順
+summary["groups"]      # treated と control それぞれの rows と mean (結果の平均)
+summary["effect"]      # 結果の平均の差 (処置群 - 対照群)
+summary["balance"]     # 列ごとの標準化平均差 (smd). 大きい順
 summary["findings"]    # small_group, treatment_imbalance, post_treatment など
 ```
 
-値段を変える判断 (値段を変えたときの売れた数を予測し, 候補の中から利益の大きい値段を選ぶ) は `task: price` で書く. 値段は試しに変えた記録 (無作為に近い) を前提にする. 売れた数の列 (`target`) と値段の列 (`price`) を必ず書き, 原価の列 (`cost`) と商品の id の列 (`product`) は任意. 値段の列は学習に使う列の最後に入り, 値段の列を変えられる手順は `clip`, `log`, `standardize`, `minmax` だけ. 全ての分割に手順の前の値段 (`price_raw`. `dataset.price(split)`), 原価 (`dataset.cost(split)`), 商品の id が元の値で残る. 分割は `stratified` だけで, 値段の順位で 5 つに分けた段で層を作る. 候補の値段での入力は `dataset.price_inputs(split, prices)` で得る (値段の列だけを, 学習用で当てはめた手順をかけた候補に置き換える). 行の id は異常の検知と同じ. `dataset.yaml` の `price` に分割ごとの値段の範囲, 売れた数と原価の平均が入る.
+値段の決定 (値段を変えたときの販売数を予測し, 候補の中から利益の大きい値段を選ぶ) は `task: price` で書く. 値段は試しに変えた記録 (無作為に近い) であることを前提にする. 販売数の列 (`target`) と値段の列 (`price`) は必ず書き, 原価の列 (`cost`) と商品の ID の列 (`product`) は任意. 値段の列は学習に使う列の最後に入る. 値段の列にかけられる手順は `clip`, `log`, `standardize`, `minmax` だけ. 全ての分割に, 前処理をかける前の値段 (`price_raw`. `dataset.price(split)`), 原価 (`dataset.cost(split)`), 商品の ID が元の値のまま残る. 分割の方法は `stratified` だけで, 値段の順位で 5 つに分けた区分で層を作る. 候補の値段での入力は `dataset.price_inputs(split, prices)` で得る (値段の列だけを候補の値段に置き換え, 学習用データで当てはめた手順をかける). 行の ID の扱いは異常検知と同じ. `dataset.yaml` の `price` には, 分割ごとの値段の範囲, 販売数の平均, 原価の平均が入る.
 
 ```yaml
 task: price
@@ -148,15 +167,15 @@ from ml_eda import describe_price, load_dataset
 summary = describe_price("sales.csv", "price", "units", cost="unit_cost",
                          product="product_id")
 summary["price_stats"]  # 値段の範囲, 種類の数, 幅
-summary["relation"]     # 順位の相関, 弾力性の目安, 値段の段ごとの売れた数
-summary["products"]     # 商品ごとの試した値段の数と範囲
+summary["relation"]     # 順位相関, 弾力性の目安, 値段の区分ごとの販売数
+summary["products"]     # 商品ごとに試した値段の数と範囲
 summary["findings"]     # single_price_products, narrow_price_range など
 
 dataset = load_dataset("datasets/sales")
 x = dataset.price_inputs("test", dataset.price("test") * 1.1)  # 1 割上げた値段
 ```
 
-需要の予測 (先の期間の需要を分位点で予測し, 損の比から決まる分位点で発注の数を決める) は `task: demand` で書く. 日ごとの売れた数の列 (`target`), 商品の id の列 (`product`), 日付の列 (`date`) を必ず書き, 在庫の数の列 (`stock`) は任意. 書き出す 1 行は (商品, 発注を決める日) で, 発注を決める日は最も早い日から `interval` 日ごと (既定は `horizon`). 目的の値は発注を決める日から `horizon` 日 (既定 7) の売れた数の合計 `demand`, 比べる相手は前の `horizon` 日の合計 `demand_previous` (`dataset.previous(split)`). 抜けの日を含む期間は合計を作らない. 在庫の数は発注を決める日の値が残る (`dataset.stock(split)`). 過去の売れた数は値を学ぶ手順より前の `lag` で日ごとの行から作る. 分割は `time` だけで, 先の期間が分割の境目をまたぐ行は落とす. `dataset.yaml` の `demand` に分割ごとの日の範囲, 合計の平均, 先の期間に在庫が 0 の日を含む行の数が入る.
+需要予測 (将来の期間の需要を分位点で予測し, 損失の比から決まる分位点で発注数を決める) は `task: demand` で書く. 日ごとの販売数の列 (`target`), 商品の ID の列 (`product`), 日付の列 (`date`) は必ず書き, 在庫数の列 (`stock`) は任意. 書き出す 1 行は (商品, 発注を決める日) の組で, 発注を決める日は最も早い日から `interval` 日ごとに置く (既定は `horizon` と同じ). 目的変数は, 発注を決める日から `horizon` 日 (既定は 7) の販売数の合計 `demand`. 比較の基準は, その前の `horizon` 日の合計 `demand_previous` (`dataset.previous(split)`). 欠損日を含む期間では合計を作らない. 在庫数は発注を決める日の値を残す (`dataset.stock(split)`). 過去の販売数は, 値を学習する手順より前に置いた `lag` で, 日ごとの行から作る. 分割の方法は `time` だけで, 予測する期間が分割の境目をまたぐ行は除く. `dataset.yaml` の `demand` には, 分割ごとの日付の範囲, 合計の平均, 予測する期間に在庫 0 の日を含む行の数が入る.
 
 ```yaml
 task: demand
@@ -178,23 +197,23 @@ from ml_eda import describe_demand, load_dataset
 
 summary = describe_demand("daily_sales.csv", "product_id", "date", "units",
                           stock="stock", horizon=7)
-summary["weekdays"]  # 曜日ごとの売れた数の平均
-summary["products"]  # 商品ごとの記録の日数, 抜けの日, 在庫が 0 の日
+summary["weekdays"]  # 曜日ごとの販売数の平均
+summary["products"]  # 商品ごとの記録日数, 欠損日, 在庫が 0 の日
 summary["findings"]  # date_gaps, short_history, stockout_days など
 
 dataset = load_dataset("datasets/daily_sales")
-x, y = dataset.arrays("test")         # y は先の期間の売れた数の合計
-baseline = dataset.previous("test")   # 前の期間と同じ数を発注する決め方
-stock = dataset.stock("test")         # 発注を決める日の在庫の数
+x, y = dataset.arrays("test")         # y は予測する期間の販売数の合計
+baseline = dataset.previous("test")   # 前の期間と同じ数を発注する場合の基準
+stock = dataset.stock("test")         # 発注を決める日の在庫数
 ```
 
 ### 画像, 文, 点群, 音声
 
-画像のディレクトリ (`<クラス>/<画像>` ならラベル付き), 1 行 1 文の `.txt` か `<クラス>/<文>.txt`, 点群 (`.ply`, `.pcd`, `.xyz`, `.npy`. 1 つか `<クラス>/<点群>`) も `load_data` で読める. 表 (`data.frame`) は 1 行 1 件の様子 (画像なら幅, 高さ, ラベル) で, 中身は `data.load_item(i)` で読む. 分析には大きさのばらつきなどの気付きが加わる.
+次のデータも `load_data` で読める: 画像のディレクトリ (`<クラス>/<画像>` の構成ならラベル付き), 1 行 1 文の `.txt` か `<クラス>/<文>.txt`, 点群 (`.ply`, `.pcd`, `.xyz`, `.npy`. 1 ファイルか `<クラス>/<点群>`). このとき表 (`data.frame`) は 1 行が 1 件の概要 (画像なら幅, 高さ, ラベル) で, 中身は `data.load_item(i)` で読む. 分析の気付きには, 大きさのばらつきなどが加わる.
 
-音声 (`.wav` の PCM と 32 bit の浮動小数. 1 つか `<クラス>/<音声>`) も `load_data` で読める (種類 `audio`). FLAC, MP3, Ogg (Vorbis, Opus), AIFF は soundfile が要る (`[all]` か `[audio]` で入る). 表は標本化の周波数, チャンネル数, 長さなどで, `data.load_item(i)` か `read_audio(ファイル)` が `samples` ((標本の数, チャンネル) の float32) と `sample_rate` を返す. 先頭の秒だけは `data.load_item(i, seconds)` で読める. 分析には周波数のばらつき, 長さ, 無音と音の割れの気付きが加わる.
+音声 (`.wav` の PCM と 32 bit 浮動小数点. 1 ファイルか `<クラス>/<音声>`) も `load_data` で読める (種類は `audio`). FLAC, MP3, Ogg (Vorbis, Opus), AIFF を読むには soundfile が必要 (`[all]` か `[audio]` で入る). 表にはサンプリング周波数, チャンネル数, 長さなどが入る. `data.load_item(i)` か `read_audio(ファイル)` は, `samples` ((サンプル数, チャンネル数) の float32) と `sample_rate` を返す. 先頭の数秒だけを読むには `data.load_item(i, seconds)` とする. 分析の気付きには, サンプリング周波数のばらつき, 長さ, 無音, 音割れが加わる.
 
-学習用にするには, レシピに中身の手順 (`item_steps`) を書く.
+学習用にするには, レシピに1 件ごとの前処理 (`item_steps`) を書く.
 
 ```yaml
 target: label
@@ -205,7 +224,7 @@ item_steps:
 split: {method: stratified, valid: 0.2}
 ```
 
-音声は, 標本化の周波数, チャンネル, 長さをそろえる.
+音声では, サンプリング周波数, チャンネル数, 長さをそろえる.
 
 ```yaml
 target: label
@@ -215,13 +234,13 @@ item_steps:
   - {op: mix_channels, channels: 1}
   - {op: fix_length, seconds: 1.0}        # align: start (既定) か center
 steps:
-  - {op: filter_rows, column: error, compare: isna}   # 読めない件を除く
+  - {op: filter_rows, column: error, compare: isna}   # 読めなかったファイルを除く
 split: {method: stratified, valid: 0.2}
 ```
 
-文の区切り方 (文字 `char`, 語 `word`, 部分語 `subword`) は, 分析の結果の `result["items"]["tokenizers"]` が見本の文で比べて勧める (語彙の大きさ, 1 つの文のトークンの数, 語彙に無いトークンの割合). `recommended` をそのまま `item_steps` に入れられる. 部分語は `tokenizers` が要る (`[all]` か `[text]` で入る).
+文の分割方法 (文字単位 `char`, 単語単位 `word`, サブワード単位 `subword`) は, 分析結果の `result["items"]["tokenizers"]` が勧める. 勧めるときは, 一部の文で語彙の大きさ, 1 文あたりのトークン数, 語彙に無いトークンの割合を比べる. `recommended` はそのまま `item_steps` に入れられる. サブワード単位には `tokenizers` が必要 (`[all]` か `[text]` で入る).
 
-`load_dataset(...).tensors("train")` は (画像なら (件数, チャンネル, 高さ, 幅), 音声なら (件数, チャンネル, 標本の数)) の配列とラベルを返す.
+`load_dataset(...).tensors("train")` は配列とラベルを返す. 配列の形状は, 画像なら (件数, チャンネル数, 高さ, 幅), 音声なら (件数, チャンネル数, サンプル数).
 
 ### 学習で使う
 
@@ -232,12 +251,12 @@ dataset = load_dataset("datasets/titanic")
 x_train, y_train = dataset.tensors("train")     # PyTorch のテンソル (arrays で numpy)
 x_valid, y_valid = dataset.tensors("valid")
 dataset.info["classes"]                         # 分類のクラス (番号の順)
-dataset.transform(new_frame)                    # 新しいデータに同じ前処理 (推論のとき)
+dataset.transform(new_frame)                    # 新しいデータに同じ前処理をかける (推論時)
 ```
 
-ML-Found の学習スクリプトでは, `TensorDataset(*dataset.tensors("train"))` を `DataLoader` に渡す. 入力の次元は `len(dataset.features)`, 分類のクラスの数は `len(dataset.info["classes"])`.
+ML-Found の学習スクリプトでは, `TensorDataset(*dataset.tensors("train"))` を `DataLoader` に渡す. 入力の次元数は `len(dataset.features)`, 分類のクラスの数は `len(dataset.info["classes"])`.
 
-モデルに要るもの (入力の形と型, 出す値の数. 文なら語彙の大きさ `vocabulary` も) は, 分割のデータを読まずに `model_inputs` で分かる.
+モデルに必要な情報 (入力の形状と型, 出力の数. 文なら語彙の大きさ `vocabulary` も) は, `model_inputs` で分かる. 分割したデータそのものは読まない.
 
 ```python
 from ml_eda import model_inputs
@@ -248,11 +267,14 @@ model_inputs("datasets/titanic")
 #  "classes": ["0", "1"], "target_kind": None, "outputs": 2}
 ```
 
-`outputs` は分類ならクラスの数, 回帰と時系列の予測なら 1. ファイルの組 (版 2 と 3) では, 画像と領域は `[None, チャンネル, 高さ, 幅]` の入力と背景を含む領域のクラスの数, 撮影と点群は `[None, 入力の点の数, 3]` の入力と出す点の数を返す (docs/DESIGN.md の「モデルの入力」).
+`outputs` は, 分類ならクラスの数, 回帰と時系列予測なら 1. ファイルの組 (版 2 と 3) の場合は次の通り (docs/DESIGN.md の「モデルの入力」).
+
+- 画像と領域: 入力は `[None, チャンネル数, 高さ, 幅]`, 出力は背景を含む領域のクラスの数
+- 撮影と点群: 入力は `[None, 入力の点の数, 3]`, 出力は出力する点の数
 
 ### 入力と正解がファイルの組 (版 2 と 3)
 
-画像と領域, 多視点の撮影と点群のように, 正解が列でなくファイルのデータは `dataset.yaml` の版 2 で書き出し, `load_items` で読む (列の正解のデータは版 1). 詳しくは [docs/DESIGN.md](docs/DESIGN.md) の「書き出しの版 2」.
+画像と領域, 多視点の撮影と点群のように, 正解が列ではなくファイルになっているデータは, `dataset.yaml` の版 2 の形式で書き出し, `load_items` で読む (正解が列のデータは版 1). 詳しくは [docs/DESIGN.md](docs/DESIGN.md) の「書き出しの版 2」.
 
 ```python
 from ml_eda import export_capture_clouds, export_image_masks, load_items
@@ -262,22 +284,22 @@ export_image_masks("raw/images", "raw/masks", "datasets/shapes",
                    origin={"type": "annotation", "name": "塗り分け"})
 dataset = load_items("datasets/shapes")
 item = dataset.split("train")[0]     # {"id", "image", "mask", ...} の配列
-paths = dataset.split("train", read=False)[0]   # 配列の代わりに場所
+paths = dataset.split("train", read=False)[0]   # 配列の代わりにファイルのパス
 ```
 
-正解のファイルの無い入力 (領域の無い画像など) は既定で除く. `split={"unlabeled": "keep"}` を渡すと `unlabeled` の分割に書き, `load_items` はその件の正解を None で返す.
+正解のファイルが無い入力 (領域の無い画像など) は, 既定では除く. `split={"unlabeled": "keep"}` を渡すと `unlabeled` の分割に書き出し, `load_items` はその件の正解を None で返す.
 
-撮影と点群の対 (`export_capture_clouds`) は, 姿勢と点群に同じ平行移動 (姿勢から求めた物の中心を原点に) をかけ, 実寸 (メートル) を残す. 深度の測り方 (`depth: z`) と画素の中心 (`pixel_center: 0.5`) は説明の `entries.capture.convention` に書く. 推論のときは, 新しい撮影に `normalize_capture` で同じ正規化をかけ, `read_capture` で `load_items` と同じ形に読む (点群は `read_cloud`). 確認用の見本は `ml_eda.synthetic` (`write_image_masks`, `write_shape_captures`. `count` と `seed` で形の数をばらつかせる) で作れる.
+撮影と点群の対 (`export_capture_clouds`) では, 姿勢と点群に同じ平行移動をかけ, 姿勢から求めた物体の中心を原点にする. 縮尺は変えず, 実寸 (メートル) のまま残す. 深度の測り方 (`depth: z`) と画素の中心の位置 (`pixel_center: 0.5`) は, 説明の `entries.capture.convention` に書く. 推論時は, 新しい撮影に `normalize_capture` で同じ正規化をかけ, `read_capture` で `load_items` と同じ形に読む (点群は `read_cloud` で読む). 動作確認用のサンプルデータは `ml_eda.synthetic` の `write_image_masks` と `write_shape_captures` で作れる (`count` と `seed` で物体の数をばらつかせる).
 
 ```python
 from ml_eda import normalize_capture, read_capture
 
 summary = normalize_capture("new/capture_001", "work/capture_001")
 capture = read_capture("work/capture_001")   # intrinsics, poses, depth など
-# 予測した点群 - summary["shift"] で元の座標に戻す
+# 予測した点群から summary["shift"] を引くと元の座標に戻る
 ```
 
-書き出しの `item_steps` に項目ごとの中身の手順を渡すと, 大きさをそろえるなどをかけたファイルを書き, かけた手順を `dataset.yaml` の `entries.<名前>.steps` に残す (版 3). 画像の `resize` には, 領域に同じ大きさの `resize_mask` (最も近い画素. 値を混ぜない) を書き出しがかける. 撮影の `resize` は深度と内部パラメータも合わせて直す. 推論のときは, 新しい 1 件に `transform_entry` (撮影は `normalize_capture` の `steps`) で同じ手順をかける.
+書き出しの `item_steps` に1 件ごとの前処理を渡すと, 大きさをそろえるなどの処理をかけたファイルを書き出し, かけた手順を `dataset.yaml` の `entries.<名前>.steps` に残す (版 3). 画像に `resize` をかけると, 書き出しは領域にも同じ大きさの `resize_mask` をかける (最近傍の画素を使い, 値を混ぜない). 撮影に `resize` をかけると, 深度と内部パラメータも合わせて直す. 推論時は, 新しい 1 件に `transform_entry` で同じ手順をかける (撮影には `normalize_capture` の `steps` を使う).
 
 ```python
 from ml_eda import transform_entry
@@ -304,69 +326,73 @@ from ml_eda import describe_trajectory, load_trajectory
 
 # run_dir は ML-Found の実験のディレクトリ
 trajectory = load_trajectory(run_dir / "trajectories" / "valid_best.csv")
-trajectory.frame                      # 1 歩が 1 行の表 (pandas の DataFrame)
+trajectory.frame                      # 1 ステップが 1 行の表 (pandas の DataFrame)
 trajectory.observation_columns        # ["obs_0", "obs_1", ...] (要素の順)
 summary = describe_trajectory(trajectory)   # JSON にできる辞書
 summary["return"]                     # エピソードごとの報酬の和の min, max, mean など
-summary["per_episode"]                # エピソードごとの長さ, 報酬の和, 終わり方
-summary["guard"]                      # 守りの結果と理由の数 (守りの列のある表だけ)
-summary["action_prob"]                # 行動を選んだ確率の欠けと範囲の外の数, 範囲の中の値の min, max, mean など (確率の列のある表だけ)
+summary["per_episode"]                # エピソードごとの長さ, 報酬の和, 終了の仕方
+summary["guard"]                      # ガードの結果と理由ごとの数 (guard の列がある表だけ)
+summary["action_prob"]                # 行動を選んだ確率の欠損数と範囲外の数, 範囲内の値の min, max, mean など (確率の列がある表だけ)
 ```
 
-隣に説明 (`valid_best.json`) があれば型と環境の名前などを使い, 無ければ列の名前 (`obs`, `obs_<番号>`, `action`, `action_<番号>`) と値から読む. 手元の Parquet (`trajectory.parquet`) も同じ口で読む (pyarrow が要る). 列の決まりは [docs/DESIGN.md](docs/DESIGN.md) の「記録した軌跡」.
+同じディレクトリに説明 (`valid_best.json`) があれば, そこから型や環境の名前などを読む. 無ければ, 列の名前 (`obs`, `obs_<番号>`, `action`, `action_<番号>`) と値から判断する. 手元の Parquet (`trajectory.parquet`) も同じ関数で読める (pyarrow が必要). 列の決まりは [docs/DESIGN.md](docs/DESIGN.md) の「記録した軌跡」.
 
-### 並べるの反応の表
+### ランキングの反応の表
 
 ```python
 from ml_eda import describe_reactions, load_reactions
 
-# 列の名前は問題の設定で答えたもの (反応の強さは任意)
+# 列の名前は問題の設定で回答したもの (反応の強さの列は任意)
 reactions = load_reactions("interactions.csv", user="member",
                            item="item_id", time="ts", reaction="qty")
 reactions.frame                       # user, item, time, reaction の列 (時刻の順)
 summary = describe_reactions(reactions)     # JSON にできる辞書
 summary["users"], summary["items"], summary["reactions"]
-summary["dropped"]                    # 欠けた行と, 強さが 0 以下か数でない行の数
-summary["per_user"]                   # 利用者ごとの反応の数の min, max, 区切りごとの数など
-summary["popularity"]                 # 上位 10% の品物の反応の割合, ジニ係数, 人気の品物
+summary["dropped"]                    # 欠損のある行の数と, 強さが 0 以下か数値でない行の数
+summary["per_user"]                   # 利用者ごとの反応の数の min, max, 区間ごとの人数など
+summary["popularity"]                 # 上位 10% の品物が占める反応の割合, ジニ係数, 人気の品物
 summary["time"]                       # 時刻の型と範囲
 
-# 表示だけのフラグの列 (任意. 真は見せたが選ばれなかった品物の行, 偽と空は選んだ行)
+# 表示だけを示すフラグの列 (任意). 真は表示したが選ばれなかった品物の行, 偽と空は選ばれた行
 # 提示の列 (任意) を渡すと, 利用者と提示の組で 1 回の提示を決める
 reactions = load_reactions("impressions.csv", user="member",
                            item="item_id", time="ts", shown="skipped",
                            presentation="impression_id")
-reactions.shown                       # 表示だけの記録の user, item, time, presentation の列 (負の例)
-describe_reactions(reactions)["shown"]      # 表示だけの行の数, 提示の数など
+reactions.shown                       # 表示だけの記録. user, item, time, presentation の列 (負例)
+describe_reactions(reactions)["shown"]      # 表示だけの行の数, 提示の回数など
 ```
 
-ファイルは `load_data` と同じ読み方で読む (`loader` と読み込みの設定も渡せる. `load_data` で読んだ `Data` も渡せる). 時刻は数か日時. 利用者, 品物か時刻の欠けた行と, 反応の強さが 0 以下か数でない行は除く (ML-Quest の並べるの骨組みと同じ決まり). 表示だけのフラグの列は, 1 行が見せた品物 1 件の表で, 提示の列があれば同じ利用者と提示の行を, 無ければ同じ利用者と時刻の行を 1 回の提示とみなす. フラグを渡さなければ全ての行を選んだ反応として読む. ML-Quest の問題の設定で問い `rank.shown` と `rank.presentation` にフラグと提示の列を選ぶと, 並べるの骨組みは表を `load_reactions` で読み, 表示だけの品物を学習の負の例と 1 回の提示の中の順位の評価に使う (フラグの列を選ばなければ全ての行を反応として学ぶ). 反応の表はファイル 1 つのまま骨組みに渡し, 分割は骨組みが時刻で行う. 決まりは [docs/DESIGN.md](docs/DESIGN.md) の「並べるの反応の表」と「表示だけの記録」.
+ファイルは `load_data` と同じ方法で読む (`loader` と読み込みの設定も渡せる. `load_data` で読んだ `Data` も渡せる). 時刻は数値か日時. 利用者, 品物, 時刻のどれかが欠損した行と, 反応の強さが 0 以下か数値でない行は除く (ML-Quest のランキングの雛形と同じ決まり).
 
-### 群分けの表
+表示だけを示すフラグの列を渡す場合, 表は 1 行が表示した品物 1 件になる. 提示の列があれば同じ利用者と提示の行を, 無ければ同じ利用者と時刻の行を, 1 回の提示とみなす. フラグの列を渡さなければ, 全ての行を選ばれた反応として読む.
+
+ML-Quest の問題の設定で, 質問 `rank.shown` と `rank.presentation` にフラグの列と提示の列を選ぶと, ランキングの雛形は表を `load_reactions` で読む. 表示だけの品物は, 学習の負例と, 1 回の提示の中での順位の評価に使う (フラグの列を選ばなければ, 全ての行を反応として学習する). 反応の表は 1 つのファイルのまま雛形に渡し, 分割は雛形が時刻で行う. 決まりは [docs/DESIGN.md](docs/DESIGN.md) の「ランキングの反応の表」と「表示だけの記録」.
+
+### クラスタリングの表
 
 ```python
 from ml_eda import describe_groups, export_group_rows, load_items
 
-# 群を作る列は問題の設定で答えたもの (行を見分ける列は任意)
+# グループ分けに使う列は問題の設定で回答したもの (行を識別する列は任意)
 columns = ["spend", "visits", "region"]
 summary = describe_groups("customers.csv", columns, k=3)  # JSON にできる辞書
-summary["groups"]                     # 群ごとの rows, share, stability と列の平均か最も多い値. 最後は「全体」
-summary["stability"]                  # 数え方 (method) で作り直した群との一致 (ari, ari_min)
-summary["silhouette"]                 # 群のまとまり
-describe_groups("customers.csv", columns, k=3, stability="sample")  # 既定の seed は種を変える. sample は行の 8 割を引き直して作り直す数え方
+summary["groups"]                     # グループごとの rows, share, stability と, 列の平均か最頻値. 最後の行は「全体」
+summary["stability"]                  # 算出方法 (method) に従って作り直したグループとの一致度 (ari, ari_min)
+summary["silhouette"]                 # グループのまとまりの良さ
+describe_groups("customers.csv", columns, k=3, stability="sample")  # 既定の seed は乱数のシードを変えて作り直す. sample は行の 8 割を抽出し直して作り直す
 
-# 分析の保存として版 2 のデータセットに書き出して読む (受け持ちは group, 正解は無い. 学習には使わない)
+# 分析結果の保存のため, 版 2 のデータセットとして書き出して読む (task は group で, 正解は無い. 学習には使わない)
 export_group_rows("customers.csv", "datasets/customers", columns, id="cid")
 dataset = load_items("datasets/customers")
 dataset.split("train")[0]             # {"id", "split", "group", "spend", "visits", "region"}
-describe_groups(dataset, k=3)         # 書き出したデータセットからも同じ要約
+describe_groups(dataset, k=3)         # 書き出したデータセットからも同じ要約を作れる
 ```
 
-群は ML-Quest のまとめるの骨組みと同じ符号化 (数の列は標準化, 他の列は値ごとの 0 と 1) をかけた列の特徴を, そのまま k-means で分けたもの (骨組みの比べる相手と同じ作り方). 安定性の数え方 `stability` は ML-Quest の問題の設定の答え `group.stability` と同じ `seed` (種を変える. 既定) か `sample` (行を引き直す. 引く割合は `fraction`) で, 骨組みが学習の後に数える数え方と同じ. `labels` に行ごとの群か群の列の名前を渡すと, その群を要約する. 群の要約の行は骨組みの `evaluations/group_summary.json` の行と同じ形. 版 2 の書き出しは分析の保存で, 群分けの学習 (ML-Quest のまとめるの骨組み) には元の表のファイルを渡す. 決まりは [docs/DESIGN.md](docs/DESIGN.md) の「群の要約」と「群分けの表」.
+グループは, 列の特徴量に ML-Quest のクラスタリングの雛形と同じエンコード (数値の列は標準化, 他の列はワンホット) をかけ, そのまま k-means で分けたもの. 雛形がベースラインとして使うものと同じ作り方になる. 安定性の算出方法 `stability` は, ML-Quest の問題の設定の回答 `group.stability` と同じく `seed` (乱数のシードを変える. 既定) か `sample` (行を抽出し直す. 抽出する割合は `fraction`) で, 雛形が学習の後に使う方法と同じ. `labels` に行ごとのグループか, グループの列の名前を渡すと, そのグループを要約する. 要約の各行は, 雛形の `evaluations/group_summary.json` の行と同じ形. 版 2 の書き出しは分析結果の保存のためで, クラスタリングの学習 (ML-Quest のクラスタリングの雛形) には元の表のファイルを渡す. 決まりは [docs/DESIGN.md](docs/DESIGN.md) の「グループの要約」と「クラスタリングの表」.
 
 ## 文書
 
-- [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり, 他のリポジトリとの約束 (レシピとデータセットの形と版, 読む軌跡と反応の表の形, 群の要約の形)
+- [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり. 他のリポジトリとの取り決め (レシピとデータセットの形式と版, 読み込む軌跡と反応の表の形式, グループの要約の形式) も含む
 - [TODO.md](TODO.md): まだやっていないこと (優先度の順)
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針

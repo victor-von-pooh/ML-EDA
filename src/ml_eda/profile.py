@@ -98,7 +98,7 @@ def profile(
         frame = frame.sample(SAMPLE_ROWS, random_state=seed)
     target = target or data.roles.get("target")
     if target is not None and target not in frame.columns:
-        raise ValueError(f"目的の列 {target} がありません")
+        raise ValueError(f"目的変数 {target} がありません")
 
     # 列ごとの型と統計
     columns = {
@@ -1067,7 +1067,7 @@ def anomaly_issues(anomaly: dict) -> list:
             f"異常の正解の列 {target} に, 0 と 1 (か真偽値) でない値の行が "
             f"{anomaly['invalid']} 行あります (例: "
             f"{', '.join(anomaly['invalid_examples'])}). このままでは前処理"
-            "で誤りになるので, 異常を 1 か真, 正常を 0 か偽にしてください",
+            "でエラーになるので, 異常を 1 か真, 正常を 0 か偽にしてください",
             [target]
         ))
 
@@ -1078,7 +1078,7 @@ def anomaly_issues(anomaly: dict) -> list:
             f"異常の正解の行が {anomaly['anomaly']} 行で, 検証用とテスト用の"
             f"両方には配れません ({MIN_ANOMALIES} 行以上で両方に 1 行以上). "
             "異常の行の無い分割では上位 K 件の適合率と PR-AUC を数えられない"
-            "ので, 異常の行に正解を足すか, 度合いの分布で確かめることを検討"
+            "ので, 異常の行に正解を足すか, 度合いの分布で確認することを検討"
             "してください", [target]
         ))
 
@@ -1123,7 +1123,7 @@ def find_issues(result: dict, target: Optional[str]) -> list[dict]:
     # 重複した行
     duplicates = result["overview"]["duplicate_rows"]
     if duplicates:
-        where = "見本の中に" if result["overview"]["sampled"] else ""
+        where = "サンプルの中に" if result["overview"]["sampled"] else ""
         findings.append(finding(
             "warning", "duplicate_rows",
             f"{where}全く同じ行が {duplicates} 行あります. 学習用と検証用に同じ行が"
@@ -1153,16 +1153,16 @@ def find_issues(result: dict, target: Optional[str]) -> list[dict]:
         findings.append(finding(
             "warning", "panel_series",
             f"{by} ごとの {series['series_count']} 本の系列が同じ時刻に"
-            "並んでいます. ずらしや移動平均は lag の by に "
+            "並んでいます. ラグや移動平均は lag の by に "
             f"[{by}] を書いて系列ごとにしてください (書かないと, 別の系列の"
-            "値をずらして使います). 間隔と自己相関は最も長い系列で求めました",
+            "値をラグて使います). 間隔と自己相関は最も長い系列で求めました",
             [by]
         ))
     if series and (series["gaps"] or series["duplicates"]):
         findings.append(finding(
             "warning", "irregular_interval",
-            f"時刻の間隔が一定ではありません (抜け {series['gaps']} か所, "
-            f"同じ時刻 {series['duplicates']} か所). ずらしや移動平均の前に, "
+            f"時刻の間隔が一定ではありません (欠損 {series['gaps']} か所, "
+            f"同じ時刻 {series['duplicates']} か所). ラグや移動平均の前に, "
             "一定の間隔に並べ直すか補完することを検討してください",
             [series["time_column"]]
         ))
@@ -1222,7 +1222,7 @@ def column_issues(name: str, info: dict, target: Optional[str]) -> list:
         findings.append(finding(
             "warning", "constant",
             f"{name} は値が 1 つ (か無い) ので, 学習に役立ちません. "
-            "列を落とす候補です", [name]
+            "列の削除を検討してください", [name]
         ))
     elif kind in ("categorical", "boolean") and (
         info.get("top_ratio", 0) >= 0.95
@@ -1230,19 +1230,19 @@ def column_issues(name: str, info: dict, target: Optional[str]) -> list:
         findings.append(finding(
             "info", "near_constant",
             f"{name} は {info['top_ratio']:.0%} が同じ値です. "
-            "情報が少ないので, 落とす候補です", [name]
+            "情報が少ないので, 削除の候補です", [name]
         ))
     if kind == "id":
         findings.append(finding(
             "warning", "id_like",
             f"{name} は全ての値が異なり, ID らしい列です. 学習に使うと"
-            "覚えるだけになるので, 落とす候補です", [name]
+            "覚えるだけになるので, 削除の候補です", [name]
         ))
     if kind == "categorical" and info["unique"] > 50:
         findings.append(finding(
             "info", "high_cardinality",
             f"{name} は異なる値が {info['unique']} 個あります. ワンホットに"
-            "すると列が増えすぎるので, 頻度の低い値をまとめるか番号付けを"
+            "すると列が増えすぎるので, 頻度の低い値をまとめるかラベルエンコードを"
             "検討してください", [name]
         ))
     if kind == "numeric" and abs(info.get("skew", 0)) >= 2:
@@ -1321,8 +1321,8 @@ def target_issues(result: dict, target: str) -> list:
     if info["missing"]:
         findings.append(finding(
             "warning", "target_missing",
-            f"目的の列 {target} に欠損が {info['missing']} 件あります. "
-            "学習の前にその行を落としてください", [target]
+            f"目的変数 {target} に欠損が {info['missing']} 件あります. "
+            "学習の前にその行を除いてください", [target]
         ))
 
     # 分類のクラスの偏り (最も少ないクラスが最も多いクラスの 1/10 未満)
@@ -1333,7 +1333,7 @@ def target_issues(result: dict, target: str) -> list:
         if min(counts) < 0.1 * max(counts):
             findings.append(finding(
                 "warning", "class_imbalance",
-                f"目的の列 {target} のクラスが偏っています (最多 "
+                f"目的変数 {target} のクラスが偏っています (最多 "
                 f"{max(counts)} 件, 最少 {min(counts)} 件). 層化して分割し, "
                 "評価には正解率ではなく F1 や AUC を使うことを検討して"
                 "ください", [target]
@@ -1344,7 +1344,7 @@ def target_issues(result: dict, target: str) -> list:
         if item["strength"] >= 0.98:
             findings.append(finding(
                 "warning", "target_leak",
-                f"{item['column']} は目的の列 {target} とほぼ同じ情報を"
+                f"{item['column']} は目的変数 {target} とほぼ同じ情報を"
                 f"持っています (関連の強さ {item['strength']:.2f}). 予測の"
                 "ときに手に入らない情報 (答えから作った列など) なら, "
                 "落としてください", [item["column"], target]

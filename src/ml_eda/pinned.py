@@ -259,7 +259,7 @@ def clear_leftover(parent: int, leftover: str, final: Path) -> None:
     if state == "other":
         raise FileExistsError(
             f"{final} の隣の {leftover} はこの書き出しの残りではないので"
-            "消しません. 確かめてからもう一度書き出してください"
+            "消しません. 確認してからもう一度書き出してください"
         )
     if state == "dataset":
         remove_entry(parent, leftover)

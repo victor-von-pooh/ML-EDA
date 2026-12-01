@@ -777,7 +777,7 @@ def check_columns(
     # 要る列
     lacking = [name for name in REQUIRED_COLUMNS if name not in frame]
     if lacking:
-        raise ValueError(f"軌跡の表に要る列がありません: {lacking}")
+        raise ValueError(f"軌跡の表に必要な列がありません: {lacking}")
 
     # 番号と終わりの印は欠けの無い整数と真偽値, 観測, 行動, 報酬, 確率は数
     expected = {

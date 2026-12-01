@@ -257,7 +257,7 @@ def read_shown(series: pd.Series, name: Hashable) -> pd.Series:
     missing = series.isna().to_numpy()
     if len(series) and missing.all():
         raise ValueError(
-            f"表示だけのフラグの列 {name} の値が全て欠けています"
+            f"表示だけのフラグの列 {name} の値が全て欠損しています"
         )
     marks = pd.Series(
         [False if absent else shown_value(value)
@@ -436,11 +436,11 @@ def load_reactions(
             "利用者, 品物, 時刻か提示" if PRESENTATION_ROLE in table
             else "利用者, 品物か時刻"
         )
-        notes.append(f"{names}の欠けた {dropped_missing} 行を除きました")
+        notes.append(f"{names}の欠損した {dropped_missing} 行を除きました")
     if unreadable:
         notes.append(
             f"時刻の列 {columns['time']} の {unreadable} 個の値を日時として"
-            "読めず, 欠けとみなしました"
+            "読めず, 欠損とみなしました"
         )
 
     # 表示だけのフラグを読めない行の除外と, フラグでの分け方 (欠けたフラグは偽)
@@ -753,7 +753,7 @@ def describe_reactions(reactions: Reactions) -> dict:
     # 並べて確かめるには, 利用者と品物が 2 つ以上要る
     if total and (users < 2 or items < 2):
         summary["notes"].append(
-            "利用者か品物が 1 つだけなので, 並べて確かめられません"
+            "利用者か品物が 1 つだけなので, 並べて確認られません"
         )
 
     # 反応の表に無い品物の表示だけの行は, 骨組みが使えないので気付きに

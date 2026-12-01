@@ -87,7 +87,7 @@ NO_ANOMALY_NOTE = (
 
 # 目的の列があるのにタスクを決めていない場合の注意
 NO_TASK_NOTE = (
-    "タスクが決まっていません. 目的の列はそのままの値で書き出します"
+    "タスクが決まっていません. 目的変数はそのままの値で書き出します"
 )
 
 # 分割の名前
@@ -293,7 +293,7 @@ def assign_splits(
     if method == "stratified":
         target = roles.get("target")
         if not target:
-            raise ValueError("層化の分割には目的の列が要ります")
+            raise ValueError("層化の分割には目的変数が要ります")
         groups = [
             group.index
             for _, group in frame.groupby(frame[target].astype(str))
@@ -535,14 +535,14 @@ def stratified_group_splits(
     target = roles.get("target")
     if not target:
         raise ValueError(
-            "グループの層化の分割 (stratified_group) には目的の列が要ります"
+            "グループの層化の分割 (stratified_group) には目的変数が要ります"
         )
     codes = group_codes(frame, split)
     values = frame[target].astype(str).to_numpy()
     distinct = len(set(values))
     if distinct > STRATA_LIMIT and distinct > len(values) * 0.5:
         raise ValueError(
-            f"目的の列 {target} の値がほぼ全て違う ({distinct} 種類) ので, "
+            f"目的変数 {target} の値がほぼ全て違う ({distinct} 種類) ので, "
             "グループの層を作れません (回帰の値なら group にしてください)"
         )
     table = pd.crosstab(codes, values)
@@ -901,7 +901,7 @@ def row_id_name(data: Data, recipe: dict) -> str:
     values = data.frame.iloc[:, columns.index(name)]
     if values.isna().any():
         raise ValueError(
-            f"行の id の列 {name} に欠けがあります ({int(values.isna().sum())}"
+            f"行の id の列 {name} に欠損があります ({int(values.isna().sum())}"
             " 行)"
         )
     if values.duplicated().any():
@@ -1316,13 +1316,13 @@ def uplift_splits(
         name for name, ratio in (("valid", valid), ("test", test))
         if ratio > 0
     ]
-    for flag, label in ((True, "処置の群"), (False, "対照の群")):
+    for flag, label in ((True, "処置グループ"), (False, "対照グループ")):
         group = np.flatnonzero(treated == flag)
         if len(group) < len(needed):
             raise ValueError(
                 f"{label}の行が {len(group)} 行で, 置く分割 "
                 f"({', '.join(needed)}) の数より少ないです (全ての分割に"
-                "処置の群と対照の群が要るため. 記録を足すか, valid と test "
+                "処置グループと対照グループが必要なため. 記録を足すか, valid と test "
                 "の割合を見直す)"
             )
         for name in needed:
@@ -1369,7 +1369,7 @@ def check_uplift_groups(split: dict, treatment: str, frames: dict) -> None:
         values = frames[name][treatment] if name in frames else pd.Series(
             [], dtype="int64"
         )
-        for flag, label in ((1, "処置の群"), (0, "対照の群")):
+        for flag, label in ((1, "処置グループ"), (0, "対照グループ")):
             if not (values == flag).any():
                 raise ValueError(
                     f"手順の後の {name} に{label}の行がありません (分割の後の"
@@ -1780,7 +1780,7 @@ def check_demand_steps(steps: list) -> None:
         raise ValueError(
             "需要の予測 (task: demand) の lag は, 値を学ぶ最初の手順より前に"
             f"置いてください (手順 {', '.join(map(str, late))}). 過去の"
-            "売れた数は日ごとの全ての行でずらし, 発注を決める日の行に"
+            "販売数は日ごとの全ての行でラグ, 発注を決める日の行に"
             "絞るのはその後のため"
         )
 
@@ -2190,7 +2190,7 @@ def overlap_findings(
                 "warning", "item_overlap",
                 f"同じ画像 (ファイルの中身が同じ) が {overlap['values']} "
                 f"種類 (計 {overlap['rows']} 枚) 複数の分割にまたがります. "
-                "検証用に学習用と同じ画像があると正解率が甘くなるので, "
+                "検証用に学習用と同じ画像があると正解率が実際より高く出るので, "
                 "分割の前に drop_duplicates (columns: [digest]) で落として"
                 "ください",
                 ["digest"]
@@ -2325,7 +2325,7 @@ def apply_recipe(
     demanded = recipe["task"] == "demand"
     if target:
         if target not in frame.columns:
-            raise ValueError(f"目的の列 {target} がありません")
+            raise ValueError(f"目的変数 {target} がありません")
         if anomaly:
             frame = anomaly_target(
                 frame, target, recipe["split"].get("unlabeled", "drop")
@@ -2373,8 +2373,8 @@ def apply_recipe(
         frame = frame[labeled]
         if frame.empty:
             raise ValueError(
-                "発注を決める日の行がありません (前の期間と先の期間の売れた"
-                "数が揃う日が無い. 記録の短い商品と抜けの日を確かめる)"
+                "発注を決める日の行がありません (直前の期間と予測期間の売れた"
+                "数が揃う日が無い. 記録の短い商品と欠損日を確認する)"
             )
     if frame.empty:
         raise ValueError("手順の後に行が残りませんでした")
@@ -2507,7 +2507,7 @@ def unlabeled_split(
         applied = reader.transform(source)
     except ValueError as error:
         raise ValueError(
-            f"目的の列の欠けた行 ({UNLABELED}) の前処理で失敗しました: "
+            f"目的変数の欠損した行 ({UNLABELED}) の前処理で失敗しました: "
             f"{error}"
         ) from error
     dropped = set(applied.attrs.get("dropped", {}))
@@ -2604,13 +2604,13 @@ def prepare(
         )
         target = DEMAND
     if target and target not in result.columns:
-        raise ValueError(f"目的の列 {target} が手順で消えました")
+        raise ValueError(f"目的変数 {target} が手順で消えました")
     if not (result[SPLIT_COLUMN] == "train").any():
         raise ValueError("学習用の行がありません (割合か絞り込みを見直す)")
     keep = recipe["split"].get("unlabeled", "drop") == "keep"
     if keep and not target:
         raise ValueError(
-            "split.unlabeled: keep には目的の列が要ります (目的の列の欠けた"
+            "split.unlabeled: keep には目的変数が要ります (目的変数の欠損した"
             "行を残すため)"
         )
 
@@ -2624,7 +2624,7 @@ def prepare(
     elif target and recipe["task"] in ("regression", "forecasting"):
         if not pd.api.types.is_numeric_dtype(result[target]):
             raise ValueError(
-                f"回帰の目的の列 {target} が数値ではありません "
+                f"回帰の目的変数 {target} が数値ではありません "
                 f"({result[target].dtype}). タスクを分類にするか, 型を変える"
             )
 
@@ -2769,8 +2769,8 @@ def prepare(
         )
         if skipped["boundary"]:
             notes.append(
-                f"先の期間が分割の境目をまたぐ {skipped['boundary']} 行を"
-                "落としました (先の期間の売れた数が後の分割の日に入らない"
+                f"予測期間が分割の境目をまたぐ {skipped['boundary']} 行を"
+                "落としました (予測期間の販売数が後の分割の日に入らない"
                 "ように. interval を horizon 以上にすると落ちません)"
             )
     prepared = Prepared(
@@ -2826,7 +2826,7 @@ def preview_items(
     frame, roles = apply_recipe(data, loaded)
     target = roles.get("target")
     if target and target not in frame.columns:
-        raise ValueError(f"目的の列 {target} が手順で消えました")
+        raise ValueError(f"目的変数 {target} が手順で消えました")
     if seed is None:
         seed = int(loaded["split"].get("seed", 0))
     train = frame.loc[
@@ -3649,7 +3649,7 @@ class Dataset:
                         rf"{re.escape(str(self.target))}_(lag|mean)\d+"
                     )
                     hint = (
-                        f". 目的の列 {self.target} の過去の値から作る列は, "
+                        f". 目的変数 {self.target} の過去の値から作る列は, "
                         f"{self.target} の過去の値を含めて渡してください"
                         if self.target and any(
                             lagged.fullmatch(c) for c in absent

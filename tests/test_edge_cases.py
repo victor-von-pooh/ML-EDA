@@ -524,9 +524,9 @@ def test_stratified_group_split() -> None:
     assert "stratified_group (column: customer)" in message
 
     # 目的の列が要り, 知らない分け方は読んだ時点で誤り
-    with pytest.raises(ValueError, match="目的の列"):
+    with pytest.raises(ValueError, match="目的変数"):
         prepare(table(frame), {"split": recipe["split"]})
-    with pytest.raises(ValueError, match="知らない分割"):
+    with pytest.raises(ValueError, match="対応していない分割"):
         load_recipe({"split": {"method": "group_stratified"}})
 
 
@@ -769,7 +769,7 @@ def test_unlabeled_split_cases(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="drop, keep, normal"):
         prepare(table(frame), {"split": {"method": "none",
                                          "unlabeled": "yes"}})
-    with pytest.raises(ValueError, match="目的の列が要ります"):
+    with pytest.raises(ValueError, match="目的変数が要ります"):
         prepare(table(frame), {"split": {"method": "none",
                                          "unlabeled": "keep"}})
 

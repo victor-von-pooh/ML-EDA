@@ -702,9 +702,9 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
         findings.append({
             "severity": "warning", "code": "silent_items",
             "message": (
-                f"見本の {result['sampled']} 件のうち {result['silent']} 件が"
+                f"サンプルの {result['sampled']} 件のうち {result['silent']} 件が"
                 "ほぼ無音です (RMS が約 -60 dBFS 未満). 録音の失敗でないかを"
-                "確かめてください"
+                "確認してください"
             ),
             "columns": [],
         })
@@ -712,9 +712,9 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
         findings.append({
             "severity": "info", "code": "clipped_items",
             "message": (
-                f"見本の {result['sampled']} 件のうち {result['clipped']} 件で"
+                f"サンプルの {result['sampled']} 件のうち {result['clipped']} 件で"
                 f", 標本の {CLIPPED_SHARE:.0%} 以上が音の大きさの上限 (形式の満点) に"
-                "張り付いています (音が割れている). 録音の大きさを確かめて"
+                "張り付いています (音が割れている). 録音の大きさを確認して"
                 "ください"
             ),
             "columns": [],
@@ -740,7 +740,7 @@ def register_audio() -> None:
         "audio_folder", "audio", AUDIO_EXTENSIONS, sniff_audio, load_audio,
         {"follow_links": FOLLOW_LINKS_HELP},
         "音声 (.wav の PCM と 32 bit の浮動小数. .flac, .mp3, .ogg, .opus, "
-        ".aif, .aiff は soundfile が要る. 1 つか, <クラス>/<音声> の"
+        ".aif, .aiff は soundfile が必要. 1 つか, <クラス>/<音声> の"
         "ディレクトリ)"
     ))
 

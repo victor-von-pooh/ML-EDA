@@ -303,7 +303,7 @@ def test_empty_and_single(tmp_path: Path) -> None:
     summary = describe_reactions(
         load_reactions(path, user="u", item="i", time="t")
     )
-    assert any("並べて確かめられません" in note for note in summary["notes"])
+    assert any("並べて確認られません" in note for note in summary["notes"])
 
 
 def test_number_ids_stay_numbers(tmp_path: Path) -> None:
@@ -444,7 +444,7 @@ def test_shown_broken_values(tmp_path: Path) -> None:
     # どの値も読めないフラグ, 全て欠けたフラグ, 選んだ反応が残らない表は誤り
     cases = {
         "unreadable.csv": (["a,x,1,yes", "b,y,2,no"], "読めません"),
-        "absent.csv": (["a,x,1,", "b,y,2,"], "全て欠けて"),
+        "absent.csv": (["a,x,1,", "b,y,2,"], "全て欠損して"),
         "only_shown.csv": (["a,x,1,1", "b,y,2,true"], "選んだ反応"),
     }
     for name, (lines, message) in cases.items():
@@ -456,7 +456,7 @@ def test_shown_broken_values(tmp_path: Path) -> None:
     late = write_csv(
         tmp_path / "late.csv", ["u,i,t,seen", ",x,1,1", "a,y,2,"]
     )
-    with pytest.raises(ValueError, match="全て欠けて"):
+    with pytest.raises(ValueError, match="全て欠損して"):
         load_reactions(late, "u", "i", "t", shown="seen")
 
     # 無い列, 他の役割と同じ列, フラグ無しの提示は誤り

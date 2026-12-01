@@ -314,7 +314,7 @@ def load_data(
             )
         loader = candidates[0]["loader"]
     if loader not in LOADERS:
-        raise ValueError(f"知らない読み込みです: {loader}")
+        raise ValueError(f"対応していない読み込みです: {loader}")
 
     # 読み込みと, 場所と設定の記録
     data = LOADERS[loader].load(target, **options)
@@ -1281,12 +1281,12 @@ def register_builtin() -> None:
     ))
     register_loader(Loader(
         "parquet", "table", (".parquet",), sniff_parquet, load_parquet,
-        dict(table_options), "parquet (pyarrow が要る)"
+        dict(table_options), "parquet (pyarrow が必要)"
     ))
     register_loader(Loader(
         "excel", "table", (".xlsx", ".xlsm"), sniff_excel, load_excel,
         {"sheet": "シートの名前か番号 (既定は最初)", **table_options},
-        "Excel のシート (openpyxl が要る)"
+        "Excel のシート (openpyxl が必要)"
     ))
     register_loader(Loader(
         "npy", "table", (".npy", ".npz"), sniff_npy, load_npy,

@@ -247,7 +247,7 @@ def test_parent_failure_cleans(
     # 無い目的の列での前処理の失敗
     place, fd = opened
     data = small_table(tmp_path)
-    with pytest.raises(ValueError, match="目的の列"):
+    with pytest.raises(ValueError, match="目的変数"):
         export_dataset(
             data, {**RECIPE, "target": "missing"}, place / NAME, parent=fd
         )

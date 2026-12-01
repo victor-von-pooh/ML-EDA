@@ -101,13 +101,13 @@ def treatment_values(values: pd.Series, name: str) -> pd.Series:
     missing = int(values.isna().sum())
     if missing:
         raise ValueError(
-            f"処置の列 {name} に欠けがあります ({missing} 行). 読み込む"
+            f"処置の列 {name} に欠損があります ({missing} 行). 読み込む"
             "前の表から落としてください"
         )
     labels, others = zero_one(values)
     if labels is None:
         raise ValueError(
-            f"処置の列 {name} は, 処置の群を 1 か真, 対照の群を 0 か偽に"
+            f"処置の列 {name} は, 処置グループを 1 か真, 対照グループを 0 か偽に"
             f"してください (他の値: {', '.join(others)})"
         )
 
@@ -311,10 +311,10 @@ def balance_columns(
     names = [columns] if isinstance(columns, str) else list(columns)
     chosen = []
     for name in names:
-        column = column_of(frame, name, "釣り合いの列")
+        column = column_of(frame, name, "バランスの列")
         if str(name) in reserved:
             raise ValueError(
-                f"釣り合いの列に処置, 結果, 行の id の列は渡せません: {name}"
+                f"バランスの列に処置, 結果, 行の id の列は渡せません: {name}"
             )
         chosen.append((str(name), infer_type(column, roles)))
 
@@ -481,13 +481,13 @@ def post_treatment_findings(
                 f"{to_outcome:.2f})"
             )
         elif splits_constant(column, treated):
-            reason = "片方の群でだけ値が変わります"
+            reason = "片方のグループでだけ値が変わります"
         if reason is None:
             continue
         findings.append(finding(
             "warning", "post_treatment",
             f"{name} は{reason}. 処置の後に決まる列 (クーポンを使ったか, "
-            "結果から作った列など) は効果を取り違えるので, 落としてください",
+            "結果から作った列など) は効果を見誤るので, 削除してください",
             [name]
         ))
 
@@ -523,10 +523,10 @@ def group_findings(
         return []
     findings = [finding(
         "warning", "small_group",
-        f"処置の群が {treated_rows} 行, 対照の群が {control_rows} 行です "
-        f"(処置の割合 {rate:.1%}). 群の行が少ないと効果の差が揺れ, 分割に"
-        "両方の群を置けないことがあります. 記録を足すか, 配った割合を"
-        "確かめてください", [treatment]
+        f"処置グループが {treated_rows} 行, 対照グループが {control_rows} 行です "
+        f"(処置の割合 {rate:.1%}). グループの行が少ないと効果の差が揺れ, 分割に"
+        "両方のグループを置けないことがあります. 記録を足すか, 配った割合を"
+        "確認してください", [treatment]
     )]
 
     return findings
@@ -566,9 +566,9 @@ def imbalance_findings(
     ) else ""
     findings = [finding(
         "warning", "treatment_imbalance",
-        f"処置の群と対照の群で {shown}{more} の釣り合いが大きく崩れています "
+        f"処置グループと対照グループで {shown}{more} のバランスが大きく崩れています "
         f"(標準化した平均の差の絶対値が {IMBALANCE} 以上). 無作為に配った"
-        "記録に見えないので, 配り方を確かめてください (偏りのある記録の"
+        "記録に見えないので, 配り方を確認してください (偏りのある記録の"
         "傾向の見積もりは今の約束の外です)", names + [treatment]
     )]
 
@@ -603,14 +603,14 @@ def missing_findings(
     if treatment_missing:
         findings.append(finding(
             "warning", "treatment_missing",
-            f"処置の列 {treatment} の欠けた行が {treatment_missing} 行あり"
-            "ます. 書き出しでは誤りになるので, 読み込む前の表から落として"
+            f"処置の列 {treatment} の欠損した行が {treatment_missing} 行あり"
+            "ます. 書き出しではエラーになるので, 読み込む前の表から落として"
             "ください", [treatment]
         ))
     if outcome_missing:
         findings.append(finding(
             "info", "outcome_missing",
-            f"結果の列 {outcome} の欠けた行が {outcome_missing} 行あります. "
+            f"結果の列 {outcome} の欠損した行が {outcome_missing} 行あります. "
             "書き出しでは split.unlabeled で落とすか unlabeled の分割に"
             "残します", [outcome]
         ))
