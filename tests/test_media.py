@@ -519,7 +519,7 @@ def test_text_normalize(tmp_path: Path) -> None:
 
     # 表の手順で文の列を変えるのは誤り, 数値の列の表記はそろえない
     recipe["steps"] = [{"op": "normalize_text", "columns": ["review"]}]
-    with pytest.raises(ValueError, match="中身の"):
+    with pytest.raises(ValueError, match="1 件ごとの前処理"):
         prepare(data, recipe)
     numbers = pd.DataFrame({"a": [1.0, 2.0]})
     with pytest.raises(ValueError, match="文字の列"):

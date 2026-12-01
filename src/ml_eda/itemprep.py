@@ -523,7 +523,7 @@ def encode_tokens(text: str, params: dict, state: dict) -> list[int]:
 
         if "tokenizer" not in state:
             raise ValueError(
-                "部分語の区切りがありません. vocabulary を当てはめ直して"
+                "サブワードの区切りがありません. vocabulary を当てはめ直して"
                 "ください"
             )
         value = str(text)
@@ -685,7 +685,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
 
                 if not has_subword():
                     raise ValueError(
-                        "部分語 (unit: subword) には tokenizers が必要です "
+                        "サブワード (unit: subword) には tokenizers が必要です "
                         "(pip install tokenizers)"
                     )
 
@@ -1155,7 +1155,7 @@ def register_builtin_item_steps() -> None:
         "vocabulary", "text", fit_vocabulary, encode_text,
         {"max_tokens": "語彙の上限", "min_count": "語彙に入れる最小の出現数",
          "length": "並びの長さ", "lowercase": "小文字にするか",
-         "unit": "word (語), char (文字), subword (部分語)"},
+         "unit": "word (語), char (文字), subword (サブワード)"},
         "学習用の文で語彙を作り, 語の番号の並び (決まった長さ) にする",
         fit_all=True
     ))

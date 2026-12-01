@@ -1587,8 +1587,8 @@ def resize_frames(target: Path, transforms: dict, steps: list) -> None:
         pair = (original.shape[:2], np.asarray(changed).shape[:2])
         if sizes is not None and pair != sizes:
             raise ValueError(
-                f"{target.name} の撮影の画像の大きさがそろわないので, 中身の"
-                "手順をかけられません"
+                f"{target.name} の撮影の画像の大きさがそろわないので, 1 件ごとの"
+                "前処理をかけられません"
             )
         sizes = pair
         png = Path(relative).with_suffix(".png").as_posix()
