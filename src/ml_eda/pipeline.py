@@ -1316,13 +1316,13 @@ def uplift_splits(
         name for name, ratio in (("valid", valid), ("test", test))
         if ratio > 0
     ]
-    for flag, label in ((True, "処置グループ"), (False, "対照グループ")):
+    for flag, label in ((True, "処置群"), (False, "対照群")):
         group = np.flatnonzero(treated == flag)
         if len(group) < len(needed):
             raise ValueError(
                 f"{label}の行が {len(group)} 行で, 置く分割 "
                 f"({', '.join(needed)}) の数より少ないです (全ての分割に"
-                "処置グループと対照グループが必要なため. 記録を足すか, valid と test "
+                "処置群と対照群が必要なため. 記録を足すか, valid と test "
                 "の割合を見直す)"
             )
         for name in needed:
@@ -1369,7 +1369,7 @@ def check_uplift_groups(split: dict, treatment: str, frames: dict) -> None:
         values = frames[name][treatment] if name in frames else pd.Series(
             [], dtype="int64"
         )
-        for flag, label in ((1, "処置グループ"), (0, "対照グループ")):
+        for flag, label in ((1, "処置群"), (0, "対照群")):
             if not (values == flag).any():
                 raise ValueError(
                     f"手順の後の {name} に{label}の行がありません (分割の後の"

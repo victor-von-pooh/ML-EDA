@@ -330,7 +330,7 @@ def test_small_group_in_all_splits() -> None:
 
     # 置く分割より群の行が少なければ誤り
     frame.loc[[150], "coupon"] = 0
-    with pytest.raises(ValueError, match="処置グループの行が 2 行"):
+    with pytest.raises(ValueError, match="処置群の行が 2 行"):
         prepare(table_data(frame), uplift_recipe())
 
     # 割合が 0 の分割の除外
@@ -688,7 +688,7 @@ def test_groups_after_steps() -> None:
         {"op": "filter_rows", "column": "coupon", "compare": "==",
          "value": 0},
     ]
-    with pytest.raises(ValueError, match="処置グループの行がありません"):
+    with pytest.raises(ValueError, match="処置群の行がありません"):
         prepare(table_data(make_coupons()), recipe)
 
 

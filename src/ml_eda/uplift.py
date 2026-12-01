@@ -107,7 +107,7 @@ def treatment_values(values: pd.Series, name: str) -> pd.Series:
     labels, others = zero_one(values)
     if labels is None:
         raise ValueError(
-            f"処置の列 {name} は, 処置グループを 1 か真, 対照グループを 0 か偽に"
+            f"処置の列 {name} は, 処置群を 1 か真, 対照群を 0 か偽に"
             f"してください (他の値: {', '.join(others)})"
         )
 
@@ -523,7 +523,7 @@ def group_findings(
         return []
     findings = [finding(
         "warning", "small_group",
-        f"処置グループが {treated_rows} 行, 対照グループが {control_rows} 行です "
+        f"処置群が {treated_rows} 行, 対照群が {control_rows} 行です "
         f"(処置の割合 {rate:.1%}). グループの行が少ないと効果の差が揺れ, 分割に"
         "両方のグループを置けないことがあります. 記録を足すか, 配った割合を"
         "確認してください", [treatment]
@@ -566,7 +566,7 @@ def imbalance_findings(
     ) else ""
     findings = [finding(
         "warning", "treatment_imbalance",
-        f"処置グループと対照グループで {shown}{more} のバランスが大きく崩れています "
+        f"処置群と対照群で {shown}{more} のバランスが大きく崩れています "
         f"(標準化した平均の差の絶対値が {IMBALANCE} 以上). 無作為に配った"
         "記録に見えないので, 配り方を確認してください (偏りのある記録の"
         "傾向の見積もりは今の約束の外です)", names + [treatment]

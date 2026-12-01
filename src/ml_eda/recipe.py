@@ -32,7 +32,7 @@ UNLABELED_MODES = ("drop", "keep", "normal")
 # 異常の検知の分割のしかた (正常の行を無作為に分ける)
 ANOMALY_METHODS = ("random",)
 
-# 効果を見積もるの分割のしかた (処置で層を作る)
+# 効果の見積もりの分割の方法 (処置で層を作る)
 UPLIFT_METHODS = ("stratified",)
 
 # 効果を見積もるの結果の種類 (買ったかの 0 と 1 か, 買った額)
@@ -1603,8 +1603,8 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
     # 分割のしかた (全ての分割に処置の群と対照の群を置く)
     if method not in UPLIFT_METHODS:
         raise ValueError(
-            "効果を見積もるの分割のしかたは stratified だけです (処置で層を"
-            f"作り, 全ての分割に処置グループと対照グループを置く): {method}"
+            "効果の見積もりの分割の方法は stratified だけです (処置で層を"
+            f"作り, 全ての分割に処置群と対照群を置く): {method}"
         )
 
 
