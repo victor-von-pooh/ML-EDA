@@ -77,7 +77,7 @@ def find_captures(path: Path) -> list[Path]:
 
 def sniff_capture(path: Path, follow_links: Any = False) -> float:
     """
-    多視点の撮影として読めるかの確からしさを返す関数
+    多視点の撮影として読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -90,7 +90,7 @@ def sniff_capture(path: Path, follow_links: Any = False) -> float:
     Returns
     ----------
     score: float
-        確からしさ (先頭の撮影のどれかが読めれば, 画像のディレクトリより
+        確率 (先頭の撮影のどれかが読めれば, 画像のディレクトリより
         高く. 無ければ 0)
     """
     # 先頭の数件のどれかが frames を持てば撮影
@@ -795,7 +795,7 @@ def load_captures(path: Path, **options: Any) -> Data:
     ValueError
         撮影が無い場合と, min_confidence が 0 から 255 の整数でない場合
     """
-    # 撮影の一覧と, 深度を読めるか (Pillow). 根は絶対パス
+    # 撮影の一覧と, 深度を読めるか (Pillow). ルートは絶対パス
     path = path.absolute()
     captures = find_captures(path)
     if not captures:

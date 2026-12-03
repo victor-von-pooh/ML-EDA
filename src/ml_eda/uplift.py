@@ -85,7 +85,7 @@ def treatment_values(values: pd.Series, name: str) -> pd.Series:
     values: pd.Series
         処置の列の値
     name: str
-        処置の列の名前 (誤りの文に使う)
+        処置の列の名前 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -125,7 +125,7 @@ def choose_outcome_kind(
     values: pd.Series
         欠けの無い結果の列の値
     name: str
-        結果の列の名前 (誤りの文に使う)
+        結果の列の名前 (エラーメッセージに使う)
     kind: Optional[str] = None
         書いた結果の種類, None の場合は値から決める
 
@@ -140,7 +140,7 @@ def choose_outcome_kind(
         知らない種類の場合, binary で 0 と 1 (か真偽値) でない値がある
         場合, 数でない場合
     """
-    # 書いた種類の確かめ
+    # 書いた種類の確認
     if kind is not None and kind not in OUTCOME_KINDS:
         raise ValueError(
             f"結果の種類は binary か amount にしてください: {kind}"
@@ -209,7 +209,7 @@ def uplift_table(
     options: dict
         読み込みの設定
     label: str = "介入の記録"
-        記録の呼び名 (誤りの文に使う)
+        記録の呼び名 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -250,7 +250,7 @@ def column_of(frame: pd.DataFrame, name: Any, label: str) -> pd.Series:
     name: Any
         列の名前
     label: str
-        列の呼び名 (誤りの文に使う)
+        列の呼び名 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -262,7 +262,7 @@ def column_of(frame: pd.DataFrame, name: Any, label: str) -> pd.Series:
     ValueError
         列が無いか 2 つ以上ある場合
     """
-    # 1 つだけある列 (同じ名前の列は取り違えるので誤り)
+    # 1 つだけある列 (同じ名前の列は取り違えるのでエラー)
     count = list(frame.columns).count(str(name))
     if count != 1:
         raise ValueError(f"{label} {name} がありません (か 2 つ以上)")
@@ -307,7 +307,7 @@ def balance_columns(
                 chosen.append((name, kind))
         return chosen
 
-    # 渡した列の確かめ
+    # 渡した列の確認
     names = [columns] if isinstance(columns, str) else list(columns)
     chosen = []
     for name in names:
@@ -598,7 +598,7 @@ def missing_findings(
     findings: list[dict]
         treatment_missing と outcome_missing の気付き
     """
-    # 処置の欠け (書き出しでは誤り) と結果の欠け (落とすか残す)
+    # 処置の欠け (書き出しではエラー) と結果の欠け (落とすか残す)
     findings = []
     if treatment_missing:
         findings.append(finding(

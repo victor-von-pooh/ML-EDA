@@ -167,7 +167,7 @@ def test_captures(tmp_path: Path) -> None:
 
 def test_capture_limits(tmp_path: Path) -> None:
     """
-    信頼度の下限の誤りと, 前処理が今は対象外であることを確かめる関数
+    信頼度の下限のエラーと, 前処理が今は対象外であることを確かめる関数
 
     Parameters
     ----------

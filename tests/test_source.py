@@ -172,7 +172,7 @@ def test_capture_root(
     assert Path(data.source["root"]).is_absolute()
     assert sorted(data.frame["path"]) == names
 
-    # 1 回の撮影を読むと, 根はその親で, 場所は撮影の名前
+    # 1 回の撮影を読むと, ルートはその親で, 場所は撮影の名前
     single = load_data(Path("captures") / names[0], loader="capture")
     assert single.source["root"] == str(Path.cwd() / "captures")
     assert single.frame["path"].tolist() == [names[0]]
@@ -248,7 +248,7 @@ def test_export_names_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    版 1 の書き出しの source に手元の場所が残らず, 名前だけになることを
+    バージョン 1 の書き出しの source に手元の場所が残らず, 名前だけになることを
     確かめる関数
 
     Parameters

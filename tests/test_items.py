@@ -42,7 +42,7 @@ def rewrite_info(path: Path, **changes: object) -> None:
     ----------
     None
     """
-    # 読んで書き換えて書き戻し
+    # 読んで書き換えて反映
     file = path / "dataset.yaml"
     info = yaml.safe_load(file.read_text(encoding="utf-8"))
     info.update(changes)
@@ -51,7 +51,7 @@ def rewrite_info(path: Path, **changes: object) -> None:
 
 def test_image_masks(tmp_path: Path) -> None:
     """
-    画像と領域の対を版 2 で書き出し, load_items で同じ値が読めることを
+    画像と領域の対をバージョン 2 で書き出し, load_items で同じ値が読めることを
     確かめる関数
 
     Parameters
@@ -74,7 +74,7 @@ def test_image_masks(tmp_path: Path) -> None:
         origin={"type": "annotation", "name": "人の塗り分け"}
     )
 
-    # 説明: 版 2, 受け持ちと正解の種類, task は無い
+    # 説明: バージョン 2, 役割と正解の種類, task は無い
     assert info["format_version"] == 2
     assert info["role"] == "predict"
     assert info["target"]["kind"] == "mask"
@@ -95,7 +95,7 @@ def test_image_masks(tmp_path: Path) -> None:
     )
     assert written == {k: v for k, v in info.items() if k != "notices"}
 
-    # 注意の印 (種類と数) は返す結果だけで, 文は notes と同じ順
+    # 注意の目印 (種類と数) は返す結果だけで, 文は notes と同じ順
     assert [item["message"] for item in info["notices"]] == info["notes"]
     assert info["notices"][0]["code"] == "unpaired"
     assert info["notices"][0]["count"] == 1
@@ -128,7 +128,7 @@ def test_image_masks(tmp_path: Path) -> None:
 
 def test_version_stops(tmp_path: Path) -> None:
     """
-    版 1 と版 2 の読み込みが, 違う版を見たらはっきり止まることを確かめる
+    バージョン 1 とバージョン 2 の読み込みが, 違うバージョンを見たらはっきり止まることを確かめる
     関数
 
     Parameters
@@ -140,13 +140,13 @@ def test_version_stops(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 2 を load_dataset で読むと load_items へ案内
+    # バージョン 2 を load_dataset で読むと load_items へ案内
     made = write_image_masks(tmp_path / "raw", count=4)
     export_image_masks(made["images"], made["masks"], tmp_path / "v2")
     with pytest.raises(ValueError, match="load_items"):
         load_dataset(tmp_path / "v2")
 
-    # 版 1 を load_items で読むと load_dataset へ案内
+    # バージョン 1 を load_items で読むと load_dataset へ案内
     pd.DataFrame({"x": range(10), "y": [0, 1] * 5}).to_csv(
         tmp_path / "t.csv", index=False
     )
@@ -158,12 +158,12 @@ def test_version_stops(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="load_dataset"):
         load_items(tmp_path / "v1")
 
-    # 版 3 (中身の手順を足した版) も load_items へ案内
+    # バージョン 3 (中身の手順を足したバージョン) も load_items へ案内
     rewrite_info(tmp_path / "v2", format_version=3)
     with pytest.raises(ValueError, match="load_items"):
         load_dataset(tmp_path / "v2")
 
-    # 知らない版と知らない置き方は読まない
+    # 知らないバージョンと知らない置き方は読まない
     rewrite_info(tmp_path / "v2", format_version=4)
     with pytest.raises(ValueError, match="読めません"):
         load_items(tmp_path / "v2")
@@ -184,7 +184,7 @@ def test_version_stops(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="group"):
         check_entry_names({"image": {}, "group": {}})
 
-    # 版 1 の書き出しは版 2 のデータセットを置き換えられる
+    # バージョン 1 の書き出しはバージョン 2 のデータセットを置き換えられる
     export_dataset(
         load_data(tmp_path / "t.csv"),
         {"target": "y", "task": "classification", "steps": []},
@@ -195,8 +195,8 @@ def test_version_stops(tmp_path: Path) -> None:
 
 def test_image_mask_errors(tmp_path: Path) -> None:
     """
-    組の決まらないファイル, カラーの領域, 大きさの違い, 分割の誤り,
-    外を指す場所を誤りにすることを確かめる関数
+    組の決まらないファイル, カラーの領域, 大きさの違い, 分割のエラー,
+    外を指す場所をエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -240,7 +240,7 @@ def test_image_mask_errors(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="EXIF の向き \\(3\\)"):
         export_image_masks(made["images"], made["masks"], tmp_path / "x")
 
-    # 分割の誤り, 正解の出どころの誤り
+    # 分割のエラー, 正解の出どころのエラー
     made = write_image_masks(tmp_path / "c", count=4)
     for options, message in (
         ({"split": {"method": "stratified"}}, "stratified"),
@@ -328,7 +328,7 @@ def test_group_split(tmp_path: Path) -> None:
 
 def test_capture_clouds(tmp_path: Path) -> None:
     """
-    撮影と点群の対を版 2 で書き出し, 姿勢と点群に同じ平行移動がかかり,
+    撮影と点群の対をバージョン 2 で書き出し, 姿勢と点群に同じ平行移動がかかり,
     実寸が残ることを確かめる関数
 
     Parameters
@@ -646,7 +646,7 @@ def test_unlabeled_items(tmp_path: Path) -> None:
     assert lone[0]["image"].shape == (24, 32, 3)
     assert other.split("unlabeled", read=False)[1]["mask"] is None
 
-    # 中身の手順は正解の無い画像にもかける (版 3)
+    # 中身の手順は正解の無い画像にもかける (バージョン 3)
     resized = export_image_masks(
         made["images"], made["masks"], tmp_path / "steps",
         split={"unlabeled": "keep"},
@@ -657,7 +657,7 @@ def test_unlabeled_items(tmp_path: Path) -> None:
     item = load_items(tmp_path / "steps").split("unlabeled")[1]
     assert item["image"].shape == (8, 16, 3) and item["mask"] is None
 
-    # 正解の付いた分割の正解が空なら誤り, 知らない unlabeled も誤り
+    # 正解の付いた分割の正解が空ならエラー, 知らない unlabeled もエラー
     frame = pd.read_parquet(tmp_path / "keep" / "items.parquet")
     frame.loc[frame["split"] == "train", "mask"] = None
     frame.to_parquet(tmp_path / "keep" / "items.parquet")

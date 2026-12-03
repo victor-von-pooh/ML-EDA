@@ -246,13 +246,13 @@ def test_old_libsndfile_mp3(
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        libsndfile の版を差し替える
+        libsndfile のバージョンを差し替える
 
     Returns
     ----------
     None
     """
-    # 書いてから版を古くする
+    # 書いてからバージョンを古くする
     soundfile = pytest.importorskip("soundfile")
     write_sound(tmp_path / "a.mp3", tone(0.5, 16000), 16000,
                 "MPEG_LAYER_III")
@@ -267,7 +267,7 @@ def test_missing_soundfile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    soundfile が無い場合に, missing_reader の気付きか理由付きの誤りに
+    soundfile が無い場合に, missing_reader の気付きか理由付きのエラーに
     なることを確かめる関数
 
     Parameters
@@ -289,7 +289,7 @@ def test_missing_soundfile(
     (root / "cat" / "c.flac").parent.mkdir(parents=True, exist_ok=True)
     (root / "cat" / "c.flac").write_bytes(b"fLaC")
 
-    # WAVE と混ざる場合: その行の誤りと missing_reader の気付き
+    # WAVE と混ざる場合: その行のエラーと missing_reader の気付き
     data = load_data(root)
     assert "soundfile" in data.frame.set_index("path").loc[
         "cat/c.flac", "error"
@@ -299,7 +299,7 @@ def test_missing_soundfile(
     codes = {item["code"] for item in result["findings"]}
     assert "missing_reader" in codes and "unreadable_items" not in codes
 
-    # 全てがその形式の場合と, 1 件の読み込みは理由付きの誤り
+    # 全てがその形式の場合と, 1 件の読み込みは理由付きのエラー
     with pytest.raises(ImportError, match="soundfile"):
         load_data(root / "cat" / "c.flac")
     only = tmp_path / "only"

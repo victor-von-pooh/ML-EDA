@@ -93,7 +93,7 @@ def test_image_mask_steps(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 大きさの混ざった見本を 32 x 32 にそろえて書き出す (版 3)
+    # 大きさの混ざった見本を 32 x 32 にそろえて書き出す (バージョン 3)
     made = write_image_masks(tmp_path / "raw", count=6, sizes=MIXED)
     info = export_image_masks(
         made["images"], made["masks"], tmp_path / "ds",
@@ -180,7 +180,7 @@ def test_steps_order_and_colors(tmp_path: Path) -> None:
     assert info["entries"]["image"]["steps"] == [{"op": "grayscale"}]
     assert "steps" not in info["entries"]["mask"]
 
-    # 手順を渡さないか空なら, 今までと同じ版 2 (ファイルをそのまま写す)
+    # 手順を渡さないか空なら, 今までと同じバージョン 2 (ファイルをそのまま写す)
     for given in (None, {}, {"image": []}):
         info = export_image_masks(
             same["images"], same["masks"], tmp_path / "v2",
@@ -280,7 +280,7 @@ def test_step_errors(tmp_path: Path) -> None:
             "point_cloud"
         )
 
-    # 領域の手順は登録簿にあり, 版 1 の種類には出ない
+    # 領域の手順は登録簿にあり, バージョン 1 の種類には出ない
     assert ITEM_STEPS["resize_mask"].kind == "mask"
     assert {s["op"] for s in describe_item_steps()
             if s["kind"] == "image"} == {
@@ -290,7 +290,7 @@ def test_step_errors(tmp_path: Path) -> None:
 
 def test_transform_entry_stops(tmp_path: Path) -> None:
     """
-    推論の手順のかけ方が, 知らない手順, 撮影, 違う版ではっきり止まる
+    推論の手順のかけ方が, 知らない手順, 撮影, 違うバージョンではっきり止まる
     ことを確かめる関数
 
     Parameters
@@ -316,7 +316,7 @@ def test_transform_entry_stops(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="sharpen"):
         transform_entry(newer, "image", np.zeros((4, 4, 3), np.uint8))
 
-    # 無い項目, 撮影, 版 1 と知らない版
+    # 無い項目, 撮影, バージョン 1 と知らないバージョン
     with pytest.raises(ValueError, match="label"):
         transform_entry(info, "label", np.zeros((4, 4)))
     capture = {"format_version": 3, "entries": {
@@ -331,7 +331,7 @@ def test_transform_entry_stops(tmp_path: Path) -> None:
                 np.zeros((4, 4, 3), np.uint8)
             )
 
-    # 版 3 の説明はファイルにも書いてある
+    # バージョン 3 の説明はファイルにも書いてある
     written = yaml.safe_load(
         (tmp_path / "ds" / "dataset.yaml").read_text(encoding="utf-8")
     )

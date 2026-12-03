@@ -17,7 +17,7 @@ from ml_eda.pipeline import (
 )
 from ml_eda.profile import to_json
 
-# 群の要約の行の, 群を作る列と同じ名前にできない鍵 (ML-Quest のまとめるの
+# 群の要約の行の, 群を作る列と同じ名前にできない鍵 (ML-Quest のクラスタリングの
 # 骨組みの群の要約と同じ)
 SUMMARY_COLUMNS = ("group", "rows", "share", "stability")
 
@@ -242,7 +242,7 @@ def export_group_rows(
     loader: Optional[str] = None, **options: Any
 ) -> dict:
     """
-    群分け (まとめる) の表を, 分析の保存として版 2 のデータセットに書き出す関数
+    群分け (まとめる) の表を, 分析の保存としてバージョン 2 のデータセットに書き出す関数
     (群分けの学習には使わず, 学習には表のファイルを渡す)
 
     Parameters
@@ -275,8 +275,8 @@ def export_group_rows(
     Raises
     ----------
     ValueError
-        表でない場合, 列の誤り, 行が無い場合, 行を見分ける列に欠けか同じ
-        値がある場合と, 分割の誤り
+        表でない場合, 列のエラー, 行が無い場合, 行を見分ける列に欠けか同じ
+        値がある場合と, 分割のエラー
     """
     # 表と列
     data = table_of(source, loader, options)
@@ -363,7 +363,7 @@ def export_group_rows(
 
 def dataset_frame(dataset: ItemDataset) -> tuple[pd.DataFrame, list]:
     """
-    群分けの版 2 のデータセットから, 群を作る列の表を取る関数
+    群分けのバージョン 2 のデータセットから, 群を作る列の表を取る関数
 
     Parameters
     ----------
@@ -380,7 +380,7 @@ def dataset_frame(dataset: ItemDataset) -> tuple[pd.DataFrame, list]:
     Raises
     ----------
     ValueError
-        受け持ちが group でない場合
+        役割が group でない場合
     """
     # 群分けのデータセットの入力の項目だけ
     if dataset.info.get("role") != "group":
@@ -857,7 +857,7 @@ def check_count(value: Any, label: str, lowest: int) -> int:
     value: Any
         値
     label: str
-        引数の名前 (誤りの文に使う)
+        引数の名前 (エラーメッセージに使う)
     lowest: int
         いちばん小さい値
 
@@ -935,7 +935,7 @@ def describe_groups(
     """
     学習に通さず, 表の列から群を作るか渡した群を使い, 群の要約を返す関数
 
-    群は ML-Quest のまとめるの骨組みと同じ符号化 (数の列は標準化,
+    群は ML-Quest のクラスタリングの骨組みと同じ符号化 (数の列は標準化,
     他の列は値ごとの 0 と 1) をかけた列の特徴を, そのまま k-means で分けた
     もの (骨組みの比べる相手と同じ作り方). 群の要約の行は骨組みの
     evaluations/group_summary.json の行と同じ形
@@ -975,8 +975,8 @@ def describe_groups(
     Raises
     ----------
     ValueError
-        列の誤り, 群の数の誤り, 群の数が行の数より多い場合, 符号化した行の
-        幅が大きすぎる場合, 群の割り当ての誤り, 安定性の算出方法の誤り
+        列のエラー, 群の数のエラー, 群の数が行の数より多い場合, 符号化した行の
+        幅が大きすぎる場合, 群の割り当てのエラー, 安定性の算出方法のエラー
     """
     # 表と群を作る列
     if isinstance(source, ItemDataset):

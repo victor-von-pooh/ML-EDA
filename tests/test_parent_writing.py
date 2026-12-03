@@ -147,7 +147,7 @@ def test_parent_writes_dataset(
     tmp_path: Path, holders: Path, opened: tuple[Path, int]
 ) -> None:
     """
-    開いた親を渡した版 1 の書き出しが, 親の中に書き, 置き換えも同じく
+    開いた親を渡したバージョン 1 の書き出しが, 親の中に書き, 置き換えも同じく
     できることを確かめる関数
 
     Parameters
@@ -172,7 +172,7 @@ def test_parent_writes_dataset(
     assert list(holders.iterdir()) == []
     assert sorted(os.listdir(place)) == [NAME]
 
-    # 指定の無い置き換えの誤りと, 指定した置き換え
+    # 指定の無い置き換えのエラーと, 指定した置き換え
     with pytest.raises(FileExistsError, match="既にあります"):
         export_dataset(data, RECIPE, place / NAME, parent=fd)
     (place / NAME / "old.txt").write_text("old", encoding="utf-8")
@@ -278,7 +278,7 @@ def test_parent_other_device(
     ----------
     None
     """
-    # 手元の一時の場所から親への移しだけの, 別のファイルシステムの誤り
+    # 手元の一時の場所から親への移しだけの, 別のファイルシステムのエラー
     real = os.rename
 
     def cross(src: Any, dst: Any, **kwargs: Any) -> None:
@@ -299,7 +299,7 @@ def test_parent_swap_dataset(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    版 1 の書き出しの最中に途中の場所をリンクに替えても, 外に書かない
+    バージョン 1 の書き出しの最中に途中の場所をリンクに替えても, 外に書かない
     ことを確かめる関数
 
     Parameters
@@ -426,7 +426,7 @@ def test_parent_swap_window(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    確かめの後, 入れ替えの前にデータセットでないものに替えられても,
+    確認の後, 入れ替えの前にデータセットでないものに替えられても,
     それを消さずに残すことを確かめる関数
 
     Parameters
@@ -473,7 +473,7 @@ def test_parent_leftovers(
     tmp_path: Path, holders: Path, opened: tuple[Path, int]
 ) -> None:
     """
-    親の中に残った一時の名前を, 書き出しの印があるときだけ消すことを
+    親の中に残った一時の名前を, 書き出しの目印があるときだけ消すことを
     確かめる関数
 
     Parameters
@@ -489,7 +489,7 @@ def test_parent_leftovers(
     ----------
     None
     """
-    # 印の無い一時の名前 (消さずに断る)
+    # 目印の無い一時の名前 (消さずに断る)
     place, fd = opened
     data = small_table(tmp_path)
     leftover = place / f".{NAME}.writing"
@@ -501,7 +501,7 @@ def test_parent_leftovers(
     assert not (place / NAME).exists()
     assert list(holders.iterdir()) == []
 
-    # 印 (dataset.yaml) のある一時の名前 (消して書く)
+    # 目印 (dataset.yaml) のある一時の名前 (消して書く)
     (leftover / "dataset.yaml").write_text("{}", encoding="utf-8")
     export_dataset(data, RECIPE, place / NAME, parent=fd)
     assert sorted(os.listdir(place)) == [NAME]
@@ -513,7 +513,7 @@ def test_parent_copy_failure(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    別のファイルシステムへの写しの途中で失敗したら, 親の中の一時の名前も
+    別のファイルシステムへのコピーの途中で失敗したら, 親の中の一時の名前も
     手元の一時の場所も残さないことを確かめる関数
 
     Parameters
@@ -531,7 +531,7 @@ def test_parent_copy_failure(
     ----------
     None
     """
-    # 別のファイルシステムの誤りと, 2 つ目のファイルの写しの失敗
+    # 別のファイルシステムのエラーと, 2 つ目のファイルのコピーの失敗
     real = os.rename
     copy = shutil.copyfileobj
     calls: list[Any] = []
@@ -671,7 +671,7 @@ def test_parent_model_inputs_links(
 ) -> None:
     """
     開いた親を渡した model_inputs が, 中のリンクと外を指す場所と,
-    follow_links との組を誤りにすることを確かめる関数
+    follow_links との組をエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -718,7 +718,7 @@ def test_parent_model_inputs_inner_links(
 ) -> None:
     """
     開いた親を渡した model_inputs が, 中身の配列, レシピ, 途中の
-    ディレクトリのリンクを, どれかを添えた誤りにすることを確かめる関数
+    ディレクトリのリンクを, どれかを添えたエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -731,7 +731,7 @@ def test_parent_model_inputs_inner_links(
     ----------
     None
     """
-    # 中身の配列のリンク (中身は同じ写し)
+    # 中身の配列のリンク (中身は同じコピー)
     place, fd = opened
     text_dataset(tmp_path, place / "text", fd)
     root = place / "text"
@@ -770,8 +770,8 @@ def test_parent_model_inputs_headers(
     tmp_path: Path, opened: tuple[Path, int]
 ) -> None:
     """
-    開いた親を渡した model_inputs が, 版 2.0 の配列の頭を読み, 壊れた頭,
-    物体型の配列, FIFO の説明を待たずに誤りにすることを確かめる関数
+    開いた親を渡した model_inputs が, バージョン 2.0 の配列の頭を読み, 壊れた頭,
+    物体型の配列, FIFO の説明を待たずにエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -784,7 +784,7 @@ def test_parent_model_inputs_headers(
     ----------
     None
     """
-    # 版 2.0 の頭で書き直した配列 (パスで読んだものと同じ)
+    # バージョン 2.0 の頭で書き直した配列 (パスで読んだものと同じ)
     place, fd = opened
     text_dataset(tmp_path, place / "text", fd)
     items = place / "text" / "train_items.npy"
@@ -797,7 +797,7 @@ def test_parent_model_inputs_headers(
         place / "text"
     )
 
-    # 物体型の配列 (パスで読む場合も誤り)
+    # 物体型の配列 (パスで読む場合もエラー)
     np.save(items, np.array([1, "a"], dtype=object), allow_pickle=True)
     with pytest.raises(ValueError, match="オブジェクト"):
         model_inputs(place / "text", parent=fd)
@@ -809,7 +809,7 @@ def test_parent_model_inputs_headers(
     with pytest.raises(ValueError):
         model_inputs(place / "text", parent=fd)
 
-    # FIFO の説明 (待たずに誤り)
+    # FIFO の説明 (待たずにエラー)
     (place / "fifo").mkdir()
     os.mkfifo(place / "fifo" / "dataset.yaml")
     with pytest.raises(ValueError, match="普通のファイルではありません"):

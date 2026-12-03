@@ -70,7 +70,7 @@ def test_images(tmp_path: Path) -> None:
         "width": 8, "height": 8, "count": 11
     }
 
-    # 大きさをそろえず書き出すと理由付きの誤り
+    # 大きさをそろえず書き出すと理由付きのエラー
     recipe = {
         "target": "label", "task": "classification",
         "split": {"method": "stratified", "valid": 0.34},
@@ -323,7 +323,7 @@ def test_review_fixes(tmp_path: Path) -> None:
 
 def test_item_checks(tmp_path: Path) -> None:
     """
-    中身を読まずに, 中身の手順の誤りと書き出しで失敗しそうなことを
+    中身を読まずに, 中身の手順のエラーと書き出しで失敗しそうなことを
     確かめる関数
 
     Parameters
@@ -346,7 +346,7 @@ def test_item_checks(tmp_path: Path) -> None:
         "split": {"method": "stratified", "valid": 0.25},
     }
 
-    # 誤った手順は中身を読まずに誤り
+    # 誤った手順は中身を読まずにエラー
     for steps, message in (
         ("resize", "リスト"),
         ([{"op": "sample_points", "points": 8}], "使えない"),
@@ -406,7 +406,7 @@ def test_preview_items(tmp_path: Path) -> None:
     assert item["after"].shape == (3, 6, 6) and item["label"] in ("cat", "dog")
     assert "state" in result["steps"][1]
 
-    # 目的の列を落とす手順は誤り. 表は中身を持たないので誤り
+    # 目的の列を落とす手順はエラー. 表は中身を持たないのでエラー
     dropped = {
         **recipe, "split": {"method": "random", "valid": 0.25},
         "steps": [{"op": "drop_columns", "columns": ["label"]}],
@@ -479,7 +479,7 @@ def test_text_column(tmp_path: Path) -> None:
 
 def test_text_normalize(tmp_path: Path) -> None:
     """
-    文の表記のゆれを中身の手順でそろえ, 表の手順で文の列を変えると誤りに
+    文の表記のゆれを中身の手順でそろえ, 表の手順で文の列を変えるとエラーに
     なることを確かめる関数
 
     Parameters
@@ -517,7 +517,7 @@ def test_text_normalize(tmp_path: Path) -> None:
     ]
     assert "lowercase: true" in forms[0]["message"]
 
-    # 表の手順で文の列を変えるのは誤り, 数値の列の表記はそろえない
+    # 表の手順で文の列を変えるのはエラー, 数値の列の表記はそろえない
     recipe["steps"] = [{"op": "normalize_text", "columns": ["review"]}]
     with pytest.raises(ValueError, match="1 件ごとの前処理"):
         prepare(data, recipe)
@@ -540,7 +540,7 @@ def test_image_duplicates(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 12 枚と, cat の 1 枚の写し 6 枚
+    # 12 枚と, cat の 1 枚のコピー 6 枚
     write_images(tmp_path / "pets")
     copied = (tmp_path / "pets" / "cat" / "1.png").read_bytes()
     for index in range(6):

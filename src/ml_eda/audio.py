@@ -27,7 +27,7 @@ SUBTYPES = {
     "DOUBLE": ("float", 64),
 }
 
-# MP3 を読める libsndfile の版
+# MP3 を読める libsndfile のバージョン
 MP3_LIBSNDFILE = (1, 1)
 
 # 形式の番号 (WAVE の fmt の欄)
@@ -178,7 +178,7 @@ def library_chunks(path: Path) -> dict:
     ValueError
         読めないファイルの場合, MP3 を読めない古い libsndfile の場合
     """
-    # libsndfile の版 (MP3 は 1.1 から)
+    # libsndfile のバージョン (MP3 は 1.1 から)
     module = soundfile_module()
     if path.suffix.lower() == ".mp3":
         version = str(module.__libsndfile_version__)
@@ -263,7 +263,7 @@ def read_library(path: Path, seconds: Optional[float] = None) -> dict:
     ValueError
         読めないファイルの場合
     """
-    # 形式の確かめ (MP3 の版も) と, 先頭からの標本の組
+    # 形式の確認 (MP3 のバージョンも) と, 先頭からの標本の組
     chunks = library_chunks(path)
     module = soundfile_module()
     try:
@@ -370,7 +370,7 @@ def read_audio(
 def sniff_audio(path: Path) -> float:
     """
     音声 (1 つのファイルか, 音声を集めたディレクトリ) として読めるかの
-    確からしさを返す関数
+    確率を返す関数
 
     Parameters
     ----------
@@ -380,7 +380,7 @@ def sniff_audio(path: Path) -> float:
     Returns
     ----------
     score: float
-        確からしさ
+        確率
     """
     # 1 つの音声か, 音声が多いディレクトリ (soundfile が無くても, 拡張子
     # が合えば読み込みで理由を返す)
@@ -428,7 +428,7 @@ def load_audio(path: Path, **options: Any) -> Data:
     ImportError
         全てのファイルが soundfile で読む形式で, soundfile が無い場合
     """
-    # ファイルの一覧とラベル. 根は絶対パス
+    # ファイルの一覧とラベル. ルートは絶対パス
     path = path.absolute()
     root = path if path.is_dir() else path.parent
     files = list_files(path, AUDIO_EXTENSIONS) if path.is_dir() else [path]

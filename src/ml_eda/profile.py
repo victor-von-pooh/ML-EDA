@@ -68,7 +68,7 @@ def profile(
     ValueError
         task が None と anomaly のどちらでもない場合,
         異常の検知を表と時系列でないデータに求めた場合
-        (目的の列が無い場合は誤りにせず, 正解の無い表として返す)
+        (目的の列が無い場合はエラーにせず, 正解の無い表として返す)
     """
     # 求めたタスクの確認
     if task not in (None, "anomaly"):
@@ -965,7 +965,7 @@ def invalid_anomaly_labels(values: pd.Series) -> pd.Series:
     Returns
     ----------
     invalid: pd.Series
-        収まらない行が True の印
+        収まらない行が True の目印
     """
     # 真偽値の列と数の列はまとめて, 他は値ごとに (文字の "1" は収まらない)
     if pd.api.types.is_bool_dtype(values):

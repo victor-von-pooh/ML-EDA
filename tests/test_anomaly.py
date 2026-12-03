@@ -373,7 +373,7 @@ def test_label_column_dtypes(kind: str) -> None:
 
 def test_kind_error() -> None:
     """
-    表と時系列でない種類で異常の検知が誤りになることを確かめる関数
+    表と時系列でない種類で異常の検知がエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -433,7 +433,7 @@ def test_recipe_errors(change: dict, message: str) -> None:
     change: dict
         レシピに上書きする値
     message: str
-        誤りの文に含まれる言葉
+        エラーメッセージに含まれる言葉
 
     Returns
     ----------
@@ -469,7 +469,7 @@ def test_data_errors(
     frame: pd.DataFrame, recipe_id: Optional[str], message: str
 ) -> None:
     """
-    正解の値と行の id の列の誤りを確かめる関数
+    正解の値と行の id の列のエラーを確かめる関数
 
     Parameters
     ----------
@@ -478,13 +478,13 @@ def test_data_errors(
     recipe_id: Optional[str]
         レシピの id (None は書かない)
     message: str
-        誤りの文に含まれる言葉
+        エラーメッセージに含まれる言葉
 
     Returns
     ----------
     None
     """
-    # 前処理での誤り
+    # 前処理でのエラー
     recipe = anomaly_recipe("drop")
     if recipe_id is None:
         del recipe["id"]
@@ -619,7 +619,7 @@ def test_profile_invalid_labels(
         "anomaly"] + invalid
     assert "label_invalid" in codes(result)
 
-    # 前処理も同じ決まりで誤りにする
+    # 前処理も同じ決まりでエラーにする
     with pytest.raises(ValueError, match="1 か真"):
         prepare(load_data_frame(frame), anomaly_recipe("drop"))
 
@@ -652,7 +652,7 @@ def test_profile_without_labels() -> None:
 
 def test_profile_task_errors() -> None:
     """
-    分析で数えられないタスクとデータの種類の誤りを確かめる関数
+    分析で数えられないタスクとデータの種類のエラーを確かめる関数
 
     Parameters
     ----------

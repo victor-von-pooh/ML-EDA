@@ -53,7 +53,7 @@ def make_sales(count: int = 600, products: int = 30) -> pd.DataFrame:
 
 def price_recipe(**changes: object) -> dict:
     """
-    値段を変える判断のレシピを作る関数
+    価格の最適化のレシピを作る関数
 
     Parameters
     ----------
@@ -289,7 +289,7 @@ def test_price_inputs(tmp_path: Path) -> None:
     single = dataset.price_inputs("test", 90.0)
     assert np.allclose(single[:, -1], single[0, -1])
 
-    # 候補の誤り
+    # 候補のエラー
     with pytest.raises(ValueError, match="行の数"):
         dataset.price_inputs("test", prices[:3])
     with pytest.raises(ValueError, match="0 より大きい"):
@@ -499,20 +499,20 @@ def test_keep_unlabeled(tmp_path: Path) -> None:
 ])
 def test_value_errors(change: dict, message: str) -> None:
     """
-    値段, 売れた数, 原価, 商品の id の値の誤りで止まることを確かめる関数
+    値段, 売れた数, 原価, 商品の id の値のエラーで止まることを確かめる関数
 
     Parameters
     ----------
     change: dict
         1 行目に入れる値
     message: str
-        誤りの文
+        エラーメッセージ
 
     Returns
     ----------
     None
     """
-    # 1 行目の値の誤り (売れた数は無限大を入れられる float)
+    # 1 行目の値のエラー (売れた数は無限大を入れられる float)
     frame = make_sales()
     frame["units"] = frame["units"].astype(float)
     for name, value in change.items():
@@ -539,7 +539,7 @@ def test_column_errors(name: str, values: list, message: str) -> None:
     values: list
         列の値
     message: str
-        誤りの文
+        エラーメッセージ
 
     Returns
     ----------
@@ -565,14 +565,14 @@ def test_column_errors(name: str, values: list, message: str) -> None:
 def test_role_columns_in_steps(step: dict, message: str) -> None:
     """
     値段の列を値段の手順の他で変えるか, 原価と商品の id の列を手順に
-    名前で書くと誤りにすることを確かめる関数
+    名前で書くとエラーにすることを確かめる関数
 
     Parameters
     ----------
     step: dict
         役割の列を書いた手順
     message: str
-        誤りの文
+        エラーメッセージ
 
     Returns
     ----------
@@ -636,7 +636,7 @@ def test_auto_columns() -> None:
 ])
 def test_recipe_errors(change: dict, message: str) -> None:
     """
-    値段を変える判断のレシピの誤りを load_recipe で止めることを確かめる
+    価格の最適化のレシピのエラーを load_recipe で止めることを確かめる
     関数
 
     Parameters
@@ -644,13 +644,13 @@ def test_recipe_errors(change: dict, message: str) -> None:
     change: dict
         上書きするレシピの項目
     message: str
-        誤りの文
+        エラーメッセージ
 
     Returns
     ----------
     None
     """
-    # 読んだ時点の誤り
+    # 読んだ時点のエラー
     with pytest.raises(ValueError, match=message):
         load_recipe(price_recipe(**change))
 
@@ -658,13 +658,13 @@ def test_recipe_errors(change: dict, message: str) -> None:
 @pytest.mark.parametrize("key", ["price", "cost", "product"])
 def test_price_keys_other_task(key: str) -> None:
     """
-    値段を変える判断だけの鍵を他のタスクに書くと誤りにすることを確かめる
+    価格の最適化だけの鍵を他のタスクに書くとエラーにすることを確かめる
     関数
 
     Parameters
     ----------
     key: str
-        値段を変える判断だけの鍵
+        価格の最適化だけの鍵
 
     Returns
     ----------
@@ -678,7 +678,7 @@ def test_price_keys_other_task(key: str) -> None:
 
 def test_dataset_without_price(tmp_path: Path) -> None:
     """
-    値段を変える判断でないデータセットの値段と候補の入力は誤りにする
+    価格の最適化でないデータセットの値段と候補の入力はエラーにする
     ことを確かめる関数
 
     Parameters
@@ -706,7 +706,7 @@ def test_dataset_without_price(tmp_path: Path) -> None:
 def test_describe_clean() -> None:
     """
     値段を無作為に変えた記録の要約で, 値段と売れた数の関わりと商品ごとの
-    要約が返り, 誤りの気付きが出ないことを確かめる関数
+    要約が返り, エラーの気付きが出ないことを確かめる関数
 
     Parameters
     ----------
@@ -764,7 +764,7 @@ def test_describe_clean() -> None:
 
 def test_describe_findings(tmp_path: Path) -> None:
     """
-    値段の誤り, 試した値段が 1 つの商品, 売れた数の欠け, 原価より低い値段,
+    値段のエラー, 試した値段が 1 つの商品, 売れた数の欠け, 原価より低い値段,
     値段と関わる列の気付きが出ることを確かめる関数
 
     Parameters
@@ -776,7 +776,7 @@ def test_describe_findings(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 値段の誤り (0 と負と欠け), 売れた数の欠け, 原価より低い値段
+    # 値段のエラー (0 と負と欠け), 売れた数の欠け, 原価より低い値段
     frame = make_sales()
     frame["units"] = frame["units"].astype(float)
     frame.loc[0, "price"] = 0.0
@@ -936,7 +936,7 @@ def test_describe_narrow_and_few() -> None:
 
 def test_describe_errors() -> None:
     """
-    要約の列の誤りで止まることを確かめる関数
+    要約の列のエラーで止まることを確かめる関数
 
     Parameters
     ----------

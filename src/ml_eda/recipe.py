@@ -10,7 +10,7 @@ import yaml
 
 from ml_eda.itemprep import ITEM_STEPS
 
-# レシピの形式の版
+# レシピの形式のバージョン
 FORMAT_VERSION = 1
 
 # タスクの種類
@@ -35,16 +35,16 @@ ANOMALY_METHODS = ("random",)
 # 効果の見積もりの分割の方法 (処置で層を作る)
 UPLIFT_METHODS = ("stratified",)
 
-# 効果を見積もるの結果の種類 (買ったかの 0 と 1 か, 買った額)
+# 効果の見積もりの結果の種類 (買ったかの 0 と 1 か, 買った額)
 OUTCOME_KINDS = ("binary", "amount")
 
 # 行の id の列 (レシピの id) を書けるタスク
 ID_TASKS = ("anomaly", "uplift", "price", "demand")
 
-# 値段を変える判断の分割のしかた (値段の段で層を作る)
+# 価格の最適化の分割のしかた (値段の段で層を作る)
 PRICE_METHODS = ("stratified",)
 
-# 値段を変える判断だけで書ける鍵 (値段と原価の列)
+# 価格の最適化だけで書ける鍵 (値段と原価の列)
 PRICE_KEYS = ("price", "cost")
 
 # 商品の id の列 (レシピの product) を書けるタスク
@@ -90,7 +90,7 @@ STEPS: dict[str, Step] = {}
 # 手順の引数の他に手順が持つ鍵 (手順の名前と, 当てはめた値)
 STEP_KEYS = {"op", "state"}
 
-# 処理の間だけ使う列 (分割, 日時の写し, 元の行の位置, グループの写し)
+# 処理の間だけ使う列 (分割, 日時の写し, 元の行の位置, グループのコピー)
 HIDDEN = ("__split__", "__time__", "__row__", "__group__")
 
 # columns が auto のときに選ぶ列の型 (書いていない手順は数値の列)
@@ -195,7 +195,7 @@ def resolve_columns(
     ValueError
         無い列を指定した場合と, 処置, 原価, 商品の id の列を指定した場合
     """
-    # 名前の指定はそのまま (無い列と, 処置, 原価, 商品の id の列は誤り)
+    # 名前の指定はそのまま (無い列と, 処置, 原価, 商品の id の列はエラー)
     reserved = {
         roles.get(role)
         for role in ("target", "time", "id", "text", "price", *FIXED_ROLES)
@@ -296,7 +296,7 @@ def apply_impute(
     result: pd.DataFrame
         埋めた表
     """
-    # 欠損の印の列を足してから埋める
+    # 欠損の目印の列を足してから埋める
     result = frame.copy()
     for name, value in state["values"].items():
         if params.get("indicator"):
@@ -574,7 +574,7 @@ def apply_drop_columns(
     result: pd.DataFrame
         列を落とした表
     """
-    # 無い列は誤り
+    # 無い列はエラー
     names = resolve_columns(frame, params.get("columns", []), {})
     result = frame.drop(columns=names)
 
@@ -601,8 +601,8 @@ def apply_drop_missing(
     result: pd.DataFrame
         行を落とした表
     """
-    # 指定の列 (省略するとグループの写しを除く全ての列) に欠損がある行の
-    # 削除 (グループの写しは落とした列の欠損を残すので見ない. 時刻の写しは
+    # 指定の列 (省略するとグループのコピーを除く全ての列) に欠損がある行の
+    # 削除 (グループのコピーは落とした列の欠損を残すので見ない. 時刻のコピーは
     # 見る)
     columns = params.get("columns")
     subset = [c for c in frame.columns if c != "__group__"] if columns in (
@@ -1317,14 +1317,14 @@ def check_empty_params(place: str, step: dict) -> None:
     """
     手順の引数に空 (None, YAML の空) が無いかを確かめる関数
 
-    既定を使う場合は引数を省く決まりなので, 空の引数は誤りにする
+    既定を使う場合は引数を省く決まりなので, 空の引数はエラーにする
     (vocabulary の max_tokens の int(None) のように, 当てはめの時に
-    分かりにくい誤りになるため)
+    分かりにくいエラーになるため)
 
     Parameters
     ----------
     place: str
-        誤りの文に添える手順の位置と名前
+        エラーメッセージに添える手順の位置と名前
     step: dict
         手順 (op と引数, 当てはめた値の state)
 
@@ -1355,10 +1355,10 @@ def check_step_params(
     """
     手順の引数が, その手順の知っている引数だけで, 空でないかを確かめる関数
 
-    知らない引数を黙って無視すると, 新しい版の ML-EDA で書いたレシピを
-    古い版で読んだときに, 別の列を作って後の手順で分かりにくい誤りに
+    知らない引数を黙って無視すると, 新しいバージョンの ML-EDA で書いたレシピを
+    古いバージョンで読んだときに, 別の列を作って後の手順で分かりにくいエラーに
     なるため, 読んだ時点で止める. 空 (None) の引数も, 当てはめの時に
-    分かりにくい誤りになるため, 読んだ時点で止める
+    分かりにくいエラーになるため, 読んだ時点で止める
 
     Parameters
     ----------
@@ -1402,7 +1402,7 @@ def check_item_step_params(
 
     表の手順 (check_step_params) と同じく, 知らない引数を黙って無視して
     別の配列を作らないよう, また空 (None) の引数で当てはめの時に分かり
-    にくい誤りにならないよう, 読んだ時点で止める. 知らない手順と種類に
+    にくいエラーにならないよう, 読んだ時点で止める. 知らない手順と種類に
     合わない手順は, 種類の分かる prepare で確かめる
 
     Parameters
@@ -1507,7 +1507,7 @@ def check_anomaly_recipe(
     Raises
     ----------
     ValueError
-        異常の検知, 効果を見積もる, 値段を変える判断, 需要の予測でないのに
+        異常の検知, 効果を見積もる, 価格の最適化, 需要の予測でないのに
         id を書いた場合, 異常の検知でないのに normal を書いた場合, 異常の
         検知で分割のしかたが random でない場合, id が文字でない場合
     """
@@ -1542,7 +1542,7 @@ def check_anomaly_recipe(
 
 def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
     """
-    効果を見積もるだけの書き方 (treatment, outcome) と, 効果を見積もるの
+    効果を見積もるだけの書き方 (treatment, outcome) と, 効果の見積もりの
     結果の列, 処置の列, 分割のしかたを確かめる関数
 
     Parameters
@@ -1563,7 +1563,7 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
     ValueError
         効果を見積もるでないのに treatment か outcome を書いた場合, 効果を
         見積もるで結果の列か処置の列が無い場合, 2 つが同じ列の場合,
-        結果の種類の誤りの場合, 分割のしかたが stratified でない場合
+        結果の種類のエラーの場合, 分割のしかたが stratified でない場合
     """
     # 効果を見積もるだけの書き方
     uplift = task == "uplift"
@@ -1610,8 +1610,8 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
 
 def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     """
-    値段を変える判断だけの書き方 (price, cost, product) と, 値段を変える
-    判断の売れた数の列, 値段の列, 分割のしかたを確かめる関数
+    価格の最適化だけの書き方 (price, cost, product) と, 価格の最適化
+    の売れた数の列, 値段の列, 分割のしかたを確かめる関数
 
     Parameters
     ----------
@@ -1629,11 +1629,11 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     Raises
     ----------
     ValueError
-        値段を変える判断でないのに price, cost, product を書いた場合, 値段を
-        変える判断で売れた数の列か値段の列が無い場合, 列の名前が文字でない
+        価格の最適化でないのに price, cost, product を書いた場合, 価格の
+        最適化で売れた数の列か値段の列が無い場合, 列の名前が文字でない
         場合, 役割の列が重なる場合, 分割のしかたが stratified でない場合
     """
-    # 値段を変える判断だけの書き方 (商品の id は需要の予測でも書ける)
+    # 価格の最適化だけの書き方 (商品の id は需要の予測でも書ける)
     price = task == "price"
     for key in PRICE_KEYS:
         if not price and key in recipe:
@@ -1696,7 +1696,7 @@ def column_key(recipe: dict, key: str, label: str) -> str:
     key: str
         鍵
     label: str
-        列の呼び名 (誤りの文に使う)
+        列の呼び名 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -1862,14 +1862,14 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     Returns
     ----------
     loaded: dict
-        版を確かめたレシピの写し
+        バージョンを確かめたレシピのコピー
 
     Raises
     ----------
     ValueError
-        新しい版, 知らない手順, 手順と中身の手順の知らない引数と空 (None)
-        の引数, 形の誤りの場合と, 目的の列の無いレシピで split.unlabeled
-        が keep の場合, 異常の検知, 効果を見積もる, 値段を変える判断,
+        新しいバージョン, 知らない手順, 手順と中身の手順の知らない引数と空 (None)
+        の引数, 形のエラーの場合と, 目的の列の無いレシピで split.unlabeled
+        が keep の場合, 異常の検知, 効果を見積もる, 価格の最適化,
         需要の予測の決まりに合わない場合
     """
     # ファイルなら読み込み
@@ -1880,7 +1880,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     if not isinstance(loaded, dict):
         raise ValueError("レシピは辞書 (YAML のマップ) にしてください")
 
-    # 版 (書かなければ版 1), 手順, 分割の確認
+    # バージョン (書かなければバージョン 1), 手順, 分割の確認
     version = loaded.setdefault("format_version", 1)
     if loaded.get("steps") is None:
         loaded["steps"] = []
@@ -1920,7 +1920,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     check_demand_recipe(loaded, task, method)
 
     # keep は目的の列を書いたレシピだけ (読み込んだ時点で分かるように.
-    # 書かないと前と後の様子と書き出しの全てで誤りになるため)
+    # 書かないと前と後の様子と書き出しの全てでエラーになるため)
     if unlabeled == "keep" and not loaded.get("target"):
         raise ValueError(
             "split.unlabeled: keep には目的変数が必要です (レシピに target "

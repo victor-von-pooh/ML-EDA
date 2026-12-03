@@ -56,7 +56,7 @@ def make_coupons(count: int = 400, treated_rate: float = 0.5) -> pd.DataFrame:
 
 def uplift_recipe(target: str = "bought", **changes: object) -> dict:
     """
-    効果を見積もるのレシピを作る関数
+    効果の見積もりのレシピを作る関数
 
     Parameters
     ----------
@@ -328,7 +328,7 @@ def test_small_group_in_all_splits() -> None:
             again.frames[name]["customer_id"]
         )
 
-    # 置く分割より群の行が少なければ誤り
+    # 置く分割より群の行が少なければエラー
     frame.loc[[150], "coupon"] = 0
     with pytest.raises(ValueError, match="処置群の行が 2 行"):
         prepare(table_data(frame), uplift_recipe())
@@ -388,7 +388,7 @@ def test_keep_and_dropped_treatment(tmp_path: Path) -> None:
 def test_missing_treatment(unlabeled: str) -> None:
     """
     処置の欠けた行を, 結果も欠けた行と手順で落とす行も含めて, 結果の
-    欠けの扱いより先に誤りにすることを確かめる関数
+    欠けの扱いより先にエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -411,7 +411,7 @@ def test_missing_treatment(unlabeled: str) -> None:
     with pytest.raises(ValueError, match="処置の列 coupon に欠損"):
         prepare(table_data(frame), recipe)
 
-    # 手順で落とす行の欠けも誤り
+    # 手順で落とす行の欠けもエラー
     recipe["steps"] = [
         {"op": "filter_rows", "column": "coupon", "compare": "notna"},
     ] + recipe["steps"]
@@ -425,7 +425,7 @@ def test_missing_treatment(unlabeled: str) -> None:
 ])
 def test_treatment_in_steps(step: dict) -> None:
     """
-    手順の columns に処置の列を名前で書くと誤りにすることを確かめる関数
+    手順の columns に処置の列を名前で書くとエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -455,15 +455,15 @@ def test_treatment_in_steps(step: dict) -> None:
 ])
 def test_recipe_errors(change: dict, message: str) -> None:
     """
-    効果を見積もるのレシピの誤りを, 読んだ時点で止めることを確かめる
+    効果の見積もりのレシピのエラーを, 読んだ時点で止めることを確かめる
     関数
 
     Parameters
     ----------
     change: dict
-        誤りにするレシピの項目
+        エラーにするレシピの項目
     message: str
-        誤りの文に含まれる言葉
+        エラーメッセージに含まれる言葉
 
     Returns
     ----------
@@ -483,7 +483,7 @@ def test_recipe_errors(change: dict, message: str) -> None:
 @pytest.mark.parametrize("key", ["treatment", "outcome"])
 def test_uplift_keys_other_task(key: str) -> None:
     """
-    処置の列と結果の種類を, 効果を見積もるの他のタスクで書くと誤りに
+    処置の列と結果の種類を, 効果の見積もりの他のタスクで書くとエラーに
     することを確かめる関数
 
     Parameters
@@ -514,7 +514,7 @@ def test_data_errors(
     column: str, values: object, change: dict, message: str
 ) -> None:
     """
-    処置と結果の値が読み方に合わない表を, 理由付きの誤りにすることを
+    処置と結果の値が読み方に合わない表を, 理由付きのエラーにすることを
     確かめる関数
 
     Parameters
@@ -526,7 +526,7 @@ def test_data_errors(
     change: dict
         上書きするレシピの項目
     message: str
-        誤りの文に含まれる言葉
+        エラーメッセージに含まれる言葉
 
     Returns
     ----------
@@ -620,7 +620,7 @@ def test_describe_findings(tmp_path: Path) -> None:
         found.setdefault(item["code"], []).append(item)
 
     # 処置の後に決まる列 (片方の群でだけ値が変わる, 結果の写し, 処置の
-    # 写しの年齢は崩れた釣り合い)
+    # コピーの年齢は崩れた釣り合い)
     leaked = {item["columns"][0] for item in found["post_treatment"]}
     assert {"used", "copied"} <= leaked
     assert "age" in found["treatment_imbalance"][0]["columns"]
@@ -643,7 +643,7 @@ def test_describe_findings(tmp_path: Path) -> None:
 
 def test_describe_errors() -> None:
     """
-    要約の列と値の誤りを理由付きで止めることを確かめる関数
+    要約の列と値のエラーを理由付きで止めることを確かめる関数
 
     Parameters
     ----------
@@ -671,7 +671,7 @@ def test_describe_errors() -> None:
 
 def test_groups_after_steps() -> None:
     """
-    分割の後の手順で群の行が無くなる分割を, 理由付きの誤りにすることを
+    分割の後の手順で群の行が無くなる分割を, 理由付きのエラーにすることを
     確かめる関数
 
     Parameters

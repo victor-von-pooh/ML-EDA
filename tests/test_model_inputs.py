@@ -198,7 +198,7 @@ def test_model_inputs_items(tmp_path: Path) -> None:
 
 def test_model_inputs_versions(tmp_path: Path) -> None:
     """
-    版 2 と知らない版のデータセットと, 説明の無い場所で止まることを
+    バージョン 2 と知らないバージョンのデータセットと, 説明の無い場所で止まることを
     確かめる関数
 
     Parameters
@@ -210,7 +210,7 @@ def test_model_inputs_versions(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 2 (ファイルの組) の知らない組はまだ返さない
+    # バージョン 2 (ファイルの組) の知らない組はまだ返さない
     (tmp_path / "v2").mkdir()
     (tmp_path / "v2" / "dataset.yaml").write_text(
         yaml.safe_dump({"format_version": 2, "entries": {
@@ -222,7 +222,7 @@ def test_model_inputs_versions(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="まだ返せません"):
         model_inputs(tmp_path / "v2")
 
-    # 新しい版は読めない
+    # 新しいバージョンは読めない
     (tmp_path / "v9").mkdir()
     (tmp_path / "v9" / "dataset.yaml").write_text(
         yaml.safe_dump({"format_version": 9}), encoding="utf-8"
@@ -237,7 +237,7 @@ def test_model_inputs_versions(tmp_path: Path) -> None:
 
 def test_model_inputs_image_masks(tmp_path: Path) -> None:
     """
-    画像と領域のデータセット (版 2 と 3) の入力の形とクラスの数を
+    画像と領域のデータセット (バージョン 2 と 3) の入力の形とクラスの数を
     確かめる関数
 
     Parameters
@@ -251,7 +251,7 @@ def test_model_inputs_image_masks(tmp_path: Path) -> None:
     """
     pytest.importorskip("PIL.Image")
 
-    # 大きさの混ざる画像. 手順なし (版 2) は高さと幅が決まらない
+    # 大きさの混ざる画像. 手順なし (バージョン 2) は高さと幅が決まらない
     made = write_image_masks(
         tmp_path / "raw", count=4, sizes=[(32, 32), (48, 40)]
     )
@@ -271,7 +271,7 @@ def test_model_inputs_image_masks(tmp_path: Path) -> None:
     assert result["outputs"] == 3
     assert json.loads(json.dumps(result)) == result
 
-    # 中身の手順 (版 3) の resize と grayscale の後の形
+    # 中身の手順 (バージョン 3) の resize と grayscale の後の形
     export_image_masks(
         made["images"], made["masks"], tmp_path / "v3",
         classes=made["classes"], item_steps={"image": [
@@ -302,7 +302,7 @@ def test_model_inputs_image_masks(tmp_path: Path) -> None:
 
 def test_model_inputs_capture_clouds(tmp_path: Path) -> None:
     """
-    撮影と点群のデータセット (版 2 と 3) の入力の点の数と出す点の数を
+    撮影と点群のデータセット (バージョン 2 と 3) の入力の点の数と出す点の数を
     確かめる関数
 
     Parameters
@@ -316,7 +316,7 @@ def test_model_inputs_capture_clouds(tmp_path: Path) -> None:
     """
     pytest.importorskip("PIL.Image")
 
-    # 手順なし (版 2) の点の数のそろった正解はその数
+    # 手順なし (バージョン 2) の点の数のそろった正解はその数
     made = write_shape_captures(
         tmp_path / "raw", views=3, size=(12, 16), points=100
     )
@@ -339,7 +339,7 @@ def test_model_inputs_capture_clouds(tmp_path: Path) -> None:
     assert result["target_kind"] == "point_cloud"
     assert result["outputs"] == 1024
 
-    # 正解の点の数をそろえた書き出し (版 3) はその数
+    # 正解の点の数をそろえた書き出し (バージョン 3) はその数
     export_capture_clouds(
         made["captures"], made["clouds"], tmp_path / "v3",
         split={"method": "none"},
