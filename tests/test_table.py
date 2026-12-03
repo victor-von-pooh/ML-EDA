@@ -292,7 +292,7 @@ def test_time_split_and_lag(tmp_path: Path) -> None:
 
 def test_recipe_errors() -> None:
     """
-    レシピの誤り (新しい版, 知らない手順, 知らない分割) を確かめる関数
+    レシピのエラー (新しいバージョン, 知らない手順, 知らない分割) を確かめる関数
 
     Parameters
     ----------
@@ -591,7 +591,7 @@ def test_time_lag() -> None:
         "columns": ["v"], "lags": [1], "time": "date",
     }, {}).loc[2, "v_lag1"] == 10
 
-    # 読めない間隔, 空の間隔, 数値でない列, 時刻の列が無い場合は誤り
+    # 読めない間隔, 空の間隔, 数値でない列, 時刻の列が無い場合はエラー
     with pytest.raises(ValueError, match="freq"):
         apply_lag(frame, {**params, "freq": "毎日"}, {})
     with pytest.raises(ValueError, match="freq"):
@@ -648,7 +648,7 @@ def test_transform_with_lag(tmp_path: Path) -> None:
         out["sales_lag1"].iloc[1:1 + len(train)], train["sales_lag1"]
     )
 
-    # 目的の列が無ければ, 足りない列を挙げた誤り
+    # 目的の列が無ければ, 足りない列を挙げたエラー
     with pytest.raises(ValueError, match="sales の過去の値"):
         dataset.transform(data.frame.drop(columns=["sales"]))
 
@@ -777,7 +777,7 @@ def test_transform_keeps_features_of_target_steps(tmp_path: Path) -> None:
 
 def test_transform_target_indicator_and_lag(tmp_path: Path) -> None:
     """
-    目的の列の欠損の印と, 変えた目的の列の過去の値の列を, 推論のときも
+    目的の列の欠損の目印と, 変えた目的の列の過去の値の列を, 推論のときも
     学習のときと同じに作ることを確かめる関数
 
     Parameters
@@ -789,7 +789,7 @@ def test_transform_target_indicator_and_lag(tmp_path: Path) -> None:
     ----------
     None
     """
-    # x と y の欠損の印, y を対数にしてから過去の値
+    # x と y の欠損の目印, y を対数にしてから過去の値
     frame = pd.DataFrame({
         "x": [1.0, None, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
         "y": [5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0],
@@ -809,7 +809,7 @@ def test_transform_target_indicator_and_lag(tmp_path: Path) -> None:
     dataset = load_dataset(tmp_path / "ds")
     assert "y_missing" in dataset.features
 
-    # 印は 0, 過去の値は対数にした y をずらした値
+    # 目印は 0, 過去の値は対数にした y をずらした値
     out = dataset.transform(frame)
     assert (out["y_missing"] == 0).all()
     assert np.allclose(
@@ -872,7 +872,7 @@ def test_transform_row_steps_before_lag(tmp_path: Path) -> None:
 def test_transform_target_gaps_and_twins(tmp_path: Path) -> None:
     """
     目的の列が途中で欠けた履歴でも過去の値を学習のときとそろえ, 同じ名前
-    の列を誤りにすることを確かめる関数
+    の列をエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -976,7 +976,7 @@ def test_lag_window_gap() -> None:
     assert gapped.loc[5, "v_mean2_gap2"] == 10.0
     assert np.isnan(gapped.loc[4, "v_mean2_gap2"])
 
-    # 既定 (gap 1) の列の名前は gap の付かない形. 1 以上の整数でなければ誤り
+    # 既定 (gap 1) の列の名前は gap の付かない形. 1 以上の整数でなければエラー
     plain = apply_lag(frame, {"columns": ["v"], "windows": [2]}, {})
     assert plain["v_mean2"].iloc[2] == 1.5
     for bad in (0, 1.5, True, "2"):
@@ -1144,7 +1144,7 @@ def read_option_names(function: object, seen: set) -> set:
         ) and "options" in inspect.signature(callee).parameters:
             names |= read_option_names(callee, seen)
         else:
-            # 辿れない先に渡すと, 読む名前を見逃すので誤り
+            # 辿れない先に渡すと, 読む名前を見逃すのでエラー
             raise AssertionError(
                 f"{function.__name__} が options を辿れない先に渡して"
                 f"います: {ast.unparse(node)}"
@@ -1181,7 +1181,7 @@ def test_loader_options_listed() -> None:
 
 def keyword_reader(path: Path, **options: Any) -> None:
     """
-    設定を名前付きの引数で表の仕上げに渡す, 確かめ用の読み込みの関数
+    設定を名前付きの引数で表の仕上げに渡す, 確認用の読み込みの関数
 
     Parameters
     ----------
@@ -1200,7 +1200,7 @@ def keyword_reader(path: Path, **options: Any) -> None:
 
 def unknown_reader(path: Path, **options: Any) -> None:
     """
-    設定を辿れない先に渡す, 確かめ用の読み込みの関数
+    設定を辿れない先に渡す, 確認用の読み込みの関数
 
     Parameters
     ----------
@@ -1220,7 +1220,7 @@ def unknown_reader(path: Path, **options: Any) -> None:
 def test_option_names_follow_keywords() -> None:
     """
     設定の名前を集める関数が, 名前付きの引数で渡す先も辿り, 辿れない先
-    に渡すと誤りにすることを確かめる関数
+    に渡すとエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -1235,6 +1235,6 @@ def test_option_names_follow_keywords() -> None:
         "text_column", "time_column", "kind"
     }
 
-    # **options で ml_eda の外の関数に渡すと誤り
+    # **options で ml_eda の外の関数に渡すとエラー
     with pytest.raises(AssertionError, match="辿れない"):
         read_option_names(unknown_reader, set())

@@ -6,17 +6,17 @@ import tempfile
 from pathlib import Path
 from typing import Any, BinaryIO, Optional
 
-# リンクをたどらない印
+# リンクをたどらない目印
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
-# 開いた親の下のディレクトリを開くときの印 (リンクはたどらない)
+# 開いた親の下のディレクトリを開くときの目印 (リンクはたどらない)
 DIRECTORY_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | NOFOLLOW
 
-# 開いた親の下のファイルを読むときの印 (リンクはたどらず, FIFO などを
+# 開いた親の下のファイルを読むときの目印 (リンクはたどらず, FIFO などを
 # 待たない)
 FILE_READ_FLAGS = os.O_RDONLY | NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
 
-# 開いた親の下に写すファイルの印 (リンクはたどらず, 既にあれば誤り)
+# 開いた親の下に写すファイルの目印 (リンクはたどらず, 既にあればエラー)
 FILE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW
 
 # 開いた親に書くときの, 中身を書く手元の一時の場所の名前の頭
@@ -79,7 +79,7 @@ def entry_state(parent: int, name: str) -> Optional[str]:
         state = "other"
         return state
 
-    # リンクをたどらない, 中の説明の確かめ
+    # リンクをたどらない, 中の説明の確認
     fd = os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
     try:
         mode = os.stat(
@@ -134,7 +134,7 @@ def copy_entry(source: Path, parent: int, name: str) -> None:
     """
     手元のディレクトリを, 開いた親の中に新しく写す関数
 
-    写す先はリンクをたどらずに作って開く (既にあれば誤り)
+    写す先はリンクをたどらずに作って開く (既にあればエラー)
 
     Parameters
     ----------
@@ -229,11 +229,11 @@ def drop_holder(target: Path) -> None:
 
 def clear_leftover(parent: int, leftover: str, final: Path) -> None:
     """
-    前の失敗で親の中に残った一時の名前を, 書き出しの印があるときだけ消す
+    前の失敗で親の中に残った一時の名前を, 書き出しの目印があるときだけ消す
     関数
 
-    印は dataset.yaml (この書き出しは説明を書いてから親の中に移すので,
-    残ったものは説明を持つ). 印の無いものは使う側のものかもしれないので
+    目印は dataset.yaml (この書き出しは説明を書いてから親の中に移すので,
+    残ったものは説明を持つ). 目印の無いものは使う側のものかもしれないので
     消さずに断る
 
     Parameters
@@ -252,9 +252,9 @@ def clear_leftover(parent: int, leftover: str, final: Path) -> None:
     Raises
     ----------
     FileExistsError
-        一時の名前に印の無いもの (リンクも) がある場合
+        一時の名前に目印の無いもの (リンクも) がある場合
     """
-    # 印のあるディレクトリだけの消去
+    # 目印のあるディレクトリだけの消去
     state = entry_state(parent, leftover)
     if state == "other":
         raise FileExistsError(
@@ -272,7 +272,7 @@ def replace_entry(
     親の中の一時ディレクトリを, 前のデータセットと入れ替える関数
 
     前のものは先に退避の名前 (.<名前>.old) に移し, 移した後のものを
-    確かめてから消す (確かめと消去の間に替えられても, データセットで
+    確かめてから消す (確認と消去の間に替えられても, データセットで
     ないものを消さないため). データセットでなければ元の名前に戻す
 
     Parameters
@@ -304,7 +304,7 @@ def replace_entry(
     except FileNotFoundError:
         moved = False
 
-    # 退避したものの確かめ (データセットでなければ元の名前に戻して断る)
+    # 退避したものの確認 (データセットでなければ元の名前に戻して断る)
     if moved and entry_state(parent, aside) != "dataset":
         if entry_state(parent, name) is None:
             os.rename(aside, name, src_dir_fd=parent, dst_dir_fd=parent)
@@ -345,9 +345,9 @@ def move_into(target: Path, parent: int, name: str, final: Path) -> None:
     ----------
     FileExistsError
         書き出す場所がデータセットではない (リンクも) 場合と, 親の中の
-        一時の名前に印の無いものがある場合
+        一時の名前に目印の無いものがある場合
     """
-    # 前の失敗の残り (印のあるものだけ) を消してからの移し
+    # 前の失敗の残り (目印のあるものだけ) を消してからの移し
     writing = f".{name}.writing"
     placed = False
     try:
@@ -403,7 +403,7 @@ def open_under(parent: int, name: str, place: Any) -> BinaryIO:
     FileNotFoundError
         ファイルが無い場合
     """
-    # 書かれた場所の文字の上での確かめ (外と空は誤り)
+    # 書かれた場所の文字の上での確認 (外と空はエラー)
     text = place if isinstance(place, str) else ""
     normal = os.path.normpath(text) if text else ""
     parts = [part for part in normal.split(os.sep) if part not in ("", ".")]

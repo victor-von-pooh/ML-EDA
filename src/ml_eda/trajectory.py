@@ -14,7 +14,7 @@ import pandas as pd
 
 from ml_eda.profile import to_json
 
-# 読める軌跡の説明の版
+# 読める軌跡の説明のバージョン
 TRAJECTORY_FORMAT_VERSION = 1
 
 # 読む大きさの上限 (表と説明)
@@ -123,7 +123,7 @@ def read_regular(path: Path, limit: int, what: str) -> bytes:
     limit: int
         読む大きさの上限 (バイト)
     what: str
-        誤りに書くファイルの呼び名
+        エラーに書くファイルの呼び名
 
     Returns
     ----------
@@ -172,14 +172,14 @@ def read_regular(path: Path, limit: int, what: str) -> bytes:
 
 def parse_info(raw: bytes, path: Path) -> dict:
     """
-    説明の JSON を読み, 版を確かめる関数
+    説明の JSON を読み, バージョンを確かめる関数
 
     Parameters
     ----------
     raw: bytes
         説明のファイルの中身
     path: Path
-        説明のファイル (誤りに書く)
+        説明のファイル (エラーに書く)
 
     Returns
     ----------
@@ -189,9 +189,9 @@ def parse_info(raw: bytes, path: Path) -> dict:
     Raises
     ----------
     ValueError
-        JSON の辞書でないか, 版が 1 以上の整数でない場合
+        JSON の辞書でないか, バージョンが 1 以上の整数でない場合
     """
-    # JSON の辞書で, 版が 1 以上の整数
+    # JSON の辞書で, バージョンが 1 以上の整数
     try:
         info = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as error:
@@ -277,7 +277,7 @@ def text_values(
     text: pd.Series, kind: Optional[str], name: str
 ) -> tuple[np.ndarray, np.ndarray, str]:
     """
-    CSV の 1 列の文字を, 型の値と欠けの印にする関数
+    CSV の 1 列の文字を, 型の値と欠けの目印にする関数
 
     Parameters
     ----------
@@ -286,14 +286,14 @@ def text_values(
     kind: Optional[str]
         列の型 (None なら値から決める)
     name: str
-        列の名前 (誤りに書く)
+        列の名前 (エラーに書く)
 
     Returns
     ----------
     values: np.ndarray
         値 (欠けの場所の値は使わない)
     missing: np.ndarray
-        欠け (空の値) の印
+        欠け (空の値) の目印
     kind: str
         列の型
 
@@ -310,7 +310,7 @@ def text_values(
     if kind is None:
         kind = guess_type(filled, lower)
 
-    # 型ごとに読み, 読めない値は列の名前と値を挙げて誤り
+    # 型ごとに読み, 読めない値は列の名前と値を挙げてエラー
     if kind == "boolean":
         bad = ~lower.isin(list(BOOLEAN_TEXT))
         found = lower.map(BOOLEAN_TEXT)
@@ -366,7 +366,7 @@ def arrow_values(
     column: Any, kind: Optional[str], name: str
 ) -> tuple[np.ndarray, np.ndarray, str]:
     """
-    Parquet の 1 列を, 型の値と欠けの印にする関数
+    Parquet の 1 列を, 型の値と欠けの目印にする関数
 
     Parameters
     ----------
@@ -375,14 +375,14 @@ def arrow_values(
     kind: Optional[str]
         列の型 (None なら Parquet の型から決める)
     name: str
-        列の名前 (誤りに書く)
+        列の名前 (エラーに書く)
 
     Returns
     ----------
     values: np.ndarray
         値 (欠けの場所の値は使わない)
     missing: np.ndarray
-        欠け (null) の印. nan は欠けにしない
+        欠け (null) の目印. nan は欠けにしない
     kind: str
         列の型
 
@@ -447,18 +447,18 @@ def typed_series(
     values: np.ndarray, missing: np.ndarray, kind: str, name: str
 ) -> pd.Series:
     """
-    値と欠けの印から, 型の列を作る関数
+    値と欠けの目印から, 型の列を作る関数
 
     Parameters
     ----------
     values: np.ndarray
         値
     missing: np.ndarray
-        欠けの印
+        欠けの目印
     kind: str
         列の型
     name: str
-        列の名前 (誤りに書く)
+        列の名前 (エラーに書く)
 
     Returns
     ----------
@@ -653,7 +653,7 @@ def csv_table(raw: bytes) -> tuple[list, pd.DataFrame]:
         raise ValueError("表に見出しの行がありません")
     columns = list(header)
 
-    # 列の数が見出しと違う行は誤り (pandas は黙って切ることがあるため)
+    # 列の数が見出しと違う行はエラー (pandas は黙って切ることがあるため)
     for row in rows:
         if row and len(row) != len(columns):
             raise ValueError(
@@ -779,7 +779,7 @@ def check_columns(
     if lacking:
         raise ValueError(f"軌跡の表に必要な列がありません: {lacking}")
 
-    # 番号と終わりの印は欠けの無い整数と真偽値, 観測, 行動, 報酬, 確率は数
+    # 番号と終わりの目印は欠けの無い整数と真偽値, 観測, 行動, 報酬, 確率は数
     expected = {
         "episode": ("integer",), "step": ("integer",),
         "terminated": ("boolean",), "truncated": ("boolean",),
@@ -863,7 +863,7 @@ def compare_info(
     ----------
     None
     """
-    # 新しい版は読める項目だけを使う
+    # 新しいバージョンは読める項目だけを使う
     version = info["format_version"]
     if version > TRAJECTORY_FORMAT_VERSION:
         notes.append(
@@ -987,7 +987,7 @@ def load_trajectory(path: Union[str, Path]) -> Trajectory:
 
 def float_values(series: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     """
-    数の列を, 欠けを除いた float の値と欠けの印にする関数
+    数の列を, 欠けを除いた float の値と欠けの目印にする関数
 
     Parameters
     ----------
@@ -999,9 +999,9 @@ def float_values(series: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     values: np.ndarray
         float64 の値 (欠けの場所は nan)
     missing: np.ndarray
-        欠けの印 (nan は欠けにしない)
+        欠けの目印 (nan は欠けにしない)
     """
-    # 欠けは欠けを持てる型の印だけ (numpy の float64 の nan は値)
+    # 欠けは欠けを持てる型の目印だけ (numpy の float64 の nan は値)
     if isinstance(series.dtype, np.dtype):
         missing = np.zeros(len(series), dtype=bool)
     else:
@@ -1095,7 +1095,7 @@ def episode_rows(trajectory: Trajectory) -> list[dict]:
     episodes: list[dict]
         episode, rows (行の数), length (環境を進めた歩数. 報酬のある行),
         return (報酬の和. 空を除き, nan か無限大を含めば None), end
-        (terminated, truncated, stop, handover か, 終わりの印の無い open),
+        (terminated, truncated, stop, handover か, 終わりの目印の無い open),
         seed (最初の行の種か None) の並び
     """
     # 報酬の和と歩数は報酬のある行で

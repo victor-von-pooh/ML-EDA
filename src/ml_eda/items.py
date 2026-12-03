@@ -39,7 +39,7 @@ RESERVED = ("id", "split", "group")
 # 項目の置き方 (読み込みが知っているもの)
 PLACEMENTS = ("file", "directory", "column")
 
-# 版 2 の書き出しで使える分割のしかた
+# バージョン 2 の書き出しで使える分割のしかた
 SPLIT_METHODS = ("random", "group", "none")
 
 # 正解の無い件の扱い (除くか, unlabeled の分割に書くか)
@@ -100,7 +100,7 @@ MASK_MAX = 65535
 
 def notice(code: str, count: int, message: str, **detail: Any) -> dict:
     """
-    書き出しの注意の印 (種類, 数, 文) を作る関数
+    書き出しの注意の目印 (種類, 数, 文) を作る関数
 
     Parameters
     ----------
@@ -128,17 +128,17 @@ def notice(code: str, count: int, message: str, **detail: Any) -> dict:
 
 def messages(notices: list[dict]) -> list[str]:
     """
-    注意の印の並びから, dataset.yaml の notes に書く文の並びを作る関数
+    注意の目印の並びから, dataset.yaml の notes に書く文の並びを作る関数
 
     Parameters
     ----------
     notices: list[dict]
-        注意の印
+        注意の目印
 
     Returns
     ----------
     notes: list[str]
-        印の順の文
+        目印の順の文
     """
     # 文だけ
     notes = [str(item["message"]) for item in notices]
@@ -328,7 +328,7 @@ def split_items(
             f"{', '.join(missing[:EXAMPLES])})"
         )
 
-    # 1 件ごとの割り当て (グループは列 group にして版 1 と同じ仕組み)
+    # 1 件ごとの割り当て (グループは列 group にしてバージョン 1 と同じ仕組み)
     frame = pd.DataFrame({"id": ids})
     if groups:
         frame["group"] = [str(groups[key]) for key in ids]
@@ -407,7 +407,7 @@ def drop_outside(
     Returns
     ----------
     result: tuple[list[Path], list[dict]]
-        残したファイルと, 除いたものの注意の印 (outside_links)
+        残したファイルと, 除いたものの注意の目印 (outside_links)
     """
     # たどった後の場所で比べる. 除いた件は数と例と, 読む案内を注意に
     notes: list[dict] = []
@@ -439,7 +439,7 @@ def index_by_stem(
     files: list[Path]
         ファイル
     label: str
-        誤りの文に使う, ファイルの呼び名
+        エラーメッセージに使う, ファイルの呼び名
     suffix: str = ""
         stem の終わりから除く文字 (_mask など. 無い stem はそのまま)
 
@@ -454,7 +454,7 @@ def index_by_stem(
         同じ stem のファイルが 2 つ以上ある場合 (どれを組にするか
         決まらない)
     """
-    # 同じ stem は組が決まらないので誤り
+    # 同じ stem は組が決まらないのでエラー
     index: dict[str, Path] = {}
     for path in files:
         stem = path.stem
@@ -492,7 +492,7 @@ def pair_files(
     ----------
     result: tuple[list[tuple[str, Path, Optional[Path]]], list[dict]]
         stem の順の組 (stem, 入力, 正解. keep なら正解の無い入力が
-        stem の順で後ろに続く) と, 片方にしか無いものの注意の印
+        stem の順で後ろに続く) と, 片方にしか無いものの注意の目印
         (unpaired か, 正解の無い入力を残した unlabeled)
     """
     # 両方にある stem の組. 片方だけのものは数と例を注意に
@@ -875,7 +875,7 @@ def entry_steps(item_steps: Any, kinds: dict) -> dict[str, list]:
     Raises
     ----------
     ValueError
-        辞書でない場合, 手順を渡せない項目がある場合, 手順の誤り
+        辞書でない場合, 手順を渡せない項目がある場合, 手順のエラー
     """
     # 渡せる項目だけ (空の並びは手順無し)
     steps: dict[str, list] = {}
@@ -968,7 +968,7 @@ def export_image_masks(
     parent: Optional[int] = None
 ) -> dict:
     """
-    画像と領域の対を, 版 2 のデータセットに書き出す関数
+    画像と領域の対を, バージョン 2 のデータセットに書き出す関数
 
     Parameters
     ----------
@@ -998,7 +998,7 @@ def export_image_masks(
     item_steps: Optional[dict] = None
         項目 image にかける中身の手順 ({"image": [{"op": "resize", ...}]}.
         resize, grayscale, rgb). 領域には画像の resize と同じ大きさの
-        resize_mask をかける. 渡すと版 3 で書く
+        resize_mask をかける. 渡すとバージョン 3 で書く
     follow_links: bool = False
         画像と領域のディレクトリの外を指すリンクの先も写すか (False では
         除いて notes に書く)
@@ -1017,7 +1017,7 @@ def export_image_masks(
     ----------
     ValueError
         組が無い場合, 同じ stem が 2 つある場合, 大きさの違う組やカラーの
-        領域, EXIF の向きの付いた画像がある場合, 分割と中身の手順の誤りの
+        領域, EXIF の向きの付いた画像がある場合, 分割と中身の手順のエラーの
         場合
     """
     # 中身の手順 (領域の手順は画像の手順から決める)
@@ -1093,7 +1093,7 @@ def export_image_masks(
             "勧めます"
         ))
 
-    # 1 件ずつの写しか, 手順をかけた書き込み (失敗したら一時ディレクトリを削除)
+    # 1 件ずつのコピーか, 手順をかけた書き込み (失敗したら一時ディレクトリを削除)
     final, target = start_writing(path, overwrite, parent)
     try:
         rows, written = [], []
@@ -1318,7 +1318,7 @@ def kept_frames(
     Returns
     ----------
     result: tuple[list[dict], int]
-        画像のある枚 (transforms.json の frames の写し) と, 除いた枚数
+        画像のある枚 (transforms.json の frames のコピー) と, 除いた枚数
 
     Raises
     ----------
@@ -1344,7 +1344,7 @@ def frames_shift(frames: list[dict], label: str) -> np.ndarray:
     frames: list[dict]
         画像のある枚 (transforms.json の frames)
     label: str
-        誤りの文に使う撮影の名前
+        エラーメッセージに使う撮影の名前
 
     Returns
     ----------
@@ -1389,7 +1389,7 @@ def capture_shift(
         撮影のディレクトリ (transforms.json を持つ)
     follow_links: bool = False
         リンクをたどった後に外を指すファイルも読むか (False では無い
-        ものとし, transforms.json が外なら誤り)
+        ものとし, transforms.json が外ならエラー)
     base: Optional[Path] = None
         外かを比べるディレクトリ (既定は撮影のディレクトリ.
         export_capture_clouds は渡した撮影の場所を渡す)
@@ -1462,12 +1462,12 @@ def normalize_capture(
     target: Union[str, Path]
         写す先のディレクトリ (無いもの)
     steps: Optional[list] = None
-        各枚の画像にかける中身の手順 (版 3 のデータセットの撮影の項目の
+        各枚の画像にかける中身の手順 (バージョン 3 のデータセットの撮影の項目の
         steps. resize, grayscale, rgb). resize では深度と信頼度と内部
         パラメータも同じ倍率に直す
     follow_links: bool = False
         リンクをたどった後に外を指すファイルも読むか (False では無い
-        ものとし, transforms.json が外なら誤り)
+        ものとし, transforms.json が外ならエラー)
     base: Optional[Path] = None
         外かを比べるディレクトリ (既定は撮影のディレクトリ.
         export_capture_clouds は渡した撮影の場所を渡す)
@@ -1482,7 +1482,7 @@ def normalize_capture(
     ----------
     ValueError
         画像のある枚が無い場合, その枚に姿勢が無い場合, 中身の手順の
-        誤り, 手順をかける撮影の画像の大きさがそろわない場合と,
+        エラー, 手順をかける撮影の画像の大きさがそろわない場合と,
         transforms.json が外を指すリンクの場合
     """
     # 画像のある枚だけを残し, その姿勢から平行移動を決める
@@ -1761,7 +1761,7 @@ def copy_capture_cloud(
     Returns
     ----------
     notes: list[dict]
-        除いた点群の注意の印 (cloud_missing か cloud_unreadable)
+        除いた点群の注意の目印 (cloud_missing か cloud_unreadable)
     """
     # 書かれていなければ何もしない
     notes: list[dict] = []
@@ -1909,7 +1909,7 @@ def export_capture_clouds(
     follow_links: bool = False, parent: Optional[int] = None
 ) -> dict:
     """
-    多視点の撮影と正解の点群の対を, 版 2 のデータセットに書き出す関数
+    多視点の撮影と正解の点群の対を, バージョン 2 のデータセットに書き出す関数
 
     1 件ごとに, 姿勢だけから求めた物の中心を原点にする平行移動を, 撮影の
     姿勢と点群の両方にかける (回転と拡大縮小はかけず, 実寸を残す)
@@ -1938,7 +1938,7 @@ def export_capture_clouds(
         既にあるデータセットを置き換えるか
     item_steps: Optional[dict] = None
         項目にかける中身の手順 (capture は各枚の画像に resize, grayscale,
-        rgb. cloud は sample_points). 渡すと版 3 で書く
+        rgb. cloud は sample_points). 渡すとバージョン 3 で書く
     follow_links: bool = False
         撮影 (中の各枚と点群も) と点群のディレクトリの外を指すリンクの先も
         写すか (False では外を指す撮影, 枚, 点群を除いて notes に書く)
@@ -1957,7 +1957,7 @@ def export_capture_clouds(
     ----------
     ValueError
         組が無い場合, 姿勢の無い撮影がある場合, 単位, 分割と中身の手順の
-        誤りの場合
+        エラーの場合
     """
     # 中身の手順, 組, 単位, 正解の出どころ, 分割
     steps = entry_steps(
@@ -2177,7 +2177,7 @@ def stack_or_none(arrays: list, count: int, label: str) -> Optional[Any]:
     count: int
         枚数
     label: str
-        誤りの文に使う呼び名
+        エラーメッセージに使う呼び名
 
     Returns
     ----------
@@ -2212,7 +2212,7 @@ def with_depth_convention(convention: dict) -> dict:
     Returns
     ----------
     full: dict
-        depth (z か ray) と pixel_center を持つ写し (書かれていれば
+        depth (z か ray) と pixel_center を持つコピー (書かれていれば
         そのまま. null は書かれていないものとする)
 
     Raises
@@ -2450,7 +2450,7 @@ class ItemSplit:
         IndexError
             位置が範囲の外の場合
         """
-        # 位置の確かめ (範囲の外で for 文が止まる)
+        # 位置の確認 (範囲の外で for 文が止まる)
         if index < 0:
             index += len(self.rows)
         if not 0 <= index < len(self.rows):
@@ -2628,7 +2628,7 @@ def load_items(
     path: Union[str, Path], follow_links: bool = False
 ) -> ItemDataset:
     """
-    版 2 と 3 (入力と正解がファイルの組) のデータセットを読み込む関数
+    バージョン 2 と 3 (入力と正解がファイルの組) のデータセットを読み込む関数
 
     Parameters
     ----------
@@ -2636,7 +2636,7 @@ def load_items(
         export_image_masks などで書き出したディレクトリ
     follow_links: bool = False
         表の場所のうち, リンクをたどった後にデータセットの外を指すものも
-        読むか (False では 1 件を読むときに理由付きの誤り)
+        読むか (False では 1 件を読むときに理由付きのエラー)
 
     Returns
     ----------
@@ -2646,10 +2646,10 @@ def load_items(
     Raises
     ----------
     ValueError
-        版 1 (load_dataset で読む) と知らない版の場合, 知らない置き方の
+        バージョン 1 (load_dataset で読む) と知らないバージョンの場合, 知らない置き方の
         項目がある場合, 表に項目の列が無い場合
     """
-    # 説明と版の確認
+    # 説明とバージョンの確認
     root = Path(path).expanduser().absolute()
     info = yaml.safe_load(
         within(root, "dataset.yaml", False, follow_links).read_text(
@@ -2710,7 +2710,7 @@ def load_items(
 
 def items_info(dataset: Union[ItemDataset, dict, str, Path]) -> dict:
     """
-    版 2 か 3 のデータセットの説明を返す関数
+    バージョン 2 か 3 のデータセットの説明を返す関数
 
     Parameters
     ----------
@@ -2726,7 +2726,7 @@ def items_info(dataset: Union[ItemDataset, dict, str, Path]) -> dict:
     Raises
     ----------
     ValueError
-        版 2 と 3 でない場合
+        バージョン 2 と 3 でない場合
     """
     # 読んだ結果はその説明, ディレクトリは dataset.yaml の中身
     if isinstance(dataset, ItemDataset):
@@ -2777,7 +2777,7 @@ def transform_entry(
     Raises
     ----------
     ValueError
-        版 2 と 3 でない場合, 項目が無い場合, 撮影と手順をかけられない
+        バージョン 2 と 3 でない場合, 項目が無い場合, 撮影と手順をかけられない
         種類の項目の場合, 知らない手順の場合
     """
     # 項目と手順 (読む側の知らない手順は止まる)

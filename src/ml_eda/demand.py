@@ -45,7 +45,7 @@ def date_values(values: pd.Series) -> tuple[pd.Series, np.ndarray]:
     days: pd.Series
         日ごとの日時 (読めない行と時刻のある行は NaT)
     timed: np.ndarray
-        時刻 (0 時の他) のある行の印
+        時刻 (0 時の他) のある行の目印
 
     Raises
     ----------
@@ -259,7 +259,7 @@ def demand_windows(
     stock: Optional[pd.Series], horizon: int, interval: int
 ) -> pd.DataFrame:
     """
-    行ごとの先の期間と前の期間の売れた数の合計, 発注を決める日の印,
+    行ごとの先の期間と前の期間の売れた数の合計, 発注を決める日の目印,
     先の期間の在庫が 0 の日の数を求める関数
 
     Parameters
@@ -326,7 +326,7 @@ def demand_windows(
 
 def duplicate_days(products: pd.Series, days: pd.Series) -> np.ndarray:
     """
-    同じ商品の同じ日の, 2 つ目より後の行の印を返す関数
+    同じ商品の同じ日の, 2 つ目より後の行の目印を返す関数
 
     Parameters
     ----------
@@ -338,7 +338,7 @@ def duplicate_days(products: pd.Series, days: pd.Series) -> np.ndarray:
     Returns
     ----------
     twins: np.ndarray
-        2 つ目より後の行の印
+        2 つ目より後の行の目印
     """
     # 商品の id の文字と日の組の重なり
     pairs = pd.DataFrame({
@@ -367,7 +367,7 @@ def product_rows(
     units: np.ndarray
         使う行の売れた数
     empty: Optional[np.ndarray]
-        使う行の在庫が 0 の印 (在庫の数が無ければ None)
+        使う行の在庫が 0 の目印 (在庫の数が無ければ None)
     horizon: int
         先の期間の日数 (記録の短い商品の目安)
 
@@ -456,7 +456,7 @@ def value_findings(
     missing: dict, invalid: dict, duplicates: int, names: dict
 ) -> list[dict]:
     """
-    商品の id, 日付, 売れた数, 在庫の数の欠けと値の誤り, 同じ日の行を
+    商品の id, 日付, 売れた数, 在庫の数の欠けと値のエラー, 同じ日の行を
     気付きにする関数
 
     Parameters
@@ -464,7 +464,7 @@ def value_findings(
     missing: dict
         欠けた行の数 (product, date, units, stock)
     invalid: dict
-        値の誤りの行の数 (date, units, stock)
+        値のエラーの行の数 (date, units, stock)
     duplicates: int
         同じ商品の同じ日の 2 つ目より後の行の数
     names: dict
@@ -476,7 +476,7 @@ def value_findings(
         product_missing, date_missing, duplicate_days, units_invalid,
         stock_invalid, units_missing の気付き
     """
-    # 書き出しでは誤りになるもの
+    # 書き出しではエラーになるもの
     fix = "書き出しではエラーになるので, 読み込む前の表で直してください"
     findings = []
     checks = [
@@ -640,7 +640,7 @@ def describe_demand(
         picked["stock"], given["stock"], "在庫の数の列"
     ) if stock is not None else None
 
-    # 欠けと値の誤りの行の数と除外 (在庫の数は数えるだけ)
+    # 欠けと値のエラーの行の数と除外 (在庫の数は数えるだけ)
     product_known = picked["product"].notna().to_numpy()
     date_known = picked["date"].notna().to_numpy()
     date_ok = days.notna().to_numpy()

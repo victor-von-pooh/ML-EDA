@@ -425,14 +425,14 @@ def test_keep_unlabeled(tmp_path: Path) -> None:
 ])
 def test_value_errors(change: dict, message: str) -> None:
     """
-    役割の列の値の誤りで書き出しが止まることを確かめる関数
+    役割の列の値のエラーで書き出しが止まることを確かめる関数
 
     Parameters
     ----------
     change: dict
         最初の行を書き換える列と値
     message: str
-        誤りの文の一部
+        エラーメッセージの一部
 
     Returns
     ----------
@@ -485,20 +485,20 @@ def test_duplicate_days() -> None:
 ])
 def test_recipe_errors(change: dict, message: str) -> None:
     """
-    需要の予測のレシピの誤りを load_recipe が止めることを確かめる関数
+    需要の予測のレシピのエラーを load_recipe が止めることを確かめる関数
 
     Parameters
     ----------
     change: dict
         上書きするレシピの項目
     message: str
-        誤りの文の一部
+        エラーメッセージの一部
 
     Returns
     ----------
     None
     """
-    # 読んだ時点の確かめ
+    # 読んだ時点の確認
     with pytest.raises(ValueError, match=message):
         load_recipe(demand_recipe(**change))
 
@@ -506,7 +506,7 @@ def test_recipe_errors(change: dict, message: str) -> None:
 @pytest.mark.parametrize("key", ["date", "stock", "horizon", "interval"])
 def test_demand_keys_other_task(key: str) -> None:
     """
-    需要の予測だけの鍵を他のタスクで書くと誤りになることを確かめる関数
+    需要の予測だけの鍵を他のタスクで書くとエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -535,7 +535,7 @@ def test_demand_keys_other_task(key: str) -> None:
 ])
 def test_lag_errors(change: dict, message: str) -> None:
     """
-    需要の予測の lag のずらし幅, by, time の誤りを load_recipe が止める
+    需要の予測の lag のずらし幅, by, time のエラーを load_recipe が止める
     ことを確かめる関数
 
     Parameters
@@ -543,7 +543,7 @@ def test_lag_errors(change: dict, message: str) -> None:
     change: dict
         lag の手順に上書きする引数 (None は消す)
     message: str
-        誤りの文の一部
+        エラーメッセージの一部
 
     Returns
     ----------
@@ -585,7 +585,7 @@ def test_lag_after_fit() -> None:
 
 def test_reserved_and_fixed_columns() -> None:
     """
-    表に期間の合計の列と同じ名前の列があると誤りで, 在庫の数の列は手順で
+    表に期間の合計の列と同じ名前の列があるとエラーで, 在庫の数の列は手順で
     変えられず, auto の手順が役割の列を選ばないことを確かめる関数
 
     Parameters
@@ -698,7 +698,7 @@ def test_describe_short_and_missing() -> None:
 
 def test_describe_errors() -> None:
     """
-    要約の引数の誤りを確かめる関数
+    要約の引数のエラーを確かめる関数
 
     Parameters
     ----------

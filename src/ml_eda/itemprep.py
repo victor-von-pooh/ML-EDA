@@ -38,7 +38,7 @@ class ItemStep:
 # 中身の手順の登録簿
 ITEM_STEPS: dict[str, ItemStep] = {}
 
-# 版 2 の書き出しの項目の種類ごとに, かけられる中身の手順 (かけた後もその
+# バージョン 2 の書き出しの項目の種類ごとに, かけられる中身の手順 (かけた後もその
 # 項目のファイルの形に収まるもの)
 ENTRY_STEPS = {
     "image": ("resize", "grayscale", "rgb"),
@@ -555,7 +555,7 @@ def sample_points(cloud: Any, params: dict, state: dict) -> dict:
     sampled: dict
         点の数をそろえた points (と colors)
     """
-    # 同じ点群からは毎回同じ点の選択 (有効な点が無い点群は誤り)
+    # 同じ点群からは毎回同じ点の選択 (有効な点が無い点群はエラー)
     points = np.asarray(cloud["points"], dtype=np.float64)
     valid = np.isfinite(points).all(axis=1)
     points = points[valid]
@@ -1020,7 +1020,7 @@ def apply_steps(item: Any, steps: list) -> Any:
 
 def check_entry_steps(steps: Any, kind: str) -> list[dict]:
     """
-    版 2 の書き出しの項目にかける中身の手順を確かめ, 書く形にそろえる
+    バージョン 2 の書き出しの項目にかける中身の手順を確かめ, 書く形にそろえる
     関数
 
     Parameters
@@ -1160,7 +1160,7 @@ def register_builtin_item_steps() -> None:
         fit_all=True
     ))
 
-    # 領域 (版 2 の書き出しが画像の resize から決める)
+    # 領域 (バージョン 2 の書き出しが画像の resize から決める)
     register_item_step(ItemStep(
         "resize_mask", "mask", None, resize_mask,
         {"width": "幅", "height": "高さ"},

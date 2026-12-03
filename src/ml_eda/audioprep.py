@@ -26,7 +26,7 @@ def audio_parts(audio: Any, op: str) -> tuple[np.ndarray, int]:
     audio: Any
         samples ((標本の数, チャンネル)) と sample_rate の辞書
     op: str
-        手順の名前 (誤りの文に使う)
+        手順の名前 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -85,7 +85,7 @@ def whole_number(op: str, name: str, value: Any) -> int:
     ValueError
         1 以上の整数でない場合
     """
-    # 真偽値と小数は誤り
+    # 真偽値と小数はエラー
     if isinstance(value, bool) or not isinstance(
         value, (int, np.integer)
     ) or value < 1:
@@ -120,7 +120,7 @@ def positive_number(op: str, name: str, value: Any) -> float:
     ValueError
         0 より大きい有限の数でない場合
     """
-    # 真偽値と文字は誤り
+    # 真偽値と文字はエラー
     if isinstance(value, bool) or not isinstance(
         value, (int, float, np.integer, np.floating)
     ) or not math.isfinite(value) or value <= 0:

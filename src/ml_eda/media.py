@@ -67,7 +67,7 @@ def list_files(root: Path, extensions: tuple) -> list[Path]:
 
 def link_base(path: Path, options: dict) -> Optional[Path]:
     """
-    外を指すリンクを確かめる根を返す関数
+    外を指すリンクを確かめるときのルートを返す関数
 
     Parameters
     ----------
@@ -120,7 +120,7 @@ def labels_of(root: Path, files: list[Path]) -> Optional[list[str]]:
 
 def sniff_image(path: Path) -> float:
     """
-    画像 (1 枚か, 画像を集めたディレクトリ) として読めるかの確からしさを
+    画像 (1 枚か, 画像を集めたディレクトリ) として読めるかの確率を
     返す関数
 
     Parameters
@@ -131,7 +131,7 @@ def sniff_image(path: Path) -> float:
     Returns
     ----------
     score: float
-        確からしさ
+        確率
     """
     # 1 枚の画像か, 画像が多いディレクトリ
     if path.is_file():
@@ -230,7 +230,7 @@ def read_image(path: Path) -> np.ndarray:
     ----------
     array: np.ndarray
         (高さ, 幅) か (高さ, 幅, チャンネル) の uint8 の配列 (書き込める
-        写し. Pillow の画像の配列は書き込めないため)
+        コピー. Pillow の画像の配列は書き込めないため)
     """
     # EXIF の向きを直し, パレットは RGB, 16 ビットと浮動小数は値の範囲を
     # 0 から 255 に縮めた 1 チャンネル, 2 値は 0 と 255 の uint8 にそろえる
@@ -273,7 +273,7 @@ def load_images(path: Path, **options: Any) -> Data:
         1 行が 1 枚の画像のデータ (path, label, width, height, channels,
         mode, format, bytes, digest). 画素は load_item で読む
     """
-    # ファイルの一覧とラベル (無い場合は置き方を案内). 根は絶対パス
+    # ファイルの一覧とラベル (無い場合は置き方を案内). ルートは絶対パス
     path = path.absolute()
     root = path if path.is_dir() else path.parent
     files = list_files(path, IMAGE_EXTENSIONS) if path.is_dir() else [path]
@@ -323,7 +323,7 @@ def load_images(path: Path, **options: Any) -> Data:
 def sniff_text(path: Path) -> float:
     """
     文 (1 行 1 文のファイルか, 文のファイルを集めたディレクトリ) として
-    読めるかの確からしさを返す関数
+    読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -333,7 +333,7 @@ def sniff_text(path: Path) -> float:
     Returns
     ----------
     score: float
-        確からしさ
+        確率
     """
     # 区切りの揃わない .txt か, .txt の多いディレクトリ
     if path.is_dir():
@@ -398,7 +398,7 @@ def text_item(frame: pd.DataFrame, index: int) -> str:
     ValueError
         外を指すリンクで読まなかった件の場合
     """
-    # 読まなかった件は理由付きの誤り
+    # 読まなかった件は理由付きのエラー
     error = frame["error"].iloc[index] if "error" in frame.columns else None
     if isinstance(error, str):
         raise ValueError(error)
@@ -746,7 +746,7 @@ def read_cloud(path: Union[str, Path]) -> dict:
 def sniff_points(path: Path) -> float:
     """
     点群 (1 つのファイルか, 点群のファイルを集めたディレクトリ) として
-    読めるかの確からしさを返す関数
+    読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -756,9 +756,9 @@ def sniff_points(path: Path) -> float:
     Returns
     ----------
     score: float
-        確からしさ
+        確率
     """
-    # PLY と PCD は印, .xyz などは拡張子, .npy は (N, 3 以上) の形
+    # PLY と PCD は目印, .xyz などは拡張子, .npy は (N, 3 以上) の形
     if path.is_dir():
         files = list_files(path, (".ply", ".pcd", ".xyz", ".pts"))
         return 0.85 if files else 0.0
@@ -838,7 +838,7 @@ def load_points(path: Path, **options: Any) -> Data:
         1 行が 1 つの点群のデータ (path, label, 点の数, 範囲, 属性).
         点は load_item で読む
     """
-    # ファイルの一覧とラベル (無い場合は誤り). 根は絶対パス
+    # ファイルの一覧とラベル (無い場合はエラー). ルートは絶対パス
     path = path.absolute()
     root = path if path.is_dir() else path.parent
     files = (

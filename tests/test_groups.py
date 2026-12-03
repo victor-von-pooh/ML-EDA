@@ -173,7 +173,7 @@ def test_given_labels(tmp_path: Path) -> None:
     assert [row["group"] for row in by_list["groups"]] == [0, 1, "全体"]
     assert by_list["groups"][1]["rows"] == 3
 
-    # 割り当ての誤り
+    # 割り当てのエラー
     with pytest.raises(ValueError, match="行の数"):
         describe_groups(data, ["x"], labels=[0, 1])
     with pytest.raises(ValueError, match="欠損値"):
@@ -186,7 +186,7 @@ def test_given_labels(tmp_path: Path) -> None:
 
 def test_describe_errors() -> None:
     """
-    群の要約の引数の誤りで止まるかを確かめる関数
+    群の要約の引数のエラーで止まるかを確かめる関数
 
     Parameters
     ----------
@@ -196,7 +196,7 @@ def test_describe_errors() -> None:
     ----------
     None
     """
-    # 列, 群の数, 幅の誤り
+    # 列, 群の数, 幅のエラー
     data = table(pd.DataFrame({
         "x": [1.0, 2.0, 3.0], "rows": [1, 2, 3], "name": ["a", "b", "c"]
     }))
@@ -269,7 +269,7 @@ def test_export_and_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, parquet: bool
 ) -> None:
     """
-    群分けの表を版 2 で書き出し, load_items で同じ値に読めるかを確かめる
+    群分けの表をバージョン 2 で書き出し, load_items で同じ値に読めるかを確かめる
     関数
 
     Parameters
@@ -301,7 +301,7 @@ def test_export_and_read(
         id="cid"
     )
 
-    # 説明 (受け持ちは group で正解は無い. 場所は名前だけ)
+    # 説明 (役割は group で正解は無い. 場所は名前だけ)
     written = yaml.safe_load((tmp_path / "ds" / "dataset.yaml").read_text(
         encoding="utf-8"
     ))
@@ -379,7 +379,7 @@ def test_export_without_id_and_split(tmp_path: Path) -> None:
 
 def test_export_errors(tmp_path: Path) -> None:
     """
-    書き出しの誤りで止まり, 何も書かないかを確かめる関数
+    書き出しのエラーで止まり, 何も書かないかを確かめる関数
 
     Parameters
     ----------
@@ -390,7 +390,7 @@ def test_export_errors(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 行を見分ける列の欠けと同じ値, 分割の誤り, 群の要約と同じ名前の列
+    # 行を見分ける列の欠けと同じ値, 分割のエラー, 群の要約と同じ名前の列
     data = table(pd.DataFrame({
         "key": ["a", "a", None], "x": [1.0, 2.0, 3.0],
         "share": [1, 2, 3], "split": [1, 2, 3],
@@ -415,7 +415,7 @@ def test_export_errors(tmp_path: Path) -> None:
 
 def test_not_group_dataset(tmp_path: Path) -> None:
     """
-    モデルの入力と, 受け持ちが group でないデータセットの要約で止まるかを
+    モデルの入力と, 役割が group でないデータセットの要約で止まるかを
     確かめる関数
 
     Parameters
@@ -427,13 +427,13 @@ def test_not_group_dataset(tmp_path: Path) -> None:
     ----------
     None
     """
-    # モデルの入力は返さない (知らない組の誤り)
+    # モデルの入力は返さない (知らない組のエラー)
     data = table(pd.DataFrame({"x": [1.0, 2.0, 3.0]}))
     export_group_rows(data, tmp_path / "ds", ["x"])
     with pytest.raises(ValueError, match="入力 value と正解 None"):
         model_inputs(tmp_path / "ds")
 
-    # 書き出した説明の受け持ちを書き換える
+    # 書き出した説明の役割を書き換える
     place = tmp_path / "ds" / "dataset.yaml"
     info = yaml.safe_load(place.read_text(encoding="utf-8"))
     info["role"] = "predict"

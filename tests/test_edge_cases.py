@@ -190,7 +190,7 @@ def test_duplicates_across_splits_and_filter() -> None:
 
 def test_classes_and_targets() -> None:
     """
-    数のクラスの順, ID らしい目的の列の分析, 目的の列の誤りを確かめる関数
+    数のクラスの順, ID らしい目的の列の分析, 目的の列のエラーを確かめる関数
 
     Parameters
     ----------
@@ -212,7 +212,7 @@ def test_classes_and_targets() -> None:
         "classification"
     )
 
-    # 目的の列を落とす手順と, 文字の回帰の目的の列は誤り
+    # 目的の列を落とす手順と, 文字の回帰の目的の列はエラー
     with pytest.raises(ValueError, match="消えました"):
         prepare(table(frame), {
             "target": "y", "task": "classification",
@@ -426,7 +426,7 @@ def test_group_time_split(tmp_path: Path) -> None:
     message = prepare(series, recipe).findings[0]["message"]
     assert "group_time (column: customer)" in message
 
-    # 書き出したレシピに分け方が残り, 約束の版は変わらない
+    # 書き出したレシピに分け方が残り, 約束のバージョンは変わらない
     recipe["split"]["method"] = "group_time"
     export_dataset(series, recipe, tmp_path / "ds")
     described = yaml.safe_load(
@@ -523,7 +523,7 @@ def test_stratified_group_split() -> None:
     message = prepare(table(frame), recipe).findings[0]["message"]
     assert "stratified_group (column: customer)" in message
 
-    # 目的の列が要り, 知らない分け方は読んだ時点で誤り
+    # 目的の列が要り, 知らない分け方は読んだ時点でエラー
     with pytest.raises(ValueError, match="目的変数"):
         prepare(table(frame), {"split": recipe["split"]})
     with pytest.raises(ValueError, match="対応していない分割"):
@@ -533,7 +533,7 @@ def test_stratified_group_split() -> None:
 def test_transform_needs_columns(tmp_path: Path) -> None:
     """
     推論の前処理で学習に使う列が足りない場合と, 列を落とす手順に auto を
-    書いた場合を誤りにすることを確かめる関数
+    書いた場合をエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -553,11 +553,11 @@ def test_transform_needs_columns(tmp_path: Path) -> None:
               "split": {"method": "random", "valid": 0.2}}
     export_dataset(table(frame), recipe, tmp_path / "ds")
 
-    # b の無い新しいデータは誤り
+    # b の無い新しいデータはエラー
     with pytest.raises(ValueError, match="足りません"):
         load_dataset(tmp_path / "ds").transform(frame[["a"]])
 
-    # 列を落とす手順の auto は誤り
+    # 列を落とす手順の auto はエラー
     with pytest.raises(ValueError, match="削除する列"):
         prepare(table(frame), {"steps": [{"op": "drop_columns",
                                           "columns": "auto"}]})
@@ -594,7 +594,7 @@ def test_group_overlap(tmp_path: Path) -> None:
     assert item["message"] in prepared.notes
     json.dumps(prepared.findings)
 
-    # 書き出した dataset.yaml の注意と, 変わらない約束の版
+    # 書き出した dataset.yaml の注意と, 変わらない約束のバージョン
     export_dataset(table(frame), recipe, tmp_path / "ds")
     described = yaml.safe_load(
         (tmp_path / "ds" / "dataset.yaml").read_text(encoding="utf-8")
@@ -618,7 +618,7 @@ def test_group_overlap(tmp_path: Path) -> None:
     frames = prepare(table(missing), recipe).frames
     assert sum(len(part) for part in frames.values()) == 100
 
-    # 時刻の写しの欠損の行は削除 (時刻の列を落とした後も)
+    # 時刻のコピーの欠損の行は削除 (時刻の列を落とした後も)
     stamped = Data(kind="timeseries", frame=frame.assign(
         t=[pd.NaT] + list(pd.date_range("2024-01-01", periods=99, freq="D"))
     ), roles={"time": "t"})
@@ -640,7 +640,7 @@ def test_group_overlap(tmp_path: Path) -> None:
     findings = prepare(series, recipe).findings
     assert [item["severity"] for item in findings] == ["info"]
 
-    # 欠損はグループにせず, 空の列名は書いていないもの, 無い列は誤り
+    # 欠損はグループにせず, 空の列名は書いていないもの, 無い列はエラー
     frame["customer"] = [None] * 99 + [1]
     assert prepare(series, recipe).findings == []
     recipe["split"]["column"] = ""
@@ -729,7 +729,7 @@ def test_unlabeled_split(tmp_path: Path) -> None:
     assert np.allclose(unlabeled["x"].drop(index=5), expected)
     assert not unlabeled[kept.features].isna().any().any()
 
-    # 版 1 のままの書き出しと, 目的の値の無い unlabeled の分割
+    # バージョン 1 のままの書き出しと, 目的の値の無い unlabeled の分割
     recipe["split"]["unlabeled"] = "keep"
     info = export_dataset(table(frame), recipe, tmp_path / "ds")
     assert info["format_version"] == 1
@@ -752,7 +752,7 @@ def test_unlabeled_split(tmp_path: Path) -> None:
 
 def test_unlabeled_split_cases(tmp_path: Path) -> None:
     """
-    split.unlabeled の誤り, 欠けた行の無い場合, 目的の列の過去の値の列を
+    split.unlabeled のエラー, 欠けた行の無い場合, 目的の列の過去の値の列を
     確かめる関数
 
     Parameters
@@ -764,7 +764,7 @@ def test_unlabeled_split_cases(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 知らない値と, 目的の列の無いレシピの keep は誤り
+    # 知らない値と, 目的の列の無いレシピの keep はエラー
     frame = unlabeled_table()
     with pytest.raises(ValueError, match="drop, keep, normal"):
         prepare(table(frame), {"split": {"method": "none",
@@ -814,7 +814,7 @@ def test_unlabeled_split_cases(tmp_path: Path) -> None:
 
 def test_unlabeled_target_indicator() -> None:
     """
-    目的の列だけを補完して欠損の印を足す手順でも, keep の書き出しと
+    目的の列だけを補完して欠損の目印を足す手順でも, keep の書き出しと
     欠損の残る列の注意ができることを確かめる関数
 
     Parameters
@@ -825,7 +825,7 @@ def test_unlabeled_target_indicator() -> None:
     ----------
     None
     """
-    # 目的の列だけの欠損の印 (推論では 0)
+    # 目的の列だけの欠損の目印 (推論では 0)
     frame = pd.DataFrame({
         "x": np.arange(10.0),
         "y": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, None, None, 10.0],
@@ -1006,7 +1006,7 @@ def test_unknown_item_step_params() -> None:
                                          r"max_token"):
         load_recipe(recipe)
 
-    # prepare と前と後の様子も同じ所で止まり, 並びでない item_steps も誤り
+    # prepare と前と後の様子も同じ所で止まり, 並びでない item_steps もエラー
     frame = pd.DataFrame({"text": ["a b", "c d"], "y": [0, 1]})
     data = Data(kind="text", frame=frame, roles={"text": "text"})
     with pytest.raises(ValueError, match="max_token"):

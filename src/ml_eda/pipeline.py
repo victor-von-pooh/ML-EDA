@@ -37,21 +37,21 @@ from ml_eda.uplift import (
     UPLIFT_KINDS, choose_outcome_kind, outcome_values, treatment_values
 )
 
-# データセットの説明の形式の版 (load_dataset が読む, 1 件 = 1 行の約束.
-# ML-Inference が写しの確かめに使うので, 版 2 を足しても 1 のまま)
+# データセットの説明の形式のバージョン (load_dataset が読む, 1 件 = 1 行の約束.
+# ML-Inference がコピーの確認に使うので, バージョン 2 を足しても 1 のまま)
 DATASET_FORMAT_VERSION = 1
 
-# 入力と正解がファイルの組の約束の版 (items.load_items が読む)
+# 入力と正解がファイルの組の約束のバージョン (items.load_items が読む)
 ITEMS_FORMAT_VERSION = 2
 
-# 版 2 に項目ごとの中身の手順 (entries.<名前>.steps) を足した版 (中身の
+# バージョン 2 に項目ごとの中身の手順 (entries.<名前>.steps) を足したバージョン (中身の
 # 手順を渡した書き出しだけが書く)
 ITEMS_STEPS_FORMAT_VERSION = 3
 
-# load_items が読む版の組
+# load_items が読むバージョンの組
 ITEMS_FORMAT_VERSIONS = (ITEMS_FORMAT_VERSION, ITEMS_STEPS_FORMAT_VERSION)
 
-# 分割を表す列と, 分割に使う日時とグループの写し (処理の間だけ使う)
+# 分割を表す列と, 分割に使う日時とグループのコピー (処理の間だけ使う)
 SPLIT_COLUMN = "__split__"
 TIME_COLUMN = "__time__"
 ROW_COLUMN = "__row__"
@@ -68,7 +68,7 @@ STRATA_LIMIT = 20
 # グループでまとめる分割のしかた (分割の件数が割合から外れうる)
 GROUP_METHODS = ("group", "group_time", "stratified_group")
 
-# 異常の検知, 効果を見積もる, 値段を変える判断, 需要の予測で, レシピに
+# 異常の検知, 効果を見積もる, 価格の最適化, 需要の予測で, レシピに
 # id が無い場合の行の id の列 (読み込んだ表の行の位置)
 ANOMALY_ID = "row_id"
 
@@ -93,7 +93,7 @@ NO_TASK_NOTE = (
 # 分割の名前
 SPLITS = ("train", "valid", "test")
 
-# モデルの入力の名前 (版 1 の入力は tensors の特徴量 1 つ)
+# モデルの入力の名前 (バージョン 1 の入力は tensors の特徴量 1 つ)
 MODEL_INPUT = "x"
 
 # ファイルの組の点群のモデルの入力と出す点の数の既定 (点の数がそろわない
@@ -114,10 +114,10 @@ SOURCE_NOTE = (
     "元の場所は名前だけを残す (手元のディレクトリの構成を渡さないため)"
 )
 
-# 版 1 の書き出しの source から除く, 手元の場所の欄
+# バージョン 1 の書き出しの source から除く, 手元の場所の欄
 LOCAL_PLACES = ("path", "root")
 
-# 版 1 の書き出しの source に列の名前の並びを残す種類
+# バージョン 1 の書き出しの source に列の名前の並びを残す種類
 TABLE_KINDS = ("table", "timeseries")
 
 
@@ -142,11 +142,11 @@ class Prepared:
     # 異常の検知の説明 (行の id の列, 正解の有る無し, 分割ごとの行の数.
     # 異常の検知でなければ None)
     anomaly: Optional[dict] = None
-    # 効果を見積もるの説明 (行の id の列, 処置の列, 結果の種類, 分割ごとの
+    # 効果の見積もりの説明 (行の id の列, 処置の列, 結果の種類, 分割ごとの
     # 群の行の数と結果の平均. 効果を見積もるでなければ None)
     uplift: Optional[dict] = None
-    # 値段を変える判断の説明 (役割の列, 値段の手順, 分割ごとの値段の範囲と
-    # 売れた数の平均. 値段を変える判断でなければ None)
+    # 価格の最適化の説明 (役割の列, 値段の手順, 分割ごとの値段の範囲と
+    # 売れた数の平均. 価格の最適化でなければ None)
     price: Optional[dict] = None
     # 需要の予測の説明 (役割の列, 期間, 分割ごとの発注を決める日の範囲と
     # 合計の平均. 需要の予測でなければ None)
@@ -246,7 +246,7 @@ def assign_splits(
     Raises
     ----------
     ValueError
-        分割に要る列が無い場合と, 割合の誤りの場合
+        分割に要る列が無い場合と, 割合のエラーの場合
     """
     # 割合の確認
     method = split.get("method", "random")
@@ -338,7 +338,7 @@ def group_name(frame: pd.DataFrame, split: dict) -> str:
     ValueError
         グループの列を書いていない場合か, 表に無い場合
     """
-    # 書いていない場合は書く案内, 表に無い場合は列の名前を挙げた誤り
+    # 書いていない場合は書く案内, 表に無い場合は列の名前を挙げたエラー
     column = split.get("column")
     if not column:
         raise ValueError(
@@ -697,7 +697,7 @@ def anomaly_labels(values: pd.Series, target: str) -> pd.Series:
     values: pd.Series
         欠けの無い正解の列の値
     target: str
-        正解の列の名前 (誤りの文に使う)
+        正解の列の名前 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -832,7 +832,7 @@ def anomaly_splits(
     Raises
     ----------
     ValueError
-        割合の誤りの場合と, 異常の行を置く分割が無い場合
+        割合のエラーの場合と, 異常の行を置く分割が無い場合
     """
     # 割合の確認
     valid = float(split.get("valid", 0.2))
@@ -863,7 +863,7 @@ def anomaly_splits(
 
 def row_id_name(data: Data, recipe: dict) -> str:
     """
-    異常の検知, 効果を見積もる, 値段を変える判断の行の id の列を確かめて
+    異常の検知, 効果を見積もる, 価格の最適化の行の id の列を確かめて
     名前を返す関数
 
     Parameters
@@ -884,7 +884,7 @@ def row_id_name(data: Data, recipe: dict) -> str:
         書いた列が無いか, 欠けか同じ値がある場合と, id を書かずに表に
         row_id の列がある場合
     """
-    # レシピに無い場合の行の位置 (同じ名前の列は取り違えるので誤り)
+    # レシピに無い場合の行の位置 (同じ名前の列は取り違えるのでエラー)
     columns = [str(name) for name in data.frame.columns]
     name = recipe.get("id")
     if not name:
@@ -895,7 +895,7 @@ def row_id_name(data: Data, recipe: dict) -> str:
             )
         return ANOMALY_ID
 
-    # 書いた列の確かめ (1 つだけで, 欠けと同じ値が無い)
+    # 書いた列の確認 (1 つだけで, 欠けと同じ値が無い)
     if columns.count(name) != 1:
         raise ValueError(f"行の id の列 {name} がありません (か 2 つ以上)")
     values = data.frame.iloc[:, columns.index(name)]
@@ -1038,7 +1038,7 @@ def anomaly_notes(
 
 def treatment_name(data: Data, recipe: dict) -> str:
     """
-    効果を見積もるの処置の列が表にあるかを確かめて名前を返す関数
+    効果の見積もりの処置の列が表にあるかを確かめて名前を返す関数
 
     Parameters
     ----------
@@ -1091,7 +1091,7 @@ def original_treatment(
     ValueError
         欠けがある場合と, 0 と 1 (か真偽値) でない値がある場合
     """
-    # 元の値の確かめと 0 と 1
+    # 元の値の確認と 0 と 1
     columns = [str(column) for column in data.frame.columns]
     column = data.frame.iloc[list(rows), columns.index(name)]
     values = treatment_values(column.reset_index(drop=True), name)
@@ -1101,7 +1101,7 @@ def original_treatment(
 
 def uplift_kind(data: Data, recipe: dict) -> str:
     """
-    効果を見積もるの結果の種類を, レシピか結果の列の値から決める関数
+    効果の見積もりの結果の種類を, レシピか結果の列の値から決める関数
 
     Parameters
     ----------
@@ -1135,7 +1135,7 @@ def uplift_target(
     frame: pd.DataFrame, target: str, kind: str
 ) -> pd.DataFrame:
     """
-    効果を見積もるの結果の欠けた行を落とし, 結果を書き出す型にする関数
+    効果の見積もりの結果の欠けた行を落とし, 結果を書き出す型にする関数
 
     Parameters
     ----------
@@ -1275,7 +1275,7 @@ def uplift_splits(
     treated: np.ndarray
 ) -> pd.Series:
     """
-    効果を見積もるの分割 (処置で層を作り, 全ての分割に処置の群と対照の群
+    効果の見積もりの分割 (処置で層を作り, 全ての分割に処置の群と対照の群
     を置く) をする関数
 
     Parameters
@@ -1299,7 +1299,7 @@ def uplift_splits(
     Raises
     ----------
     ValueError
-        割合の誤りの場合と, 群の行が置く分割の数より少ない場合
+        割合のエラーの場合と, 群の行が置く分割の数より少ない場合
     """
     # 割合の確認と層 (binary は処置と結果の組)
     valid, test = split_ratios(split)
@@ -1381,7 +1381,7 @@ def uplift_summary(
     recipe: dict, roles: dict, kind: str, frames: dict
 ) -> dict:
     """
-    効果を見積もるの説明 (行の id の列, 処置の列, 結果の種類, 分割ごとの
+    効果の見積もりの説明 (行の id の列, 処置の列, 結果の種類, 分割ごとの
     群の行の数と結果の平均) を作る関数
 
     Parameters
@@ -1445,7 +1445,7 @@ def role_column(data: Data, name: str, label: str) -> pd.Series:
     name: str
         列の名前
     label: str
-        列の呼び名 (誤りの文に使う)
+        列の呼び名 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -1457,7 +1457,7 @@ def role_column(data: Data, name: str, label: str) -> pd.Series:
     ValueError
         列が無いか 2 つ以上ある場合
     """
-    # 1 つだけある列 (同じ名前の列は取り違えるので誤り)
+    # 1 つだけある列 (同じ名前の列は取り違えるのでエラー)
     columns = [str(column) for column in data.frame.columns]
     if columns.count(name) != 1:
         raise ValueError(f"{label} {name} がありません (か 2 つ以上)")
@@ -1468,7 +1468,7 @@ def role_column(data: Data, name: str, label: str) -> pd.Series:
 
 def price_roles(data: Data, recipe: dict) -> dict:
     """
-    値段を変える判断の値段, 原価, 商品の id の列を, 読み込んだ表の全ての
+    価格の最適化の値段, 原価, 商品の id の列を, 読み込んだ表の全ての
     行で確かめて役割の名前を返す関数
 
     Parameters
@@ -1497,7 +1497,7 @@ def price_roles(data: Data, recipe: dict) -> dict:
             "重なるので, 列の名前を変えてください"
         )
 
-    # 値段, 原価, 商品の id の値 (欠けと値の誤りは全ての行で)
+    # 値段, 原価, 商品の id の値 (欠けと値のエラーは全ての行で)
     roles = {"price": str(recipe["price"])}
     price_values(
         role_column(data, roles["price"], "値段の列"), roles["price"]
@@ -1542,7 +1542,7 @@ def original_values(data: Data, name: str, rows: list[int]) -> np.ndarray:
 
 def price_target(frame: pd.DataFrame, target: str) -> pd.DataFrame:
     """
-    値段を変える判断の売れた数の欠けた行を落とし, 値を確かめる関数
+    価格の最適化の売れた数の欠けた行を落とし, 値を確かめる関数
 
     Parameters
     ----------
@@ -1573,7 +1573,7 @@ def price_splits(
     frame: pd.DataFrame, split: dict, prices: np.ndarray
 ) -> pd.Series:
     """
-    値段を変える判断の分割 (値段の段で層を作る) をする関数
+    価格の最適化の分割 (値段の段で層を作る) をする関数
 
     Parameters
     ----------
@@ -1592,7 +1592,7 @@ def price_splits(
     Raises
     ----------
     ValueError
-        割合の誤りの場合
+        割合のエラーの場合
     """
     # 値段の段ごとの比例配分
     valid, test = split_ratios(split)
@@ -1605,7 +1605,7 @@ def price_splits(
 
 def price_summary(recipe: dict, roles: dict, frames: dict) -> dict:
     """
-    値段を変える判断の説明 (役割の列, 値段の手順, 分割ごとの値段の範囲と
+    価格の最適化の説明 (役割の列, 値段の手順, 分割ごとの値段の範囲と
     売れた数の平均) を作る関数
 
     Parameters
@@ -1733,7 +1733,7 @@ def demand_roles(data: Data, recipe: dict) -> tuple[dict, pd.DataFrame]:
                 "重なるので, 列の名前を変えてください"
             )
 
-    # 役割の列 (同じ名前の列が 2 つ以上なら誤り) と期間の合計
+    # 役割の列 (同じ名前の列が 2 つ以上ならエラー) と期間の合計
     roles = {
         "product": str(recipe["product"]), "time": str(recipe["date"])
     }
@@ -1790,7 +1790,7 @@ def demand_splits(
 ) -> pd.Series:
     """
     需要の予測の分割 (発注を決める日の時刻の順) をし, 先の期間が後の
-    分割の最初の日に届く行に境目の印を付ける関数
+    分割の最初の日に届く行に境目の目印を付ける関数
 
     Parameters
     ----------
@@ -1809,7 +1809,7 @@ def demand_splits(
     Raises
     ----------
     ValueError
-        割合の誤りの場合
+        割合のエラーの場合
     """
     # 時刻の順の分割 (同じ日の行は後ろの分割にそろえる)
     split_ratios(split)
@@ -1872,7 +1872,7 @@ def demand_frame(
 def demand_pending(windows: pd.DataFrame) -> np.ndarray:
     """
     発注を決める日の行のうち, 先の期間の売れた数が揃わない行 (記録の終わり
-    の行など) の印を返す関数
+    の行など) の目印を返す関数
 
     Parameters
     ----------
@@ -1882,7 +1882,7 @@ def demand_pending(windows: pd.DataFrame) -> np.ndarray:
     Returns
     ----------
     pending: np.ndarray
-        読み込んだ表の行の位置の順の印
+        読み込んだ表の行の位置の順の目印
     """
     # 前の期間は揃い, 先の期間の合計が無い行
     pending = (windows["decision"] & windows["demand"].isna()).to_numpy()
@@ -1907,7 +1907,7 @@ def demand_skipped(windows: pd.DataFrame, result: pd.DataFrame) -> dict:
     skipped: dict
         previous (前の期間が揃わない行), boundary (境目をまたぐ行)
     """
-    # 発注を決める日のうち前の期間の無い行と, 境目の印の行
+    # 発注を決める日のうち前の期間の無い行と, 境目の目印の行
     lacking = windows["scheduled"] & ~windows["decision"]
     skipped = {
         "previous": int(lacking.sum()),
@@ -2215,9 +2215,9 @@ def run_step(
     roles: dict
         列の役割 (auto の列から目的の列などを除く)
     number: int
-        手順の番号 (誤りの文に使う)
+        手順の番号 (エラーメッセージに使う)
     fit_rows: Optional[pd.Series]
-        当てはめに使う行 (学習用の行の印). None は全ての行
+        当てはめに使う行 (学習用の行の目印). None は全ての行
 
     Returns
     ----------
@@ -2331,18 +2331,18 @@ def apply_recipe(
                 frame, target, recipe["split"].get("unlabeled", "drop")
             )
         elif uplift:
-            # 処置の欠けの確かめ (結果の欠けた行を落とす前の全ての行)
+            # 処置の欠けの確認 (結果の欠けた行を落とす前の全ての行)
             original_treatment(
                 data, treatment_name(data, recipe), list(range(len(frame)))
             )
             kind = uplift_kind(data, recipe)
             frame = uplift_target(frame, target, kind)
         elif priced:
-            # 値段, 原価, 商品の id の確かめ (売れた数の欠けた行を落とす前)
+            # 値段, 原価, 商品の id の確認 (売れた数の欠けた行を落とす前)
             roles.update(price_roles(data, recipe))
             frame = price_target(frame, target)
         elif demanded:
-            # 商品の id, 日付, 売れた数, 在庫の数の確かめと期間の合計 (売れた
+            # 商品の id, 日付, 売れた数, 在庫の数の確認と期間の合計 (売れた
             # 数の欠けた日も, 過去の値の列のために残す)
             check_demand_steps(recipe["steps"])
             found, windows = demand_roles(data, recipe)
@@ -2356,7 +2356,7 @@ def apply_recipe(
     steps = recipe["steps"] if upto is None else recipe["steps"][:upto]
 
     # 分割の前の手順, 分割, 分割の後の手順. 分割に使う日時とグループの
-    # 列は, 手順で落としても使えるように別の列への写し
+    # 列は, 手順で落としても使えるように別の列へのコピー
     time = roles.get("time")
     if time and time in frame.columns:
         frame[TIME_COLUMN] = frame[time]
@@ -2402,7 +2402,7 @@ def apply_recipe(
         ).astype(float)
         frame[SPLIT_COLUMN] = price_splits(frame, split, prices)
     elif demanded:
-        # 発注を決める日の時刻の順 (先の期間が境目をまたぐ行に印)
+        # 発注を決める日の時刻の順 (先の期間が境目をまたぐ行に目印)
         days = pd.Series(
             windows["day"].to_numpy()[frame[ROW_COLUMN].to_numpy()],
             index=frame.index
@@ -2470,7 +2470,7 @@ def unlabeled_split(
     columns: list[str]
         学習用の分割の表の列 (同じ並びにそろえる)
     missing: Optional[np.ndarray] = None
-        目的の値の分からない行の印 (None は目的の列の欠けた行. 需要の
+        目的の値の分からない行の目印 (None は目的の列の欠けた行. 需要の
         予測は先の期間の売れた数が揃わない発注を決める日の行)
 
     Returns
@@ -2659,7 +2659,7 @@ def prepare(
     overlaps += split_notes(recipe["split"], result)
 
     # 学習に使う列 (画像などは中身の配列を使うので無し. 役割の列を除く)
-    # (値段を変える判断の値段の列は学習に使う列の最後)
+    # (価格の最適化の値段の列は学習に使う列の最後)
     reserved = {
         target, roles.get("id"), roles.get("time"), roles.get("treatment"),
         roles.get("cost"), roles.get("product"), roles.get("stock"),
@@ -2749,7 +2749,7 @@ def prepare(
         summary = anomaly_summary(data, recipe, target, frames, positions)
         notes.extend(anomaly_notes(recipe["split"], target, summary))
 
-    # 効果を見積もるの説明 (分割ごとの群の行の数と結果の平均)
+    # 効果の見積もりの説明 (分割ごとの群の行の数と結果の平均)
     effects = None
     if uplift:
         check_uplift_groups(recipe["split"], roles["treatment"], frames)
@@ -2757,7 +2757,7 @@ def prepare(
             recipe, roles, uplift_kind(data, recipe), frames
         )
 
-    # 値段を変える判断の説明 (分割ごとの値段の範囲と売れた数の平均)
+    # 価格の最適化の説明 (分割ごとの値段の範囲と売れた数の平均)
     prices = price_summary(recipe, roles, frames) if priced else None
 
     # 需要の予測の説明 (分割ごとの発注を決める日の範囲と合計の平均) と,
@@ -2813,7 +2813,7 @@ def preview_items(
     Raises
     ----------
     ValueError
-        中身を持たない種類, 手順の誤り, 目的の列が手順で消えた場合,
+        中身を持たない種類, 手順のエラー, 目的の列が手順で消えた場合,
         学習用の件が無い場合, 件数が負か当てはめの件数が 1 未満の場合
     """
     # 引数と手順の確認, 表の手順と分割による学習用の位置の決定
@@ -2864,7 +2864,7 @@ def preview_items(
 
 def item_reader(data: Data) -> Any:
     """
-    中身を読む関数を, 読めない件の場所と直し方を添えた誤りにする関数
+    中身を読む関数を, 読めない件の場所と直し方を添えたエラーにする関数
 
     Parameters
     ----------
@@ -3034,7 +3034,7 @@ def start_writing(
     """
     データセットを書き出す一時ディレクトリを作る関数
 
-    版 1 と版 2 の書き出しで共通. 一時ディレクトリに書いてから
+    バージョン 1 とバージョン 2 の書き出しで共通. 一時ディレクトリに書いてから
     finish_writing で入れ替える. parent を渡すと, 一時ディレクトリは
     途中の場所を含まない手元の一時の場所に作り, 既にある場所は開いた親
     に対してリンクをたどらずに確かめる
@@ -3173,10 +3173,10 @@ def source_name(place: Union[str, Path]) -> str:
     Returns
     ----------
     name: str
-        場所の名前 (. や .. は畳んだ先の名前. ~ だけと根は空)
+        場所の名前 (. や .. は畳んだ先の名前. ~ だけとルートは空)
     """
     # . と .. だけを畳んで最後の部分 (シンボリックリンクはたどらず, 渡した
-    # 名前のまま. ~ だけや根は手元の名前になるので空)
+    # 名前のまま. ~ だけやルートは手元の名前になるので空)
     text = str(place)
     if text.strip().rstrip("/\\") in ("~", ""):
         name = ""
@@ -3188,7 +3188,7 @@ def source_name(place: Union[str, Path]) -> str:
 
 def shared_source(data: Data) -> dict:
     """
-    版 1 の書き出しの source に書く, 手元の場所を除いた写しを返す関数
+    バージョン 1 の書き出しの source に書く, 手元の場所を除いたコピーを返す関数
 
     データセットは人に渡すことがあるので, 読み込んだ場所 (path) と 1 件の
     場所の基 (root) は名前 (name) だけにする. 表と時系列は, 読み込んだ表の
@@ -3203,7 +3203,7 @@ def shared_source(data: Data) -> dict:
     ----------
     shared: dict
         path と root を除き, 場所があれば name, paths (name_only), note を,
-        表と時系列なら columns を添えた写し
+        表と時系列なら columns を添えたコピー
     """
     # 場所の名前は読み込んだ場所 (無ければ 1 件の場所の基) の最後の部分
     source = data.source
@@ -3379,7 +3379,7 @@ def without_column(state: dict, name: str) -> dict:
     Returns
     ----------
     result: dict
-        name を除いた写し
+        name を除いたコピー
     """
     # 列の並びと, 列の名前を鍵にした辞書 (values, categories, bounds)
     result = {}
@@ -3408,7 +3408,7 @@ def only_column(state: dict, name: str) -> dict:
     Returns
     ----------
     result: dict
-        name だけの写し
+        name だけのコピー
     """
     # 列の並びと, 列の名前を鍵にした辞書 (values, bounds)
     result = {}
@@ -3631,7 +3631,7 @@ class Dataset:
                 columns = state["columns"]
                 dropped_target = True
                 if not columns:
-                    # 目的の列だけの手順も, 欠損の印の列は学習のときと同じ 0
+                    # 目的の列だけの手順も, 欠損の目印の列は学習のときと同じ 0
                     if spec.get("indicator"):
                         result[f"{target}_missing"] = 0
                     continue
@@ -3640,7 +3640,7 @@ class Dataset:
             }
             if "columns" in state:
                 params["columns"] = [c for c in columns if c in result]
-                # 当てはめた列が無ければ, 途中で落ちる前に分かる誤りに
+                # 当てはめた列が無ければ, 途中で落ちる前に分かるエラーに
                 # (目的の列の過去の値の列は, 目的の列 (過去の値) が要る)
                 # (落とす列は入力に無くてよい)
                 absent = [c for c in columns if c not in result]
@@ -3660,11 +3660,11 @@ class Dataset:
                         f"{', '.join(absent)}{hint}"
                     )
             result = step.apply(result, params, state)
-            # 除いた目的の列の欠損の印は, 学習のときと同じ 0 (目的の列が
+            # 除いた目的の列の欠損の目印は, 学習のときと同じ 0 (目的の列が
             # 欠損した行は学習に使わない)
             if dropped_target and spec.get("indicator"):
                 result[f"{target}_missing"] = 0
-        # 学習に使う列が足りない場合は, 黙って落とさずに誤りにする
+        # 学習に使う列が足りない場合は, 黙って落とさずにエラーにする
         missing = [c for c in self.features if c not in result.columns]
         if missing:
             raise ValueError(
@@ -3807,7 +3807,7 @@ class Dataset:
 
     def treatment(self, split: str) -> np.ndarray:
         """
-        効果を見積もるの分割の処置 (処置の群は 1, 対照の群は 0) を返す関数
+        効果の見積もりの分割の処置 (処置の群は 1, 対照の群は 0) を返す関数
 
         Parameters
         ----------
@@ -3840,7 +3840,7 @@ class Dataset:
 
     def price_info(self) -> dict:
         """
-        値段を変える判断の説明を返す関数
+        価格の最適化の説明を返す関数
 
         Parameters
         ----------
@@ -3854,7 +3854,7 @@ class Dataset:
         Raises
         ----------
         ValueError
-            値段を変える判断 (task: price) のデータセットでない場合
+            価格の最適化 (task: price) のデータセットでない場合
         """
         # 説明の price
         info = self.info.get("price")
@@ -3883,7 +3883,7 @@ class Dataset:
         Raises
         ----------
         ValueError
-            値段を変える判断 (task: price) のデータセットでない場合
+            価格の最適化 (task: price) のデータセットでない場合
         """
         # 元の値段の列
         info = self.price_info()
@@ -3911,7 +3911,7 @@ class Dataset:
         Raises
         ----------
         ValueError
-            値段を変える判断 (task: price) のデータセットでない場合
+            価格の最適化 (task: price) のデータセットでない場合
         """
         # 原価の列 (無ければ None)
         info = self.price_info()
@@ -3938,15 +3938,15 @@ class Dataset:
         Returns
         ----------
         x: np.ndarray
-            (件数, 列の数) の float32 の配列 (arrays の x の写し)
+            (件数, 列の数) の float32 の配列 (arrays の x のコピー)
 
         Raises
         ----------
         ValueError
-            値段を変える判断のデータセットでない場合, 候補の数が行の数と
+            価格の最適化のデータセットでない場合, 候補の数が行の数と
             違う場合, 候補が 0 より大きい有限の数でない場合
         """
-        # 候補の値段の確かめ (1 つの数は全ての行に)
+        # 候補の値段の確認 (1 つの数は全ての行に)
         info = self.price_info()
         x, _ = self.arrays(split)
         values = np.asarray(prices, dtype=np.float64)
@@ -4080,7 +4080,7 @@ def load_dataset(
         export_dataset で書き出したディレクトリ
     follow_links: bool = False
         説明, 分割のデータ, 中身の配列, レシピのうち, リンクをたどった後に
-        データセットの外を指すものも読むか (False では誤り)
+        データセットの外を指すものも読むか (False ではエラー)
 
     Returns
     ----------
@@ -4090,14 +4090,14 @@ def load_dataset(
     Raises
     ----------
     ValueError
-        版 2 と 3 (ファイルの組. load_items で読む) と, 新しい版
+        バージョン 2 と 3 (ファイルの組. load_items で読む) と, 新しいバージョン
         の場合と, レシピに知らない手順, 手順と中身の手順の知らない引数が
         ある場合, 説明に書かれた場所がデータセットの外 (絶対パスや ..,
         リンクの先) を指す場合
     FileNotFoundError
         説明と, 説明に書かれたファイルが無い場合
     """
-    # 説明と版の確認. 読む場所は全てデータセットの中に限る
+    # 説明とバージョンの確認. 読む場所は全てデータセットの中に限る
     root = Path(path).expanduser().absolute()
     place = partial(
         within, root, directory=False, follow_links=follow_links,
@@ -4249,11 +4249,11 @@ def model_outputs(
     outputs: Optional[int]
         分類はクラスの数, 回帰と時系列の予測は 1, 異常の検知は学習に使う
         列の数 (自己符号化器が入力を作り直す), 効果を見積もるは 1 (処置
-        したときとしないときの予測のそれぞれ), 値段を変える判断は 1 (売れた
+        したときとしないときの予測のそれぞれ), 価格の最適化は 1 (売れた
         数の予測), 需要の予測は 1 (分位点の水準 1 つあたり). 分からなければ
         None
     """
-    # 版 1 の説明は何期先までを持たないので, 時系列の予測も 1 行に 1 つ
+    # バージョン 1 の説明は何期先までを持たないので, 時系列の予測も 1 行に 1 つ
     outputs = None
     if task == "classification" and classes:
         outputs = len(classes)
@@ -4360,7 +4360,7 @@ def cloud_count(entry: dict, default: int) -> int:
 
 def items_model_inputs(info: dict) -> dict:
     """
-    版 2 と 3 (ファイルの組) の説明から, モデルの入力と出す値の数を
+    バージョン 2 と 3 (ファイルの組) の説明から, モデルの入力と出す値の数を
     求める関数
 
     Parameters
@@ -4519,7 +4519,7 @@ def model_inputs(
         export_dataset で書き出したディレクトリ
     follow_links: bool = False
         説明, 中身の配列, レシピのうち, リンクをたどった後にデータセットの
-        外を指すものも読むか (False では誤り. load_dataset と同じ)
+        外を指すものも読むか (False ではエラー. load_dataset と同じ)
     parent: Optional[int] = None
         書き出した場所の親のディレクトリの記述子 (渡すと path の最後の
         部分を親の中の名前とし, 親に対する相対でリンクをたどらずに読む.
@@ -4535,14 +4535,14 @@ def model_inputs(
     Raises
     ----------
     ValueError
-        知らない版のデータセットと, 版 2 と 3 (ファイルの組) で入力と
+        知らないバージョンのデータセットと, バージョン 2 と 3 (ファイルの組) で入力と
         正解の種類の組を知らない場合, 読む場所がデータセットの外 (絶対
         パスや .., リンクの先) を指す場合
     FileNotFoundError
         dataset.yaml が無い場合と, 中身の配列か文のデータセットで書き出した
         レシピが無い場合
     """
-    # 説明と版の確認 (分割のデータは読まない. ファイルの組は説明だけ).
+    # 説明とバージョンの確認 (分割のデータは読まない. ファイルの組は説明だけ).
     # 読む場所はデータセットの中に限る
     if parent is not None and follow_links:
         raise ValueError(

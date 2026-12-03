@@ -140,7 +140,7 @@ def test_read_audio_formats(tmp_path: Path) -> None:
         read_audio(tmp_path / "float.wav")["samples"], samples, atol=1e-6
     )
 
-    # WAVE でないファイルと, 知らない形式は誤り
+    # WAVE でないファイルと, 知らない形式はエラー
     (tmp_path / "bad.wav").write_bytes(b"not a wave")
     with pytest.raises(ValueError, match="WAVE"):
         read_audio(tmp_path / "bad.wav")
@@ -206,7 +206,7 @@ def test_audio_folder(tmp_path: Path) -> None:
 def test_load_item_seconds(tmp_path: Path) -> None:
     """
     load_item の seconds で音声の先頭の秒だけを読み, 音声の他の種類と 0 以下
-    の秒が誤りになることを確かめる関数
+    の秒がエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -234,12 +234,12 @@ def test_load_item_seconds(tmp_path: Path) -> None:
         longer = data.load_item(0, seconds=seconds)
         np.testing.assert_array_equal(longer["samples"], whole["samples"])
 
-    # 0, 負, 無限, 数でない秒は誤り
+    # 0, 負, 無限, 数でない秒はエラー
     for seconds in (0, -1.0, float("inf"), float("nan"), "1", True):
         with pytest.raises(ValueError, match="0 より大きい数"):
             data.load_item(0, seconds=seconds)
 
-    # 音声の他の種類は理由付きの誤り, 表は中身を持たない誤り
+    # 音声の他の種類は理由付きのエラー, 表は中身を持たないエラー
     image = Data(kind="image", frame=pd.DataFrame({"path": ["a.png"]}),
                  item_loader=lambda i: np.zeros((2, 2, 3)))
     with pytest.raises(ValueError, match="seconds は音声"):
@@ -285,7 +285,7 @@ def test_audio_edge_cases(tmp_path: Path) -> None:
     head = read_audio(tmp_path / "plain.wav", seconds=0.05)
     assert head["samples"].shape == (400, 1)
 
-    # data の欄の無いファイルと, 足りない block align は誤り
+    # data の欄の無いファイルと, 足りない block align はエラー
     (tmp_path / "nodata.wav").write_bytes(plain[:plain.index(b"data")])
     with pytest.raises(ValueError, match="data の欄"):
         read_audio(tmp_path / "nodata.wav")
@@ -481,7 +481,7 @@ def test_resample() -> None:
     empty = {"samples": np.zeros((0, 1), np.float32), "sample_rate": 8000}
     assert resample(empty, {"rate": 16000}, {})["samples"].shape == (0, 1)
 
-    # 引数の誤り
+    # 引数のエラー
     for params in ({"rate": 0}, {"rate": 1.5}, {"rate": True},
                    {"rate": 16000, "method": "cubic"}):
         with pytest.raises(ValueError, match="resample"):
@@ -490,7 +490,7 @@ def test_resample() -> None:
 
 def test_mix_and_fix_length() -> None:
     """
-    チャンネルと長さをそろえる手順の値と誤りを確かめる関数
+    チャンネルと長さをそろえる手順の値とエラーを確かめる関数
 
     Parameters
     ----------
@@ -500,7 +500,7 @@ def test_mix_and_fix_length() -> None:
     ----------
     None
     """
-    # チャンネル: 平均, 並べる, 同じ数はそのまま, 決まらない組は誤り
+    # チャンネル: 平均, 並べる, 同じ数はそのまま, 決まらない組はエラー
     stereo = np.stack([np.ones(4), np.zeros(4)], axis=1).astype(np.float32)
     audio = {"samples": stereo, "sample_rate": 8000}
     mono = mix_channels(audio, {"channels": 1}, {})["samples"]
@@ -568,7 +568,7 @@ def test_audio_export(tmp_path: Path) -> None:
         "split": {"method": "stratified", "valid": 0.3, "seed": 0},
     }
 
-    # 中身を読まない確かめ: 読めない件, そろえる手順の無いもの, 引数の誤り
+    # 中身を読まない確認: 読めない件, そろえる手順の無いもの, 引数のエラー
     notes = prepare(
         data, {**recipe, "item_steps": []}, read_items=False
     ).notes
@@ -601,7 +601,7 @@ def test_audio_export(tmp_path: Path) -> None:
     }, read_items=False).notes
     assert any("長さ" in note for note in notes)
 
-    # 読めない件での, 除き方を添えた誤り
+    # 読めない件での, 除き方を添えたエラー
     with pytest.raises(ValueError, match="error がある"):
         export_dataset(data, recipe, tmp_path / "bad")
 

@@ -144,7 +144,7 @@ def test_compare_word_for_english(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result["recommended"]["unit"] == "word"
     assert result["recommended"]["length"] == 8
 
-    # 部分語の手順は tokenizers が無いと誤り
+    # 部分語の手順は tokenizers が無いとエラー
     with pytest.raises(ValueError, match="tokenizers"):
         check_item_steps([{"op": "vocabulary", "unit": "subword"}], "text")
     with pytest.raises(ValueError, match="unit"):
@@ -201,7 +201,7 @@ def test_subword_export(tmp_path: Path) -> None:
     assert int((first > 0).sum()) < len(texts[0])
     assert 1 in dataset.transform_item("☃☃☃").tolist()
 
-    # 部分語の区切りが無い状態は誤り
+    # 部分語の区切りが無い状態はエラー
     with pytest.raises(ValueError, match="区切り"):
         encode_tokens(texts[0], {"unit": "subword"}, {"vocabulary": []})
 

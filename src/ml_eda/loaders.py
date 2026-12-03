@@ -51,7 +51,7 @@ class Loader:
     kind: str
     # 扱う拡張子 (小文字, 点付き)
     extensions: tuple
-    # 読めるかの確からしさ (0 から 1) を返す関数
+    # 読めるかの確率 (0 から 1) を返す関数
     sniff: Callable[..., float]
     # Data を返す関数
     load: Callable[..., Data]
@@ -59,7 +59,7 @@ class Loader:
     options: dict = field(default_factory=dict)
     # 説明
     description: str = ""
-    # 確からしさを返す関数にも渡す読み込みの設定の名前
+    # 確率を返す関数にも渡す読み込みの設定の名前
     sniff_options: tuple = ()
 
 
@@ -135,7 +135,7 @@ def option_flag(options: dict, name: str, default: bool) -> bool:
     ValueError
         知らない文字の場合
     """
-    # 画面からの設定は文字で来る. 知らない文字は取り違えないよう誤り
+    # 画面からの設定は文字で来る. 知らない文字は取り違えないようエラー
     flag = options.get(name, default)
     if isinstance(flag, str):
         word = flag.strip().lower()
@@ -205,7 +205,7 @@ def check_inside(
     base: Optional[Path], path: Path, name: str, hint: str = OPTION_HINT
 ) -> Path:
     """
-    読み込んだディレクトリの外を指すリンクを誤りにする関数
+    読み込んだディレクトリの外を指すリンクをエラーにする関数
 
     Parameters
     ----------
@@ -214,7 +214,7 @@ def check_inside(
     path: Path
         読む場所
     name: str
-        誤りに書く件の場所
+        エラーに書く件の場所
     hint: str = OPTION_HINT
         読む場合の案内
 
@@ -250,14 +250,14 @@ def detect(path: Union[str, Path], **options: Any) -> list[dict]:
     Returns
     ----------
     candidates: list[dict]
-        読み込みの名前, 種類, 確からしさの辞書の並び (0 のものは除く)
+        読み込みの名前, 種類, 確率の辞書の並び (0 のものは除く)
 
     Raises
     ----------
     FileNotFoundError
         場所が無い場合
     """
-    # 全ての読み込みに確からしさを聞く
+    # 全ての読み込みに確率を聞く
     target = Path(path).expanduser()
     if not target.exists():
         raise FileNotFoundError(f"{target} がありません")
@@ -373,7 +373,7 @@ def within(
     follow_links: bool = False
         リンクをたどった後に root の外を指す場所も読むか
     missing: type = ValueError
-        無い場合の誤りの型 (load_dataset は FileNotFoundError)
+        無い場合のエラーの型 (load_dataset は FileNotFoundError)
 
     Returns
     ----------
@@ -446,7 +446,7 @@ def guess_encoding(head: bytes) -> str:
         推定した文字コード
     """
     # UTF-8 で読めればそれ. 日本語の 2 つ (cp932 と euc-jp) は両方で
-    # 読める場合があるので, 半角カナ (文字化けの印) の少ない方を選ぶ
+    # 読める場合があるので, 半角カナ (文字化けの目印) の少ない方を選ぶ
     for encoding in ("utf-8-sig", "utf-8"):
         if decodes(head, encoding) is not None:
             return encoding
@@ -866,7 +866,7 @@ def text_table(frame: pd.DataFrame, text_column: str) -> Data:
 
 def sniff_csv(path: Path) -> float:
     """
-    区切り文字の表として読めるかの確からしさを返す関数
+    区切り文字の表として読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -876,7 +876,7 @@ def sniff_csv(path: Path) -> float:
     Returns
     ----------
     score: float
-        確からしさ
+        確率
     """
     # 拡張子と, 先頭の行の区切りの揃い方で判定
     if not path.is_file():
@@ -953,7 +953,7 @@ def load_csv(path: Path, **options: Any) -> Data:
 
 def sniff_json(path: Path) -> float:
     """
-    JSON の表として読めるかの確からしさを返す関数
+    JSON の表として読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -963,7 +963,7 @@ def sniff_json(path: Path) -> float:
     Returns
     ----------
     score: float
-        確からしさ
+        確率
     """
     # 拡張子と先頭の文字で判定
     if not path.is_file():
@@ -1056,7 +1056,7 @@ def looks_like_single_object(text: str) -> bool:
 
 def sniff_parquet(path: Path) -> float:
     """
-    parquet として読めるかの確からしさを返す関数
+    parquet として読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -1066,9 +1066,9 @@ def sniff_parquet(path: Path) -> float:
     Returns
     ----------
     score: float
-        確からしさ
+        確率
     """
-    # 拡張子と先頭の印で判定
+    # 拡張子と先頭の目印で判定
     if not path.is_file():
         return 0.0
     score = 0.95 if read_head(path, 4) == b"PAR1" else 0.0
@@ -1106,7 +1106,7 @@ def load_parquet(path: Path, **options: Any) -> Data:
 
 def sniff_excel(path: Path) -> float:
     """
-    Excel として読めるかの確からしさを返す関数
+    Excel として読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -1116,9 +1116,9 @@ def sniff_excel(path: Path) -> float:
     Returns
     ----------
     score: float
-        確からしさ
+        確率
     """
-    # 拡張子と, xlsx の中身の zip の印で判定
+    # 拡張子と, xlsx の中身の zip の目印で判定
     if not path.is_file() or path.suffix.lower() not in (".xlsx", ".xlsm"):
         return 0.0
     score = 0.9 if read_head(path, 2) == b"PK" else 0.0
@@ -1149,7 +1149,7 @@ def load_excel(path: Path, **options: Any) -> Data:
     try:
         with pd.ExcelFile(path) as book:
             names = [str(name) for name in book.sheet_names]
-            # 番号は範囲の中, 名前は有るものだけ (無いものは日本語の誤り)
+            # 番号は範囲の中, 名前は有るものだけ (無いものは日本語のエラー)
             if isinstance(sheet, (int, np.integer)):
                 if not -len(names) <= int(sheet) < len(names):
                     raise ValueError(
@@ -1177,7 +1177,7 @@ def load_excel(path: Path, **options: Any) -> Data:
 
 def sniff_npy(path: Path) -> float:
     """
-    numpy の配列のファイルとして読めるかの確からしさを返す関数
+    numpy の配列のファイルとして読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -1187,9 +1187,9 @@ def sniff_npy(path: Path) -> float:
     Returns
     ----------
     score: float
-        確からしさ
+        確率
     """
-    # 拡張子と先頭の印で判定
+    # 拡張子と先頭の目印で判定
     if not path.is_file():
         return 0.0
     head = read_head(path, 6)

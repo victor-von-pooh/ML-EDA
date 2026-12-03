@@ -160,7 +160,7 @@ def test_datetime_time(tmp_path: Path) -> None:
 
 def test_errors(tmp_path: Path) -> None:
     """
-    列の名前の誤りと, 読めない時刻で止まるかを確かめる関数
+    列の名前のエラーと, 読めない時刻で止まるかを確かめる関数
 
     Parameters
     ----------
@@ -415,7 +415,7 @@ def test_without_shown_column(tmp_path: Path) -> None:
 
 def test_shown_broken_values(tmp_path: Path) -> None:
     """
-    表示だけのフラグの壊れた値を除くか, 誤りで止まるかを確かめる関数
+    表示だけのフラグの壊れた値を除くか, エラーで止まるかを確かめる関数
 
     Parameters
     ----------
@@ -441,7 +441,7 @@ def test_shown_broken_values(tmp_path: Path) -> None:
     assert any("フラグ (seen) を読めない 2 行" in note
                for note in summary["notes"])
 
-    # どの値も読めないフラグ, 全て欠けたフラグ, 選んだ反応が残らない表は誤り
+    # どの値も読めないフラグ, 全て欠けたフラグ, 選んだ反応が残らない表はエラー
     cases = {
         "unreadable.csv": (["a,x,1,yes", "b,y,2,no"], "読めません"),
         "absent.csv": (["a,x,1,", "b,y,2,"], "全て欠損して"),
@@ -459,7 +459,7 @@ def test_shown_broken_values(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="全て欠損して"):
         load_reactions(late, "u", "i", "t", shown="seen")
 
-    # 無い列, 他の役割と同じ列, フラグ無しの提示は誤り
+    # 無い列, 他の役割と同じ列, フラグ無しの提示はエラー
     with pytest.raises(ValueError, match="flag"):
         load_reactions(path, "u", "i", "t", shown="flag")
     with pytest.raises(ValueError, match="別々の列"):

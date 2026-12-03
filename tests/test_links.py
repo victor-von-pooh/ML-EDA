@@ -217,7 +217,7 @@ def test_image_links(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="外を指すリンク"):
         data.load_item(position)
 
-    # たどる設定では読み, 誤りの列は無い
+    # たどる設定では読み, エラーの列は無い
     data = load_data(folder, follow_links=True)
     assert "error" not in data.frame.columns
     assert data.load_item(position).shape == (4, 6, 3)
@@ -273,7 +273,7 @@ def test_capture_links(tmp_path: Path) -> None:
 
 def test_item_links(tmp_path: Path) -> None:
     """
-    版 2 のデータセットの表の場所が外を指すリンクの扱いを確かめる関数
+    バージョン 2 のデータセットの表の場所が外を指すリンクの扱いを確かめる関数
 
     Parameters
     ----------
@@ -300,7 +300,7 @@ def test_item_links(tmp_path: Path) -> None:
     place.unlink()
     place.symlink_to(copy)
 
-    # 既定は誤り (引数の案内付き), たどる設定では同じ中身
+    # 既定はエラー (引数の案内付き), たどる設定では同じ中身
     with pytest.raises(ValueError, match="follow_links=True"):
         load_items(tmp_path / "ds").split("train")[0]
     again = load_items(tmp_path / "ds", follow_links=True).split("train")[0]
@@ -374,7 +374,7 @@ def test_transforms_link(tmp_path: Path) -> None:
     data = load_data(capture, loader="capture")
     assert "外を指すリンク" in data.frame.loc[0, "error"]
 
-    # read_capture は引数の案内付きの誤り
+    # read_capture は引数の案内付きのエラー
     pytest.importorskip("PIL.Image")
     with pytest.raises(ValueError, match="follow_links=True"):
         read_capture(capture)
@@ -383,7 +383,7 @@ def test_transforms_link(tmp_path: Path) -> None:
 
 def test_dataset_yaml_link(tmp_path: Path) -> None:
     """
-    版 2 のデータセットの dataset.yaml が外を指すリンクの扱いを確かめる
+    バージョン 2 のデータセットの dataset.yaml が外を指すリンクの扱いを確かめる
     関数
 
     Parameters
@@ -404,7 +404,7 @@ def test_dataset_yaml_link(tmp_path: Path) -> None:
     (tmp_path / "ds" / "dataset.yaml").unlink()
     (tmp_path / "ds" / "dataset.yaml").symlink_to(outside)
 
-    # 既定は誤り, たどる設定では読む
+    # 既定はエラー, たどる設定では読む
     with pytest.raises(ValueError, match="follow_links=True"):
         load_items(tmp_path / "ds")
     dataset = load_items(tmp_path / "ds", follow_links=True)
@@ -432,7 +432,7 @@ def test_option_flag(tmp_path: Path) -> None:
     assert option_flag({}, "digest", True)
     assert not option_flag({"digest": False}, "digest", True)
 
-    # 知らない文字は設定の名前と受け付ける値を挙げて誤り
+    # 知らない文字は設定の名前と受け付ける値を挙げてエラー
     with pytest.raises(ValueError, match="follow_links.*true, 1, yes, on"):
         option_flag({"follow_links": "n"}, "follow_links", False)
     folder = tmp_path / "sounds"
@@ -509,7 +509,7 @@ def test_text_links(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="外を指すリンク"):
         data.load_item(position)
 
-    # たどる設定では読み, 誤りの列は無い
+    # たどる設定では読み, エラーの列は無い
     data = load_data(folder, loader="text_lines", follow_links="true")
     assert "error" not in data.frame.columns
     assert data.load_item(position) == "secret"
@@ -547,7 +547,7 @@ def test_export_image_masks_links(tmp_path: Path) -> None:
     assert "follow_links=True にしてください" in notes
     assert len(load_items(tmp_path / "ds").items) == 2
 
-    # 注意の印: 外を指すリンクの種類と数と呼び名 (文は notes と同じ)
+    # 注意の目印: 外を指すリンクの種類と数と呼び名 (文は notes と同じ)
     outside = [item for item in info["notices"]
                if item["code"] == "outside_links"]
     assert [(item["label"], item["count"]) for item in outside] == [
@@ -674,7 +674,7 @@ def test_normalize_capture_links(tmp_path: Path) -> None:
         summary["shift"], capture_shift(capture, follow_links=True)
     )
 
-    # transforms.json が外なら, 引数の案内付きの誤り
+    # transforms.json が外なら, 引数の案内付きのエラー
     link_out(capture / "transforms.json", tmp_path / "out" / "t.json")
     with pytest.raises(ValueError, match="follow_links=True にしてください"):
         normalize_capture(capture, tmp_path / "again")
@@ -684,7 +684,7 @@ def test_normalize_capture_links(tmp_path: Path) -> None:
 
 def test_sniff_capture_links(tmp_path: Path) -> None:
     """
-    推定が設定 follow_links を撮影の確かめに使うことを確かめる関数
+    推定が設定 follow_links を撮影の確認に使うことを確かめる関数
 
     Parameters
     ----------

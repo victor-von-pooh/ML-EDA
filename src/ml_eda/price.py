@@ -45,9 +45,9 @@ def numeric_values(values: pd.Series, name: str, label: str) -> pd.Series:
     values: pd.Series
         列の値
     name: str
-        列の名前 (誤りの文に使う)
+        列の名前 (エラーメッセージに使う)
     label: str
-        列の呼び名 (誤りの文に使う)
+        列の呼び名 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -59,7 +59,7 @@ def numeric_values(values: pd.Series, name: str, label: str) -> pd.Series:
     ValueError
         数でない列と, 真偽値の列の場合
     """
-    # 真偽値と数でない列は誤り
+    # 真偽値と数でない列はエラー
     numeric = pd.api.types.is_numeric_dtype(values) and not (
         pd.api.types.is_bool_dtype(values)
     )
@@ -443,7 +443,7 @@ def confounding_columns(
                 chosen.append((name, kind))
         return chosen
 
-    # 渡した列の確かめ
+    # 渡した列の確認
     names = [columns] if isinstance(columns, str) else list(columns)
     chosen = []
     for name in names:
@@ -479,7 +479,7 @@ def excluded_columns(frame: pd.DataFrame, exclude: Any) -> set[str]:
     ValueError
         渡した列が無い場合
     """
-    # 渡した列の確かめ
+    # 渡した列の確認
     if exclude is None:
         return set()
     names = [exclude] if isinstance(exclude, str) else list(exclude)
@@ -515,14 +515,14 @@ def value_findings(
     missing: dict, invalid: dict, names: dict
 ) -> list[dict]:
     """
-    値段, 売れた数, 原価, 商品の id の欠けと値の誤りを気付きにする関数
+    値段, 売れた数, 原価, 商品の id の欠けと値のエラーを気付きにする関数
 
     Parameters
     ----------
     missing: dict
         欠けた行の数 (price, units, cost, product)
     invalid: dict
-        値の誤りの行の数 (price, units, cost)
+        値のエラーの行の数 (price, units, cost)
     names: dict
         列の名前 (price, units, cost, product)
 
@@ -532,7 +532,7 @@ def value_findings(
         price_missing, price_invalid, units_invalid, cost_invalid,
         product_missing, units_missing の気付き
     """
-    # 書き出しでは誤りになるもの
+    # 書き出しではエラーになるもの
     fix = "書き出しではエラーになるので, 読み込む前の表で直してください"
     findings = []
     checks = [
@@ -676,7 +676,7 @@ def cost_summary(
     prices: np.ndarray
         使う行の値段
     costs: np.ndarray
-        使う行の原価 (欠けと誤りの値は nan)
+        使う行の原価 (欠けとエラーの値は nan)
     name: str
         原価の列の名前
 
@@ -786,7 +786,7 @@ def describe_price(
         picked["cost"], given["cost"], "原価の列"
     ) if cost is not None else None
 
-    # 欠けと値の誤りの行の数と除外 (原価は数えるだけ)
+    # 欠けと値のエラーの行の数と除外 (原価は数えるだけ)
     price_known = price_all.notna().to_numpy()
     price_array = price_all.to_numpy()
     units_array = units_all.to_numpy()

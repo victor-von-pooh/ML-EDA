@@ -202,7 +202,7 @@ def test_depth_convention_missing(tmp_path: Path) -> None:
     assert item["capture"]["convention"]["depth"] == "ray"
     assert item["capture"]["convention"]["pixel_center"] == 0.0
 
-    # null は書かれていないもの, 知らない測り方は誤り
+    # null は書かれていないもの, 知らない測り方はエラー
     file = made["captures"] / "box_a" / "transforms.json"
     transforms = json.loads(file.read_text(encoding="utf-8"))
     transforms["coordinate_convention"]["depth"] = None
@@ -262,7 +262,7 @@ def test_public_readers(tmp_path: Path) -> None:
 
 def test_source_names_only(tmp_path: Path) -> None:
     """
-    版 2 の source に手元のパスが残らず, ディレクトリの名前だけになる
+    バージョン 2 の source に手元のパスが残らず, ディレクトリの名前だけになる
     ことを確かめる関数
 
     Parameters
@@ -333,7 +333,7 @@ def test_source_name(
     assert source_name(Path("images") / ".." / "images") == "images"
     assert source_name(".") == "data"
 
-    # シンボリックリンクはたどらず渡した名前. ~ だけと根は空
+    # シンボリックリンクはたどらず渡した名前. ~ だけとルートは空
     (tmp_path / "data" / "link").symlink_to(tmp_path / "data" / "images")
     assert source_name("link") == "link"
     assert source_name("~") == ""
@@ -398,7 +398,7 @@ def test_random_shapes(tmp_path: Path) -> None:
                 ])
                 assert (edges == 0).all()
 
-    # 誤り: 形の並びと同時, 1 より小さい数
+    # エラー: 形の並びと同時, 1 より小さい数
     with pytest.raises(ValueError, match="同時"):
         write_shape_captures(tmp_path / "d", shapes=shapes, count=2)
     with pytest.raises(ValueError, match="count"):
@@ -409,7 +409,7 @@ def test_random_shapes(tmp_path: Path) -> None:
 
 def test_capture_notices(tmp_path: Path) -> None:
     """
-    組にならない撮影と点群を書き出すと, 結果に種類と数の印が文と並んで
+    組にならない撮影と点群を書き出すと, 結果に種類と数の目印が文と並んで
     返り, dataset.yaml の notes は文のままであることを確かめる関数
 
     Parameters

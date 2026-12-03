@@ -9,7 +9,7 @@ from ml_eda import export_dataset, load_data, load_dataset, model_inputs
 
 def test_dataset_inside(tmp_path: Path) -> None:
     """
-    版 1 の load_dataset がデータセットの中だけを読むことを確かめる関数
+    バージョン 1 の load_dataset がデータセットの中だけを読むことを確かめる関数
 
     Parameters
     ----------
@@ -35,7 +35,7 @@ def test_dataset_inside(tmp_path: Path) -> None:
     original = info["splits"]["train"]["file"]
     assert len(load_dataset(root).frames["train"]) > 0
 
-    # 説明の場所が .. や絶対パスで外を指すと誤り
+    # 説明の場所が .. や絶対パスで外を指すとエラー
     secret = tmp_path / "secret.csv"
     secret.write_bytes((root / original).read_bytes())
     for name in ("../secret.csv", str(secret)):
@@ -44,7 +44,7 @@ def test_dataset_inside(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="データセットの外"):
             load_dataset(root)
 
-    # 分割のデータが外を指すリンクなら, 引数の案内付きの誤り
+    # 分割のデータが外を指すリンクなら, 引数の案内付きのエラー
     info["splits"]["train"]["file"] = original
     (root / "dataset.yaml").write_text(yaml.safe_dump(info), "utf-8")
     (root / original).unlink()
@@ -53,7 +53,7 @@ def test_dataset_inside(tmp_path: Path) -> None:
         load_dataset(root)
     assert len(load_dataset(root, follow_links=True).frames["train"]) > 0
 
-    # レシピが外を指すリンクでも誤り. 無いファイルは FileNotFoundError
+    # レシピが外を指すリンクでもエラー. 無いファイルは FileNotFoundError
     (root / original).unlink()
     (root / original).write_bytes(secret.read_bytes())
     recipe_file = root / info.get("recipe", "recipe.yaml")
@@ -71,7 +71,7 @@ def test_dataset_inside(tmp_path: Path) -> None:
 
 def test_model_inputs_inside(tmp_path: Path) -> None:
     """
-    版 1 の model_inputs がデータセットの中だけを読むことを確かめる関数
+    バージョン 1 の model_inputs がデータセットの中だけを読むことを確かめる関数
 
     Parameters
     ----------
@@ -100,7 +100,7 @@ def test_model_inputs_inside(tmp_path: Path) -> None:
     info = yaml.safe_load((root / "dataset.yaml").read_text("utf-8"))
     items = info["splits"]["train"]["items"]
 
-    # 中身の配列の場所が .. で外を指すと誤り
+    # 中身の配列の場所が .. で外を指すとエラー
     (tmp_path / "secret.npy").write_bytes((root / items).read_bytes())
     info["splits"]["train"]["items"] = "../secret.npy"
     (root / "dataset.yaml").write_text(yaml.safe_dump(info), "utf-8")
@@ -109,7 +109,7 @@ def test_model_inputs_inside(tmp_path: Path) -> None:
     info["splits"]["train"]["items"] = items
     (root / "dataset.yaml").write_text(yaml.safe_dump(info), "utf-8")
 
-    # 中身の配列とレシピが外を指すリンクなら案内付きの誤り, たどる設定で読む
+    # 中身の配列とレシピが外を指すリンクなら案内付きのエラー, たどる設定で読む
     for name in (items, info.get("recipe", "recipe.yaml")):
         outside = tmp_path / ("outside_" + Path(name).name)
         (root / name).rename(outside)

@@ -268,7 +268,7 @@ def test_action_prob_checks(tmp_path: Path) -> None:
     assert prob["max"] == prob["min"] == 1.0
     assert any("action_prob" in note for note in summary["notes"])
 
-    # 文字の確率は誤り
+    # 文字の確率はエラー
     path = write_table(tmp_path / "s.csv", [
         HEADER + ",action_prob", "0,0,0.0,1,1.0,true,false,high",
     ])
@@ -336,7 +336,7 @@ def test_reads_from_info(tmp_path: Path) -> None:
     assert trajectory.name == "box"
     assert trajectory.action_columns == ["action_0"]
 
-    # 別のディレクトリを指す file は誤り
+    # 別のディレクトリを指す file はエラー
     info = json.loads((SAMPLES / "box.json").read_text(encoding="utf-8"))
     info["file"] = "../box.csv"
     (tmp_path / "bad.json").write_text(json.dumps(info), encoding="utf-8")
@@ -426,7 +426,7 @@ def test_rejects_bad_columns(
     tmp_path: Path, header: str, message: str
 ) -> None:
     """
-    列の決まりに合わない表を誤りにすることを確かめる関数
+    列の決まりに合わない表をエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -435,7 +435,7 @@ def test_rejects_bad_columns(
     header: str
         見出し
     message: str
-        誤りに含む文字
+        エラーに含む文字
 
     Returns
     ----------
@@ -460,7 +460,7 @@ def test_rejects_bad_columns(
 ])
 def test_rejects_bad_values(tmp_path: Path, line: str) -> None:
     """
-    型に合わない値と, 番号と終わりの印の空を誤りにすることを確かめる
+    型に合わない値と, 番号と終わりの目印の空をエラーにすることを確かめる
     関数
 
     Parameters
@@ -474,7 +474,7 @@ def test_rejects_bad_values(tmp_path: Path, line: str) -> None:
     ----------
     None
     """
-    # どれも列の名前か, 列の数との食い違いを挙げて誤り
+    # どれも列の名前か, 列の数との食い違いを挙げてエラー
     path = write_table(tmp_path / "t.csv", [HEADER, line])
     with pytest.raises(ValueError, match="列"):
         load_trajectory(path)
@@ -482,7 +482,7 @@ def test_rejects_bad_values(tmp_path: Path, line: str) -> None:
 
 def test_reorders_rows(tmp_path: Path) -> None:
     """
-    エピソード, 歩の順でない表を並べ直して知らせ, 終わりの印の無い
+    エピソード, 歩の順でない表を並べ直して知らせ, 終わりの目印の無い
     エピソードを open にすることを確かめる関数
 
     Parameters
@@ -494,7 +494,7 @@ def test_reorders_rows(tmp_path: Path) -> None:
     ----------
     None
     """
-    # エピソード 1 が先, エピソード 0 は終わりの印が無い
+    # エピソード 1 が先, エピソード 0 は終わりの目印が無い
     path = write_table(tmp_path / "t.csv", [
         HEADER,
         "1,1,0,0,1,true,false",
@@ -512,7 +512,7 @@ def test_reorders_rows(tmp_path: Path) -> None:
 
 def test_info_notes(tmp_path: Path) -> None:
     """
-    説明の新しい版, 誤った版, 表との食い違いを知らせることを確かめる
+    説明の新しいバージョン, 誤ったバージョン, 表との食い違いを知らせることを確かめる
     関数
 
     Parameters
@@ -524,7 +524,7 @@ def test_info_notes(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 新しい版は読める項目を使う. 行の数の食い違いも知らせる
+    # 新しいバージョンは読める項目を使う. 行の数の食い違いも知らせる
     path = copy_sample(tmp_path, "valid")
     info_path = tmp_path / "valid.json"
     info = json.loads(info_path.read_text(encoding="utf-8"))
@@ -535,7 +535,7 @@ def test_info_notes(tmp_path: Path) -> None:
     assert any("新しい" in note for note in trajectory.notes)
     assert any("rows" in note for note in trajectory.notes)
 
-    # 版が整数でない説明は使わず, 説明の無い表として読む
+    # バージョンが整数でない説明は使わず, 説明の無い表として読む
     info["format_version"] = "1"
     info_path.write_text(json.dumps(info), encoding="utf-8")
     trajectory = load_trajectory(path)
@@ -557,7 +557,7 @@ def test_reads_regular_files_only(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 表のリンクとディレクトリは誤り
+    # 表のリンクとディレクトリはエラー
     path = copy_sample(tmp_path, "valid")
     link = tmp_path / "link.csv"
     link.symlink_to(path)
@@ -571,7 +571,7 @@ def test_reads_regular_files_only(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="csv か .parquet"):
         load_trajectory(tmp_path / "valid.txt")
 
-    # FIFO は待たずに誤り
+    # FIFO は待たずにエラー
     if hasattr(os, "mkfifo"):
         os.mkfifo(tmp_path / "fifo.csv")
         with pytest.raises(ValueError, match="普通"):
@@ -611,7 +611,7 @@ def test_size_limits(
     assert trajectory.info is None
     assert any("MiB" in note for note in trajectory.notes)
 
-    # 表が上限を超えれば誤り
+    # 表が上限を超えればエラー
     monkeypatch.setattr(trajectory_module, "MAX_TABLE_BYTES", 100)
     with pytest.raises(ValueError, match="MiB"):
         load_trajectory(path)
@@ -619,7 +619,7 @@ def test_size_limits(
 
 def test_reads_parquet(tmp_path: Path) -> None:
     """
-    Parquet の表を CSV と同じ口で読み, 欠けと nan を分けることを
+    Parquet の表を CSV と同じ関数で読み, 欠けと nan を分けることを
     確かめる関数
 
     Parameters
@@ -666,7 +666,7 @@ def test_reads_parquet(tmp_path: Path) -> None:
         "ok": 1, "handover": 1, "clipped": 1
     }
 
-    # 型の合わない列は誤り
+    # 型の合わない列はエラー
     pq.write_table(table.set_column(
         4, "action", pa.array(["a", "b", "c"])
     ), path)
@@ -776,7 +776,7 @@ def test_limits_per_episode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    要約のエピソードごとの並びを上限で切り, 印と気付きで知らせることを
+    要約のエピソードごとの並びを上限で切り, 目印と気付きで知らせることを
     確かめる関数
 
     Parameters
@@ -808,7 +808,7 @@ def test_reads_pandas_parquet(
 ) -> None:
     """
     pandas で書いた Parquet (全て null の列, 浮動小数の番号と種) を読み,
-    0 と 1 の終わりの印と, 行の数の上限を誤りにすることを確かめる関数
+    0 と 1 の終わりの目印と, 行の数の上限をエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -842,7 +842,7 @@ def test_reads_pandas_parquet(
     summary = describe_trajectory(trajectory)
     assert summary["per_episode"][0]["seed"] == 3
 
-    # 整数でない番号と, 0 と 1 の終わりの印は誤り
+    # 整数でない番号と, 0 と 1 の終わりの目印はエラー
     frame.assign(step=[0.5, 1.0, 0.0]).to_parquet(path)
     with pytest.raises(ValueError, match="step"):
         load_trajectory(path)

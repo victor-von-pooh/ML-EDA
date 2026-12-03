@@ -175,7 +175,7 @@ def read_time(series: pd.Series, name: Hashable) -> tuple[pd.Series, str]:
     series: pd.Series
         時刻の列
     name: Hashable
-        元の列の名前 (誤りの文に使う)
+        元の列の名前 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -241,7 +241,7 @@ def read_shown(series: pd.Series, name: Hashable) -> pd.Series:
     series: pd.Series
         欠けた行を除いた後のフラグの列
     name: Hashable
-        元の列の名前 (誤りの文に使う)
+        元の列の名前 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -354,7 +354,7 @@ def load_reactions(
     presentation: Optional[Hashable] = None, **options: Any
 ) -> Reactions:
     """
-    1 行が 1 つの反応の表を読み, 並べるの反応の表の約束を確かめる関数
+    1 行が 1 つの反応の表を読み, ランキングの反応の表の約束を確かめる関数
 
     Parameters
     ----------
@@ -388,7 +388,7 @@ def load_reactions(
     Raises
     ----------
     ValueError
-        列の名前の誤り, 表に列が無い場合, 時刻が数でも日時でもない場合と,
+        列の名前のエラー, 表に列が無い場合, 時刻が数でも日時でもない場合と,
         表示だけのフラグが全て欠けているかどれも読めない場合と, フラグがある
         表で選んだ反応が残らない場合
     """
@@ -702,7 +702,7 @@ def describe_reactions(reactions: Reactions) -> dict:
     Returns
     ----------
     summary: dict
-        JSON にできる辞書. 鍵は docs/DESIGN.md の「並べるの反応の表」
+        JSON にできる辞書. 鍵は docs/DESIGN.md の「ランキングの反応の表」
     """
     # 利用者と品物ごとの反応の数
     frame = reactions.frame
