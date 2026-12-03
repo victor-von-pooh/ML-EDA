@@ -799,7 +799,7 @@ def load_captures(path: Path, **options: Any) -> Data:
     path = path.absolute()
     captures = find_captures(path)
     if not captures:
-        raise ValueError(f"{path.name} に {TRANSFORMS} を持つ撮影がありません")
+        raise ValueError(f"{path.name} に {TRANSFORMS} がある撮影がありません")
     min_confidence = options.get("min_confidence", MIN_CONFIDENCE)
     if isinstance(min_confidence, bool) or not isinstance(
         min_confidence, int
@@ -1016,7 +1016,7 @@ def register_capture() -> None:
         "capture", "capture", (), sniff_capture, load_captures,
         {"min_confidence": "信頼できる深度とする信頼度 (0 から 255. 既定 128)",
          "follow_links": FOLLOW_LINKS_HELP},
-        "多視点の撮影 (transforms.json を持つディレクトリか, それを並べた"
+        "多視点の撮影 (transforms.json があるディレクトリか, それを並べた"
         "ディレクトリ. 深度を読むには Pillow が必要)",
         sniff_options=("follow_links",)
     ))

@@ -299,7 +299,7 @@ def export_group_rows(
     if (split or {}).get("method") == "group":
         raise ValueError(
             "クラスタリングの表の分割は random か none にしてください (グループの"
-            "列を持たないため)"
+            "列が無いため)"
         )
     labels, split_info, notices = split_items(ids, None, split)
     notes = messages(notices)

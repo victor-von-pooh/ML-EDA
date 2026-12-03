@@ -799,7 +799,7 @@ def test_parent_model_inputs_headers(
 
     # 物体型の配列 (パスで読む場合も誤り)
     np.save(items, np.array([1, "a"], dtype=object), allow_pickle=True)
-    with pytest.raises(ValueError, match="物体"):
+    with pytest.raises(ValueError, match="オブジェクト"):
         model_inputs(place / "text", parent=fd)
     with pytest.raises(ValueError):
         model_inputs(place / "text")
