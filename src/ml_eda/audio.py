@@ -329,7 +329,7 @@ def read_audio(
     width = chunks["bits"] // 8
     channels = chunks["channels"]
 
-    # 組の後ろの埋め草を除く (多くのファイルは埋め草が無いので写さない)
+    # 組の後ろの埋め草を除く (多くのファイルは埋め草が無いのでコピーしない)
     packed = width * channels
     if align == packed:
         data = memoryview(raw)[:count * align]

@@ -1450,7 +1450,7 @@ def normalize_capture(
     base: Optional[Path] = None
 ) -> dict:
     """
-    撮影を写し, 姿勢と撮影が持つ点群に正規化の平行移動をかける関数
+    撮影をコピーし, 姿勢と撮影が持つ点群に正規化の平行移動をかける関数
 
     書き出し (export_capture_clouds) と同じ正規化. 推論のときに新しい
     撮影にも同じものをかけられるように公開する
