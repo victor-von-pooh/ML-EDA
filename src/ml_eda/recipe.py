@@ -90,7 +90,7 @@ STEPS: dict[str, Step] = {}
 # 手順の引数の他に手順が持つ鍵 (手順の名前と, 当てはめた値)
 STEP_KEYS = {"op", "state"}
 
-# 処理の間だけ使う列 (分割, 日時の写し, 元の行の位置, グループのコピー)
+# 処理の間だけ使う列 (分割, 日時のコピーし, 元の行の位置, グループのコピー)
 HIDDEN = ("__split__", "__time__", "__row__", "__group__")
 
 # columns が auto のときに選ぶ列の型 (書いていない手順は数値の列)
@@ -1561,8 +1561,8 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
     Raises
     ----------
     ValueError
-        効果を見積もるでないのに treatment か outcome を書いた場合, 効果を
-        見積もるで結果の列か処置の列が無い場合, 2 つが同じ列の場合,
+        効果の見積もりでないのに treatment か outcome を書いた場合, 効果の
+        見積もりで結果の列か処置の列が無い場合, 2 つが同じ列の場合,
         結果の種類のエラーの場合, 分割のしかたが stratified でない場合
     """
     # 効果を見積もるだけの書き方

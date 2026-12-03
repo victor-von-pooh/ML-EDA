@@ -619,7 +619,7 @@ def test_describe_findings(tmp_path: Path) -> None:
     for item in summary["findings"]:
         found.setdefault(item["code"], []).append(item)
 
-    # 処置の後に決まる列 (片方の群でだけ値が変わる, 結果の写し, 処置の
+    # 処置の後に決まる列 (片方の群でだけ値が変わる, 結果のコピーし, 処置の
     # コピーの年齢は崩れた釣り合い)
     leaked = {item["columns"][0] for item in found["post_treatment"]}
     assert {"used", "copied"} <= leaked

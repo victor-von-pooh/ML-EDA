@@ -517,7 +517,7 @@ def test_text_links(tmp_path: Path) -> None:
 
 def test_export_image_masks_links(tmp_path: Path) -> None:
     """
-    画像と領域の書き出しが外を指すリンクを写さないことを確かめる関数
+    画像と領域の書き出しが外を指すリンクをコピーしないことを確かめる関数
 
     Parameters
     ----------
@@ -578,7 +578,7 @@ def test_export_image_masks_links(tmp_path: Path) -> None:
 
 def test_export_capture_links(tmp_path: Path) -> None:
     """
-    撮影と点群の書き出しが外を指すリンクを写さないことを確かめる関数
+    撮影と点群の書き出しが外を指すリンクをコピーしないことを確かめる関数
 
     Parameters
     ----------
