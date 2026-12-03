@@ -316,7 +316,7 @@ def split_items(
         conf.update(valid=0.0, test=0.0)
     if method not in SPLIT_METHODS:
         raise ValueError(
-            f"版 2 の分割は {', '.join(SPLIT_METHODS)} のどれかにして"
+            f"バージョン 2 の分割は {', '.join(SPLIT_METHODS)} のどれかにして"
             f"ください: {method}"
         )
     if method == "group" and not groups:
@@ -2665,7 +2665,7 @@ def load_items(
         )
     if version not in ITEMS_FORMAT_VERSIONS:
         raise ValueError(
-            f"format_version {version} のデータセットは, load_items (版 "
+            f"format_version {version} のデータセットは, load_items (バージョン "
             f"{' と '.join(str(v) for v in ITEMS_FORMAT_VERSIONS)}) では"
             "読めません"
         )
@@ -2741,7 +2741,7 @@ def items_info(dataset: Union[ItemDataset, dict, str, Path]) -> dict:
     if version not in ITEMS_FORMAT_VERSIONS:
         raise ValueError(
             f"format_version {version} のデータセットの項目には, 手順を"
-            f"かけられません (版 "
+            f"かけられません (バージョン "
             f"{' と '.join(str(v) for v in ITEMS_FORMAT_VERSIONS)} だけ)"
         )
 

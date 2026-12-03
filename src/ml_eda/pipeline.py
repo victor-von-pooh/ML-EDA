@@ -2585,7 +2585,7 @@ def prepare(
         )
     if priced and data.kind not in PRICE_KINDS:
         raise ValueError(
-            f"値段を変える判断 (task: price) は表と時系列だけです: {data.kind}"
+            f"価格の最適化 (task: price) は表と時系列だけです: {data.kind}"
         )
     if demanded and data.kind not in DEMAND_KINDS:
         raise ValueError(
@@ -2818,7 +2818,7 @@ def preview_items(
     """
     # 引数と手順の確認, 表の手順と分割による学習用の位置の決定
     if data.item_loader is None:
-        raise ValueError("中身を持たない種類です (画像, 文, 点群, 音声で使う)")
+        raise ValueError("中身が無い種類です (画像, 文, 点群, 音声で使う)")
     if count < 0 or fit_limit < 1:
         raise ValueError("count は 0 以上, fit_limit は 1 以上にしてください")
     loaded = load_recipe(recipe)
@@ -3860,7 +3860,7 @@ class Dataset:
         info = self.info.get("price")
         if self.info.get("task") != "price" or not info:
             raise ValueError(
-                "値段は値段を変える判断 (task: price) のデータセットだけに"
+                "値段は価格の最適化 (task: price) のデータセットだけに"
                 "あります"
             )
 
@@ -4108,12 +4108,12 @@ def load_dataset(
     if version in ITEMS_FORMAT_VERSIONS:
         raise ValueError(
             f"format_version {version} のデータセットは入力と正解がファイル"
-            "の組のもので, load_dataset (版 1 の表) では読めません. "
+            "の組のもので, load_dataset (バージョン 1 の表) では読めません. "
             "load_items で読んでください"
         )
     if not isinstance(version, int) or version > DATASET_FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} のデータセットは, このライブラリ (版 "
+            f"format_version {version} のデータセットは, このライブラリ (バージョン "
             f"{DATASET_FORMAT_VERSION} まで) では読めません"
         )
 
@@ -4492,13 +4492,13 @@ class DatasetPlace:
                 shape, _, dtype = np.lib.format.read_array_header_2_0(file)
             else:
                 raise ValueError(
-                    f"{name} の .npy の版 {version} は先頭だけでは読めません"
+                    f"{name} の .npy のバージョン {version} は先頭だけでは読めません"
                 )
 
         # 物体型の配列の断り (パスで読む場合 (allow_pickle=False) と同じ)
         if dtype.hasobject:
             raise ValueError(
-                f"{name} は Python の物体を持つ配列なので読みません "
+                f"{name} は Python のオブジェクトを含む配列なので読みません "
                 "(pickle を使うため)"
             )
         header = (tuple(shape), dtype)
@@ -4558,7 +4558,7 @@ def model_inputs(
         return result
     if not isinstance(version, int) or version > DATASET_FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} のデータセットは, このライブラリ (版 "
+            f"format_version {version} のデータセットは, このライブラリ (バージョン "
             f"{DATASET_FORMAT_VERSION} まで) では読めません"
         )
 

@@ -867,7 +867,7 @@ def compare_info(
     version = info["format_version"]
     if version > TRAJECTORY_FORMAT_VERSION:
         notes.append(
-            f"説明の版 {version} はこの ML-EDA の知る版 "
+            f"説明のバージョン {version} はこの ML-EDA の知るバージョン "
             f"{TRAJECTORY_FORMAT_VERSION} より新しい ML-Found の出力です. "
             "読める項目だけを使います"
         )

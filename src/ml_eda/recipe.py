@@ -1384,9 +1384,9 @@ def check_step_params(
     if unknown:
         raise ValueError(
             f"手順 {index + 1} ({step['op']}) に対応していない引数があります: "
-            f"{', '.join(unknown)} (この版の ML-EDA が対応する引数は "
+            f"{', '.join(unknown)} (このバージョンの ML-EDA が対応する引数は "
             f"{', '.join(sorted(STEPS[step['op']].params)) or '無し'}. "
-            "新しい版の ML-EDA で書いたレシピなら, ML-EDA を更新して"
+            "新しいバージョンの ML-EDA で書いたレシピなら, ML-EDA を更新して"
             "ください)"
         )
     if empty:
@@ -1433,8 +1433,8 @@ def check_item_step_params(
     if unknown:
         raise ValueError(
             f"1 件ごとの前処理の手順 {index + 1} ({step['op']}) に対応していない引数があります: "
-            f"{', '.join(unknown)} (この版の ML-EDA が対応する引数は "
-            f"{', '.join(sorted(params)) or '無し'}. 新しい版の ML-EDA で"
+            f"{', '.join(unknown)} (このバージョンの ML-EDA が対応する引数は "
+            f"{', '.join(sorted(params)) or '無し'}. 新しいバージョンの ML-EDA で"
             "書いたレシピなら, ML-EDA を更新してください)"
         )
     if empty:
@@ -1521,7 +1521,7 @@ def check_anomaly_recipe(
     if task not in ID_TASKS and "id" in recipe:
         raise ValueError(
             "レシピの id (行の id の列) は異常の検知 (task: anomaly), 効果を"
-            "見積もる (task: uplift), 値段を変える判断 (task: price) と需要の"
+            "見積もる (task: uplift), 価格の最適化 (task: price) と需要の"
             "予測 (task: demand) だけで書けます"
         )
     name = recipe.get("id")
@@ -1638,12 +1638,12 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     for key in PRICE_KEYS:
         if not price and key in recipe:
             raise ValueError(
-                f"レシピの {key} は値段を変える判断 (task: price) だけで"
+                f"レシピの {key} は価格の最適化 (task: price) だけで"
                 "書けます"
             )
     if task not in PRODUCT_TASKS and "product" in recipe:
         raise ValueError(
-            "レシピの product は値段を変える判断 (task: price) と需要の予測 "
+            "レシピの product は価格の最適化 (task: price) と需要の予測 "
             "(task: demand) だけで書けます"
         )
     if not price:
@@ -1653,12 +1653,12 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     target = recipe.get("target")
     if not isinstance(target, str) or not target:
         raise ValueError(
-            "値段を変える判断 (task: price) には販売数の列 (target) が"
+            "価格の最適化 (task: price) には販売数の列 (target) が"
             "必要です"
         )
     if not isinstance(recipe.get("price"), str) or not recipe["price"]:
         raise ValueError(
-            "値段を変える判断 (task: price) には値段の列 (price) の名前 "
+            "価格の最適化 (task: price) には値段の列 (price) の名前 "
             f"(文字) が必要です: {recipe.get('price')}"
         )
     for key in ("cost", "product"):
@@ -1680,7 +1680,7 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     # 分割のしかた (値段の段で層を作る)
     if method not in PRICE_METHODS:
         raise ValueError(
-            "値段を変える判断の分割の方法は stratified だけです (値段の区分"
+            "価格の最適化の分割の方法は stratified だけです (値段の区分"
             f"で層を作り, 値段が分割ごとに偏らないようにする): {method}"
         )
 
@@ -1891,7 +1891,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     valid = isinstance(version, int) and not isinstance(version, bool)
     if not valid or not 1 <= version <= FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} のレシピは, このライブラリ (版 "
+            f"format_version {version} のレシピは, このライブラリ (バージョン "
             f"{FORMAT_VERSION} まで) では読めません"
         )
     loaded.setdefault("steps", [])
