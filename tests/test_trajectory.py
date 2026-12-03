@@ -619,7 +619,7 @@ def test_size_limits(
 
 def test_reads_parquet(tmp_path: Path) -> None:
     """
-    Parquet の表を CSV と同じ口で読み, 欠けと nan を分けることを
+    Parquet の表を CSV と同じ関数で読み, 欠けと nan を分けることを
     確かめる関数
 
     Parameters

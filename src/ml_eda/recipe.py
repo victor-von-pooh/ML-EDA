@@ -322,7 +322,7 @@ def fit_scale(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
     Returns
     ----------
     state: dict
-        列ごとの中心と幅
+        列ごとの引く値と割る値 (standard は平均と標準偏差, minmax は最小値と, 最大値との差)
     """
     # 列ごとに引く値と割る値
     names = resolve_columns(frame, params.get("columns"), roles)
@@ -345,7 +345,7 @@ def apply_scale(
     frame: pd.DataFrame, params: dict, state: dict
 ) -> pd.DataFrame:
     """
-    当てはめた中心と幅で列を変換する関数
+    当てはめた引く値と割る値で列を変換する関数
 
     Parameters
     ----------
@@ -354,7 +354,7 @@ def apply_scale(
     params: dict
         使わない
     state: dict
-        列ごとの中心と幅
+        列ごとの引く値と割る値 (standard は平均と標準偏差, minmax は最小値と, 最大値との差)
 
     Returns
     ----------
