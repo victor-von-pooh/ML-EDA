@@ -1301,7 +1301,8 @@ def apply_lead(
         column (目的の列. 前処理が目的変数を入れる), horizon (何期先か),
         mode (point は horizon 期先の 1 つで目的の列を置き換え, range は
         1 から horizon 期先を <列>_lead<k> の列にする. 既定 point),
-        by (系列を分ける列の並び), time と freq (時刻でずらす場合)
+        by (系列を分ける列の並び), time と freq (時刻でずらす場合),
+        others (他の正解の列. point で同じくずらす. 前処理が入れる)
     state: dict
         使わない
 
@@ -1333,14 +1334,22 @@ def apply_lead(
     if missing:
         raise ValueError(f"系列を分ける列がありません: {', '.join(missing)}")
 
-    # 先の値 (分割に使う日時のコピーがあれば, 正解の時刻も)
-    names = [name] + ([TIME_COPY] if TIME_COPY in frame.columns else [])
+    # 先の値 (point は他の正解の列も. 分割に使う日時のコピーがあれば,
+    # 正解の時刻も)
+    others = list(params.get("others") or []) if mode == "point" else []
+    missing = [other for other in others if other not in frame.columns]
+    if missing:
+        raise ValueError(f"正解の列がありません: {', '.join(missing)}")
+    names = [name, *others] + (
+        [TIME_COPY] if TIME_COPY in frame.columns else []
+    )
     shifts = [horizon] if mode == "point" else list(range(1, horizon + 1))
     ahead = ahead_values(frame, params, by, names, shifts)
     result = frame.copy()
     if mode == "point":
-        result[name] = ahead[horizon][name]
-        labels = [name]
+        labels = [name, *others]
+        for label in labels:
+            result[label] = ahead[horizon][label]
     else:
         labels = [f"{name}_lead{shift}" for shift in shifts]
         for shift, label in zip(shifts, labels):

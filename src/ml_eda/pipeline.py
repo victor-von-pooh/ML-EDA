@@ -2276,7 +2276,7 @@ def check_condition(params: dict, target: Optional[str]) -> None:
         )
 
 
-def check_lead_steps(steps: list, target: Optional[str], task: str) -> None:
+def check_lead_steps(steps: list, target: Any, task: str) -> None:
     """
     正解を先へずらす手順 (lead) の置き方を確かめる関数
 
@@ -2284,8 +2284,8 @@ def check_lead_steps(steps: list, target: Optional[str], task: str) -> None:
     ----------
     steps: list
         レシピの手順
-    target: Optional[str]
-        目的の列
+    target: Any
+        目的の列 (正解の列が複数なら並び)
     task: str
         タスク
 
@@ -2328,7 +2328,8 @@ def check_lead_steps(steps: list, target: Optional[str], task: str) -> None:
             continue
         columns = spec.get("columns", "auto")
         names = [columns] if isinstance(columns, str) else list(columns)
-        if columns == "auto" or target in names:
+        targets = target if isinstance(target, list) else [target]
+        if columns == "auto" or any(name in names for name in targets):
             raise ValueError(
                 f"手順 {number} の lag は目的変数を読むので、lead (手順 "
                 f"{places[0]}) より前に置いてください (先の値の過去の"
@@ -2405,12 +2406,16 @@ def run_step(
     params = {k: v for k, v in spec.items() if k not in ("op", "state")}
     try:
         if spec["op"] == "lead":
-            # 先へずらすのは目的の列だけ
+            # 先へずらすのは正解の列だけ (複数なら全て)
             if not roles.get("target"):
                 raise ValueError(
                     "lead には目的変数が必要です (レシピに target を書く)。"
                 )
             params["column"] = roles["target"]
+            params["others"] = [
+                name for name in roles.get("targets") or []
+                if name != roles["target"]
+            ]
         if spec["op"] == "condition":
             check_condition(params, roles.get("target"))
         if spec["op"] == "drop_columns" and params.get("columns") in (
@@ -2542,7 +2547,8 @@ def apply_recipe(
         roles["id"] = row_id_name(data, recipe)
     if uplift:
         roles["treatment"] = treatment_name(data, recipe)
-    check_lead_steps(recipe["steps"], target, recipe["task"])
+    check_lead_steps(recipe["steps"], recipe.get("targets") or target,
+                     recipe["task"])
     steps = recipe["steps"] if upto is None else recipe["steps"][:upto]
 
     # 分割の前の手順, 分割, 分割の後の手順. 分割に使う日時とグループの
