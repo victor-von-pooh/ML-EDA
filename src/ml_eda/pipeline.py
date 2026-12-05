@@ -156,6 +156,9 @@ class Prepared:
     # 需要の予測の説明 (役割の列, 期間, 分割ごとの発注を決める日の範囲と
     # 合計の平均. 需要の予測でなければ None)
     demand: Optional[dict] = None
+    # 複数の正解の列 (targets か lead の mode: range. 正解の列が 1 つなら
+    # 空. 最初の列が target)
+    targets: list = field(default_factory=list)
 
 
 def split_counts(count: int, valid: float, test: float) -> tuple[int, int]:
@@ -2421,7 +2424,7 @@ def run_step(
             # lag の auto は目的の列も選ぶ (ずらすので未来の値は使わない)
             # 処置, 原価, 商品の id の列は落とす手順だけで指定可 (書き出し
             # には元の値). 値段の列は値段の手順だけで選択
-            dropped = {"target"} if spec["op"] == "lag" else set()
+            dropped = {"target", "targets"} if spec["op"] == "lag" else set()
             if spec["op"] == "drop_columns":
                 dropped.update(FIXED_ROLES)
             if spec["op"] in PRICE_STEPS:
@@ -2525,7 +2528,16 @@ def apply_recipe(
             found, windows = demand_roles(data, recipe)
             roles.update(found)
         else:
-            frame = frame[frame[target].notna()]
+            # 正解の列が複数なら, どれかが欠けた行を落とす
+            names = list(recipe.get("targets") or [target])
+            missing = [name for name in names if name not in frame.columns]
+            if missing:
+                raise ValueError(
+                    f"正解の列がありません: {', '.join(missing)}"
+                )
+            frame = frame[frame[names].notna().all(axis=1)]
+            if recipe.get("targets"):
+                roles["targets"] = names
     if recipe["task"] in ID_TASKS:
         roles["id"] = row_id_name(data, recipe)
     if uplift:
@@ -2790,6 +2802,21 @@ def prepare(
         result = result[result[SPLIT_COLUMN] != BOUNDARY].copy()
     if target and target not in result.columns:
         raise ValueError(f"目的変数 {target} が手順で消えました")
+
+    # 複数の正解の列 (range の lead は目的の列 (今の値) を落とし, 最初の
+    # 先の値の列を target にする)
+    ranged = lead_labels(recipe["steps"], target)
+    targets = list(recipe.get("targets") or ranged)
+    if ranged:
+        result = result.drop(columns=[target])
+        target = ranged[0]
+    for name in targets:
+        if name not in result.columns:
+            raise ValueError(f"正解の列 {name} が手順で消えました")
+        if not pd.api.types.is_numeric_dtype(result[name]):
+            raise ValueError(
+                f"正解の列 {name} が数値ではありません ({result[name].dtype})"
+            )
     if not (result[SPLIT_COLUMN] == "train").any():
         raise ValueError("学習用の行がありません (割合か絞り込みを見直す)")
     keep = recipe["split"].get("unlabeled", "drop") == "keep"
@@ -2854,8 +2881,7 @@ def prepare(
         reserved.add(RAW_PRICE)
     if demanded:
         reserved.add(PREVIOUS)
-    ranged = lead_labels(recipe["steps"], target)
-    reserved.update(ranged)
+    reserved.update(targets)
     features = [] if data.item_loader is not None else [
         name for name in result.columns
         if name not in reserved and name not in HIDDEN_COLUMNS
@@ -2933,12 +2959,6 @@ def prepare(
             f"正解の時刻が後の分割に届く {crossed} 行を削除しました (学習用"
             "の正解に、検証用やテスト用の期間の値が入らないように)。"
         )
-    if ranged:
-        notes.append(
-            f"1 から {len(ranged)} 期先の正解の列 ({', '.join(ranged)}) は"
-            "学習に使う列から除きました。複数の正解の列は、まだ書き出せ"
-            "ません。"
-        )
 
     # 異常の検知の説明と, 割合を書いた検証用かテスト用ごとの, 異常の行が
     # 無い注意
@@ -2974,7 +2994,7 @@ def prepare(
     prepared = Prepared(
         frames=frames, recipe=recipe, features=features, target=target,
         classes=classes, notes=notes, findings=findings, anomaly=summary,
-        uplift=effects, price=prices, demand=demands
+        uplift=effects, price=prices, demand=demands, targets=targets
     )
 
     return prepared
@@ -3464,14 +3484,6 @@ def export_dataset(
     ValueError
         parent を渡し, path の最後の部分が親の中の名前にできない場合
     """
-    # 複数の正解の列 (lead の mode: range) はまだ書き出せない
-    if any(spec["op"] == "lead" and spec.get("mode") == "range"
-           for spec in load_recipe(recipe)["steps"]):
-        raise ValueError(
-            "1 から horizon 期先の全てを当てる正解 (lead の mode: range) "
-            "は、まだ書き出せません。mode: point にしてください。"
-        )
-
     # 一時ディレクトリで前処理 (中身の配列も 1 件ずつここに書く) を
     # 済ませてから入れ替える. 失敗したら一時ディレクトリを消す
     final, target = start_writing(path, overwrite, parent)
@@ -3502,6 +3514,8 @@ def export_dataset(
             "kind": data.kind,
             "task": prepared.recipe["task"],
             "target": prepared.target,
+            **({"targets": list(prepared.targets)} if prepared.targets
+               else {}),
             "features": [
                 {"name": str(c), "dtype": str(reference[c].dtype)}
                 for c in prepared.features
@@ -3678,6 +3692,27 @@ class Dataset:
 
         return target
 
+    @property
+    def targets(self) -> list[str]:
+        """
+        正解の列の名前の並びを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        targets: list[str]
+            説明の targets (無ければ目的の列 1 つか空)
+        """
+        # 複数の正解の列は targets, 1 つなら target
+        targets = list(self.info.get("targets") or (
+            [self.target] if self.target else []
+        ))
+
+        return targets
+
     def arrays(self, split: str) -> tuple[np.ndarray, Optional[np.ndarray]]:
         """
         分割の特徴量と目的の値を numpy の配列で返す関数
@@ -3693,8 +3728,9 @@ class Dataset:
             (件数, 列の数) の float32 の配列
         y: Optional[np.ndarray]
             目的の値 (分類, 異常の検知, 結果が binary の効果を見積もるは
-            int64, 他は float32). 目的の列が無い場合と, 目的の値が全て
-            欠けた分割 (unlabeled) は None
+            int64, 他は float32. 正解の列が複数なら (件数, 正解の列の数) の
+            float32). 目的の列が無い場合と, 目的の値が全て欠けた分割
+            (unlabeled) は None
         """
         # 特徴量 (画像などは中身の配列) と目的の値を取り出す
         frame = self.frames[split]
@@ -3719,8 +3755,14 @@ class Dataset:
                 or binary
                 else np.float32
             )
-            # 書き込める配列にする (PyTorch のテンソルにそのまま渡せるように)
-            y = frame[self.target].to_numpy(dtype=dtype, copy=True)
+            # 書き込める配列にする (PyTorch のテンソルにそのまま渡せるように).
+            # 正解の列が複数なら (件数, 正解の列の数)
+            names = self.targets
+            y = (
+                frame[names].to_numpy(dtype=np.float32, copy=True)
+                if len(names) > 1
+                else frame[self.target].to_numpy(dtype=dtype, copy=True)
+            )
 
         return x, y
 
@@ -4451,7 +4493,7 @@ def text_vocabulary(place: "DatasetPlace", info: dict) -> Optional[int]:
 
 
 def model_outputs(
-    task: Optional[str], classes: list, width: int
+    task: Optional[str], classes: list, width: int, targets: int = 1
 ) -> Optional[int]:
     """
     モデルが 1 件に出す値の数を, タスクから求める関数
@@ -4464,22 +4506,24 @@ def model_outputs(
         分類のクラス
     width: int
         学習に使う列の数
+    targets: int = 1
+        正解の列の数
 
     Returns
     ----------
     outputs: Optional[int]
-        分類はクラスの数, 回帰と時系列の予測は 1, 異常の検知は学習に使う
+        分類はクラスの数, 回帰と時系列の予測は正解の列の数, 異常の検知は学習に使う
         列の数 (自己符号化器が入力を作り直す), 効果を見積もるは 1 (処置
         したときとしないときの予測のそれぞれ), 価格の最適化は 1 (売れた
         数の予測), 需要の予測は 1 (分位点の水準 1 つあたり). 分からなければ
         None
     """
-    # バージョン 1 の説明は何期先までを持たないので, 時系列の予測も 1 行に 1 つ
+    # 回帰と時系列の予測は正解の列ごとに 1 つ
     outputs = None
     if task == "classification" and classes:
         outputs = len(classes)
     elif task in ("regression", "forecasting"):
-        outputs = 1
+        outputs = targets
     elif task == "anomaly":
         outputs = width
     elif task in ("uplift", "price", "demand"):
@@ -4808,7 +4852,8 @@ def model_inputs(
         "classes": classes if task == "classification" else None,
         "target_kind": None,
         "outputs": model_outputs(
-            task, classes, len(info.get("features") or [])
+            task, classes, len(info.get("features") or []),
+            len(info.get("targets") or []) or 1
         ),
     }
 
