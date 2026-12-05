@@ -90,8 +90,21 @@ STEPS: dict[str, Step] = {}
 # 手順の引数の他に手順が持つ鍵 (手順の名前と, 当てはめた値)
 STEP_KEYS = {"op", "state"}
 
-# 処理の間だけ使う列 (分割, 日時のコピーし, 元の行の位置, グループのコピー)
-HIDDEN = ("__split__", "__time__", "__row__", "__group__")
+# 分割に使う日時のコピーの列と, 正解を先へずらす手順 (lead) が書く正解の
+# 時刻の列 (処理の間だけ使う)
+TIME_COPY = "__time__"
+LEAD_TIME = "__lead__"
+
+# 処理の間だけ使う列 (分割, 日時のコピー, 元の行の位置, グループのコピー,
+# 正解の時刻)
+HIDDEN = ("__split__", TIME_COPY, "__row__", "__group__", LEAD_TIME)
+
+# 正解を先へずらす手順 (lead) の正解の作り方 (horizon 期先の 1 つと, 1 から
+# horizon 期先の全て)
+LEAD_MODES = ("point", "range")
+
+# 行を絞る手順と条件から列を作る手順の比べ方
+COMPARES = ("==", "!=", "<", "<=", ">", ">=", "in", "notna", "isna")
 
 # columns が auto のときに選ぶ列の型 (書いていない手順は数値の列)
 WANT = {
@@ -741,9 +754,39 @@ def apply_filter_rows(
         絞った表
     """
     # 任意の式は評価せず, 決まった比較だけを使う
-    column = frame[params["column"]]
-    op = params.get("compare", "==")
-    value = params.get("value")
+    matched = compare_rows(
+        frame[params["column"]], params.get("compare", "=="),
+        params.get("value")
+    )
+    result = frame[matched]
+
+    return result
+
+
+def compare_rows(column: pd.Series, op: str, value: Any) -> pd.Series:
+    """
+    列の値を決まった比べ方で比べた, 行ごとの真偽値を返す関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        比べる列
+    op: str
+        比べ方 (COMPARES のどれか)
+    value: Any
+        比べる値 (in は値の並び, notna と isna は使わない)
+
+    Returns
+    ----------
+    matched: pd.Series
+        合う行が True (欠損の値は notna と isna の他は False)
+
+    Raises
+    ----------
+    ValueError
+        知らない比べ方の場合
+    """
+    # 任意の式は評価せず, 決まった比較だけを使う
     comparisons = {
         "==": lambda: column == value, "!=": lambda: column != value,
         "<": lambda: column < value, "<=": lambda: column <= value,
@@ -751,9 +794,56 @@ def apply_filter_rows(
         "in": lambda: column.isin(value or []),
         "notna": lambda: column.notna(), "isna": lambda: column.isna(),
     }
-    if op not in comparisons:
+    if op not in COMPARES:
         raise ValueError(f"対応していない比較です: {op}")
-    result = frame[comparisons[op]()]
+    matched = comparisons[op]()
+
+    return matched
+
+
+def apply_condition(
+    frame: pd.DataFrame, params: dict, state: dict
+) -> pd.DataFrame:
+    """
+    列の値を比べ, 合う行と合わない行を決まった値にした列を作る関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        表
+    params: dict
+        column, compare (filter_rows と同じ), value, name (作る列の名前.
+        省くと column を書き換える), positive (合う行の値. 既定 1),
+        negative (合わない行の値. 既定 0)
+    state: dict
+        使わない
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        列を作った表 (元の値が欠損の行は欠損. notna と isna を除く)
+
+    Raises
+    ----------
+    ValueError
+        列が無い場合と, 知らない比べ方の場合
+    """
+    # 比べた結果を 2 つの値にし, 元の値が分からない行は欠損のまま
+    name = params["column"]
+    if name not in frame.columns:
+        raise ValueError(f"列がありません: {name}")
+    op = params.get("compare", "==")
+    column = frame[name]
+    matched = compare_rows(column, op, params.get("value"))
+    values = pd.Series(
+        np.where(matched.to_numpy(dtype=bool), params.get("positive", 1),
+                 params.get("negative", 0)),
+        index=frame.index, dtype=object
+    )
+    if op not in ("notna", "isna"):
+        values[column.isna()] = np.nan
+    result = frame.copy()
+    result[params.get("name") or name] = values.infer_objects()
 
     return result
 
@@ -1055,6 +1145,220 @@ def window_means(
     return means
 
 
+def time_steps(
+    frame: pd.DataFrame, params: dict
+) -> tuple[pd.Series, pd.Timedelta]:
+    """
+    時刻でずらす手順の, 時刻の列の値と 1 つ分の間隔を読む関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        表
+    params: dict
+        time (時刻の列), freq (1 つ分の間隔. 1D, 1h など. 既定 1D)
+
+    Returns
+    ----------
+    times: pd.Series
+        行ごとの時刻 (読めない値は欠損)
+    step: pd.Timedelta
+        1 つ分の間隔
+
+    Raises
+    ----------
+    ValueError
+        時刻の列が無い, 日時でない, freq が読めない場合
+    """
+    # 時刻の列と間隔の確認
+    time = str(params["time"])
+    if time not in frame.columns:
+        raise ValueError(f"時刻の列がありません: {time}")
+    column = frame[time]
+    times = column if pd.api.types.is_datetime64_any_dtype(column) else (
+        pd.to_datetime(column, errors="coerce", format="mixed")
+    )
+    if times.notna().sum() == 0:
+        raise ValueError(f"{time} は日時の列ではありません")
+    try:
+        step = pd.to_timedelta(params.get("freq", "1D"))
+    except ValueError as error:
+        raise ValueError(
+            f"freq を間隔として読めません: {params.get('freq')} "
+            "(1D, 1h, 30min など. 月や年のような長さの変わる間隔は不可)"
+        ) from error
+    if pd.isna(step) or step <= pd.Timedelta(0):
+        raise ValueError("freq は正の間隔 (1D, 1h など) にしてください")
+
+    return times, step
+
+
+def lead_horizon(params: dict) -> int:
+    """
+    正解を先へずらす手順 (lead) の horizon を確かめて返す関数
+
+    Parameters
+    ----------
+    params: dict
+        horizon (1 以上の整数)
+
+    Returns
+    ----------
+    horizon: int
+        何期先か
+
+    Raises
+    ----------
+    ValueError
+        horizon が無いか, 1 以上の整数でない場合
+    """
+    # 真偽値と小数と 0 以下は不可
+    horizon = params.get("horizon")
+    if not isinstance(horizon, (int, np.integer)) or isinstance(
+        horizon, bool
+    ) or horizon < 1:
+        raise ValueError(
+            f"lead の horizon は 1 以上の整数にしてください: {horizon}"
+        )
+
+    return int(horizon)
+
+
+def ahead_values(
+    frame: pd.DataFrame, params: dict, by: list, names: list,
+    shifts: list
+) -> dict:
+    """
+    列の値を, 同じ系列の何期先の値にずらす関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        表 (行でずらす場合は時刻の順に並んだ表)
+    params: dict
+        time と freq (時刻でずらす場合. 省くと行でずらす)
+    by: list
+        系列を分ける列の並び
+    names: list
+        ずらす列の名前の並び
+    shifts: list
+        何期先かの並び
+
+    Returns
+    ----------
+    values: dict
+        何期先かから, ずらした列の表 (行は frame と同じ. 先の値が無ければ
+        欠損)
+    """
+    # 行でずらす場合は系列ごとに行の位置で
+    values = {}
+    if not params.get("time"):
+        groups = frame[names].groupby(
+            [frame[b] for b in by], dropna=False
+        ) if by else None
+        for shift in shifts:
+            values[shift] = (
+                groups.shift(-shift) if groups is not None
+                else frame[names].shift(-shift)
+            )
+        return values
+
+    # 時刻でずらす場合は, shift × freq 後の時刻の同じ系列の行 (無ければ
+    # 欠損. 系列と時刻が重なる行は後の行)
+    times, step = time_steps(frame, params)
+    keys = [f"__lead_by{k}" for k in range(len(by))]
+    base = pd.DataFrame(
+        {key: frame[name].astype(str).to_numpy() for key, name in zip(
+            keys, by
+        )}
+    )
+    base["__lead_at"] = times.to_numpy()
+    known = pd.concat(
+        [base, frame[names].reset_index(drop=True)], axis=1
+    ).dropna(subset=["__lead_at"]).drop_duplicates(
+        keys + ["__lead_at"], keep="last"
+    )
+    for shift in shifts:
+        wanted = base.copy()
+        wanted["__lead_at"] = base["__lead_at"] + step * shift
+        found = wanted.merge(known, on=keys + ["__lead_at"], how="left")
+        values[shift] = found[names].set_axis(frame.index)
+
+    return values
+
+
+def apply_lead(
+    frame: pd.DataFrame, params: dict, state: dict
+) -> pd.DataFrame:
+    """
+    目的の列を, 同じ系列の何期先の値 (正解) にずらす関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        表 (行でずらす場合は時刻の順に並んだ表)
+    params: dict
+        column (目的の列. 前処理が目的変数を入れる), horizon (何期先か),
+        mode (point は horizon 期先の 1 つで目的の列を置き換え, range は
+        1 から horizon 期先を <列>_lead<k> の列にする. 既定 point),
+        by (系列を分ける列の並び), time と freq (時刻でずらす場合)
+    state: dict
+        使わない
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        ずらした表 (先の値が無い行は削除. 分割に使う日時のコピーがあれば,
+        正解の時刻を LEAD_TIME の列に書く)
+
+    Raises
+    ----------
+    ValueError
+        目的の列か系列を分ける列が無い場合, horizon と mode が違う場合,
+        行が残らない場合
+    """
+    # 引数と列の確認
+    name = params.get("column")
+    if not name or name not in frame.columns:
+        raise ValueError(f"目的変数がありません: {name}")
+    horizon = lead_horizon(params)
+    mode = params.get("mode", "point")
+    if mode not in LEAD_MODES:
+        raise ValueError(
+            f"lead の mode は point か range にしてください: {mode}"
+        )
+    by = params.get("by") or []
+    by = [by] if isinstance(by, str) else list(by)
+    missing = [b for b in by if b not in frame.columns]
+    if missing:
+        raise ValueError(f"系列を分ける列がありません: {', '.join(missing)}")
+
+    # 先の値 (分割に使う日時のコピーがあれば, 正解の時刻も)
+    names = [name] + ([TIME_COPY] if TIME_COPY in frame.columns else [])
+    shifts = [horizon] if mode == "point" else list(range(1, horizon + 1))
+    ahead = ahead_values(frame, params, by, names, shifts)
+    result = frame.copy()
+    if mode == "point":
+        result[name] = ahead[horizon][name]
+        labels = [name]
+    else:
+        labels = [f"{name}_lead{shift}" for shift in shifts]
+        for shift, label in zip(shifts, labels):
+            result[label] = ahead[shift][name]
+    if TIME_COPY in frame.columns:
+        result[LEAD_TIME] = ahead[horizon][TIME_COPY]
+
+    # 先の値が無い行 (各系列の最後の行など) は削除
+    result = result[result[labels].notna().all(axis=1)]
+    if result.empty:
+        raise ValueError(
+            f"{horizon} 期先の値が分かる行がありません。記録の長さと "
+            "horizon を確かめてください。"
+        )
+
+    return result
+
+
 def apply_time_lag(
     frame: pd.DataFrame, params: dict, by: list
 ) -> pd.DataFrame:
@@ -1084,23 +1388,7 @@ def apply_time_lag(
     """
     # 時刻の列と間隔の確認
     time = str(params["time"])
-    if time not in frame.columns:
-        raise ValueError(f"時刻の列がありません: {time}")
-    column = frame[time]
-    times = column if pd.api.types.is_datetime64_any_dtype(column) else (
-        pd.to_datetime(column, errors="coerce", format="mixed")
-    )
-    if times.notna().sum() == 0:
-        raise ValueError(f"{time} は日時の列ではありません")
-    try:
-        step = pd.to_timedelta(params.get("freq", "1D"))
-    except ValueError as error:
-        raise ValueError(
-            f"freq を間隔として読めません: {params.get('freq')} "
-            "(1D, 1h, 30min など. 月や年のような長さの変わる間隔は不可)"
-        ) from error
-    if pd.isna(step) or step <= pd.Timedelta(0):
-        raise ValueError("freq は正の間隔 (1D, 1h など) にしてください")
+    times, step = time_steps(frame, params)
     match = params.get("match", "previous")
     if match not in ("previous", "exact"):
         raise ValueError(f"match は previous か exact にしてください: {match}")
@@ -1282,6 +1570,27 @@ def register_builtin_steps() -> None:
          "freq": "時刻でずらす 1 つ分の間隔 (1D, 1h など. 既定 1D)",
          "match": "previous (無ければ前で最も近い値) か exact"},
         "時系列のラグと移動平均の列を加える (by で系列ごとに, time で時刻に沿って求める)"
+    ))
+    register_step(Step(
+        "lead", None, apply_lead,
+        {"horizon": "何期先の値を正解にするか (1 以上の整数)",
+         "mode": "point (horizon 期先の 1 つ) か range (1 から horizon 期先"
+                 "の全て)。既定 point",
+         "by": "系列を分ける列の並び (店ごとなど。省略すると 1 つの系列)",
+         "time": "時刻でずらす場合の時刻の列 (省略すると行でずらす)",
+         "freq": "時刻でずらす 1 つ分の間隔 (1D、1h など。既定 1D)"},
+        "目的変数を何期先の値にずらし、先の値を当てる表にする "
+        "(先の値が無い行は削除する)", changes_rows=True
+    ))
+    register_step(Step(
+        "condition", None, apply_condition,
+        {"column": "比べる列",
+         "compare": "==、!=、<、<=、>、>=、in、notna、isna",
+         "value": "比べる値",
+         "name": "作る列の名前 (省略すると column を書き換える)",
+         "positive": "合う行の値 (既定 1)",
+         "negative": "合わない行の値 (既定 0)"},
+        "条件に合うかで 2 つの値の列を作る (しきい値で 2 クラスにするなど)"
     ))
 
 

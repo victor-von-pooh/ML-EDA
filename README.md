@@ -99,7 +99,20 @@ preview(data, "recipe.yaml", 4)      # 4 つ目の手順をかける前と後
 export_dataset(data, "recipe.yaml", "datasets/titanic")
 ```
 
-使える手順は `describe_steps()` で一覧にできる (列の削除, 行の絞り込み, 型の変換, 欠損の補完と欠損行の削除, 重複の削除, 外れ値の切り詰め, 対数変換, 標準化, 最小最大正規化, ワンホットエンコード, ラベルエンコード, 日時の分解, 時系列のラグと移動平均). `columns: auto` は, 目的変数などを除いた列のうち, 手順に合う型 (数値かカテゴリ) の列を指す.
+使える手順は `describe_steps()` で一覧にできる (列の削除, 行の絞り込み, 型の変換, 欠損の補完と欠損行の削除, 重複の削除, 外れ値の切り詰め, 対数変換, 標準化, 最小最大正規化, ワンホットエンコード, ラベルエンコード, 日時の分解, 時系列のラグと移動平均, 正解を先へずらす `lead`, 条件から列を作る `condition`). `columns: auto` は, 目的変数などを除いた列のうち, 手順に合う型 (数値かカテゴリ) の列を指す.
+
+時系列で何期先の値を当てる表は, `lead` で目的変数を先の値に置き換えて作る. 例えば「その日までの記録から, 3 日後に傘が要るか」は次のように書く. `lead` より前の `lag` は今の値から過去の値の列を作り, `lead` の後の `condition` は 3 日後の降水量から正解を作る. 推論のときは `lead` をかけない. 決まりは [docs/DESIGN.md](docs/DESIGN.md) の 7 の節.
+
+```yaml
+target: 降水量
+task: classification
+steps:
+  - {op: lag, columns: [降水量], lags: [1, 2], windows: [7]}
+  - {op: lead, horizon: 3, time: 日付}
+  - {op: condition, column: 降水量, compare: ">=", value: 1, positive: 要る, negative: 要らない}
+  - {op: drop_missing}
+split: {method: time, valid: 0.2}
+```
 
 分割の方法は次の通り.
 
