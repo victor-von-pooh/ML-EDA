@@ -902,6 +902,145 @@ def sniff_csv(path: Path) -> float:
     return score
 
 
+def field_counts(text: str, sep: str) -> list[tuple[str, int]]:
+    """
+    先頭の文の, 空でない行ごとの列の数を返す関数
+
+    Parameters
+    ----------
+    text: str
+        ファイルの先頭の文
+    sep: str
+        区切り文字 (空白は連続した空白を 1 つとして数える)
+
+    Returns
+    ----------
+    counts: list[tuple[str, int]]
+        空でない行と, その列の数の組 (最後の行は途中で切れているので除く)
+    """
+    lines = [line for line in text.splitlines()[:-1] if line.strip()]
+    if sep == " ":
+        counts = [(line, len(line.split())) for line in lines]
+    else:
+        counts = [
+            (line, len(fields))
+            for line, fields in zip(
+                lines, csv.reader(lines, delimiter=sep[:1] or ",")
+            )
+        ]
+
+    return counts
+
+
+def short_header_message(
+    name: str, text: str, sep: str, header: Any
+) -> str:
+    """
+    見出しの行より列の多い行がある表の, 読めない理由と直し方を返す関数
+
+    Parameters
+    ----------
+    name: str
+        ファイルの名前
+    text: str
+        ファイルの先頭の文
+    sep: str
+        区切り文字
+    header: Any
+        見出しの行の設定 (infer は先頭の行)
+
+    Returns
+    ----------
+    message: str
+        見出しの行と下の行の列の数, 列の名前が並ぶ行の候補, 直し方
+    """
+    counts = field_counts(text, sep)
+    named = {
+        index for index, (line, _) in enumerate(counts)
+        if all(field.strip() for field in (
+            line.split() if sep == " "
+            else next(csv.reader([line], delimiter=sep[:1] or ","))
+        ))
+    }
+    at = header if isinstance(header, int) else 0
+    if not counts or at >= len(counts):
+        message = (
+            f"{name} を表として読めません。見出しの行より列の多い行があります。"
+            "列の名前が並ぶ行を 1 行目にして保存し直してください。"
+        )
+        return message
+    line, width = counts[at]
+    below = [count for _, count in counts[at + 1:]]
+    most = max(set(below), key=below.count) if below else width
+    # 列の名前の行の候補は, 下の行と同じ列の数で, 空の欄の無い最初の行
+    start = next(
+        (index for index, (_, count) in enumerate(counts)
+         if count == most and index in named),
+        None
+    )
+    shown = line if len(line) <= 30 else line[:30] + "…"
+    message = (
+        f"{name} を表として読めません。見出しの行 (「{shown}」) は "
+        f"{width} 列ですが、下の行は {most} 列あります。"
+    )
+    # 下の行と同じ列の数の名前の行が後ろにあれば, 先頭に説明の行がある
+    described = width == 1 or (start is not None and start > at)
+    if not described:
+        message += (
+            "行の末尾に余分な区切り文字があるか、見出しの行に列の名前が"
+            "足りません。列の数がそろうようにファイルを直してください。"
+        )
+        return message
+    message += (
+        "先頭に説明の行がある CSV のようです。列の名前が並ぶ行を 1 行目にし、"
+        "その上の説明の行と、列の名前の下の補足の行を消して保存し直して"
+        "ください。"
+    )
+    if start is not None and start > at:
+        message += (
+            f"読み込みの設定で見出しの行 (header) を選べる場合は、{start} "
+            "(空行を除き、先頭を 0 として数えた行の番号) も試せます。"
+        )
+
+    return message
+
+
+def uneven_message(name: str, error: str) -> str:
+    """
+    行ごとに列の数が違う表の, 読めない理由と直し方を返す関数
+
+    Parameters
+    ----------
+    name: str
+        ファイルの名前
+    error: str
+        pandas の読み込みのエラーの文
+
+    Returns
+    ----------
+    message: str
+        列の数が違う行と, 直し方
+    """
+    # pandas の文「Expected 3 fields in line 5, saw 4」から数を取り出す
+    found = re.search(r"Expected (\d+) fields in line (\d+), saw (\d+)", error)
+    if found:
+        expected, line, saw = found.groups()
+        where = (
+            f"{line} 行目は {saw} 列で、それより前の行の {expected} 列と"
+            "違います。"
+        )
+    else:
+        where = "行ごとに列の数が違います。"
+    message = (
+        f"{name} を表として読めません。{where}"
+        "区切り文字か見出しの行が合っていないか、値の中の区切り文字が"
+        "引用符で囲まれていない可能性があります。読み込みの設定で区切り文字"
+        " (sep) を選ぶか、列の数がそろうようにファイルを直してください。"
+    )
+
+    return message
+
+
 def load_csv(path: Path, **options: Any) -> Data:
     """
     区切り文字の表を読み込む関数
@@ -945,6 +1084,16 @@ def load_csv(path: Path, **options: Any) -> Data:
             continue
         except pd.errors.EmptyDataError as error:
             raise ValueError(f"{path.name} は空です") from error
+        except pd.errors.ParserError as error:
+            raise ValueError(uneven_message(path.name, str(error))) from error
+
+    # 見出しの行より列の多い行があると, pandas は多い分を行の名前 (index)
+    # にして読む. 列を取り違えた表になるので, 読めないとして止める (気付き
+    # を読み違えた表に出さないため)
+    if not frame.index.equals(pd.RangeIndex(len(frame))):
+        raise ValueError(short_header_message(
+            path.name, head.decode(encoding, errors="replace"), sep, header
+        ))
     data = finish_table(frame, options)
     data.source = {"encoding": encoding, "sep": sep}
 

@@ -90,6 +90,52 @@ def test_encodings(tmp_path: Path) -> None:
     assert load_data(tmp_path / "late.csv").frame.shape == (20001, 2)
 
 
+def test_csv_with_description_rows(tmp_path: Path) -> None:
+    """
+    先頭に説明の行がある CSV と, 行ごとに列の数が違う CSV を, 読み違えずに
+    読めない理由と直し方を出して止めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 気象庁の形: 時刻の行, 空行, 地点の行, 項目の行, 空の行, 補足の行
+    rows = [
+        "ダウンロードした時刻：2026/12/05 19:51:12", "",
+        ",東京,東京,東京", "年月日,平均気温(℃),平均気温(℃),降水量(mm)",
+        ",,,", ",,品質情報,", "2016/1/1,7.5,8,0", "2016/1/2,7.3,8,0",
+        "2016/1/3,7.9,8,1.5",
+    ]
+    (tmp_path / "jma.csv").write_bytes(
+        ("\n".join(rows) + "\n").encode("cp932")
+    )
+    with pytest.raises(ValueError) as caught:
+        load_data(tmp_path / "jma.csv")
+    message = str(caught.value)
+    assert "jma.csv を表として読めません。" in message
+    assert "は 1 列ですが、下の行は 4 列あります" in message
+    assert "先頭に説明の行がある CSV のようです" in message
+    # 列の名前の候補は, 空の欄の無い項目の行 (地点の行ではない)
+    assert "header) を選べる場合は、2 (" in message
+    # 示した行の番号で読める
+    assert load_data(tmp_path / "jma.csv", header=2).frame.shape[1] == 4
+
+    # 行の末尾に余分な区切り文字がある
+    (tmp_path / "trailing.csv").write_text("a,b,c\n1,2,3,\n4,5,6,\n")
+    with pytest.raises(ValueError, match="行の末尾に余分な区切り文字"):
+        load_data(tmp_path / "trailing.csv")
+
+    # 途中の行だけ列が多い
+    (tmp_path / "uneven.csv").write_text("a,b\n1,2\n3,4,5\n6,7\n")
+    with pytest.raises(ValueError, match="3 行目は 3 列で、それより前の行の"):
+        load_data(tmp_path / "uneven.csv")
+
+
 def test_auto_columns_skip_roles() -> None:
     """
     columns: auto が目的の列と日時の列を変えないことと, 推論でも同じ列を
