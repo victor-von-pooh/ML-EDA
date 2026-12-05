@@ -30,7 +30,7 @@ from ml_eda.price import (
 )
 from ml_eda.profile import finding, invalid_anomaly_labels, to_json
 from ml_eda.recipe import (
-    FIXED_ROLES, HIDDEN, PRICE_STEPS, STEPS, WANT, category_key,
+    FIXED_ROLES, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS, WANT, category_key,
     check_recipe_steps, load_recipe, resolve_columns, to_plain
 )
 from ml_eda.uplift import (
@@ -56,7 +56,12 @@ SPLIT_COLUMN = "__split__"
 TIME_COLUMN = "__time__"
 ROW_COLUMN = "__row__"
 GROUP_COLUMN = "__group__"
-HIDDEN_COLUMNS = (SPLIT_COLUMN, TIME_COLUMN, ROW_COLUMN, GROUP_COLUMN)
+HIDDEN_COLUMNS = (SPLIT_COLUMN, TIME_COLUMN, ROW_COLUMN, GROUP_COLUMN,
+                  LEAD_TIME)
+
+# 正解を先へずらす手順 (lead) を使えないタスク (正解の作り方が決まった
+# タスク)
+NO_LEAD_TASKS = ("anomaly", "uplift", "price", "demand")
 
 # 重なりの例として挙げる値の数
 OVERLAP_EXAMPLES = 3
@@ -2199,6 +2204,169 @@ def overlap_findings(
     return findings
 
 
+def lead_labels(steps: list, target: Optional[str]) -> list[str]:
+    """
+    正解を先へずらす手順 (lead) の mode: range が作る正解の列の名前を返す
+    関数
+
+    Parameters
+    ----------
+    steps: list
+        レシピの手順
+    target: Optional[str]
+        目的の列
+
+    Returns
+    ----------
+    names: list[str]
+        <目的の列>_lead1 から <目的の列>_lead<horizon> (range の lead が
+        無ければ空)
+    """
+    # range の lead だけ (point は目的の列を置き換える)
+    names = [
+        f"{target}_lead{shift}"
+        for spec in steps
+        if spec["op"] == "lead" and spec.get("mode") == "range" and target
+        and isinstance(spec.get("horizon"), int)
+        for shift in range(1, spec["horizon"] + 1)
+    ]
+
+    return names
+
+
+def check_condition(params: dict, target: Optional[str]) -> None:
+    """
+    条件から列を作る手順 (condition) が, 同じ行の正解を学習に使う列に
+    入れないことを確かめる関数
+
+    Parameters
+    ----------
+    params: dict
+        手順の引数 (column と name)
+    target: Optional[str]
+        目的の列
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        目的の列から別の名前の列を作る場合と, 他の列から目的の列を書き
+        換える場合
+    """
+    # 目的の列は目的の列にだけ書く
+    column, name = params.get("column"), params.get("name")
+    if not target:
+        return
+    if column == target and name not in (None, target):
+        raise ValueError(
+            f"目的変数 {target} から別の列 {name} は作れません (同じ行の"
+            "正解を学習に使う列に入れることになるため)。name を省くと"
+            "目的変数を書き換えます。"
+        )
+    if name == target and column != target:
+        raise ValueError(
+            f"目的変数 {target} を書き換えられるのは、column も目的変数の"
+            "ときだけです。"
+        )
+
+
+def check_lead_steps(steps: list, target: Optional[str], task: str) -> None:
+    """
+    正解を先へずらす手順 (lead) の置き方を確かめる関数
+
+    Parameters
+    ----------
+    steps: list
+        レシピの手順
+    target: Optional[str]
+        目的の列
+    task: str
+        タスク
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        正解の作り方が決まったタスクで使う場合, 2 つ以上ある場合, 値を学ぶ
+        最初の手順より後にある場合, 後に目的の列を読む lag がある場合
+    """
+    # lead の位置 (手順の番号)
+    places = [
+        number for number, spec in enumerate(steps, 1)
+        if spec["op"] == "lead"
+    ]
+    if not places:
+        return
+    if task in NO_LEAD_TASKS:
+        raise ValueError(
+            f"task: {task} では lead を使えません (正解の作り方が決まって"
+            "いるため)。"
+        )
+    if len(places) > 1:
+        raise ValueError(
+            "lead は 1 つのレシピに 1 つだけ書けます (手順 "
+            f"{', '.join(map(str, places))})。"
+        )
+    if places[0] > first_fit(steps):
+        raise ValueError(
+            f"lead (手順 {places[0]}) は、値を学ぶ最初の手順より前に"
+            "置いてください。分割の前に全ての行で先の値を読むためです。"
+        )
+
+    # 先の値の過去の値は, 決める時点ではまだ分からない値を含む
+    for number, spec in enumerate(steps[places[0]:], places[0] + 1):
+        if spec["op"] != "lag":
+            continue
+        columns = spec.get("columns", "auto")
+        names = [columns] if isinstance(columns, str) else list(columns)
+        if columns == "auto" or target in names:
+            raise ValueError(
+                f"手順 {number} の lag は目的変数を読むので、lead (手順 "
+                f"{places[0]}) より前に置いてください (先の値の過去の"
+                "値には、決める時点でまだ分からない値が入るため)。"
+            )
+
+
+def lead_boundary(
+    frame: pd.DataFrame, assigned: pd.Series
+) -> pd.Series:
+    """
+    時刻の順の分割で, 正解の時刻が後の分割の最初の時刻に届く行に境目の
+    目印を付ける関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        日時のコピー (TIME_COLUMN) と正解の時刻 (LEAD_TIME) を持つ表
+    assigned: pd.Series
+        行ごとの分割の名前
+
+    Returns
+    ----------
+    marked: pd.Series
+        境目をまたぐ行を BOUNDARY にした分割の名前
+    """
+    # 需要の予測の境目と同じ考え方 (学習用の正解に検証用の期間の値を
+    # 入れない)
+    times = pd.to_datetime(frame[TIME_COLUMN], utc=True)
+    reach = pd.to_datetime(frame[LEAD_TIME], utc=True)
+    marked = assigned.astype(object).copy()
+    for position, name in enumerate(SPLITS[:-1]):
+        later = times[assigned.isin(SPLITS[position + 1:])]
+        if later.empty:
+            continue
+        crossing = (assigned == name) & (reach >= later.min())
+        marked[crossing] = BOUNDARY
+
+    return marked
+
+
 def run_step(
     frame: pd.DataFrame, spec: dict, roles: dict, number: int,
     fit_rows: Optional[pd.Series]
@@ -2233,6 +2401,15 @@ def run_step(
     step = STEPS[spec["op"]]
     params = {k: v for k, v in spec.items() if k not in ("op", "state")}
     try:
+        if spec["op"] == "lead":
+            # 先へずらすのは目的の列だけ
+            if not roles.get("target"):
+                raise ValueError(
+                    "lead には目的変数が必要です (レシピに target を書く)。"
+                )
+            params["column"] = roles["target"]
+        if spec["op"] == "condition":
+            check_condition(params, roles.get("target"))
         if spec["op"] == "drop_columns" and params.get("columns") in (
             None, "auto"
         ):
@@ -2353,6 +2530,7 @@ def apply_recipe(
         roles["id"] = row_id_name(data, recipe)
     if uplift:
         roles["treatment"] = treatment_name(data, recipe)
+    check_lead_steps(recipe["steps"], target, recipe["task"])
     steps = recipe["steps"] if upto is None else recipe["steps"][:upto]
 
     # 分割の前の手順, 分割, 分割の後の手順. 分割に使う日時とグループの
@@ -2412,7 +2590,11 @@ def apply_recipe(
         )
     else:
         frame[SPLIT_COLUMN] = assign_splits(frame, split, split_roles)
-    frame = frame.drop(columns=[TIME_COLUMN, GROUP_COLUMN], errors="ignore")
+        if LEAD_TIME in frame.columns and split.get("method") == "time":
+            frame[SPLIT_COLUMN] = lead_boundary(frame, frame[SPLIT_COLUMN])
+    frame = frame.drop(
+        columns=[TIME_COLUMN, GROUP_COLUMN, LEAD_TIME], errors="ignore"
+    )
     for number, spec in enumerate(steps[head:], head + 1):
         frame = run_step(
             frame, spec, roles, number, frame[SPLIT_COLUMN] == "train"
@@ -2603,6 +2785,9 @@ def prepare(
             data, roles, windows, result, result[ROW_COLUMN].tolist()
         )
         target = DEMAND
+    crossed = int((result[SPLIT_COLUMN] == BOUNDARY).sum())
+    if crossed:
+        result = result[result[SPLIT_COLUMN] != BOUNDARY].copy()
     if target and target not in result.columns:
         raise ValueError(f"目的変数 {target} が手順で消えました")
     if not (result[SPLIT_COLUMN] == "train").any():
@@ -2669,6 +2854,8 @@ def prepare(
         reserved.add(RAW_PRICE)
     if demanded:
         reserved.add(PREVIOUS)
+    ranged = lead_labels(recipe["steps"], target)
+    reserved.update(ranged)
     features = [] if data.item_loader is not None else [
         name for name in result.columns
         if name not in reserved and name not in HIDDEN_COLUMNS
@@ -2741,6 +2928,17 @@ def prepare(
     notes.extend(overlaps)
     if target and recipe["task"] == "none":
         notes.append(NO_TASK_NOTE)
+    if crossed and not demanded:
+        notes.append(
+            f"正解の時刻が後の分割に届く {crossed} 行を削除しました (学習用"
+            "の正解に、検証用やテスト用の期間の値が入らないように)。"
+        )
+    if ranged:
+        notes.append(
+            f"1 から {len(ranged)} 期先の正解の列 ({', '.join(ranged)}) は"
+            "学習に使う列から除きました。複数の正解の列は、まだ書き出せ"
+            "ません。"
+        )
 
     # 異常の検知の説明と, 割合を書いた検証用かテスト用ごとの, 異常の行が
     # 無い注意
@@ -3266,6 +3464,14 @@ def export_dataset(
     ValueError
         parent を渡し, path の最後の部分が親の中の名前にできない場合
     """
+    # 複数の正解の列 (lead の mode: range) はまだ書き出せない
+    if any(spec["op"] == "lead" and spec.get("mode") == "range"
+           for spec in load_recipe(recipe)["steps"]):
+        raise ValueError(
+            "1 から horizon 期先の全てを当てる正解 (lead の mode: range) "
+            "は、まだ書き出せません。mode: point にしてください。"
+        )
+
     # 一時ディレクトリで前処理 (中身の配列も 1 件ずつここに書く) を
     # 済ませてから入れ替える. 失敗したら一時ディレクトリを消す
     final, target = start_writing(path, overwrite, parent)
@@ -3620,6 +3826,21 @@ class Dataset:
             state = spec.get("state", {})
             columns = state.get("columns", [])
             reads_only = spec["op"] == "lag"
+            # 正解を先へずらす手順は, 正解が分からない行を予測するので
+            # かけない. 目的の列を書き換える condition は, 目的の列の過去
+            # の値を読む lag のために目的の列を渡した場合だけかける
+            if spec["op"] == "lead":
+                continue
+            if spec["op"] == "condition" and target and target in (
+                spec.get("column"), spec.get("name")
+            ) and not (keep_target and target in result.columns):
+                continue
+            if spec["op"] == "condition" and spec.get("column") not in (
+                result.columns
+            ):
+                raise ValueError(
+                    f"condition にかける列がありません: {spec.get('column')}"
+                )
             if step.changes_rows:
                 result = self.drop_rows(result, spec, copies, dropped)
                 continue
