@@ -334,3 +334,41 @@ def test_targets(tmp_path: Path) -> None:
             load_recipe({**recipe, **change})
     with pytest.raises(ValueError, match="正解の列がありません"):
         prepare(data, {**recipe, "targets": ["rain", "wind"]})
+
+
+def test_lead_targets(tmp_path: Path) -> None:
+    """
+    正解の列が複数のとき, lead (point) が全ての正解の列を先の値にずらし,
+    lead の後に正解の列を読む lag を止めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 地点ごとに 2 日先 (雨は日の番号, 気温は 0 から 10 の等間隔)
+    data = weather(tmp_path)
+    recipe = {
+        "targets": ["rain", "temp"], "task": "forecasting",
+        "steps": [{"op": "lag", "columns": ["rain", "temp"], "lags": [1],
+                   "by": ["place"]},
+                  {"op": "lead", "horizon": 2, "by": ["place"]},
+                  {"op": "drop_missing"}],
+        "split": {"method": "none"},
+    }
+    train = prepare(data, recipe).frames["train"]
+    # 今の値は 1 日前の値 + 1 日分. 2 日先は 1 日前から 3 日分先
+    assert np.allclose(train["rain"], train["rain_lag1"] + 3)
+    step = 10 / 39
+    assert np.allclose(train["temp"], train["temp_lag1"] + 3 * step)
+
+    # lead の後に正解の列 (2 つ目も) を読む lag はエラー
+    late = {**recipe, "steps": [
+        recipe["steps"][1], {"op": "lag", "columns": ["temp"], "lags": [1]}
+    ]}
+    with pytest.raises(ValueError, match="lead"):
+        prepare(data, late)
