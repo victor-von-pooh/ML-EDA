@@ -5,7 +5,8 @@ import pandas as pd
 import pytest
 
 from ml_eda import (
-    export_dataset, load_data, load_dataset, prepare, preview
+    export_dataset, load_data, load_dataset, load_recipe, model_inputs,
+    prepare, preview
 )
 from ml_eda.recipe import apply_condition, apply_lead
 
@@ -257,16 +258,79 @@ def test_lead_errors(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="目的変数が必要"):
         prepare(data, {"steps": [lead], "split": {"method": "none"}})
 
-    # range は学習に使う列から除き, 書き出しは止める
+    # range は 1 から horizon 期先の列を正解の並びにし, 今の値の列を落とす
     recipe = {"target": "rain", "task": "regression",
-              "steps": [{**lead, "horizon": 3, "mode": "range"}],
+              "steps": [{**lead, "horizon": 3, "mode": "range"},
+                        {"op": "drop_columns", "columns": ["date", "place"]}],
               "split": {"method": "none"}}
     prepared = prepare(data, recipe)
-    assert {"rain_lead1", "rain_lead2", "rain_lead3"} <= set(
-        prepared.frames["train"].columns
-    )
-    assert not {"rain_lead1", "rain_lead3"} & set(prepared.features)
-    assert any("複数の正解の列" in note for note in prepared.notes)
-    with pytest.raises(ValueError, match="まだ書き出せません"):
-        export_dataset(data, recipe, tmp_path / "ds")
-    assert not (tmp_path / "ds").exists()
+    names = ["rain_lead1", "rain_lead2", "rain_lead3"]
+    assert prepared.targets == names and prepared.target == "rain_lead1"
+    assert set(names) <= set(prepared.frames["train"].columns)
+    assert "rain" not in prepared.frames["train"].columns
+    assert not set(names) & set(prepared.features)
+    info = export_dataset(data, recipe, tmp_path / "ds")
+    assert info["targets"] == names and info["target"] == "rain_lead1"
+    dataset = load_dataset(tmp_path / "ds")
+    x, y = dataset.arrays("train")
+    assert y.shape == (len(x), 3) and y.dtype == np.float32
+    train = dataset.frames["train"]
+    assert np.allclose(y[:, 2], train["rain_lead3"])
+    assert model_inputs(tmp_path / "ds")["outputs"] == 3
+
+    # 分類ではエラー
+    with pytest.raises(ValueError, match="回帰と時系列の予測だけ"):
+        prepare(data, {**recipe, "task": "classification"})
+
+
+def test_targets(tmp_path: Path) -> None:
+    """
+    レシピの targets で複数の正解の列を書き出し, 決まりに合わないレシピを
+    止めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 雨と気温をまとめて予測 (どちらも学習に使う列から除く. lag の auto
+    # は両方の過去の値を作る)
+    data = weather(tmp_path)
+    recipe = {
+        "targets": ["rain", "temp"], "task": "forecasting",
+        "steps": [{"op": "lag", "columns": "auto", "lags": [1],
+                   "by": ["place"]},
+                  {"op": "drop_columns", "columns": ["date", "place"]},
+                  {"op": "drop_missing"},
+                  {"op": "standardize", "columns": "auto"}],
+        "split": {"method": "random", "valid": 0.2, "seed": 0},
+    }
+    prepared = prepare(data, recipe)
+    assert prepared.target == "rain" and prepared.targets == ["rain", "temp"]
+    assert sorted(prepared.features) == ["rain_lag1", "temp_lag1"]
+    # 正解の列は標準化しない (auto で選ばない)
+    train = prepared.frames["train"]
+    assert train["temp"].max() > 5
+    export_dataset(data, recipe, tmp_path / "ds")
+    x, y = load_dataset(tmp_path / "ds").arrays("valid")
+    assert y.shape == (len(x), 2)
+
+    # 決まりに合わないレシピ
+    cases = [
+        ({"targets": ["rain"]}, "2 つ以上"),
+        ({"targets": ["rain", "rain"]}, "2 つ以上"),
+        ({"target": "temp"}, "最初の列"),
+        ({"task": "classification"}, "回帰と時系列の予測だけ"),
+        ({"split": {"method": "none", "unlabeled": "keep"}}, "keep"),
+        ({"steps": [{"op": "lead", "horizon": 1, "mode": "range"}]},
+         "一緒に書けません"),
+    ]
+    for change, words in cases:
+        with pytest.raises(ValueError, match=words):
+            load_recipe({**recipe, **change})
+    with pytest.raises(ValueError, match="正解の列がありません"):
+        prepare(data, {**recipe, "targets": ["rain", "wind"]})

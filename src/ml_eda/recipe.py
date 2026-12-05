@@ -212,7 +212,7 @@ def resolve_columns(
     reserved = {
         roles.get(role)
         for role in ("target", "time", "id", "text", "price", *FIXED_ROLES)
-    }
+    } | set(roles.get("targets") or [])
     if spec not in (None, "auto"):
         names = [spec] if isinstance(spec, str) else list(spec)
         missing = [name for name in names if name not in frame.columns]
@@ -2159,6 +2159,67 @@ def check_demand_recipe(recipe: dict, task: str, method: str) -> None:
         )
 
 
+def check_targets(loaded: dict, task: str, unlabeled: str) -> None:
+    """
+    複数の正解の列 (targets と lead の mode: range) の決まりを確かめ,
+    targets の最初の列を target にする関数
+
+    Parameters
+    ----------
+    loaded: dict
+        読み込んだレシピ (target を書き足す)
+    task: str
+        タスク
+    unlabeled: str
+        split.unlabeled
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        targets の形, タスク, target との食い違い, unlabeled: keep, range
+        の lead との組み合わせのエラーの場合
+    """
+    # 複数の正解の列を使うか (targets か, range の lead)
+    targets = loaded.get("targets")
+    ranged = any(
+        isinstance(spec, dict) and spec.get("op") == "lead"
+        and spec.get("mode") == "range" for spec in loaded["steps"]
+    )
+    if targets is None and not ranged:
+        return
+    if task not in ("regression", "forecasting"):
+        raise ValueError(
+            "複数の正解の列 (targets か lead の mode: range) は、回帰と"
+            f"時系列の予測だけで使えます (今は {task})。"
+        )
+    if unlabeled == "keep":
+        raise ValueError(
+            "複数の正解の列と split.unlabeled: keep は一緒に使えません。"
+        )
+    if targets is None:
+        return
+    if ranged:
+        raise ValueError(
+            "targets と lead の mode: range は一緒に書けません。"
+        )
+    if not isinstance(targets, list) or len(targets) < 2 or not all(
+        isinstance(name, str) and name for name in targets
+    ) or len(set(targets)) != len(targets):
+        raise ValueError(
+            "targets は、違う列の名前を 2 つ以上並べてください。"
+        )
+    if loaded.get("target") not in (None, targets[0]):
+        raise ValueError(
+            f"target ({loaded['target']}) は targets の最初の列 "
+            f"({targets[0]}) と同じにしてください。"
+        )
+    loaded["target"] = targets[0]
+
+
 def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     """
     レシピを読み込み, 形を確かめる関数
@@ -2227,6 +2288,8 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     check_uplift_recipe(loaded, task, method)
     check_price_recipe(loaded, task, method)
     check_demand_recipe(loaded, task, method)
+
+    check_targets(loaded, task, unlabeled)
 
     # keep は目的の列を書いたレシピだけ (読み込んだ時点で分かるように.
     # 書かないと前と後の様子と書き出しの全てでエラーになるため)
