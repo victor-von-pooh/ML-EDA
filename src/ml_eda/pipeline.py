@@ -2543,6 +2543,9 @@ def apply_recipe(
             frame = frame[frame[names].notna().all(axis=1)]
             if recipe.get("targets"):
                 roles["targets"] = names
+            elif lead_labels(recipe["steps"], target):
+                # range の lead が作る正解の列も, 手順の auto で選ばない
+                roles["targets"] = lead_labels(recipe["steps"], target)
     if recipe["task"] in ID_TASKS:
         roles["id"] = row_id_name(data, recipe)
     if uplift:

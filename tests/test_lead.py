@@ -258,10 +258,12 @@ def test_lead_errors(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="目的変数が必要"):
         prepare(data, {"steps": [lead], "split": {"method": "none"}})
 
-    # range は 1 から horizon 期先の列を正解の並びにし, 今の値の列を落とす
+    # range は 1 から horizon 期先の列を正解の並びにし, 今の値の列を落とす.
+    # 正解の列は標準化の auto でも選ばない (元の単位のまま)
     recipe = {"target": "rain", "task": "regression",
               "steps": [{**lead, "horizon": 3, "mode": "range"},
-                        {"op": "drop_columns", "columns": ["date", "place"]}],
+                        {"op": "drop_columns", "columns": ["date", "place"]},
+                        {"op": "standardize", "columns": "auto"}],
               "split": {"method": "none"}}
     prepared = prepare(data, recipe)
     names = ["rain_lead1", "rain_lead2", "rain_lead3"]
@@ -276,6 +278,9 @@ def test_lead_errors(tmp_path: Path) -> None:
     assert y.shape == (len(x), 3) and y.dtype == np.float32
     train = dataset.frames["train"]
     assert np.allclose(y[:, 2], train["rain_lead3"])
+    state = prepared.recipe["steps"][2]["state"]
+    assert not set(names) & set(state["columns"])
+    assert np.allclose(train["rain_lead2"] - train["rain_lead1"], 1.0)
     assert model_inputs(tmp_path / "ds")["outputs"] == 3
 
     # 分類ではエラー
