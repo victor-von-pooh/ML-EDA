@@ -54,7 +54,7 @@ class Data:
         """
         # 中身を別に持つ種類だけ読む
         if self.item_loader is None:
-            raise ValueError(f"{self.kind} のデータは 1 件ずつの中身を持ちません")
+            raise ValueError(f"{self.kind} のデータは 1 件ずつの中身を持ちません。")
         if seconds is None:
             item = self.item_loader(index)
             return item
@@ -63,7 +63,7 @@ class Data:
         if self.head_loader is None:
             raise ValueError(
                 f"{self.kind} のデータは seconds で先頭だけを読めません "
-                "(seconds は音声の 1 件だけが受け取ります)"
+                "(seconds は音声の 1 件だけが受け取ります)。"
             )
         length = positive_number("load_item", "seconds", seconds)
         item = self.head_loader(index, length)

@@ -176,7 +176,7 @@ def check_origin(origin: Optional[dict]) -> dict:
         )
     settings = origin.get("settings") or {}
     if not isinstance(settings, dict):
-        raise ValueError("正解の出どころの settings は辞書にしてください")
+        raise ValueError("正解の出どころの settings は辞書にしてください。")
     name = origin.get("name")
     result = {
         "type": kind, "name": None if name is None else str(name),
@@ -213,7 +213,7 @@ def check_classes(classes: Any) -> Optional[list[dict]]:
     if isinstance(classes, (list, tuple)):
         classes = dict(enumerate(classes))
     if not isinstance(classes, dict):
-        raise ValueError("classes は値から名前の辞書か名前の並びにしてください")
+        raise ValueError("classes は値から名前の辞書か名前の並びにしてください。")
     named = []
     for value, label in classes.items():
         if isinstance(value, str) and value.strip().lstrip("-").isdigit():
@@ -320,12 +320,12 @@ def split_items(
             f"ください: {method}"
         )
     if method == "group" and not groups:
-        raise ValueError("group の分割には groups (件の id からグループ) が必要です")
+        raise ValueError("group の分割には groups (件の id からグループ) が必要です。")
     missing = [key for key in ids if groups and key not in groups]
     if missing:
         raise ValueError(
             f"groups に無い件が {len(missing)} 件あります (例: "
-            f"{', '.join(missing[:EXAMPLES])})"
+            f"{', '.join(missing[:EXAMPLES])})。"
         )
 
     # 1 件ごとの割り当て (グループは列 group にしてバージョン 1 と同じ仕組み)
@@ -343,17 +343,17 @@ def split_items(
                 "group_overlap", overlap["rows"],
                 f"同じグループが {overlap['values']} 個 (計 "
                 f"{overlap['rows']} 件) 複数の分割にまたがります (例: "
-                f"{', '.join(overlap['examples'])}). 新しい物や現場に"
-                "当てはめる性能を実際より高く測ってしまうので, 分割を group にしてください",
+                f"{', '.join(overlap['examples'])})。新しい物や現場に"
+                "当てはめる性能を実際より高く測ってしまうので、分割を group にしてください。",
                 groups=int(overlap["values"])
             ))
     for name in ("valid", "test"):
         if float(conf[name]) > 0 and not (labels == name).any():
             notes.append(notice(
                 "empty_split", 0,
-                f"{name} の割合を {conf[name]} にしましたが, 0 件になりました"
-                " (グループが大きく割合に収まらないか, 件が少ないため). "
-                "グループを細かくするか割合を上げてください", split=name
+                f"{name} の割合を {conf[name]} にしましたが、0 件になりました"
+                " (グループが大きく割合に収まらないか、件が少ないため)。"
+                "グループを細かくするか割合を上げてください。", split=name
             ))
     result = ([str(label) for label in labels], conf, notes)
 
@@ -419,9 +419,9 @@ def drop_outside(
         names = [file.relative_to(base).as_posix() for file in outside]
         notes.append(notice(
             "outside_links", len(outside),
-            f"{label}のディレクトリの外を指すリンクが {len(outside)} 件あり, "
-            f"除きました (例: {', '.join(names[:EXAMPLES])}. 読むには "
-            f"{ARGUMENT_HINT} にしてください)", label=label
+            f"{label}のディレクトリの外を指すリンクが {len(outside)} 件あり、"
+            f"除きました (例: {', '.join(names[:EXAMPLES])}。読むには "
+            f"{ARGUMENT_HINT} にしてください)。", label=label
         ))
     result = ([file for file in files if file not in outside], notes)
 
@@ -513,8 +513,8 @@ def pair_files(
             done, code = "除きました", "unpaired"
         notes.append(notice(
             code, len(alone),
-            f"{partner}の無い{label}が {len(alone)} 件あり, {done} "
-            f"(例: {', '.join(alone[:EXAMPLES])})", label=label
+            f"{partner}の無い{label}が {len(alone)} 件あり、{done} "
+            f"(例: {', '.join(alone[:EXAMPLES])})。", label=label
         ))
     result = (pairs, notes)
 
@@ -548,8 +548,8 @@ def read_mask(path: Path) -> np.ndarray:
         if mode not in MASK_MODES:
             raise ValueError(
                 f"{path.name} の領域は 1 チャンネルの整数の画像 (L, P, 1, "
-                f"I;16, I) にしてください (今は {mode}. 色とクラスの対応は"
-                "決めていません)"
+                f"I;16, I) にしてください (今は {mode}。色とクラスの対応は"
+                "決めていません)。"
             )
         array = np.array(image)
     if mode == "1":
@@ -638,14 +638,14 @@ def check_image(stem: str, image: Path) -> tuple[int, int, Optional[int]]:
     # ヘッダーだけを読む
     header = image_header(image)
     if header["width"] is None:
-        raise ValueError(f"{image.name} は画像として読めません")
+        raise ValueError(f"{image.name} は画像として読めません。")
     turn = orientation_of(image)
     if turn != 1:
         raise ValueError(
-            f"{stem} の画像に EXIF の向き ({turn}) があります. 画像は読む"
-            "ときに向きを直しますが, 領域は直さないので画素がずれます. "
-            "向きを直して保存した画像 (EXIF の向きが 1 か無いもの) と, "
-            "それに合わせた領域を渡してください"
+            f"{stem} の画像に EXIF の向き ({turn}) があります。画像は読む"
+            "ときに向きを直しますが、領域は直さないので画素がずれます。"
+            "向きを直して保存した画像 (EXIF の向きが 1 か無いもの) と、"
+            "それに合わせた領域を渡してください。"
         )
     shape = (
         int(header["height"]), int(header["width"]),
@@ -687,7 +687,7 @@ def check_pair(stem: str, image: Path, mask: Path) -> dict:
     if array.shape != size:
         raise ValueError(
             f"{stem} の画像 ({size[0]} x {size[1]}) と領域 ("
-            f"{' x '.join(str(n) for n in array.shape)}) の大きさが違います"
+            f"{' x '.join(str(n) for n in array.shape)}) の大きさが違います。"
         )
     check = {
         "image": shape, "mask": array.shape,
@@ -811,7 +811,7 @@ def check_entry_names(entries: dict) -> None:
     if taken:
         raise ValueError(
             f"項目の名前に {', '.join(taken)} は使えません ("
-            f"{', '.join(RESERVED)} は 1 件の辞書の決まった鍵)"
+            f"{', '.join(RESERVED)} は 1 件の辞書の決まった鍵)。"
         )
 
 
@@ -883,13 +883,13 @@ def entry_steps(item_steps: Any, kinds: dict) -> dict[str, list]:
         return steps
     if not isinstance(item_steps, dict):
         raise ValueError(
-            "item_steps は項目の名前から手順の並びの辞書にしてください"
+            "item_steps は項目の名前から手順の並びの辞書にしてください。"
         )
     for name, listed in item_steps.items():
         if name not in kinds:
             raise ValueError(
                 f"項目 {name} には 1 件ごとの前処理を渡せません (渡せるもの: "
-                f"{', '.join(kinds)})"
+                f"{', '.join(kinds)})。"
             )
         checked = check_entry_steps(listed, kinds[name])
         if checked:
@@ -949,8 +949,8 @@ def write_mask(path: Path, mask: np.ndarray) -> np.ndarray:
     mask = np.asarray(mask)
     if mask.size and (mask.min() < 0 or mask.max() > MASK_MAX):
         raise ValueError(
-            f"{path.parent.name} の領域の値が 0 から {MASK_MAX} に収まらず, "
-            "手順をかけた領域を PNG で書けません"
+            f"{path.parent.name} の領域の値が 0 から {MASK_MAX} に収まらず、"
+            "手順をかけた領域を PNG で書けません。"
         )
     written = mask.astype(np.uint8 if mask.dtype == np.uint8 else np.uint16)
     Image.fromarray(written).save(path, format="PNG")
@@ -1024,7 +1024,7 @@ def export_image_masks(
     if isinstance(item_steps, dict) and "mask" in item_steps:
         raise ValueError(
             "領域の手順は渡せません (画像の resize と同じ大きさの "
-            "resize_mask を書き出しがかけます)"
+            "resize_mask を書き出しがかけます)。"
         )
     steps = entry_steps(item_steps, {"image": "image"})
     if steps:
@@ -1036,7 +1036,7 @@ def export_image_masks(
     mask_dir = Path(masks).expanduser()
     for place in (image_dir, mask_dir):
         if not place.is_dir():
-            raise ValueError(f"{place} はディレクトリではありません")
+            raise ValueError(f"{place} はディレクトリではありません。")
     image_files, image_notes = drop_outside(
         list_files(image_dir, IMAGE_EXTENSIONS), image_dir, "画像",
         follow_links
@@ -1055,7 +1055,7 @@ def export_image_masks(
     pairs = [pair for pair in pairs if pair[2] is not None]
     if not pairs:
         raise ValueError(
-            "画像と領域の組がありません (ファイルの名前の stem で組にします)"
+            "画像と領域の組がありません (ファイルの名前の stem で組にします)。"
         )
     origin_info = check_origin(origin)
     named = check_classes(classes)
@@ -1072,7 +1072,7 @@ def export_image_masks(
         listed = None
         notes.append(notice(
             "many_values", len(values),
-            f"領域の値が {len(values)} 種類あり, 説明の values を省きました"
+            f"領域の値が {len(values)} 種類あり、説明の values を省きました。"
         ))
     if named is not None:
         unnamed = sorted(
@@ -1089,8 +1089,8 @@ def export_image_masks(
     if jpeg:
         notes.append(notice(
             "jpeg_masks", len(jpeg),
-            "JPEG の領域があります. 圧縮で境目の値が崩れるので, PNG を"
-            "勧めます"
+            "JPEG の領域があります。圧縮で境目の値が崩れるので、PNG を"
+            "勧めます。"
         ))
 
     # 1 件ずつのコピーか, 手順をかけた書き込み (失敗したら一時ディレクトリを削除)
@@ -1329,7 +1329,7 @@ def kept_frames(
     frames = [dict(entry) for entry in transforms["frames"]
               if inside(source, entry.get("file_path"), base) is not None]
     if not frames:
-        raise ValueError(f"{source.name} の撮影に画像のある枚がありません")
+        raise ValueError(f"{source.name} の撮影に画像のある枚がありません。")
     result = (frames, len(transforms["frames"]) - len(frames))
 
     return result
@@ -1362,7 +1362,7 @@ def frames_shift(frames: list[dict], label: str) -> np.ndarray:
         pose for pose in map(pose_of, frames) if pose is not None
     ]
     if not poses:
-        raise ValueError(f"{label} の撮影に姿勢がありません")
+        raise ValueError(f"{label} の撮影に姿勢がありません。")
 
     # 方位の隙間と同じ中心. 決まらなければカメラの位置の平均
     center = view_center(poses) if len(poses) >= 2 else None
@@ -1497,8 +1497,8 @@ def normalize_capture(
     if dropped:
         notes.append(notice(
             "dropped_frames", dropped,
-            f"{source.name} の撮影の, 画像の無い (か外を指すリンクの) "
-            f"{dropped} 枚を除きました"
+            f"{source.name} の撮影から、画像の無い (か外を指すリンクの) "
+            f"{dropped} 枚を除きました。"
         ))
 
     # 各ファイルを同じ相対の場所に写す. 撮影の外を指す場所 (リンクを
@@ -1587,15 +1587,15 @@ def resize_frames(target: Path, transforms: dict, steps: list) -> None:
         pair = (original.shape[:2], np.asarray(changed).shape[:2])
         if sizes is not None and pair != sizes:
             raise ValueError(
-                f"{target.name} の撮影の画像の大きさがそろわないので, 1 件ごとの"
-                "前処理をかけられません"
+                f"{target.name} の撮影の画像の大きさがそろわないので、1 件ごとの"
+                "前処理をかけられません。"
             )
         sizes = pair
         png = Path(relative).with_suffix(".png").as_posix()
         if png != relative and (png in taken or png in done.values()):
             raise ValueError(
-                f"{target.name} の撮影の {relative} を PNG に直した名前が, "
-                "他の画像か深度か信頼度と重なります"
+                f"{target.name} の撮影の {relative} を PNG に直した名前が、"
+                "他の画像か深度か信頼度と重なります。"
             )
         (target / relative).unlink()
         write_image(target / png, changed)
@@ -1772,7 +1772,7 @@ def copy_capture_cloud(
         notes.append(notice(
             "cloud_missing", 1,
             f"{source.name} の撮影の点群 ({described.get('file_path')}) が"
-            "無いか撮影の外を指す (リンクの先が外のものも) ので, 除きました"
+            "無いか撮影の外を指す (リンクの先が外のものも) ので、除きました。"
         ))
         return notes
 
@@ -1785,7 +1785,8 @@ def copy_capture_cloud(
     except (OSError, ValueError, KeyError, IndexError) as error:
         notes.append(notice(
             "cloud_unreadable", 1,
-            f"{source.name} の撮影の点群を読めず, 除きました ({error})"
+            f"{source.name} の撮影の点群を読めず、除きました "
+            f"({str(error).removesuffix('。')})。"
         ))
 
     return notes
@@ -1818,7 +1819,7 @@ def find_clouds(
     """
     # 直下の, 隠しでない点群のファイル
     if not path.is_dir():
-        raise ValueError(f"{path} はディレクトリではありません")
+        raise ValueError(f"{path} はディレクトリではありません。")
     files = sorted(
         child for child in path.iterdir()
         if child.is_file() and not child.name.startswith(".")
@@ -1884,13 +1885,13 @@ def capture_pairs(
     if data.source.get("capped"):
         notes.insert(0, notice(
             "capped_captures", len(named) + len(unreadable),
-            "撮影が上限を超えたので, 先頭だけを読みました"
+            "撮影が上限を超えたので、先頭だけを読みました。"
         ))
     if unreadable:
         notes.insert(0, notice(
             "unreadable_captures", len(unreadable),
-            f"読めない撮影が {len(unreadable)} 件あり, 除きました (例: "
-            f"{', '.join(unreadable[:EXAMPLES])})"
+            f"読めない撮影が {len(unreadable)} 件あり、除きました (例: "
+            f"{', '.join(unreadable[:EXAMPLES])})。"
         ))
     result = (
         data, [(stem, positions[stem], cloud) for stem, _, cloud in pairs],
@@ -1965,7 +1966,7 @@ def export_capture_clouds(
     )
     if cloud_units not in CLOUD_UNITS:
         raise ValueError(
-            f"cloud_units は {', '.join(CLOUD_UNITS)} のどれかにしてください"
+            f"cloud_units は {', '.join(CLOUD_UNITS)} のどれかにしてください。"
         )
     scale = CLOUD_UNITS[cloud_units]
     data, pairs, notes = capture_pairs(
@@ -1977,7 +1978,7 @@ def export_capture_clouds(
     if not pairs:
         raise ValueError(
             "撮影と点群の組がありません (撮影のディレクトリの名前と点群の"
-            "ファイルの stem で組にします)"
+            "ファイルの stem で組にします)。"
         )
     origin_info = check_origin(origin)
     ids = [stem for stem, _, _ in pairs]
@@ -2029,8 +2030,8 @@ def export_capture_clouds(
             notes.append(notice(
                 "mixed_conventions",
                 sum(other != full for other in filled),
-                "撮影ごとに座標の決まり (coordinate_convention) が違います. "
-                "説明には先頭の撮影のものを書きました"
+                "撮影ごとに座標の決まり (coordinate_convention) が違います。"
+                "説明には先頭の撮影のものを書きました。"
             ))
         lacking = [
             stem for (stem, _, _), other in zip(pairs + alone, conventions)
@@ -2041,8 +2042,8 @@ def export_capture_clouds(
                 "default_depth", len(lacking),
                 f"{len(lacking)} 件の撮影 ({', '.join(lacking[:EXAMPLES])}) "
                 "の座標の決まりに深度の測り方 (depth) か画素の中心 "
-                "(pixel_center) が無いので, depth: z (カメラの前の軸に沿った"
-                "距離), pixel_center: 0.5 としました"
+                "(pixel_center) が無いので、depth: z (カメラの前の軸に沿った"
+                "距離), pixel_center: 0.5 としました。"
             ))
         info = {
             "format_version": (
@@ -2194,7 +2195,7 @@ def stack_or_none(arrays: list, count: int, label: str) -> Optional[Any]:
     if len(arrays) != count or not arrays:
         return stacked
     if len({array.shape for array in arrays}) > 1:
-        raise ValueError(f"撮影の{label}の大きさがそろいません")
+        raise ValueError(f"撮影の{label}の大きさがそろいません。")
     stacked = np.stack(arrays)
 
     return stacked
@@ -2230,12 +2231,12 @@ def with_depth_convention(convention: dict) -> dict:
     if full["depth"] not in DEPTH_KINDS:
         raise ValueError(
             f"撮影の coordinate_convention.depth は {', '.join(DEPTH_KINDS)}"
-            f" のどちらかにしてください (今は {full['depth']})"
+            f" のどちらかにしてください (今は {full['depth']})。"
         )
     if isinstance(center, bool) or not isinstance(center, (int, float)):
         raise ValueError(
             "撮影の coordinate_convention.pixel_center は数にしてください "
-            f"(今は {center})"
+            f"(今は {center})。"
         )
 
     return full
@@ -2290,7 +2291,7 @@ def read_capture(
     for entry in transforms["frames"]:
         image = inside(path, entry.get("file_path"), limit)
         if image is None:
-            raise ValueError(f"{path.name} の撮影に画像の無い枚があります")
+            raise ValueError(f"{path.name} の撮影に画像の無い枚があります。")
         images.append(with_channels(read_image(image)))
         depth = inside(
             path, entry.get("raw_depth_file_path"), limit
@@ -2454,7 +2455,7 @@ class ItemSplit:
         if index < 0:
             index += len(self.rows)
         if not 0 <= index < len(self.rows):
-            raise IndexError(f"{index} 番目の件はありません")
+            raise IndexError(f"{index} 番目の件はありません。")
         row = self.rows.iloc[index]
         group = row.get("group")
         item = {
@@ -2472,7 +2473,7 @@ class ItemSplit:
             else:
                 raise ValueError(
                     f"件 {item['id']} の項目 {name} の場所がありません ("
-                    f"空にできるのは {UNLABELED} の分割の正解だけ)"
+                    f"空にできるのは {UNLABELED} の分割の正解だけ)。"
                 )
 
         return item
@@ -2552,7 +2553,7 @@ class ItemDataset:
         if name not in self.info["splits"]:
             raise ValueError(
                 f"分割 {name} はありません (あるもの: "
-                f"{', '.join(self.splits)})"
+                f"{', '.join(self.splits)})。"
             )
         rows = self.items[self.items["split"] == name].reset_index(drop=True)
         items = ItemSplit(
@@ -2660,27 +2661,27 @@ def load_items(
     if version == DATASET_FORMAT_VERSION:
         raise ValueError(
             f"format_version {version} のデータセットは 1 件 = 1 行の表の"
-            "もので, load_items では読めません. load_dataset で読んで"
-            "ください"
+            "もので、load_items では読めません。load_dataset で読んで"
+            "ください。"
         )
     if version not in ITEMS_FORMAT_VERSIONS:
         raise ValueError(
-            f"format_version {version} のデータセットは, load_items (バージョン "
+            f"format_version {version} のデータセットは、load_items (バージョン "
             f"{' と '.join(str(v) for v in ITEMS_FORMAT_VERSIONS)}) では"
-            "読めません"
+            "読めません。"
         )
 
     # 項目の置き方 (知らない置き方は読み違えないよう止まる)
     entries = info.get("entries")
     if not isinstance(entries, dict) or not entries:
-        raise ValueError("dataset.yaml に entries がありません")
+        raise ValueError("dataset.yaml に entries がありません。")
     check_entry_names(entries)
     for name, spec in entries.items():
         placement = spec.get("placement") if isinstance(spec, dict) else None
         if placement not in PLACEMENTS:
             raise ValueError(
-                f"項目 {name} の置き方 {placement} は, このライブラリでは"
-                f"読めません ({', '.join(PLACEMENTS)} だけ)"
+                f"項目 {name} の置き方 {placement} は、このライブラリでは"
+                f"読めません ({', '.join(PLACEMENTS)} だけ)。"
             )
 
     # 1 行 1 件の表 (id とグループは文字のまま)
@@ -2740,9 +2741,9 @@ def items_info(dataset: Union[ItemDataset, dict, str, Path]) -> dict:
     version = info.get("format_version") if isinstance(info, dict) else None
     if version not in ITEMS_FORMAT_VERSIONS:
         raise ValueError(
-            f"format_version {version} のデータセットの項目には, 手順を"
+            f"format_version {version} のデータセットの項目には、手順を"
             f"かけられません (バージョン "
-            f"{' と '.join(str(v) for v in ITEMS_FORMAT_VERSIONS)} だけ)"
+            f"{' と '.join(str(v) for v in ITEMS_FORMAT_VERSIONS)} だけ)。"
         )
 
     return info
@@ -2784,15 +2785,15 @@ def transform_entry(
     info = items_info(dataset)
     spec = (info.get("entries") or {}).get(name)
     if not isinstance(spec, dict):
-        raise ValueError(f"データセットに項目 {name} がありません")
+        raise ValueError(f"データセットに項目 {name} がありません。")
     kind = spec.get("kind")
     if kind == "capture":
         raise ValueError(
-            "撮影は normalize_capture(撮影, コピー先, steps=項目の steps) で"
-            "コピーしてから read_capture で読んでください"
+            "撮影は normalize_capture(撮影、コピー先、steps=項目の steps) で"
+            "コピーしてから read_capture で読んでください。"
         )
     if kind not in ("image", "mask", "point_cloud"):
-        raise ValueError(f"項目 {name} の種類 {kind} には手順をかけられません")
+        raise ValueError(f"項目 {name} の種類 {kind} には手順をかけられません。")
     steps = check_entry_steps(spec.get("steps") or [], kind)
 
     # 種類ごとに load_items と同じ読み方で読み, 手順をかけた中身

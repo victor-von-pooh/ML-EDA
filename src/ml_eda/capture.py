@@ -146,9 +146,9 @@ def read_transforms(
     if not isinstance(transforms, dict) or not isinstance(
         transforms.get("frames"), list
     ):
-        raise ValueError(f"{TRANSFORMS} に frames の並びがありません")
+        raise ValueError(f"{TRANSFORMS} に frames の並びがありません。")
     if not all(isinstance(frame, dict) for frame in transforms["frames"]):
-        raise ValueError(f"{TRANSFORMS} の frames の形が違います")
+        raise ValueError(f"{TRANSFORMS} の frames の形が違います。")
 
     return transforms
 
@@ -295,7 +295,7 @@ def up_of(
     try:
         up = np.asarray(written, dtype=np.float64)
         if up.shape != (3,) or not np.isfinite(up).all():
-            raise ValueError("world_up の形が違います")
+            raise ValueError("world_up の形が違います。")
     except (TypeError, ValueError):
         rights = np.array([pose[:3, 0] for pose in poses])
         up = np.linalg.svd(rights)[2][-1]
@@ -799,12 +799,12 @@ def load_captures(path: Path, **options: Any) -> Data:
     path = path.absolute()
     captures = find_captures(path)
     if not captures:
-        raise ValueError(f"{path.name} に {TRANSFORMS} がある撮影がありません")
+        raise ValueError(f"{path.name} に {TRANSFORMS} がある撮影がありません。")
     min_confidence = options.get("min_confidence", MIN_CONFIDENCE)
     if isinstance(min_confidence, bool) or not isinstance(
         min_confidence, int
     ) or not 0 <= min_confidence <= 255:
-        raise ValueError("min_confidence は 0 から 255 の整数にしてください")
+        raise ValueError("min_confidence は 0 から 255 の整数にしてください。")
     try:
         import PIL  # noqa: F401
 
@@ -881,8 +881,8 @@ def describe_captures(data: Data) -> dict:
         findings.append({
             "severity": "warning", "code": "too_many_files",
             "message": (
-                f"撮影が多いので, 名前の順で先頭の {MAX_CAPTURES} 件だけを"
-                "読みました"
+                f"撮影が多いので、名前の順で先頭の {MAX_CAPTURES} 件だけを"
+                "読みました。"
             ),
             "columns": [],
         })
@@ -891,7 +891,7 @@ def describe_captures(data: Data) -> dict:
             "severity": "info", "code": "missing_reader",
             "message": (
                 "Pillow が無いので深度の画像を読んでいません (深度の列は"
-                "欠損)"
+                "欠損)。"
             ),
             "columns": [],
         })
@@ -900,7 +900,7 @@ def describe_captures(data: Data) -> dict:
             "severity": "warning", "code": "unreadable_items",
             "message": (
                 f"読めない撮影が {result['unreadable']} 件あります (error の"
-                "列に理由)"
+                "列に理由)。"
             ),
             "columns": ["error"],
         })
@@ -911,9 +911,9 @@ def describe_captures(data: Data) -> dict:
         findings.append({
             "severity": "warning", "code": "tracking_lost",
             "message": (
-                f"{len(lost)} 件の撮影に, 追跡できなかった枚があります (計 "
-                f"{int((lost['frames'] - lost['tracked']).sum())} 枚). 姿勢が"
-                "正しくないので, その枚は深度と方位の集計から除きました"
+                f"{len(lost)} 件の撮影に、追跡できなかった枚があります (計 "
+                f"{int((lost['frames'] - lost['tracked']).sum())} 枚)。姿勢が"
+                "正しくないので、その枚は深度と方位の集計から除きました。"
             ),
             "columns": ["tracked"],
         })
@@ -922,9 +922,9 @@ def describe_captures(data: Data) -> dict:
         findings.append({
             "severity": "warning", "code": "missing_files",
             "message": (
-                f"{len(missing)} 件の撮影で, transforms.json にある画像が"
-                "無い (か撮影のディレクトリの外を指す) 枚があります (計 "
-                f"{int(missing['missing_files'].sum())} 枚)"
+                f"{len(missing)} 件の撮影で、transforms.json にある画像の"
+                "うち、無いか撮影のディレクトリの外を指すものがあります (計 "
+                f"{int(missing['missing_files'].sum())} 枚)。"
             ),
             "columns": ["missing_files"],
         })
@@ -935,11 +935,11 @@ def describe_captures(data: Data) -> dict:
         findings.append({
             "severity": "warning", "code": "low_depth_confidence",
             "message": (
-                f"{len(low)} 件の撮影で, 信頼できる深度の画素が 3 割未満です "
-                f"(最も低い {float(low['depth_confident'].min()):.1%}). 深度の"
-                "画像の 1 画素より細い物や, 遠い物は信頼度が落ちます. 深度"
-                "から形を作るなら, 近づいて撮るか, 使える撮影の下限を決めて"
-                "ください"
+                f"{len(low)} 件の撮影で、信頼できる深度の画素が 3 割未満です "
+                f"(最も低い {float(low['depth_confident'].min()):.1%})。深度の"
+                "画像の 1 画素より細い物や、遠い物は信頼度が落ちます。深度"
+                "から形を作るなら、近づいて撮るか、使える撮影の下限を決めて"
+                "ください。"
             ),
             "columns": ["depth_confident"],
         })
@@ -948,10 +948,10 @@ def describe_captures(data: Data) -> dict:
         findings.append({
             "severity": "info", "code": "view_gap",
             "message": (
-                f"{len(wide)} 件の撮影で, 物の周りを回った方位に "
+                f"{len(wide)} 件の撮影で、物の周りを回った方位に "
                 f"{WIDE_GAP:.0f} 度以上の隙間があります (最大 "
-                f"{float(wide['view_gap'].max()):.0f} 度). その向きから"
-                "見た形は, 撮った画像からは分かりません"
+                f"{float(wide['view_gap'].max()):.0f} 度)。その向きから"
+                "見た形は、撮った画像からは分かりません。"
             ),
             "columns": ["view_gap"],
         })
@@ -960,16 +960,17 @@ def describe_captures(data: Data) -> dict:
         findings.append({
             "severity": "info", "code": "no_orbit",
             "message": (
-                f"{len(still)} 件の撮影は, 物の周りを回った撮影と見なせない"
-                "ので, 方位の隙間を求めていません (視線がほぼ平行, 物の中心"
-                "が多くのカメラの後ろ, その場で向きだけを変えた, のどれか)"
+                f"{len(still)} 件の撮影は、物の周りを回った撮影と見なせない"
+                "ので、方位の隙間を求めていません (視線がほぼ平行か、物の中心"
+                "が多くのカメラの後ろか、その場で向きだけを変えたか、"
+                "のどれか)。"
             ),
             "columns": ["view_gap"],
         })
     if readable[["width", "height"]].dropna().drop_duplicates().shape[0] > 1:
         findings.append({
             "severity": "info", "code": "mixed_sizes",
-            "message": "撮影ごとに画像の大きさが違います",
+            "message": "撮影ごとに画像の大きさが違います。",
             "columns": ["width", "height"],
         })
     result["findings"] = findings
@@ -1014,10 +1015,10 @@ def register_capture() -> None:
     # ディレクトリだけを読むので拡張子は無し
     register_loader(Loader(
         "capture", "capture", (), sniff_capture, load_captures,
-        {"min_confidence": "信頼できる深度とする信頼度 (0 から 255. 既定 128)",
+        {"min_confidence": "信頼できる深度とする信頼度 (0 から 255。既定 128)",
          "follow_links": FOLLOW_LINKS_HELP},
-        "多視点の撮影 (transforms.json があるディレクトリか, それを並べた"
-        "ディレクトリ. 深度を読むには Pillow が必要)",
+        "多視点の撮影 (transforms.json があるディレクトリか、それを並べた"
+        "ディレクトリ。深度を読むには Pillow が必要)",
         sniff_options=("follow_links",)
     ))
 

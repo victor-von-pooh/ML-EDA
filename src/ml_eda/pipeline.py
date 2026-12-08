@@ -86,13 +86,13 @@ ANOMALY_KINDS = ("table", "timeseries")
 # 異常の検知で, 割合を書いた検証用かテスト用に異常の行が無い場合の注意
 NO_ANOMALY_NOTE = (
     "{split} に異常の行がありません ({split} では上位 K 件の適合率と "
-    "PR-AUC を数えられない. 異常の行を増やすか, valid と test の割合を"
-    "見直す)"
+    "PR-AUC を数えられない。異常の行を増やすか、valid と test の割合を"
+    "見直す)。"
 )
 
 # 目的の列があるのにタスクを決めていない場合の注意
 NO_TASK_NOTE = (
-    "タスクが決まっていません. 目的変数はそのままの値で書き出します"
+    "タスクが決まっていません。目的変数はそのままの値で書き出します。"
 )
 
 # 分割の名前
@@ -263,7 +263,9 @@ def assign_splits(
     if method == "none":
         return pd.Series("train", index=frame.index)
     if valid < 0 or test < 0 or valid + test >= 1:
-        raise ValueError("valid と test の割合は 0 以上で, 合計を 1 未満に")
+        raise ValueError(
+            "valid と test の割合は 0 以上にし、合計を 1 未満にしてください。"
+        )
     rng = np.random.default_rng(int(split.get("seed", 0)))
     n_valid, n_test = split_counts(len(frame), valid, test)
 
@@ -271,7 +273,7 @@ def assign_splits(
     if method == "time":
         time = roles.get("time")
         if not time:
-            raise ValueError("時刻の順の分割には日時の列が必要です")
+            raise ValueError("時刻の順の分割には日時の列が必要です。")
         times = pd.to_datetime(frame[time], utc=True)
         order = np.argsort(times.to_numpy(), kind="stable")
         labels = label_by_position(frame.index, order, n_valid, n_test)
@@ -301,7 +303,7 @@ def assign_splits(
     if method == "stratified":
         target = roles.get("target")
         if not target:
-            raise ValueError("層化の分割には目的変数が必要です")
+            raise ValueError("層化の分割には目的変数が必要です。")
         groups = [
             group.index
             for _, group in frame.groupby(frame[target].astype(str))
@@ -350,8 +352,8 @@ def group_name(frame: pd.DataFrame, split: dict) -> str:
     column = split.get("column")
     if not column:
         raise ValueError(
-            "グループを使う分割には, グループの列 (split.column) を"
-            "書いてください"
+            "グループを使う分割には、グループの列 (split.column) を"
+            "書いてください。"
         )
     if column not in frame.columns:
         raise ValueError(f"グループの列 (split.column) がありません: {column}")
@@ -467,7 +469,7 @@ def group_time_splits(
     time = roles.get("time")
     if not time or time not in frame.columns:
         raise ValueError(
-            "グループと時刻の組の分割 (group_time) には日時の列が必要です"
+            "グループと時刻の組の分割 (group_time) には日時の列が必要です。"
         )
     codes = group_codes(frame, split)
     column = frame[split["column"]]
@@ -543,15 +545,15 @@ def stratified_group_splits(
     target = roles.get("target")
     if not target:
         raise ValueError(
-            "グループの層化の分割 (stratified_group) には目的変数が必要です"
+            "グループの層化の分割 (stratified_group) には目的変数が必要です。"
         )
     codes = group_codes(frame, split)
     values = frame[target].astype(str).to_numpy()
     distinct = len(set(values))
     if distinct > STRATA_LIMIT and distinct > len(values) * 0.5:
         raise ValueError(
-            f"目的変数 {target} の値がほぼ全て違う ({distinct} 種類) ので, "
-            "グループの層を作れません (回帰の値なら group にしてください)"
+            f"目的変数 {target} の値がほぼ全て違う ({distinct} 種類) ので、"
+            "グループの層を作れません (回帰の値なら group にしてください)。"
         )
     table = pd.crosstab(codes, values)
     strata = table.idxmax(axis=1)
@@ -725,8 +727,8 @@ def anomaly_labels(values: pd.Series, target: str) -> pd.Series:
             str(value) for value in values[invalid].drop_duplicates()[:3]
         ]
         raise ValueError(
-            f"異常の検知の正解の列 {target} は, 異常を 1 か真, 正常を 0 か偽"
-            f"にしてください (他の値: {', '.join(examples)})"
+            f"異常の検知の正解の列 {target} は、異常を 1 か真、正常を 0 か偽"
+            f"にしてください (他の値: {', '.join(examples)})。"
         )
     labels = values.astype("int64")
 
@@ -804,7 +806,7 @@ def anomaly_counts(count: int, valid: float, test: float) -> tuple[int, int]:
     if count and valid + test <= 0:
         raise ValueError(
             "異常の行を置く検証用かテスト用が必要です (valid か test の割合を"
-            "0 より大きくする. 異常の行は学習用に入れないため)"
+            "0 より大きくする。異常の行は学習用に入れないため)。"
         )
     if not count:
         return 0, 0
@@ -846,7 +848,9 @@ def anomaly_splits(
     valid = float(split.get("valid", 0.2))
     test = float(split.get("test", 0.0))
     if valid < 0 or test < 0 or valid + test >= 1:
-        raise ValueError("valid と test の割合は 0 以上で, 合計を 1 未満に")
+        raise ValueError(
+            "valid と test の割合は 0 以上にし、合計を 1 未満にしてください。"
+        )
     rng = np.random.default_rng(int(split.get("seed", 0)))
     anomalous = (
         (frame[target] == 1).to_numpy() if target
@@ -898,25 +902,25 @@ def row_id_name(data: Data, recipe: dict) -> str:
     if not name:
         if ANOMALY_ID in columns:
             raise ValueError(
-                f"表に {ANOMALY_ID} の列があります. 行の id の列をレシピの id "
-                "に書いてください"
+                f"表に {ANOMALY_ID} の列があります。行の id の列をレシピの id "
+                "に書いてください。"
             )
         return ANOMALY_ID
 
     # 書いた列の確認 (1 つだけで, 欠けと同じ値が無い)
     if columns.count(name) != 1:
-        raise ValueError(f"行の id の列 {name} がありません (か 2 つ以上)")
+        raise ValueError(f"行の id の列 {name} がありません (か 2 つ以上)。")
     values = data.frame.iloc[:, columns.index(name)]
     if values.isna().any():
         raise ValueError(
             f"行の id の列 {name} に欠損があります ({int(values.isna().sum())}"
-            " 行)"
+            " 行)。"
         )
     if values.duplicated().any():
         repeated = values[values.duplicated()].astype(str).unique()[:3]
         raise ValueError(
             f"行の id の列 {name} に同じ値があります (例: "
-            f"{', '.join(repeated)})"
+            f"{', '.join(repeated)})。"
         )
 
     return name
@@ -1069,7 +1073,7 @@ def treatment_name(data: Data, recipe: dict) -> str:
     name = str(recipe["treatment"])
     columns = [str(column) for column in data.frame.columns]
     if columns.count(name) != 1:
-        raise ValueError(f"処置の列 {name} がありません (か 2 つ以上)")
+        raise ValueError(f"処置の列 {name} がありません (か 2 つ以上)。")
 
     return name
 
@@ -1132,7 +1136,7 @@ def uplift_kind(data: Data, recipe: dict) -> str:
     target = str(recipe["target"])
     columns = [str(column) for column in data.frame.columns]
     if columns.count(target) != 1:
-        raise ValueError(f"結果の列 {target} がありません (か 2 つ以上)")
+        raise ValueError(f"結果の列 {target} がありません (か 2 つ以上)。")
     values = data.frame.iloc[:, columns.index(target)].dropna()
     kind = choose_outcome_kind(values, target, recipe.get("outcome"))
 
@@ -1192,7 +1196,9 @@ def split_ratios(split: dict) -> tuple[float, float]:
     valid = float(split.get("valid", 0.2))
     test = float(split.get("test", 0.0))
     if valid < 0 or test < 0 or valid + test >= 1:
-        raise ValueError("valid と test の割合は 0 以上で, 合計を 1 未満に")
+        raise ValueError(
+            "valid と test の割合は 0 以上にし、合計を 1 未満にしてください。"
+        )
 
     return valid, test
 
@@ -1328,10 +1334,10 @@ def uplift_splits(
         group = np.flatnonzero(treated == flag)
         if len(group) < len(needed):
             raise ValueError(
-                f"{label}の行が {len(group)} 行で, 置く分割 "
+                f"{label}の行が {len(group)} 行で、置く分割 "
                 f"({', '.join(needed)}) の数より少ないです (全ての分割に"
-                "処置群と対照群が必要なため. 記録を足すか, valid と test "
-                "の割合を見直す)"
+                "処置群と対照群が必要なため。記録を足すか、valid と test "
+                "の割合を見直す)。"
             )
         for name in needed:
             counts = {n: int((assigned[group] == n).sum()) for n in needed}
@@ -1381,7 +1387,7 @@ def check_uplift_groups(split: dict, treatment: str, frames: dict) -> None:
             if not (values == flag).any():
                 raise ValueError(
                     f"手順の後の {name} に{label}の行がありません (分割の後の"
-                    "手順で行を絞らないか, 分割の前に絞る)"
+                    "手順で行を絞らないか、分割の前に絞る)。"
                 )
 
 
@@ -1468,7 +1474,7 @@ def role_column(data: Data, name: str, label: str) -> pd.Series:
     # 1 つだけある列 (同じ名前の列は取り違えるのでエラー)
     columns = [str(column) for column in data.frame.columns]
     if columns.count(name) != 1:
-        raise ValueError(f"{label} {name} がありません (か 2 つ以上)")
+        raise ValueError(f"{label} {name} がありません (か 2 つ以上)。")
     column = data.frame.iloc[:, columns.index(name)]
 
     return column
@@ -1501,8 +1507,8 @@ def price_roles(data: Data, recipe: dict) -> dict:
     columns = [str(column) for column in data.frame.columns]
     if RAW_PRICE in columns:
         raise ValueError(
-            f"表に {RAW_PRICE} の列があります. 書き出しの元の値段の列と"
-            "重なるので, 列の名前を変えてください"
+            f"表に {RAW_PRICE} の列があります。書き出しの元の値段の列と"
+            "重なるので、列の名前を変えてください。"
         )
 
     # 値段, 原価, 商品の id の値 (欠けと値のエラーは全ての行で)
@@ -1737,8 +1743,8 @@ def demand_roles(data: Data, recipe: dict) -> tuple[dict, pd.DataFrame]:
     for name in (DEMAND, PREVIOUS):
         if name in columns:
             raise ValueError(
-                f"表に {name} の列があります. 書き出しの期間の合計の列と"
-                "重なるので, 列の名前を変えてください"
+                f"表に {name} の列があります。書き出しの期間の合計の列と"
+                "重なるので、列の名前を変えてください。"
             )
 
     # 役割の列 (同じ名前の列が 2 つ以上ならエラー) と期間の合計
@@ -1786,10 +1792,10 @@ def check_demand_steps(steps: list) -> None:
     ]
     if late:
         raise ValueError(
-            "需要の予測 (task: demand) の lag は, 値を学ぶ最初の手順より前に"
-            f"置いてください (手順 {', '.join(map(str, late))}). 過去の"
-            "販売数は日ごとの全ての行でラグを取り, 発注を決める日の行に"
-            "絞るのはその後のため"
+            "需要の予測 (task: demand) の lag は、値を学ぶ最初の手順より前に"
+            f"置いてください (手順 {', '.join(map(str, late))})。過去の"
+            "販売数は日ごとの全ての行でラグを取り、発注を決める日の行に"
+            "絞るのはその後のためです。"
         )
 
 
@@ -2117,15 +2123,15 @@ def split_notes(split: dict, result: pd.DataFrame) -> list[str]:
             continue
         if got == 0:
             notes.append(
-                f"{name} の割合を {ratios[name]} にしましたが, 0 件になりました "
-                f"({method} の分割で, グループが大きく割合に収まらないか, "
-                "件が少ないため). グループを細かくするか割合を上げてください"
+                f"{name} の割合を {ratios[name]} にしましたが、0 件になりました "
+                f"({method} の分割で、グループが大きく割合に収まらないか、"
+                "件が少ないため)。グループを細かくするか割合を上げてください。"
             )
         elif abs(got - wanted[name]) > wanted[name] / 2:
             notes.append(
-                f"{name} の行は {got} 行で, 割合の {wanted[name]} 行から大きく"
-                f"外れました ({method} の分割で, 大きなグループが境目にある"
-                "ため). グループを細かくするか割合を見直してください"
+                f"{name} の行は {got} 行で、割合の {wanted[name]} 行から大きく"
+                f"外れました ({method} の分割で、大きなグループが境目にある"
+                "ため)。グループを細かくするか割合を見直してください。"
             )
 
     return notes
@@ -2172,8 +2178,8 @@ def overlap_findings(
         overlap = count_overlap(keys, splits)
         if overlap["values"]:
             usual = (
-                "時刻の順の分割では, 同じものが過去と未来にまたがるのは普通"
-                "です. " if method == "time" else ""
+                "時刻の順の分割では、同じものが過去と未来にまたがるのは普通"
+                "です。" if method == "time" else ""
             )
             advice = {
                 "time": "group_time", "stratified": "stratified_group"
@@ -2182,10 +2188,10 @@ def overlap_findings(
                 "info" if method == "time" else "warning", "group_overlap",
                 f"{group} の同じ値が {overlap['values']} 個 (計 "
                 f"{overlap['rows']} 行) 複数の分割にまたがります (例: "
-                f"{', '.join(overlap['examples'])}). 学習用にいる人や物を"
-                "検証用で当てると, 新しい人や物に当てはめる力より甘く"
-                f"測ります. {usual}新しい {group} に当てはめるなら, 分割を "
-                f"{advice} (column: {group}) にしてください",
+                f"{', '.join(overlap['examples'])})。学習用にいる人や物が"
+                "検証用にもいると、新しい人や物に当てはめる力を実際より"
+                f"高く測ってしまいます。{usual}新しい {group} に当てはめるなら、分割を "
+                f"{advice} (column: {group}) にしてください。",
                 [group]
             ))
 
@@ -2197,10 +2203,10 @@ def overlap_findings(
             findings.append(finding(
                 "warning", "item_overlap",
                 f"同じ画像 (ファイルの中身が同じ) が {overlap['values']} "
-                f"種類 (計 {overlap['rows']} 枚) 複数の分割にまたがります. "
-                "検証用に学習用と同じ画像があると正解率が実際より高く出るので, "
+                f"種類 (計 {overlap['rows']} 枚) 複数の分割にまたがります。"
+                "検証用に学習用と同じ画像があると正解率が実際より高く出るので、"
                 "分割の前に drop_duplicates (columns: [digest]) で削除して"
-                "ください",
+                "ください。",
                 ["digest"]
             ))
 
@@ -2421,7 +2427,7 @@ def run_step(
         if spec["op"] == "drop_columns" and params.get("columns") in (
             None, "auto"
         ):
-            raise ValueError("削除する列の名前を columns に書いてください")
+            raise ValueError("削除する列の名前を columns に書いてください。")
         if "columns" in step.params and spec["op"] not in (
             "drop_missing", "drop_duplicates"
         ):
@@ -2444,21 +2450,21 @@ def run_step(
                 raise ValueError(
                     f"値段の列 {price} を変えられるのは値段の手順 "
                     f"({', '.join(PRICE_STEPS)}) だけです (値段の列は学習に"
-                    "使う列に残し, 候補の値段にも同じ手順をかけ直すため)"
+                    "使う列に残し、候補の値段にも同じ手順をかけ直すため)。"
                 )
             # 文の列は中身として読むので, 表の手順で書き換えても配列に
             # 届かない (中身の手順で変える)
             text = roles.get("text")
             if text and text in params["columns"] and not step.changes_rows:
                 raise ValueError(
-                    f"文の列 {text} は表の手順では変えられません. 1 件ごとの"
-                    "前処理 (item_steps の normalize_text など) を使ってください"
+                    f"文の列 {text} は表の手順では変えられません。1 件ごとの"
+                    "前処理 (item_steps の normalize_text など) を使ってください。"
                 )
         state: dict = {}
         if step.fit is not None:
             rows = frame if fit_rows is None else frame[fit_rows]
             if rows.empty:
-                raise ValueError("当てはめる学習用の行がありません")
+                raise ValueError("当てはめる学習用の行がありません。")
             state = to_plain(step.fit(rows, params, roles))
         if "columns" in params:
             state["columns"] = params["columns"]
@@ -2510,7 +2516,7 @@ def apply_recipe(
     demanded = recipe["task"] == "demand"
     if target:
         if target not in frame.columns:
-            raise ValueError(f"目的変数 {target} がありません")
+            raise ValueError(f"目的変数 {target} がありません。")
         if anomaly:
             frame = anomaly_target(
                 frame, target, recipe["split"].get("unlabeled", "drop")
@@ -2573,10 +2579,10 @@ def apply_recipe(
         if frame.empty:
             raise ValueError(
                 "発注を決める日の行がありません (直前の期間と予測期間の販売"
-                "数が揃う日が無い. 記録の短い商品と欠損日を確認する)"
+                "数が揃う日が無い。記録の短い商品と欠損日を確認する)。"
             )
     if frame.empty:
-        raise ValueError("手順の後に行が残りませんでした")
+        raise ValueError("手順の後に行が残りませんでした。")
     split_roles = {**roles, "time": TIME_COLUMN} if time else roles
     split = recipe["split"]
     if group:
@@ -2768,8 +2774,8 @@ def prepare(
     # 多視点の撮影は, 今は読み込みと分析だけ
     if data.kind == "capture":
         raise ValueError(
-            "多視点の撮影は, 今は読み込みと分析だけです (前処理と書き出し"
-            "は, 多視点の学習の正解の形が決まってから)"
+            "多視点の撮影は、今は読み込みと分析だけです (前処理と書き出し"
+            "は、多視点の学習の正解の形が決まってから)。"
         )
 
     # 分割と手順 (異常の検知は表と時系列だけ)
@@ -2810,7 +2816,7 @@ def prepare(
     if crossed:
         result = result[result[SPLIT_COLUMN] != BOUNDARY].copy()
     if target and target not in result.columns:
-        raise ValueError(f"目的変数 {target} が手順で消えました")
+        raise ValueError(f"目的変数 {target} が手順で消えました。")
 
     # 複数の正解の列 (range の lead は目的の列 (今の値) を落とし, 最初の
     # 先の値の列を target にする)
@@ -2821,18 +2827,18 @@ def prepare(
         target = ranged[0]
     for name in targets:
         if name not in result.columns:
-            raise ValueError(f"正解の列 {name} が手順で消えました")
+            raise ValueError(f"正解の列 {name} が手順で消えました。")
         if not pd.api.types.is_numeric_dtype(result[name]):
             raise ValueError(
-                f"正解の列 {name} が数値ではありません ({result[name].dtype})"
+                f"正解の列 {name} が数値ではありません ({result[name].dtype})。"
             )
     if not (result[SPLIT_COLUMN] == "train").any():
-        raise ValueError("学習用の行がありません (割合か絞り込みを見直す)")
+        raise ValueError("学習用の行がありません (割合か絞り込みを見直す)。")
     keep = recipe["split"].get("unlabeled", "drop") == "keep"
     if keep and not target:
         raise ValueError(
             "split.unlabeled: keep には目的変数が必要です (目的変数の欠損した"
-            "行を残すため)"
+            "行を残すため)。"
         )
 
     # 目的の列の形 (分類は番号, 回帰は数値)
@@ -2846,7 +2852,7 @@ def prepare(
         if not pd.api.types.is_numeric_dtype(result[target]):
             raise ValueError(
                 f"回帰の目的変数 {target} が数値ではありません "
-                f"({result[target].dtype}). タスクを分類にするか, 型を変える"
+                f"({result[target].dtype})。タスクを分類にするか、型を変えてください。"
             )
 
     # 行の id と処置の列 (手順で落としても変えても元の値)
@@ -2860,7 +2866,7 @@ def prepare(
         ).to_numpy()
     if priced:
         if roles["price"] not in result.columns:
-            raise ValueError(f"値段の列 {roles['price']} が手順で消えました")
+            raise ValueError(f"値段の列 {roles['price']} が手順で消えました。")
         price_frame(data, roles, result, result[ROW_COLUMN].tolist())
     names = [n for n in SPLITS if (result[SPLIT_COLUMN] == n).any()]
     positions = {
@@ -2949,16 +2955,16 @@ def prepare(
     for name in features:
         if not pd.api.types.is_numeric_dtype(result[name]):
             notes.append(
-                f"{name} は数値ではありません ({result[name].dtype}). "
+                f"{name} は数値ではありません ({result[name].dtype})。"
                 "学習の前にエンコード (one_hot, label_encode) か日時の分解を"
-                "してください"
+                "してください。"
             )
         elif result[name].isna().any():
-            notes.append(f"{name} に欠損が残っています (impute で埋める)")
+            notes.append(f"{name} に欠損が残っています (impute で埋める)。")
         elif UNLABELED in frames and frames[UNLABELED][name].isna().any():
             notes.append(
                 f"{name} の欠損が {UNLABELED} の分割にだけ残っています "
-                "(impute で埋める)"
+                "(impute で埋める)。"
             )
     notes.extend(overlaps)
     if target and recipe["task"] == "none":
@@ -2998,7 +3004,7 @@ def prepare(
             notes.append(
                 f"予測期間が分割の境目をまたぐ {skipped['boundary']} 行を"
                 "削除しました (予測期間の販売数が後の分割の日に入らない"
-                "ように. interval を horizon 以上にすると落ちません)"
+                "ように。interval を horizon 以上にすると落ちません)。"
             )
     prepared = Prepared(
         frames=frames, recipe=recipe, features=features, target=target,
@@ -3045,22 +3051,22 @@ def preview_items(
     """
     # 引数と手順の確認, 表の手順と分割による学習用の位置の決定
     if data.item_loader is None:
-        raise ValueError("中身が無い種類です (画像, 文, 点群, 音声で使う)")
+        raise ValueError("中身が無い種類です (画像、文、点群、音声で使う)。")
     if count < 0 or fit_limit < 1:
-        raise ValueError("count は 0 以上, fit_limit は 1 以上にしてください")
+        raise ValueError("count は 0 以上、fit_limit は 1 以上にしてください。")
     loaded = load_recipe(recipe)
     check_item_steps(loaded["item_steps"], data.kind)
     frame, roles = apply_recipe(data, loaded)
     target = roles.get("target")
     if target and target not in frame.columns:
-        raise ValueError(f"目的変数 {target} が手順で消えました")
+        raise ValueError(f"目的変数 {target} が手順で消えました。")
     if seed is None:
         seed = int(loaded["split"].get("seed", 0))
     train = frame.loc[
         frame[SPLIT_COLUMN] == "train", ROW_COLUMN
     ].astype(int).tolist()
     if not train:
-        raise ValueError("学習用の件がありません (割合か絞り込みを見直す)")
+        raise ValueError("学習用の件がありません (割合か絞り込みを見直す)。")
 
     # 少ない見本での当てはめと, 無作為に選んだ件への適用
     read = item_reader(data)
@@ -3124,9 +3130,10 @@ def item_reader(data: Data) -> Any:
             row = data.frame.iloc[index]
             where = row.get("path", row.get("file", index))
             raise ValueError(
-                f"{where} を読めません ({error}). 表の手順 filter_rows で, "
-                "読めない件 (画像は width が欠損, 点群と音声は error がある"
-                "件) を除いてください"
+                f"{where} を読めません ({str(error).removesuffix('。')})。"
+                "表の手順 filter_rows で、"
+                "読めない件 (画像は width が欠損、点群と音声は error がある"
+                "件) を除いてください。"
             ) from error
 
         return item
@@ -3164,7 +3171,9 @@ def preview(
     # 手順を upto - 1 と upto までかける
     loaded = load_recipe(recipe)
     if not 0 <= upto <= len(loaded["steps"]):
-        raise ValueError(f"upto は 0 から {len(loaded['steps'])} にして")
+        raise ValueError(
+            f"upto は 0 から {len(loaded['steps'])} の整数にしてください。"
+        )
     before, _ = apply_recipe(data, load_recipe(recipe), max(upto - 1, 0))
     after, _ = apply_recipe(data, load_recipe(recipe), upto)
 
@@ -3295,10 +3304,10 @@ def start_writing(
         name = entry_name(final)
         state = entry_state(parent, name)
         if state is not None and not overwrite:
-            raise FileExistsError(f"{final} は既にあります")
+            raise FileExistsError(f"{final} は既にあります。")
         if state == "other":
             raise FileExistsError(
-                f"{final} はデータセットではないので置き換えません"
+                f"{final} はデータセットではないので置き換えません。"
             )
         places = (final, make_holder(name))
         return places
@@ -3306,10 +3315,10 @@ def start_writing(
     # 置き換えられるのは, 前に書き出したデータセットだけ
     if final.exists():
         if not overwrite:
-            raise FileExistsError(f"{final} は既にあります")
+            raise FileExistsError(f"{final} は既にあります。")
         if not (final / "dataset.yaml").is_file():
             raise FileExistsError(
-                f"{final} はデータセットではないので置き換えません"
+                f"{final} はデータセットではないので置き換えません。"
             )
 
     # 前の失敗で残った一時ディレクトリは消して作り直す
@@ -3802,8 +3811,8 @@ class Dataset:
         twins = sorted({name for name in names if names.count(name) > 1})
         if twins:
             raise ValueError(
-                f"同じ名前の列があります: {', '.join(twins)}. 列の名前を"
-                "変えてから渡してください"
+                f"同じ名前の列があります: {', '.join(twins)}。列の名前を"
+                "変えてから渡してください。"
             )
         frame = frame.copy()
         frame.columns = names
@@ -3921,15 +3930,15 @@ class Dataset:
                         rf"{re.escape(str(self.target))}_(lag|mean)\d+"
                     )
                     hint = (
-                        f". 目的変数 {self.target} の過去の値から作る列は, "
-                        f"{self.target} の過去の値を含めて渡してください"
+                        f"。目的変数 {self.target} の過去の値から作る列は、"
+                        f"{self.target} の過去の値を含めて渡してください。"
                         if self.target and any(
                             lagged.fullmatch(c) for c in absent
                         ) else ""
                     )
                     raise ValueError(
                         f"{spec['op']} にかける列がありません: "
-                        f"{', '.join(absent)}{hint}"
+                        f"{', '.join(absent)}{hint or '。'}"
                     )
             result = step.apply(result, params, state)
             # 除いた目的の列の欠損の目印は, 学習のときと同じ 0 (目的の列が
@@ -3940,9 +3949,9 @@ class Dataset:
         missing = [c for c in self.features if c not in result.columns]
         if missing:
             raise ValueError(
-                f"前処理の後に, 学習に使う列が足りません: {', '.join(missing)}"
-                " (元のデータと同じ列を渡してください. カンマ付きの数などは "
-                "load_data で読んだ後の形にそろえてください)"
+                f"前処理の後に、学習に使う列が足りません: {', '.join(missing)}"
+                " (元のデータと同じ列を渡してください。カンマ付きの数などは "
+                "load_data で読んだ後の形にそろえてください)。"
             )
         result = restore_rows(result[self.features], count, copies, dropped)
 
@@ -4101,7 +4110,7 @@ class Dataset:
         if self.info.get("task") != "uplift" or not effects:
             raise ValueError(
                 "処置は効果を見積もる (task: uplift) のデータセットだけに"
-                "あります"
+                "あります。"
             )
         frame = self.frames[split]
         values = frame[effects["treatment"]].to_numpy(
@@ -4133,7 +4142,7 @@ class Dataset:
         if self.info.get("task") != "price" or not info:
             raise ValueError(
                 "値段は価格の最適化 (task: price) のデータセットだけに"
-                "あります"
+                "あります。"
             )
 
         return info
@@ -4226,11 +4235,11 @@ class Dataset:
             values = np.full(len(x), float(values))
         if values.shape != (len(x),):
             raise ValueError(
-                f"候補の値段は 1 つの数か, {split} の行の数 ({len(x)}) の並び"
+                f"候補の値段は 1 つの数か、{split} の行の数 ({len(x)}) の並び"
                 f"にしてください: {values.shape}"
             )
         if not np.isfinite(values).all() or (values <= 0).any():
-            raise ValueError("候補の値段は 0 より大きい有限の数にしてください")
+            raise ValueError("候補の値段は 0 より大きい有限の数にしてください。")
 
         # 当てはめた値のままの値段の手順と, 値段の列の置き換え
         name = info["price"]
@@ -4277,7 +4286,7 @@ class Dataset:
         if self.info.get("task") != "demand" or not info:
             raise ValueError(
                 "期間の合計と在庫の数は需要の予測 (task: demand) のデータ"
-                "セットだけにあります"
+                "セットだけにあります。"
             )
 
         return info
@@ -4380,13 +4389,13 @@ def load_dataset(
     if version in ITEMS_FORMAT_VERSIONS:
         raise ValueError(
             f"format_version {version} のデータセットは入力と正解がファイル"
-            "の組のもので, load_dataset (バージョン 1 の表) では読めません. "
-            "load_items で読んでください"
+            "の組のもので、load_dataset (バージョン 1 の表) では読めません。"
+            "load_items で読んでください。"
         )
     if not isinstance(version, int) or version > DATASET_FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} のデータセットは, このライブラリ (バージョン "
-            f"{DATASET_FORMAT_VERSION} まで) では読めません"
+            f"format_version {version} のデータセットは、このライブラリ (バージョン "
+            f"{DATASET_FORMAT_VERSION} まで) では読めません。"
         )
 
     # 分割ごとの表とレシピ
@@ -4407,7 +4416,7 @@ def load_dataset(
     # 引数は書き出した時の当てはめと同じ読まれ方をするので確かめない)
     if not isinstance(recipe, dict):
         raise ValueError(
-            "データセットのレシピが辞書 (YAML のマップ) ではありません"
+            "データセットのレシピが辞書 (YAML のマップ) ではありません。"
         )
     check_recipe_steps(
         recipe.get("steps") or [], recipe.get("item_steps") or [], False
@@ -4691,8 +4700,8 @@ def items_model_inputs(info: dict) -> dict:
 
     raise ValueError(
         f"入力 {kinds[0]} と正解 {kinds[1]} の組のデータセットのモデルの"
-        "入力はまだ返せません. 項目の形は dataset.yaml の entries を"
-        "見てください"
+        "入力はまだ返せません。項目の形は dataset.yaml の entries を"
+        "見てください。"
     )
 
 
@@ -4766,14 +4775,14 @@ class DatasetPlace:
                 shape, _, dtype = np.lib.format.read_array_header_2_0(file)
             else:
                 raise ValueError(
-                    f"{name} の .npy のバージョン {version} は先頭だけでは読めません"
+                    f"{name} の .npy のバージョン {version} は先頭だけでは読めません。"
                 )
 
         # 物体型の配列の断り (パスで読む場合 (allow_pickle=False) と同じ)
         if dtype.hasobject:
             raise ValueError(
                 f"{name} は Python のオブジェクトを含む配列なので読みません "
-                "(pickle を使うため)"
+                "(pickle を使うため)。"
             )
         header = (tuple(shape), dtype)
 
@@ -4820,8 +4829,8 @@ def model_inputs(
     # 読む場所はデータセットの中に限る
     if parent is not None and follow_links:
         raise ValueError(
-            "開いた親 (parent) を渡す場合は, リンクをたどれません "
-            "(follow_links=True は渡せません)"
+            "開いた親 (parent) を渡す場合は、リンクをたどれません "
+            "(follow_links=True は渡せません)。"
         )
     root = Path(path).expanduser().absolute()
     place = DatasetPlace(root, follow_links, parent)
@@ -4832,8 +4841,8 @@ def model_inputs(
         return result
     if not isinstance(version, int) or version > DATASET_FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} のデータセットは, このライブラリ (バージョン "
-            f"{DATASET_FORMAT_VERSION} まで) では読めません"
+            f"format_version {version} のデータセットは、このライブラリ (バージョン "
+            f"{DATASET_FORMAT_VERSION} まで) では読めません。"
         )
 
     # 入力 (画像などは中身の配列, 表は学習に使う列を並べた 1 つ)

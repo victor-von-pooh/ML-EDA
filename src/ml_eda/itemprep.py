@@ -286,8 +286,8 @@ def fit_normalize_image(items: list, params: dict) -> dict:
             squares = np.zeros(flat.shape[0])
         if flat.shape[0] != len(total):
             raise ValueError(
-                "チャンネル数がそろいません. 先に grayscale か rgb で"
-                "そろえてください"
+                "チャンネル数がそろいません。先に grayscale か rgb で"
+                "そろえてください。"
             )
         total += flat.sum(axis=1)
         squares += (flat ** 2).sum(axis=1)
@@ -327,8 +327,8 @@ def normalize_image(
     if array.shape[0] != len(state["mean"]):
         raise ValueError(
             f"チャンネル数 {array.shape[0]} が当てはめたとき "
-            f"({len(state['mean'])}) と違います. grayscale か rgb で"
-            "そろえてください"
+            f"({len(state['mean'])}) と違います。grayscale か rgb で"
+            "そろえてください。"
         )
     mean = np.array(state["mean"], dtype=np.float32)[:, None, None]
     std = np.array(state["std"], dtype=np.float32)[:, None, None]
@@ -523,8 +523,8 @@ def encode_tokens(text: str, params: dict, state: dict) -> list[int]:
 
         if "tokenizer" not in state:
             raise ValueError(
-                "サブワードの区切りがありません. vocabulary を当てはめ直して"
-                "ください"
+                "サブワードの区切りがありません。vocabulary を当てはめ直して"
+                "ください。"
             )
         value = str(text)
         if params.get("lowercase", True):
@@ -560,7 +560,7 @@ def sample_points(cloud: Any, params: dict, state: dict) -> dict:
     valid = np.isfinite(points).all(axis=1)
     points = points[valid]
     if len(points) == 0:
-        raise ValueError("有効な点が無い点群があります")
+        raise ValueError("有効な点が無い点群があります。")
     count = int(params.get("points", 1024))
     rng = np.random.default_rng(int(params.get("seed", 0)))
     replace = len(points) < count
@@ -660,7 +660,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
     """
     # 1 つずつ, 名前と種類と省けない引数を確かめる
     if not isinstance(steps, list):
-        raise ValueError("item_steps は手順の並び (リスト) にしてください")
+        raise ValueError("item_steps は手順の並び (リスト) にしてください。")
     for spec in steps:
         op = spec.get("op") if isinstance(spec, dict) else spec
         step = ITEM_STEPS.get(op) if isinstance(op, str) else None
@@ -669,7 +669,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
         missing = [name for name in step.required if spec.get(name) is None]
         if missing:
             raise ValueError(
-                f"{op} の引数 {', '.join(missing)} を決めてください"
+                f"{op} の引数 {', '.join(missing)} を決めてください。"
             )
 
         # 文の区切り方 (部分語は tokenizers が要る)
@@ -686,7 +686,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
                 if not has_subword():
                     raise ValueError(
                         "サブワード (unit: subword) には tokenizers が必要です "
-                        "(pip install tokenizers)"
+                        "(pip install tokenizers)。"
                     )
 
         # 音声の引数 (中身を読む前に止める)
@@ -695,7 +695,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
 
     # 文は語彙で番号にしないと学習に渡せない
     if kind == "text" and not any(s["op"] == "vocabulary" for s in steps):
-        raise ValueError("文は vocabulary の手順で番号の並びにしてください")
+        raise ValueError("文は vocabulary の手順で番号の並びにしてください。")
 
 
 def check_audio_params(op: str, spec: dict) -> None:
@@ -768,8 +768,8 @@ def item_notes(frame: pd.DataFrame, steps: list, kind: str) -> list[str]:
     if unreadable:
         how = "width が notna" if kind == "image" else "error が isna"
         notes.append(
-            f"読めない件が {unreadable} 件あります. 書き出しで失敗するので, "
-            f"表の手順 filter_rows ({how}) で除いてください"
+            f"読めない件が {unreadable} 件あります。書き出しで失敗するので、"
+            f"表の手順 filter_rows ({how}) で除いてください。"
         )
 
     # 形がそろわない (大きさ, 色の形式, 点の数)
@@ -779,19 +779,19 @@ def item_notes(frame: pd.DataFrame, steps: list, kind: str) -> list[str]:
     if kind == "image" and "resize" not in ops and len(
         readable.groupby(["width", "height"])
     ) > 1:
-        notes.append("画像の大きさがそろっていません. resize を足してください")
+        notes.append("画像の大きさがそろっていません。resize を足してください。")
     if kind == "image" and not ops & {"rgb", "grayscale"} and (
         "channels" in readable.columns and readable["channels"].nunique() > 1
     ):
         notes.append(
-            "灰色とカラーの画像が混ざっています. rgb か grayscale を"
-            "足してください"
+            "灰色とカラーの画像が混ざっています。rgb か grayscale を"
+            "足してください。"
         )
     if kind == "pointcloud" and "sample_points" not in ops and (
         "points" in readable.columns and readable["points"].nunique() > 1
     ):
         notes.append(
-            "点の数がそろっていません. sample_points を足してください"
+            "点の数がそろっていません。sample_points を足してください。"
         )
     if kind == "audio":
         notes.extend(audio_notes(readable, ops))
@@ -831,8 +831,8 @@ def audio_notes(frame: pd.DataFrame, ops: set) -> list[str]:
         if column == "duration":
             values = values.round(3)
         if values.nunique() > 1:
-            notes.append(f"音声の{label}がそろっていません. {op} を足して"
-                         "ください")
+            notes.append(f"音声の{label}がそろっていません。{op} を足して"
+                         "ください。")
 
     return notes
 
@@ -979,9 +979,9 @@ def stack_items(
         if value.shape != stacked.shape[1:]:
             raise ValueError(
                 f"中身の形がそろいません ({stacked.shape[1:]} と "
-                f"{value.shape}). 画像は resize (と grayscale か rgb), "
-                "点群は sample_points, 音声は resample, mix_channels, "
-                "fix_length で形をそろえてください"
+                f"{value.shape})。画像は resize (と grayscale か rgb)、"
+                "点群は sample_points、音声は resample, mix_channels, "
+                "fix_length で形をそろえてください。"
             )
         stacked[number] = value
     if stacked is None:
@@ -1043,10 +1043,10 @@ def check_entry_steps(steps: Any, kind: str) -> list[dict]:
     """
     # 項目の種類ごとに使える手順 (ファイルに残せるもの)
     if kind not in ENTRY_STEPS:
-        raise ValueError(f"項目の種類 {kind} には 1 件ごとの前処理をかけられません")
+        raise ValueError(f"項目の種類 {kind} には 1 件ごとの前処理をかけられません。")
     usable = ENTRY_STEPS[kind]
     if not isinstance(steps, list):
-        raise ValueError("1 件ごとの前処理は手順の並び (リスト) にしてください")
+        raise ValueError("1 件ごとの前処理は手順の並び (リスト) にしてください。")
     checked = []
     for spec in steps:
         spec = {"op": spec} if isinstance(spec, str) else spec
@@ -1068,7 +1068,7 @@ def check_entry_steps(steps: Any, kind: str) -> list[dict]:
         missing = [name for name in step.required if spec.get(name) is None]
         if missing:
             raise ValueError(
-                f"{op} の引数 {', '.join(missing)} を決めてください"
+                f"{op} の引数 {', '.join(missing)} を決めてください。"
             )
         clean = {"op": op}
         for name in step.params:
@@ -1082,7 +1082,7 @@ def check_entry_steps(steps: Any, kind: str) -> list[dict]:
                 ) or value < lowest:
                     raise ValueError(
                         f"{op} の {name} は {lowest} 以上の整数にしてください"
-                        f" (今は {value})"
+                        f" (今は {value})。"
                     )
                 value = int(value)
             clean[name] = value
@@ -1149,14 +1149,14 @@ def register_builtin_item_steps() -> None:
     register_item_step(ItemStep(
         "normalize_text", "text", None, normalize_item_text,
         {"lowercase": "小文字にするか (既定 false)"},
-        "表記のゆれ (全角と半角, 前後の空白) をそろえる (NFKC)"
+        "表記のゆれ (全角と半角、前後の空白) をそろえる (NFKC)"
     ))
     register_item_step(ItemStep(
         "vocabulary", "text", fit_vocabulary, encode_text,
         {"max_tokens": "語彙の上限", "min_count": "語彙に入れる最小の出現数",
          "length": "並びの長さ", "lowercase": "小文字にするか",
          "unit": "word (語), char (文字), subword (サブワード)"},
-        "学習用の文で語彙を作り, 語の番号の並び (決まった長さ) にする",
+        "学習用の文で語彙を作り、語の番号の並び (決まった長さ) にする",
         fit_all=True
     ))
 
@@ -1176,27 +1176,27 @@ def register_builtin_item_steps() -> None:
     ))
     register_item_step(ItemStep(
         "normalize_cloud", "pointcloud", None, normalize_cloud, {},
-        "中心を原点にし, 最も遠い点までを 1 にする"
+        "中心を原点にし、最も遠い点までを 1 にする"
     ))
 
     # 音声
     register_item_step(ItemStep(
         "resample", "audio", None, resample,
         {"rate": "そろえる標本化の周波数",
-         "method": "sinc (多相のフィルタ. 既定) か linear (線形補間)"},
+         "method": "sinc (多相のフィルタ。既定) か linear (線形補間)"},
         "標本化の周波数をそろえる", required=("rate",)
     ))
     register_item_step(ItemStep(
         "mix_channels", "audio", None, mix_channels,
         {"channels": "そろえるチャンネルの数"},
-        "チャンネルの数をそろえる (1 は平均, 1 チャンネルからは同じ音を並べる)",
+        "チャンネルの数をそろえる (1 は平均、1 チャンネルからは同じ音を並べる)",
         required=("channels",)
     ))
     register_item_step(ItemStep(
         "fix_length", "audio", None, fix_length,
         {"seconds": "そろえる長さ (秒)",
-         "align": "start (先頭を残す. 既定) か center (真ん中を残す)"},
-        "決まった長さに切るか, 0 (無音) で埋める", required=("seconds",)
+         "align": "start (先頭を残す。既定) か center (真ん中を残す)"},
+        "決まった長さに切るか、0 (無音) で埋める", required=("seconds",)
     ))
 
 

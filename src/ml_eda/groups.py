@@ -77,15 +77,15 @@ def table_of(
     if isinstance(source, Data):
         if loader is not None or options:
             raise ValueError(
-                "読んだデータ (Data) を渡す場合は, 読み込みの名前と設定を"
-                "渡さないでください"
+                "読んだデータ (Data) を渡す場合は、読み込みの名前と設定を"
+                "渡さないでください。"
             )
         data = source
     else:
         data = load_data(source, loader=loader, **options)
     if data.kind not in TABLE_KINDS:
         raise ValueError(
-            f"グループを作るデータは表にしてください ({data.kind} のデータです)"
+            f"グループを作るデータは表にしてください ({data.kind} のデータです)。"
         )
 
     return data
@@ -123,26 +123,26 @@ def group_columns(
     else:
         names = list(columns)
     if not names:
-        raise ValueError("グループを作る列の名前を渡してください")
+        raise ValueError("グループを作る列の名前を渡してください。")
     texts = [str(name) for name in names]
     if len(set(texts)) < len(texts):
-        raise ValueError("グループを作る列に同じ列を 2 回渡さないでください")
+        raise ValueError("グループを作る列に同じ列を 2 回渡さないでください。")
     if id is not None and str(id) in texts:
-        raise ValueError("行を見分ける列はグループを作る列に入れないでください")
+        raise ValueError("行を見分ける列はグループを作る列に入れないでください。")
 
     # 表にある列で, 群の要約と 1 件の辞書の鍵と重ならない名前
     wanted = names + ([id] if id is not None else [])
     missing = [str(name) for name in wanted if name not in frame.columns]
     if missing:
         raise ValueError(
-            f"表に {', '.join(missing)} の列がありません. 列の名前を直して"
-            "ください"
+            f"表に {', '.join(missing)} の列がありません。列の名前を直して"
+            "ください。"
         )
     repeated = [str(name) for name in wanted
                 if (frame.columns == name).sum() > 1]
     if repeated:
         raise ValueError(
-            f"表に同じ名前の列 {', '.join(repeated)} が 2 つ以上あります"
+            f"表に同じ名前の列 {', '.join(repeated)} が 2 つ以上あります。"
         )
     taken = [text for text in texts
              if text in SUMMARY_COLUMNS or text in RESERVED]
@@ -150,7 +150,7 @@ def group_columns(
         raise ValueError(
             f"グループを作る列 {', '.join(taken)} はグループの要約か 1 件の鍵 ("
             f"{', '.join(dict.fromkeys(SUMMARY_COLUMNS + RESERVED))}) と"
-            "同じ名前です. 名前を変えた列を作ってから選んでください"
+            "同じ名前です。名前を変えた列を作ってから選んでください。"
         )
 
     return names
@@ -217,8 +217,8 @@ def column_notes(frame: pd.DataFrame) -> list[str]:
     if lacking:
         notes.append(
             f"グループを作る列に欠損値のある行が {lacking} 行あります (数の列"
-            f"は平均に, 種類の列は {MISSING} という 1 つの値にしてグループを"
-            "作ります)"
+            f"は平均に、種類の列は {MISSING} という 1 つの値にしてグループを"
+            "作ります)。"
         )
     for name in frame.columns:
         column = frame[name]
@@ -227,9 +227,9 @@ def column_notes(frame: pd.DataFrame) -> list[str]:
             distinct > len(frame) * MANY_VALUES
         ):
             notes.append(
-                f"種類の列 {name} は値が {distinct} 種類あり, 行を見分ける"
-                "列のように多いです. グループを作る列から外すか, 値をまとめて"
-                "ください"
+                f"種類の列 {name} は値が {distinct} 種類あり、行を見分ける"
+                "列のように多いです。グループを作る列から外すか、値をまとめて"
+                "ください。"
             )
 
     return notes
@@ -284,7 +284,7 @@ def export_group_rows(
     frame = data.frame[names].reset_index(drop=True).copy()
     frame.columns = [str(column) for column in names]
     if frame.empty:
-        raise ValueError("グループを作る表に行がありません")
+        raise ValueError("グループを作る表に行がありません。")
 
     # 件の id (行を見分ける列か行の位置)
     if id is None:
@@ -292,14 +292,14 @@ def export_group_rows(
     else:
         keys = data.frame[id].reset_index(drop=True)
         if keys.isna().any():
-            raise ValueError(f"行を見分ける列 {id} に欠損値があります")
+            raise ValueError(f"行を見分ける列 {id} に欠損値があります。")
         ids = [str(key) for key in keys]
         if len(set(ids)) < len(ids):
-            raise ValueError(f"行を見分ける列 {id} に同じ値があります")
+            raise ValueError(f"行を見分ける列 {id} に同じ値があります。")
     if (split or {}).get("method") == "group":
         raise ValueError(
             "クラスタリングの表の分割は random か none にしてください (グループの"
-            "列が無いため)"
+            "列が無いため)。"
         )
     labels, split_info, notices = split_items(ids, None, split)
     notes = messages(notices)
@@ -385,8 +385,8 @@ def dataset_frame(dataset: ItemDataset) -> tuple[pd.DataFrame, list]:
     # 群分けのデータセットの入力の項目だけ
     if dataset.info.get("role") != "group":
         raise ValueError(
-            f"役割 (role) が {dataset.info.get('role')} のデータセットです. "
-            "グループの要約は, 役割が group のデータセットに限って求めます"
+            f"役割 (role) が {dataset.info.get('role')} のデータセットです。"
+            "グループの要約は、役割が group のデータセットに限って求めます。"
         )
     names = [key for key, spec in dataset.entries.items()
              if spec.get("role") == "input"]
@@ -827,14 +827,14 @@ def given_labels(
     elif labels in frame.columns:
         values = frame[labels].reset_index(drop=True)
     else:
-        raise ValueError(f"表にグループの列 {labels} がありません")
+        raise ValueError(f"表にグループの列 {labels} がありません。")
     if len(values) != len(frame):
         raise ValueError(
             f"グループの割り当ての数 {len(values)} が行の数 {len(frame)} と"
-            "違います"
+            "違います。"
         )
     if values.isna().any():
-        raise ValueError("グループの割り当てに欠損値があります")
+        raise ValueError("グループの割り当てに欠損値があります。")
 
     # 群の値の小さい順 (数と文字が混ざれば文字の順)
     distinct = list(dict.fromkeys(values))
@@ -877,7 +877,7 @@ def check_count(value: Any, label: str, lowest: int) -> int:
     )
     if not whole or value < lowest:
         raise ValueError(
-            f"{label} は {lowest} 以上の整数にしてください (今は {value})"
+            f"{label} は {lowest} 以上の整数にしてください (今は {value})。"
         )
     count = int(value)
 
@@ -909,7 +909,7 @@ def check_method(method: Any, fraction: Any) -> Optional[float]:
     if method not in STABILITY_METHODS:
         raise ValueError(
             f"グループの安定性の算出方法 stability は {', '.join(STABILITY_METHODS)}"
-            f" のどれかにしてください (今は {method})"
+            f" のどれかにしてください (今は {method})。"
         )
     if method != "sample":
         return None
@@ -918,7 +918,7 @@ def check_method(method: Any, fraction: Any) -> Optional[float]:
             or not 0 < fraction <= 1):
         raise ValueError(
             "引く行の割合 fraction は 0 より大きく 1 以下にしてください "
-            f"(今は {fraction})"
+            f"(今は {fraction})。"
         )
     share = float(fraction)
 
@@ -982,8 +982,8 @@ def describe_groups(
     if isinstance(source, ItemDataset):
         if loader is not None or options:
             raise ValueError(
-                "データセットを渡す場合は, 読み込みの名前と設定を渡さないで"
-                "ください"
+                "データセットを渡す場合は、読み込みの名前と設定を渡さないで"
+                "ください。"
             )
         table, inputs = dataset_frame(source)
         names = group_columns(table, inputs if columns is None else columns)
@@ -996,7 +996,7 @@ def describe_groups(
     frame = table[names].copy()
     frame.columns = [str(name) for name in names]
     if frame.empty:
-        raise ValueError("グループを作る表に行がありません")
+        raise ValueError("グループを作る表に行がありません。")
     notes = column_notes(frame)
 
     # 符号化 (全ての行で決める. 幅は表を作る前に確かめる)
@@ -1006,8 +1006,8 @@ def describe_groups(
     )
     if width > MAX_WIDTH:
         raise ValueError(
-            f"エンコード後の列数が {width} で, 上限 {MAX_WIDTH} を超えます. "
-            "値の多い種類の列をグループを作る列から外してください"
+            f"エンコード後の列数が {width} で、上限 {MAX_WIDTH} を超えます。"
+            "値の多い種類の列をグループを作る列から外してください。"
         )
     features = encode_rows(frame, encoding)
 
@@ -1021,7 +1021,7 @@ def describe_groups(
         repeats = check_count(repeats, "作り直しの回数 repeats", 1)
         if count > len(frame):
             raise ValueError(
-                f"グループの数 {count} が行の数 {len(frame)} より多いです"
+                f"グループの数 {count} が行の数 {len(frame)} より多いです。"
             )
         positions = assign(features, kmeans(features, count, rng))
         keys = list(range(count))
@@ -1030,8 +1030,8 @@ def describe_groups(
     else:
         if k is not None:
             raise ValueError(
-                "グループの割り当て (labels) を渡す場合は, グループの数 k を渡さないで"
-                "ください"
+                "グループの割り当て (labels) を渡す場合は、グループの数 k を渡さないで"
+                "ください。"
             )
         positions, keys = given_labels(table, labels)
     rows = summary_rows(
@@ -1039,9 +1039,9 @@ def describe_groups(
     )
     empty = [row["group"] for row in rows[:-1] if row["rows"] == 0]
     if empty:
-        notes.append(f"行の無いグループが {len(empty)} 個あります")
+        notes.append(f"行の無いグループが {len(empty)} 個あります。")
     if len(keys) < 2:
-        notes.append("グループが 1 つだけで, グループを比べられません")
+        notes.append("グループが 1 つだけで、グループを比べられません。")
 
     # 群の安定性とまとまり (点を選ぶ乱数は種から作り直す. ML-Quest の
     # 骨組みと同じ)

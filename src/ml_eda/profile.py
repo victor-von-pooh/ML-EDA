@@ -98,7 +98,7 @@ def profile(
         frame = frame.sample(SAMPLE_ROWS, random_state=seed)
     target = target or data.roles.get("target")
     if target is not None and target not in frame.columns:
-        raise ValueError(f"目的変数 {target} がありません")
+        raise ValueError(f"目的変数 {target} がありません。")
 
     # 列ごとの型と統計
     columns = {
@@ -1064,10 +1064,10 @@ def anomaly_issues(anomaly: dict) -> list:
     if not anomaly["valid"]:
         findings.append(finding(
             "warning", "label_invalid",
-            f"異常の正解の列 {target} に, 0 と 1 (か真偽値) でない値の行が "
+            f"異常の正解の列 {target} に、0 と 1 (か真偽値) でない値の行が "
             f"{anomaly['invalid']} 行あります (例: "
-            f"{', '.join(anomaly['invalid_examples'])}). このままでは前処理"
-            "でエラーになるので, 異常を 1 か真, 正常を 0 か偽にしてください",
+            f"{', '.join(anomaly['invalid_examples'])})。このままでは前処理"
+            "でエラーになるので、異常を 1 か真、正常を 0 か偽にしてください。",
             [target]
         ))
 
@@ -1075,11 +1075,11 @@ def anomaly_issues(anomaly: dict) -> list:
     if anomaly["anomaly"] < MIN_ANOMALIES:
         findings.append(finding(
             "warning", "few_anomalies",
-            f"異常の正解の行が {anomaly['anomaly']} 行で, 検証用とテスト用の"
-            f"両方には配れません ({MIN_ANOMALIES} 行以上で両方に 1 行以上). "
+            f"異常の正解の行が {anomaly['anomaly']} 行で、検証用とテスト用の"
+            f"両方には配れません ({MIN_ANOMALIES} 行以上で両方に 1 行以上)。"
             "異常の行の無い分割では上位 K 件の適合率と PR-AUC を数えられない"
-            "ので, 異常の行に正解を足すか, 異常スコアの分布で確認することを検討"
-            "してください", [target]
+            "ので、異常の行に正解を足すか、異常スコアの分布で確認することを検討"
+            "してください。", [target]
         ))
 
     return findings
@@ -1113,11 +1113,11 @@ def find_issues(result: dict, target: Optional[str]) -> list[dict]:
         others = [name for name in sheets if name != current]
         findings.append(finding(
             "info", "multiple_sheets",
-            f"このファイルにはシートが {len(sheets)} 枚あります. 読んでいるのは "
-            f"「{current}」で, 他に "
+            f"このファイルにはシートが {len(sheets)} 枚あります。読んでいるのは "
+            f"「{current}」で、他に "
             f"{'、'.join(f'「{name}」' for name in others[:5])}"
-            f"{' など' if len(others) > 5 else ''} があります. 他のシートを読む"
-            "には, 読み込みの設定の sheet に名前を書いてください", []
+            f"{' など' if len(others) > 5 else ''} があります。他のシートを読む"
+            "には、読み込みの設定の sheet に名前を書いてください。", []
         ))
 
     # 重複した行
@@ -1126,9 +1126,9 @@ def find_issues(result: dict, target: Optional[str]) -> list[dict]:
         where = "見本の中に" if result["overview"]["sampled"] else ""
         findings.append(finding(
             "warning", "duplicate_rows",
-            f"{where}全く同じ行が {duplicates} 行あります. 学習用と検証用に同じ行が"
-            "入ると検証の結果が良く見えすぎるので, 重複を除く手順を検討して"
-            "ください", []
+            f"{where}全く同じ行が {duplicates} 行あります。学習用と検証用に同じ行が"
+            "入ると検証の結果が良く見えすぎるので、重複を除く手順を検討して"
+            "ください。", []
         ))
 
     # 強く相関する数値の列の組
@@ -1153,17 +1153,17 @@ def find_issues(result: dict, target: Optional[str]) -> list[dict]:
         findings.append(finding(
             "warning", "panel_series",
             f"{by} ごとの {series['series_count']} 本の系列が同じ時刻に"
-            "並んでいます. ラグや移動平均は lag の by に "
-            f"[{by}] を書いて系列ごとにしてください (書かないと, 別の系列の"
-            "値をラグとして使います). 間隔と自己相関は最も長い系列で求めました",
+            "並んでいます。ラグや移動平均は lag の by に "
+            f"[{by}] を書いて系列ごとにしてください (書かないと、別の系列の"
+            "値をラグとして使います)。間隔と自己相関は最も長い系列で求めました。",
             [by]
         ))
     if series and (series["gaps"] or series["duplicates"]):
         findings.append(finding(
             "warning", "irregular_interval",
-            f"時刻の間隔が一定ではありません (欠損 {series['gaps']} か所, "
-            f"同じ時刻 {series['duplicates']} か所). ラグや移動平均の前に, "
-            "一定の間隔に並べ直すか補完することを検討してください",
+            f"時刻の間隔が一定ではありません (欠損 {series['gaps']} か所、"
+            f"同じ時刻 {series['duplicates']} か所)。ラグや移動平均の前に、"
+            "一定の間隔に並べ直すか補完することを検討してください。",
             [series["time_column"]]
         ))
     findings.sort(key=lambda item: item["severity"] != "warning")
@@ -1204,9 +1204,9 @@ def column_issues(name: str, info: dict, target: Optional[str]) -> list:
         )
         findings.append(finding(
             "warning", "mixed_forms",
-            f"{name} に表記だけが違う値があります (例: {' と '.join(pair)}. "
-            "全角と半角, 大文字と小文字, 前後の空白). 別のカテゴリとして"
-            f"扱われるので, {how} でそろえてください", [name]
+            f"{name} に表記だけが違う値があります (例: {' と '.join(pair)}。"
+            "全角と半角、大文字と小文字、前後の空白)。別のカテゴリとして"
+            f"扱われるので、{how} でそろえてください。", [name]
         ))
     if name == target:
         return findings
@@ -1214,48 +1214,48 @@ def column_issues(name: str, info: dict, target: Optional[str]) -> list:
     if info["missing_ratio"] >= 0.3:
         findings.append(finding(
             "warning", "high_missing",
-            f"{name} は {info['missing_ratio']:.0%} が欠損しています. "
-            "列を削除するか, 補完するか (欠損したことを表す列も足す) を"
-            "検討してください", [name]
+            f"{name} は {info['missing_ratio']:.0%} が欠損しています。"
+            "列を削除するか、補完するか (欠損したことを表す列も足す) を"
+            "検討してください。", [name]
         ))
     if kind in ("constant", "empty"):
         findings.append(finding(
             "warning", "constant",
-            f"{name} は値が 1 つ (か無い) ので, 学習に役立ちません. "
-            "列の削除を検討してください", [name]
+            f"{name} は値が 1 つ (か無い) ので、学習に役立ちません。"
+            "列の削除を検討してください。", [name]
         ))
     elif kind in ("categorical", "boolean") and (
         info.get("top_ratio", 0) >= 0.95
     ):
         findings.append(finding(
             "info", "near_constant",
-            f"{name} は {info['top_ratio']:.0%} が同じ値です. "
-            "情報が少ないので, 削除の候補です", [name]
+            f"{name} は {info['top_ratio']:.0%} が同じ値です。"
+            "情報が少ないので、削除の候補です。", [name]
         ))
     if kind == "id":
         findings.append(finding(
             "warning", "id_like",
-            f"{name} は全ての値が異なり, ID らしい列です. 学習に使うと"
-            "覚えるだけになるので, 削除の候補です", [name]
+            f"{name} は全ての値が異なり、ID らしい列です。学習に使うと"
+            "覚えるだけになるので、削除の候補です。", [name]
         ))
     if kind == "categorical" and info["unique"] > 50:
         findings.append(finding(
             "info", "high_cardinality",
-            f"{name} は異なる値が {info['unique']} 個あります. ワンホットに"
-            "すると列が増えすぎるので, 頻度の低い値をまとめるかラベルエンコードを"
-            "検討してください", [name]
+            f"{name} は異なる値が {info['unique']} 個あります。ワンホットに"
+            "すると列が増えすぎるので、頻度の低い値をまとめるかラベルエンコードを"
+            "検討してください。", [name]
         ))
     if kind == "numeric" and abs(info.get("skew", 0)) >= 2:
         findings.append(finding(
             "info", "skewed",
-            f"{name} は分布が大きく偏っています (歪度 {info['skew']:.1f}). "
-            "値が全て 0 以上なら, 対数を取る手順の候補です", [name]
+            f"{name} は分布が大きく偏っています (歪度 {info['skew']:.1f})。"
+            "値が全て 0 以上なら、対数を取る手順の候補です。", [name]
         ))
     if kind == "numeric" and info.get("outliers", 0) > 0.05 * info["count"]:
         findings.append(finding(
             "info", "outliers",
             f"{name} は外れ値 (四分位範囲の 1.5 倍の外) が "
-            f"{info['outliers']} 件あります. 切り詰める手順の候補です",
+            f"{info['outliers']} 件あります。切り詰める手順の候補です。",
             [name]
         ))
 
@@ -1292,8 +1292,8 @@ def correlation_issues(correlations: dict, target: Optional[str]) -> list:
                 findings.append(finding(
                     "info", "high_correlation",
                     f"{left} と {right} はとても強く相関しています "
-                    f"(相関係数 {value:.2f}). どちらか一方で足りる可能性が"
-                    "あります", [left, right]
+                    f"(相関係数 {value:.2f})。どちらか一方で足りる可能性が"
+                    "あります。", [left, right]
                 ))
 
     return findings
@@ -1321,8 +1321,8 @@ def target_issues(result: dict, target: str) -> list:
     if info["missing"]:
         findings.append(finding(
             "warning", "target_missing",
-            f"目的変数 {target} に欠損が {info['missing']} 件あります. "
-            "学習の前にその行を除いてください", [target]
+            f"目的変数 {target} に欠損が {info['missing']} 件あります。"
+            "学習の前にその行を除いてください。", [target]
         ))
 
     # 分類のクラスの偏り (最も少ないクラスが最も多いクラスの 1/10 未満)
@@ -1334,9 +1334,9 @@ def target_issues(result: dict, target: str) -> list:
             findings.append(finding(
                 "warning", "class_imbalance",
                 f"目的変数 {target} のクラスが偏っています (最多 "
-                f"{max(counts)} 件, 最少 {min(counts)} 件). 層化して分割し, "
+                f"{max(counts)} 件、最少 {min(counts)} 件)。層化して分割し、"
                 "評価には正解率ではなく F1 や AUC を使うことを検討して"
-                "ください", [target]
+                "ください。", [target]
             ))
 
     # 目的の列とほぼ同じ情報を持つ列 (リークの疑い)
@@ -1345,9 +1345,9 @@ def target_issues(result: dict, target: str) -> list:
             findings.append(finding(
                 "warning", "target_leak",
                 f"{item['column']} は目的変数 {target} とほぼ同じ情報を"
-                f"持っています (関連の強さ {item['strength']:.2f}). 予測の"
-                "ときに手に入らない情報 (答えから作った列など) なら, "
-                "削除してください", [item["column"], target]
+                f"持っています (関連の強さ {item['strength']:.2f})。予測の"
+                "ときに手に入らない情報 (答えから作った列など) なら、"
+                "削除してください。", [item["column"], target]
             ))
 
     return findings

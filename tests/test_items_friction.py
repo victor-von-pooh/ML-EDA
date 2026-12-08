@@ -437,3 +437,36 @@ def test_capture_notices(tmp_path: Path) -> None:
         (tmp_path / "ds" / "dataset.yaml").read_text(encoding="utf-8")
     )
     assert written["notes"] == info["notes"] and "notices" not in written
+
+
+def test_nested_sentence_ending(tmp_path: Path) -> None:
+    """
+    読めない点群の理由を括弧に入れた文が「。)」にならず, 1 つの「。」で
+    閉じることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 点群が PLY でない撮影
+    made = write_shape_captures(tmp_path / "raw", views=4, points=100)
+    capture = Path(made["captures"]) / "box_a"
+    (capture / "cloud.ply").write_text("not a ply\n", encoding="utf-8")
+    described = json.loads(
+        (capture / "transforms.json").read_text(encoding="utf-8")
+    )
+    described["point_cloud"] = {"file_path": "cloud.ply"}
+    (capture / "transforms.json").write_text(
+        json.dumps(described), encoding="utf-8"
+    )
+
+    # 理由の文の「。」を外して括弧に入れる
+    summary = normalize_capture(capture, tmp_path / "new")
+    (message,) = summary["notes"]
+    assert message.endswith("PLY ではありません)。")
+    assert "。)" not in message and "。。" not in message

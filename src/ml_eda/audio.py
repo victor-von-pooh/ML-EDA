@@ -74,7 +74,7 @@ def wave_chunks(path: Path) -> dict:
     with open(path, "rb") as stream:
         head = stream.read(12)
         if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
-            raise ValueError(f"{path.name} は WAVE (RIFF) ではありません")
+            raise ValueError(f"{path.name} は WAVE (RIFF) ではありません。")
         fmt = None
         data = None
         while data is None:
@@ -91,7 +91,7 @@ def wave_chunks(path: Path) -> dict:
                 stream.seek(size + size % 2, 1)
         file_size = stream.seek(0, 2)
     if fmt is None or len(fmt) < 16 or data is None:
-        raise ValueError(f"{path.name} に fmt か data の欄がありません")
+        raise ValueError(f"{path.name} に fmt か data の欄がありません。")
 
     # 形式 (拡張の形式は中の形式の番号)
     tag, channels, rate, _, align, bits = struct.unpack("<HHIIHH", fmt[:16])
@@ -100,16 +100,16 @@ def wave_chunks(path: Path) -> dict:
     kinds = {PCM: "pcm", IEEE_FLOAT: "float"}
     if tag not in kinds:
         raise ValueError(
-            f"{path.name} の形式 ({tag}) は読めません (PCM と浮動小数だけ)"
+            f"{path.name} の形式 ({tag}) は読めません (PCM と浮動小数だけ)。"
         )
     if channels < 1 or rate < 1 or align < 1 or bits not in (8, 16, 24, 32):
-        raise ValueError(f"{path.name} の fmt の値が正しくありません")
+        raise ValueError(f"{path.name} の fmt の値が正しくありません。")
     if kinds[tag] == "float" and bits != 32:
-        raise ValueError(f"{path.name} の浮動小数は 32 bit だけ読めます")
+        raise ValueError(f"{path.name} の浮動小数は 32 bit だけ読めます。")
     if align < channels * (bits // 8):
         raise ValueError(
-            f"{path.name} の block align ({align}) が, チャンネル × バイト数 "
-            f"({channels * (bits // 8)}) より小さいです"
+            f"{path.name} の block align ({align}) が、チャンネル × バイト数 "
+            f"({channels * (bits // 8)}) より小さいです。"
         )
 
     # 書かれた大きさがファイルより長い場合 (書きかけ) は, ある分だけ
@@ -149,7 +149,7 @@ def soundfile_module() -> Any:
     except ImportError as error:
         raise ImportError(
             "WAVE の他の音声 (FLAC, MP3, Ogg, AIFF) を読むには soundfile が"
-            "必要です (pip install soundfile か ml-eda[audio])"
+            "必要です (pip install soundfile か ml-eda[audio])。"
         ) from error
 
     return module
@@ -189,17 +189,17 @@ def library_chunks(path: Path) -> dict:
             module.available_formats()
         ):
             raise ValueError(
-                f"{path.name} の MP3 は, この libsndfile ({version}) では"
-                "読めません (1.1 以上が必要です)"
+                f"{path.name} の MP3 は、この libsndfile ({version}) では"
+                "読めません (1.1 以上が必要です)。"
             )
 
     # ヘッダーと中身の形式
     try:
         info = module.info(str(path))
     except RuntimeError as error:
-        raise ValueError(f"{path.name} を読めません ({error})") from error
+        raise ValueError(f"{path.name} を読めません ({error})。") from error
     if info.samplerate < 1 or info.channels < 1:
-        raise ValueError(f"{path.name} の周波数かチャンネルが正しくありません")
+        raise ValueError(f"{path.name} の周波数かチャンネルが正しくありません。")
     form, bits = SUBTYPES.get(str(info.subtype), ("compressed", None))
     chunks = {
         "format": form, "sample_rate": int(info.samplerate),
@@ -273,7 +273,7 @@ def read_library(path: Path, seconds: Optional[float] = None) -> dict:
                 count = max(int(seconds * chunks["sample_rate"]), 0)
             samples = stream.read(count, dtype="float32", always_2d=True)
     except RuntimeError as error:
-        raise ValueError(f"{path.name} を読めません ({error})") from error
+        raise ValueError(f"{path.name} を読めません ({error})。") from error
     audio = {
         "samples": np.ascontiguousarray(samples, dtype=np.float32),
         "sample_rate": chunks["sample_rate"],
@@ -433,7 +433,7 @@ def load_audio(path: Path, **options: Any) -> Data:
     root = path if path.is_dir() else path.parent
     files = list_files(path, AUDIO_EXTENSIONS) if path.is_dir() else [path]
     if not files:
-        raise ValueError(f"{path.name} に音声のファイルがありません")
+        raise ValueError(f"{path.name} に音声のファイルがありません。")
     labels = labels_of(root, files) if path.is_dir() else None
 
     # ファイルごとのヘッダー (soundfile が無くて読めない件は数える. 外を
@@ -645,8 +645,8 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
         findings.append({
             "severity": "warning", "code": "too_many_files",
             "message": (
-                f"ファイルが多いので, 名前の順で先頭の {MAX_FILES} 件だけを"
-                "読みました (後ろのクラスが欠けている場合があります)"
+                f"ファイルが多いので、名前の順で先頭の {MAX_FILES} 件だけを"
+                "読みました (後ろのクラスが欠けている場合があります)。"
             ),
             "columns": [],
         })
@@ -655,7 +655,7 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
             "severity": "warning", "code": "unreadable_items",
             "message": (
                 f"読めないファイルが {unreadable} 件あります (理由は error "
-                "の列. WAVE は PCM と 32 bit の浮動小数だけを読みます)"
+                "の列。WAVE は PCM と 32 bit の浮動小数だけを読みます)。"
             ),
             "columns": ["error"],
         })
@@ -663,9 +663,9 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
         findings.append({
             "severity": "info", "code": "missing_reader",
             "message": (
-                f"soundfile が無いので, {missing} 件の音声 (FLAC, MP3, Ogg, "
+                f"soundfile が無いので、{missing} 件の音声 (FLAC, MP3, Ogg, "
                 "AIFF) を読んでいません (pip install soundfile か "
-                "ml-eda[audio])"
+                "ml-eda[audio])。"
             ),
             "columns": ["error"],
         })
@@ -676,9 +676,9 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
             "severity": "warning", "code": "mixed_sizes",
             "message": (
                 "標本化の周波数かチャンネルの数がそろいません (周波数 "
-                f"{', '.join(result['sample_rates'])} Hz, チャンネル "
-                f"{', '.join(result['channels'])}). 同じ長さの音でも配列の"
-                "長さが変わるので, 学習の前にそろえてください"
+                f"{', '.join(result['sample_rates'])} Hz、チャンネル "
+                f"{', '.join(result['channels'])})。同じ長さの音でも配列の"
+                "長さが変わるので、学習の前にそろえてください。"
             ),
             "columns": ["sample_rate", "channels"],
         })
@@ -693,8 +693,8 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
             "severity": "info", "code": "mixed_lengths",
             "message": (
                 f"音の長さが {duration['min']:.2f} 秒から "
-                f"{duration['max']:.2f} 秒までばらつきます. 学習では決まった"
-                "長さに切るか埋めることになります"
+                f"{duration['max']:.2f} 秒までばらつきます。学習では決まった"
+                "長さに切るか埋めることになります。"
             ),
             "columns": ["duration"],
         })
@@ -703,8 +703,8 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
             "severity": "warning", "code": "silent_items",
             "message": (
                 f"見本の {result['sampled']} 件のうち {result['silent']} 件が"
-                "ほぼ無音です (RMS が約 -60 dBFS 未満). 録音の失敗でないかを"
-                "確認してください"
+                "ほぼ無音です (RMS が約 -60 dBFS 未満)。録音の失敗でないかを"
+                "確認してください。"
             ),
             "columns": [],
         })
@@ -713,9 +713,9 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
             "severity": "info", "code": "clipped_items",
             "message": (
                 f"見本の {result['sampled']} 件のうち {result['clipped']} 件で"
-                f", 標本の {CLIPPED_SHARE:.0%} 以上が音の大きさの上限 (形式の満点) に"
-                "張り付いています (音が割れている). 録音の大きさを確認して"
-                "ください"
+                f"、標本の {CLIPPED_SHARE:.0%} 以上が音の大きさの上限 (形式の満点) に"
+                "張り付いています (音が割れている)。録音の大きさを確認して"
+                "ください。"
             ),
             "columns": [],
         })
@@ -739,8 +739,8 @@ def register_audio() -> None:
     register_loader(Loader(
         "audio_folder", "audio", AUDIO_EXTENSIONS, sniff_audio, load_audio,
         {"follow_links": FOLLOW_LINKS_HELP},
-        "音声 (.wav の PCM と 32 bit の浮動小数. .flac, .mp3, .ogg, .opus, "
-        ".aif, .aiff は soundfile が必要. 1 つか, <クラス>/<音声> の"
+        "音声 (.wav の PCM と 32 bit の浮動小数。.flac, .mp3, .ogg, .opus, "
+        ".aif, .aiff は soundfile が必要。1 つか、<クラス>/<音声> の"
         "ディレクトリ)"
     ))
 

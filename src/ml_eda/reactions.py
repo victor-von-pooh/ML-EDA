@@ -106,21 +106,21 @@ def role_columns(
     absent = [role for role in REQUIRED_ROLES if columns[role] is None]
     if absent:
         raise ValueError(
-            f"反応の表の {', '.join(absent)} の列の名前を渡してください"
+            f"反応の表の {', '.join(absent)} の列の名前を渡してください。"
         )
 
     # 同じ列は 1 つの役割だけ
     named = [name for name in columns.values() if name is not None]
     if len(set(named)) < len(named):
         raise ValueError(
-            "反応の表の利用者, アイテム, 時刻, 反応の強さ, 表示だけのフラグ, 提示"
-            "には, 別々の列を渡してください"
+            "反応の表の利用者、アイテム、時刻、反応の強さ、表示だけのフラグ、提示"
+            "には、別々の列を渡してください。"
         )
 
     # 提示は表示だけの記録を結び付けるためのもの
     if presentation is not None and shown is None:
         raise ValueError(
-            "提示の列は, 表示だけのフラグの列と一緒に渡してください"
+            "提示の列は、表示だけのフラグの列と一緒に渡してください。"
         )
 
     return columns
@@ -157,8 +157,8 @@ def read_frame(
     if isinstance(source, Data):
         if loader is not None or options:
             raise ValueError(
-                "読んだデータ (Data) を渡す場合は, 読み込みの名前と設定を"
-                "渡さないでください"
+                "読んだデータ (Data) を渡す場合は、読み込みの名前と設定を"
+                "渡さないでください。"
             )
         return source.frame, dict(source.source)
     data = load_data(source, loader=loader, **options)
@@ -199,7 +199,7 @@ def read_time(series: pd.Series, name: Hashable) -> tuple[pd.Series, str]:
         warnings.simplefilter("ignore", UserWarning)
         parsed = pd.to_datetime(series, errors="coerce")
     if parsed.notna().sum() == 0 and series.notna().any():
-        raise ValueError(f"時刻の列 {name} を数か日時として読めません")
+        raise ValueError(f"時刻の列 {name} を数か日時として読めません。")
 
     return parsed, "datetime"
 
@@ -257,7 +257,7 @@ def read_shown(series: pd.Series, name: Hashable) -> pd.Series:
     missing = series.isna().to_numpy()
     if len(series) and missing.all():
         raise ValueError(
-            f"表示だけのフラグの列 {name} の値が全て欠損しています"
+            f"表示だけのフラグの列 {name} の値が全て欠損しています。"
         )
     marks = pd.Series(
         [False if absent else shown_value(value)
@@ -267,7 +267,7 @@ def read_shown(series: pd.Series, name: Hashable) -> pd.Series:
     readable = marks.notna().to_numpy()
     if (~missing).any() and not (readable & ~missing).any():
         raise ValueError(
-            f"表示だけのフラグの列 {name} を true, false, 1, 0 として読めません"
+            f"表示だけのフラグの列 {name} を true, false, 1, 0 として読めません。"
         )
 
     return marks
@@ -329,7 +329,7 @@ def tidy_shown(
     if conflict:
         notes.append(
             f"選んだ行と同じ提示の同じアイテムの表示だけの {conflict} 行を"
-            "除きました"
+            "除きました。"
         )
     kept = shown[~inside]
 
@@ -339,7 +339,7 @@ def tidy_shown(
     if duplicate:
         notes.append(
             f"同じ提示の同じアイテムの表示だけの行の 2 行目から {duplicate} 行"
-            "を除きました"
+            "を除きました。"
         )
     kept = kept[~repeated].sort_values("time", kind="stable")
     kept = kept.reset_index(drop=True)
@@ -402,9 +402,9 @@ def load_reactions(
     ]
     if missing:
         raise ValueError(
-            f"反応の表に {', '.join(missing)} の列がありません. 利用者, "
-            "アイテム, 時刻, 反応の強さ, 表示だけのフラグ, 提示の列の名前を直して"
-            "ください"
+            f"反応の表に {', '.join(missing)} の列がありません。利用者、"
+            "アイテム、時刻、反応の強さ、表示だけのフラグ、提示の列の名前を直して"
+            "ください。"
         )
     repeated = [
         str(columns[role]) for role in roles
@@ -412,7 +412,7 @@ def load_reactions(
     ]
     if repeated:
         raise ValueError(
-            f"反応の表に同じ名前の列 {', '.join(repeated)} が 2 つ以上あります"
+            f"反応の表に同じ名前の列 {', '.join(repeated)} が 2 つ以上あります。"
         )
     table = pd.DataFrame(
         {role: frame[columns[role]].reset_index(drop=True) for role in roles}
@@ -433,14 +433,14 @@ def load_reactions(
     dropped_missing = rows - len(table)
     if dropped_missing:
         names = (
-            "利用者, アイテム, 時刻か提示" if PRESENTATION_ROLE in table
-            else "利用者, アイテムか時刻"
+            "利用者、アイテム、時刻か提示" if PRESENTATION_ROLE in table
+            else "利用者、アイテムか時刻"
         )
-        notes.append(f"{names}の欠損した {dropped_missing} 行を除きました")
+        notes.append(f"{names}の欠損した {dropped_missing} 行を除きました。")
     if unreadable:
         notes.append(
             f"時刻の列 {columns['time']} の {unreadable} 個の値を日時として"
-            "読めず, 欠損とみなしました"
+            "読めず、欠損とみなしました。"
         )
 
     # 表示だけのフラグを読めない行の除外と, フラグでの分け方 (欠けたフラグは偽)
@@ -452,7 +452,7 @@ def load_reactions(
         if dropped_shown:
             notes.append(
                 f"表示だけのフラグ ({columns[SHOWN_ROLE]}) を読めない "
-                f"{dropped_shown} 行を除きました"
+                f"{dropped_shown} 行を除きました。"
             )
         marked = np.array([mark is True for mark in marks], dtype=bool)
         shown_table = table[marked].drop(columns=SHOWN_ROLE)
@@ -469,7 +469,7 @@ def load_reactions(
         if dropped_not_positive:
             notes.append(
                 f"反応の強さ ({columns[STRENGTH_ROLE]}) が 0 以下か数でない "
-                f"{dropped_not_positive} 行を除きました"
+                f"{dropped_not_positive} 行を除きました。"
             )
         table = table[kept].assign(
             **{STRENGTH_ROLE: strength[kept].astype(float)}
@@ -477,11 +477,11 @@ def load_reactions(
     table = table.sort_values("time", kind="stable").reset_index(drop=True)
     if table.empty and shown_table is not None:
         raise ValueError(
-            "表示だけのフラグがある表で, 選んだ反応が 1 行も残りません. フラグの"
-            "列と値を確認してください"
+            "表示だけのフラグがある表で、選んだ反応が 1 行も残りません。フラグの"
+            "列と値を確認してください。"
         )
     if table.empty:
-        notes.append("反応として残る行がありません")
+        notes.append("反応として残る行がありません。")
 
     # 選んだ行と重なる表示だけの行と, 同じ表示だけの行の除外
     dropped_conflict, dropped_duplicate = 0, 0
@@ -753,15 +753,15 @@ def describe_reactions(reactions: Reactions) -> dict:
     # 並べて確かめるには, 利用者と品物が 2 つ以上要る
     if total and (users < 2 or items < 2):
         summary["notes"].append(
-            "利用者かアイテムが 1 つだけなので, 並べて確認できません"
+            "利用者かアイテムが 1 つだけなので、並べて確認できません。"
         )
 
     # 反応の表に無い品物の表示だけの行は, 骨組みが使えないので気付きに
     unseen = summary["shown"]["unseen_items"] if summary["shown"] else 0
     if unseen:
         summary["notes"].append(
-            f"反応の表に無いアイテムの表示だけの行が {unseen} 行あり, アイテムの"
-            "番号が無いので負例と評価に使えません"
+            f"反応の表に無いアイテムの表示だけの行が {unseen} 行あり、アイテムの"
+            "番号が無いので負例と評価に使えません。"
         )
     summary = to_json(summary)
 

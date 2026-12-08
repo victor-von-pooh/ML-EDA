@@ -99,7 +99,7 @@ def write_png(path: Path, array: np.ndarray) -> None:
         depth, color, raw = 8, 2, array
     else:
         raise ValueError(
-            f"PNG に書けない配列です ({array.shape}, {array.dtype})"
+            f"PNG に書けない配列です ({array.shape}, {array.dtype})。"
         )
 
     # 行ごとに絞り込みの種類 0 を付けて圧縮
@@ -453,11 +453,11 @@ def write_shape_captures(
     rng = np.random.default_rng(seed)
     if count is not None:
         if shapes is not None:
-            raise ValueError("shapes と count は同時に渡せません")
+            raise ValueError("shapes と count は同時に渡せません。")
         if isinstance(count, bool) or not isinstance(count, int):
-            raise ValueError(f"count は整数にしてください (今は {count})")
+            raise ValueError(f"count は整数にしてください (今は {count})。")
         if count < 1:
-            raise ValueError(f"count は 1 以上にしてください (今は {count})")
+            raise ValueError(f"count は 1 以上にしてください (今は {count})。")
         shapes = random_shapes(count, rng)
     shapes = [dict(shape) for shape in (shapes or DEFAULT_SHAPES)]
 
