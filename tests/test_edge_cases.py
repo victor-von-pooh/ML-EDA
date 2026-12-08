@@ -120,10 +120,14 @@ def test_csv_with_description_rows(tmp_path: Path) -> None:
     assert "jma.csv を表として読めません。" in message
     assert "は 1 列ですが、下の行は 4 列あります" in message
     assert "先頭に説明の行がある CSV のようです" in message
-    # 列の名前の候補は, 空の欄の無い項目の行 (地点の行ではない)
-    assert "header) を選べる場合は、2 (" in message
-    # 示した行の番号で読める
-    assert load_data(tmp_path / "jma.csv", header=2).frame.shape[1] == 4
+    # 直し方は読み方を決めること (行の番号などのプログラマの言葉は出さない)
+    assert "「読み方を決める」で" in message
+    assert "header" not in message and "0 として" not in message
+    # 読み方を決めると読める
+    frame = load_data(
+        tmp_path / "jma.csv", header_row=3, data_start=6
+    ).frame
+    assert frame.shape == (3, 4)
 
     # 行の末尾に余分な区切り文字がある
     (tmp_path / "trailing.csv").write_text("a,b,c\n1,2,3,\n4,5,6,\n")

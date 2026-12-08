@@ -74,6 +74,18 @@ for item in result["findings"]:       # 気付き
 
 日時の列がある表は時系列として読み, 時刻の順に並べる. 列は `time_column` で指定でき, `kind="table"` を渡すと時系列として扱わない. 読み込みの設定は `load_data(path, sep=";", encoding="cp932")` のように渡す.
 
+先頭に説明の行がある CSV (気象庁の CSV など) は, `suggest_shape(path)` で列の名前の行, データの始まる行, 使う列の案を出し, その `options` を `load_data` に渡して読む. `derive` で, 条件から作る列 (降水量が 1 以上なら 1 など) も読み込みの段で足せる.
+
+```python
+from ml_eda import load_data, suggest_shape
+
+shape = suggest_shape("weather.csv")
+data = load_data("weather.csv", **shape["options"], derive=[
+    {"name": "umbrella", "column": "降水量の合計(mm)", "compare": ">=",
+     "value": 1},
+])
+```
+
 画像, 文, 点群, 撮影, 音声のディレクトリの中にある, 読み込んだディレクトリの外を指すシンボリックリンクは, 既定では読まない. 読まなかった理由は表の `error` に残す. 共有の保存先へのリンクを読むには `load_data(path, follow_links=True)` とする. バージョン 2 の書き出しと `normalize_capture` も, 既定ではディレクトリの外のファイルをコピーせず, 引数 `follow_links=True` を渡すとリンクをたどる.
 
 ### 前処理と書き出し
