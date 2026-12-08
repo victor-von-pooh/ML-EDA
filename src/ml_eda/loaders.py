@@ -27,8 +27,8 @@ UNITS = (
 # 設定 follow_links の説明 (画像, 文, 点群, 撮影, 音声の読み込み)
 FOLLOW_LINKS_HELP = (
     "読み込んだディレクトリの外を指すシンボリックリンクの先を読むか (既定 "
-    "false. false では読めない件として理由を残す. 読み込んだディレクトリ"
-    "自体がリンクの場合は, その先の中を読む)"
+    "false。false では読めない件として理由を残す。読み込んだディレクトリ"
+    "自体がリンクの場合は、その先の中を読む)"
 )
 
 # 真偽の設定で受け付ける文字 (小文字にして比べる)
@@ -142,7 +142,7 @@ def option_flag(options: dict, name: str, default: bool) -> bool:
         if word not in TRUE_WORDS + FALSE_WORDS:
             raise ValueError(
                 f"設定 {name} の値 {flag!r} は読めません (true, 1, yes, on "
-                "か false, 0, no, off, 空)"
+                "か false, 0, no, off, 空)。"
             )
         flag = word in TRUE_WORDS
     flag = bool(flag)
@@ -195,7 +195,7 @@ def outside_message(name: str, hint: str = OPTION_HINT) -> str:
     # follow_links で読めることを添える
     message = (
         f"{name} は読み込んだディレクトリの外を指すリンクなので読みません "
-        f"(読むには {hint} にしてください)"
+        f"(読むには {hint} にしてください)。"
     )
 
     return message
@@ -260,7 +260,7 @@ def detect(path: Union[str, Path], **options: Any) -> list[dict]:
     # 全ての読み込みに確率を聞く
     target = Path(path).expanduser()
     if not target.exists():
-        raise FileNotFoundError(f"{target} がありません")
+        raise FileNotFoundError(f"{target} がありません。")
     candidates = []
     for loader in LOADERS.values():
         try:
@@ -310,7 +310,7 @@ def load_data(
         if not candidates:
             raise ValueError(
                 f"{target.name} を読める読み込みがありません (対応する形式: "
-                f"{', '.join(sorted(LOADERS))})"
+                f"{', '.join(sorted(LOADERS))})。"
             )
         loader = candidates[0]["loader"]
     if loader not in LOADERS:
@@ -398,7 +398,7 @@ def within(
     path = (root / normal).absolute()
     found = path.is_dir() if directory else path.is_file()
     if not found:
-        raise missing(f"データセットに {text} がありません")
+        raise missing(f"データセットに {text} がありません。")
     if not follow_links and points_outside(root, path):
         raise ValueError(outside_message(text, ARGUMENT_HINT))
 
@@ -803,7 +803,7 @@ def finish_table(frame: pd.DataFrame, options: dict) -> Data:
     time_column = options.get("time_column")
     if time_column:
         if time_column not in frame.columns:
-            raise ValueError(f"日時の列 {time_column} がありません")
+            raise ValueError(f"日時の列 {time_column} がありません。")
         frame[time_column] = pd.to_datetime(
             frame[time_column], errors="coerce", format="mixed", utc=True
         ) if to_datetime(frame[time_column]) is None else to_datetime(
@@ -848,7 +848,7 @@ def text_table(frame: pd.DataFrame, text_column: str) -> Data:
     """
     # 欠損は空の文にし, 分析と手順の数の決め方に使う長さと語の数を足す
     if text_column not in frame.columns:
-        raise ValueError(f"文の列 {text_column} がありません")
+        raise ValueError(f"文の列 {text_column} がありません。")
     frame[text_column] = frame[text_column].fillna("").astype(str)
     names = unique_names([*frame.columns, "length", "words"])
     length, words = names[-2], names[-1]
@@ -1083,7 +1083,7 @@ def load_csv(path: Path, **options: Any) -> Data:
         except UnicodeDecodeError:
             continue
         except pd.errors.EmptyDataError as error:
-            raise ValueError(f"{path.name} は空です") from error
+            raise ValueError(f"{path.name} は空です。") from error
         except pd.errors.ParserError as error:
             raise ValueError(uneven_message(path.name, str(error))) from error
 
@@ -1173,7 +1173,7 @@ def load_json(path: Path, **options: Any) -> Data:
     elif isinstance(value, dict):
         frame = pd.DataFrame(value)
     else:
-        raise ValueError("JSON の中身が表の形 (配列か辞書) ではありません")
+        raise ValueError("JSON の中身が表の形 (配列か辞書) ではありません。")
     data = finish_table(frame, options)
 
     return data
@@ -1246,7 +1246,7 @@ def load_parquet(path: Path, **options: Any) -> Data:
         frame = pd.read_parquet(path)
     except ImportError as error:
         raise ImportError(
-            "parquet を読むには pyarrow が必要です (pip install pyarrow)"
+            "parquet を読むには pyarrow が必要です (pip install pyarrow)。"
         ) from error
     data = finish_table(frame, options)
 
@@ -1303,7 +1303,7 @@ def load_excel(path: Path, **options: Any) -> Data:
                 if not -len(names) <= int(sheet) < len(names):
                     raise ValueError(
                         f"シートの番号 {sheet} がありません (0 から "
-                        f"{len(names) - 1}. シート: {', '.join(names)})"
+                        f"{len(names) - 1}。シート: {', '.join(names)})。"
                     )
                 current = names[int(sheet)]
                 sheet = int(sheet)
@@ -1311,12 +1311,12 @@ def load_excel(path: Path, **options: Any) -> Data:
                 current = sheet = str(sheet)
             else:
                 raise ValueError(
-                    f"シート {sheet} がありません (シート: {', '.join(names)})"
+                    f"シート {sheet} がありません (シート: {', '.join(names)})。"
                 )
             frame = pd.read_excel(book, sheet_name=sheet)
     except ImportError as error:
         raise ImportError(
-            "Excel を読むには openpyxl が必要です (pip install openpyxl)"
+            "Excel を読むには openpyxl が必要です (pip install openpyxl)。"
         ) from error
     data = finish_table(frame, options)
     data.source = {**data.source, "sheets": names, "sheet": current}
@@ -1382,7 +1382,7 @@ def load_npy(path: Path, **options: Any) -> Data:
         array = array[:, None]
     if array.ndim != 2:
         raise ValueError(
-            f"表として読めるのは 1 次元か 2 次元の配列です (形 {array.shape})"
+            f"表として読めるのは 1 次元か 2 次元の配列です (形 {array.shape})。"
         )
 
     # 列の名前を付けて表にする
@@ -1409,9 +1409,9 @@ def register_builtin() -> None:
     """
     # 表と時系列の読み込み
     table_options = {
-        "time_column": "日時の列 (時系列として読む. 省略すると推定)",
+        "time_column": "日時の列 (時系列として読む。省略すると推定)",
         "kind": "table と書くと時系列の推定をしない",
-        "text_column": "文の列 (1 行が 1 つの文の, 文のデータとして読む)",
+        "text_column": "文の列 (1 行が 1 つの文の、文のデータとして読む)",
     }
     register_loader(Loader(
         "csv", "table", (".csv", ".tsv", ".txt", ".dat", ".data"),
@@ -1426,7 +1426,7 @@ def register_builtin() -> None:
         load_json,
         {"records": "レコードの配列がある鍵 (入れ子の場合)",
          "encoding": "文字コード (既定 utf-8)", **table_options},
-        "JSON (レコードの配列, 列の辞書, 1 行 1 レコード)"
+        "JSON (レコードの配列、列の辞書、1 行 1 レコード)"
     ))
     register_loader(Loader(
         "parquet", "table", (".parquet",), sniff_parquet, load_parquet,

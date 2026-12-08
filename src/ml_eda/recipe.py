@@ -223,7 +223,7 @@ def resolve_columns(
             if fixed is not None and fixed in names:
                 raise ValueError(
                     f"{label} {fixed} は手順で変えられません (書き出しには"
-                    "元の値を置くため. 削除する drop_columns は使える)"
+                    "元の値を置くため。削除する drop_columns は使える)。"
                 )
         return names
 
@@ -724,7 +724,7 @@ def apply_normalize_text(
         if pd.api.types.is_numeric_dtype(column) or (
             pd.api.types.is_datetime64_any_dtype(column)
         ):
-            raise ValueError(f"{name} は文字の列ではありません")
+            raise ValueError(f"{name} は文字の列ではありません。")
         result[name] = column.map(
             lambda v: v if pd.isna(v) else normal_text(str(v), lower)
         ).astype(column.dtype if pd.api.types.is_string_dtype(column)
@@ -878,7 +878,7 @@ def apply_log(
     for name in resolve_columns(frame, params.get("columns"), {}):
         values = result[name].astype(float)
         if (values < 0).any():
-            raise ValueError(f"{name} に負の値があるので対数を取れません")
+            raise ValueError(f"{name} に負の値があるので対数を取れません。")
         result[name] = np.log1p(values)
 
     return result
@@ -1179,16 +1179,16 @@ def time_steps(
         pd.to_datetime(column, errors="coerce", format="mixed")
     )
     if times.notna().sum() == 0:
-        raise ValueError(f"{time} は日時の列ではありません")
+        raise ValueError(f"{time} は日時の列ではありません。")
     try:
         step = pd.to_timedelta(params.get("freq", "1D"))
     except ValueError as error:
         raise ValueError(
             f"freq を間隔として読めません: {params.get('freq')} "
-            "(1D, 1h, 30min など. 月や年のような長さの変わる間隔は不可)"
+            "(1D, 1h, 30min など。月や年のような長さの変わる間隔は不可)。"
         ) from error
     if pd.isna(step) or step <= pd.Timedelta(0):
-        raise ValueError("freq は正の間隔 (1D, 1h など) にしてください")
+        raise ValueError("freq は正の間隔 (1D, 1h など) にしてください。")
 
     return times, step
 
@@ -1515,7 +1515,7 @@ def register_builtin_steps() -> None:
     register_step(Step(
         "normalize_text", None, apply_normalize_text,
         {"columns": columns, "lowercase": "小文字にするか (既定 false)"},
-        "表記のゆれ (全角と半角, 前後の空白) をそろえる (NFKC)"
+        "表記のゆれ (全角と半角、前後の空白) をそろえる (NFKC)"
     ))
     register_step(Step(
         "filter_rows", None, apply_filter_rows,
@@ -1548,11 +1548,11 @@ def register_builtin_steps() -> None:
     ))
     register_step(Step(
         "standardize", fit_scale, apply_scale,
-        {"columns": columns}, "平均 0, 標準偏差 1 にする"
+        {"columns": columns}, "平均 0、標準偏差 1 にする"
     ))
     register_step(Step(
         "minmax", lambda f, p, r: fit_scale(f, {**p, "method": "minmax"}, r),
-        apply_scale, {"columns": columns}, "最小 0, 最大 1 にする"
+        apply_scale, {"columns": columns}, "最小 0、最大 1 にする"
     ))
     register_step(Step(
         "one_hot", fit_one_hot, apply_one_hot,
@@ -1566,19 +1566,19 @@ def register_builtin_steps() -> None:
     register_step(Step(
         "datetime_parts", None, apply_datetime_parts,
         {"columns": columns, "parts": "year, month, day, weekday, hour",
-         "drop": "元の列を削除するか"}, "日時を年, 月, 曜日などに分ける"
+         "drop": "元の列を削除するか"}, "日時を年、月、曜日などに分ける"
     ))
     register_step(Step(
         "lag", None, apply_lag,
         {"columns": columns, "lags": "ラグ幅の並び",
          "windows": "移動平均の幅の並び",
-         "gap": "移動平均をいくつ前から始めるか (既定 1. 決める時点で 1 つ前が"
+         "gap": "移動平均をいくつ前から始めるか (既定 1。決める時点で 1 つ前が"
                 "分からないなら 2)",
-         "by": "系列を分ける列の並び (店ごとなど. 省略すると 1 つの系列)",
+         "by": "系列を分ける列の並び (店ごとなど。省略すると 1 つの系列)",
          "time": "時刻でずらす場合の時刻の列 (省略すると行でずらす)",
-         "freq": "時刻でずらす 1 つ分の間隔 (1D, 1h など. 既定 1D)",
+         "freq": "時刻でずらす 1 つ分の間隔 (1D, 1h など。既定 1D)",
          "match": "previous (無ければ前で最も近い値) か exact"},
-        "時系列のラグと移動平均の列を加える (by で系列ごとに, time で時刻に沿って求める)"
+        "時系列のラグと移動平均の列を加える (by で系列ごとに、time で時刻に沿って求める)"
     ))
     register_step(Step(
         "lead", None, apply_lead,
@@ -1663,7 +1663,7 @@ def check_empty_params(place: str, step: dict) -> None:
     if empty:
         raise ValueError(
             f"{place} の引数 {', '.join(empty)} が空です (既定を使う場合は"
-            "引数を省いてください)"
+            "引数を省いてください)。"
         )
 
 
@@ -1703,9 +1703,9 @@ def check_step_params(
         raise ValueError(
             f"手順 {index + 1} ({step['op']}) に対応していない引数があります: "
             f"{', '.join(unknown)} (このバージョンの ML-EDA が対応する引数は "
-            f"{', '.join(sorted(STEPS[step['op']].params)) or '無し'}. "
-            "新しいバージョンの ML-EDA で書いたレシピなら, ML-EDA を更新して"
-            "ください)"
+            f"{', '.join(sorted(STEPS[step['op']].params)) or '無し'}。"
+            "新しいバージョンの ML-EDA で書いたレシピなら、ML-EDA を更新して"
+            "ください)。"
         )
     if empty:
         check_empty_params(f"手順 {index + 1} ({step['op']})", step)
@@ -1752,8 +1752,8 @@ def check_item_step_params(
         raise ValueError(
             f"1 件ごとの前処理の手順 {index + 1} ({step['op']}) に対応していない引数があります: "
             f"{', '.join(unknown)} (このバージョンの ML-EDA が対応する引数は "
-            f"{', '.join(sorted(params)) or '無し'}. 新しいバージョンの ML-EDA で"
-            "書いたレシピなら, ML-EDA を更新してください)"
+            f"{', '.join(sorted(params)) or '無し'}。新しいバージョンの ML-EDA で"
+            "書いたレシピなら、ML-EDA を更新してください)。"
         )
     if empty:
         check_empty_params(f"1 件ごとの前処理の手順 {index + 1} ({step['op']})", step)
@@ -1795,7 +1795,7 @@ def check_recipe_steps(
 
     # 中身の手順は引数 (知らない手順は種類の分かる prepare で)
     if not isinstance(item_steps, list):
-        raise ValueError("item_steps は手順の並び (リスト) にしてください")
+        raise ValueError("item_steps は手順の並び (リスト) にしてください。")
     for index, step in enumerate(item_steps):
         check_item_step_params(index, step, empty)
 
@@ -1834,13 +1834,13 @@ def check_anomaly_recipe(
     if not anomaly and unlabeled == "normal":
         raise ValueError(
             "split.unlabeled: normal は異常の検知 (task: anomaly) だけで"
-            "書けます"
+            "書けます。"
         )
     if task not in ID_TASKS and "id" in recipe:
         raise ValueError(
-            "レシピの id (行の id の列) は異常の検知 (task: anomaly), 効果を"
-            "見積もる (task: uplift), 価格の最適化 (task: price) と需要の"
-            "予測 (task: demand) だけで書けます"
+            "レシピの id (行の id の列) は異常の検知 (task: anomaly)、効果を"
+            "見積もる (task: uplift)、価格の最適化 (task: price) と需要の"
+            "予測 (task: demand) だけで書けます。"
         )
     name = recipe.get("id")
     if "id" in recipe and (not isinstance(name, str) or not name):
@@ -1854,7 +1854,7 @@ def check_anomaly_recipe(
     if method not in ANOMALY_METHODS:
         raise ValueError(
             "異常の検知の分割の方法は random だけです (正常の行を無作為に"
-            f"分け, 異常の行を検証用とテスト用に置く): {method}"
+            f"分け、異常の行を検証用とテスト用に置く): {method}"
         )
 
 
@@ -1889,7 +1889,7 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
         if not uplift and key in recipe:
             raise ValueError(
                 f"レシピの {key} は効果を見積もる (task: uplift) だけで"
-                "書けます"
+                "書けます。"
             )
     if not uplift:
         return
@@ -1899,7 +1899,7 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
     treatment = recipe.get("treatment")
     if not isinstance(target, str) or not target:
         raise ValueError(
-            "効果を見積もる (task: uplift) には結果の列 (target) が必要です"
+            "効果を見積もる (task: uplift) には結果の列 (target) が必要です。"
         )
     if not isinstance(treatment, str) or not treatment:
         raise ValueError(
@@ -1908,8 +1908,8 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
         )
     if treatment in (target, recipe.get("id")):
         raise ValueError(
-            f"処置の列 {treatment} は, 結果の列と行の id の列と違う列に"
-            "してください"
+            f"処置の列 {treatment} は、結果の列と行の id の列と違う列に"
+            "してください。"
         )
     outcome = recipe.get("outcome")
     if "outcome" in recipe and outcome not in OUTCOME_KINDS:
@@ -1922,7 +1922,7 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
     if method not in UPLIFT_METHODS:
         raise ValueError(
             "効果の見積もりの分割の方法は stratified だけです (処置で層を"
-            f"作り, 全ての分割に処置群と対照群を置く): {method}"
+            f"作り、全ての分割に処置群と対照群を置く): {method}"
         )
 
 
@@ -1957,12 +1957,12 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
         if not price and key in recipe:
             raise ValueError(
                 f"レシピの {key} は価格の最適化 (task: price) だけで"
-                "書けます"
+                "書けます。"
             )
     if task not in PRODUCT_TASKS and "product" in recipe:
         raise ValueError(
             "レシピの product は価格の最適化 (task: price) と需要の予測 "
-            "(task: demand) だけで書けます"
+            "(task: demand) だけで書けます。"
         )
     if not price:
         return
@@ -1972,7 +1972,7 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     if not isinstance(target, str) or not target:
         raise ValueError(
             "価格の最適化 (task: price) には販売数の列 (target) が"
-            "必要です"
+            "必要です。"
         )
     if not isinstance(recipe.get("price"), str) or not recipe["price"]:
         raise ValueError(
@@ -1991,7 +1991,7 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     ]
     if len(set(names)) != len(names):
         raise ValueError(
-            "販売数, 値段, 原価, 商品の id, 行の id の列は違う列にして"
+            "販売数、値段、原価、商品の id、行の id の列は違う列にして"
             f"ください: {', '.join(names)}"
         )
 
@@ -1999,7 +1999,7 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     if method not in PRICE_METHODS:
         raise ValueError(
             "価格の最適化の分割の方法は stratified だけです (値段の区分"
-            f"で層を作り, 値段が分割ごとに偏らないようにする): {method}"
+            f"で層を作り、値段が分割ごとに偏らないようにする): {method}"
         )
 
 
@@ -2075,7 +2075,7 @@ def check_demand_lags(steps: list, product: str, date: str) -> None:
             raise ValueError(
                 f"手順 {number} (lag): 需要の予測 (task: demand) の lags は 1 "
                 f"以上の整数の並びにしてください: {lags} (0 以下は発注を"
-                "決める日か先の日の販売数で, 目的の値が入るため)"
+                "決める日か先の日の販売数で、目的の値が入るため)。"
             )
         by = spec.get("by")
         by = [by] if isinstance(by, str) else list(by or [])
@@ -2083,13 +2083,13 @@ def check_demand_lags(steps: list, product: str, date: str) -> None:
             raise ValueError(
                 f"手順 {number} (lag): 需要の予測 (task: demand) の lag には "
                 f"by に商品の id の列 {product} を書いてください (別の商品の"
-                "販売数を読まないように)"
+                "販売数を読まないように)。"
             )
         if spec.get("time") != date:
             raise ValueError(
                 f"手順 {number} (lag): 需要の予測 (task: demand) の lag には "
                 f"time に日付の列 {date} を書いてください (表の並びに依らず"
-                "前の日の値を読むように)"
+                "前の日の値を読むように)。"
             )
 
 
@@ -2125,7 +2125,7 @@ def check_demand_recipe(recipe: dict, task: str, method: str) -> None:
     for key in DEMAND_KEYS:
         if not demand and key in recipe:
             raise ValueError(
-                f"レシピの {key} は需要の予測 (task: demand) だけで書けます"
+                f"レシピの {key} は需要の予測 (task: demand) だけで書けます。"
             )
     if not demand:
         return
@@ -2142,7 +2142,7 @@ def check_demand_recipe(recipe: dict, task: str, method: str) -> None:
         names.append(recipe["id"])
     if len(set(names)) != len(names):
         raise ValueError(
-            "販売数, 商品の id, 日付, 在庫の数, 行の id の列は違う列にして"
+            "販売数、商品の id、日付、在庫の数、行の id の列は違う列にして"
             f"ください: {', '.join(map(str, names))}"
         )
 
@@ -2164,7 +2164,7 @@ def check_demand_recipe(recipe: dict, task: str, method: str) -> None:
     if method not in DEMAND_METHODS:
         raise ValueError(
             "需要の予測の分割の方法は time だけです (発注を決める日の時刻の"
-            f"順に分け, 予測期間が後の分割に入らないようにする): {method}"
+            f"順に分け、予測期間が後の分割に入らないようにする): {method}"
         )
 
 
@@ -2257,7 +2257,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     else:
         loaded = copy.deepcopy(recipe)
     if not isinstance(loaded, dict):
-        raise ValueError("レシピは辞書 (YAML のマップ) にしてください")
+        raise ValueError("レシピは辞書 (YAML のマップ) にしてください。")
 
     # バージョン (書かなければバージョン 1), 手順, 分割の確認
     version = loaded.setdefault("format_version", 1)
@@ -2270,8 +2270,8 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     valid = isinstance(version, int) and not isinstance(version, bool)
     if not valid or not 1 <= version <= FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} のレシピは, このライブラリ (バージョン "
-            f"{FORMAT_VERSION} まで) では読めません"
+            f"format_version {version} のレシピは、このライブラリ (バージョン "
+            f"{FORMAT_VERSION} まで) では読めません。"
         )
     loaded.setdefault("steps", [])
     loaded.setdefault("split", {"method": "none"})
@@ -2284,8 +2284,8 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
         raise ValueError(f"対応していない分割の方法です: {method}")
     if method == "stratified_group" and task in ("regression", "forecasting"):
         raise ValueError(
-            "グループの層化 (stratified_group) は目的の値で層を作るので, "
-            f"{task} では使えません (group にしてください)"
+            "グループの層化 (stratified_group) は目的の値で層を作るので、"
+            f"{task} では使えません (group にしてください)。"
         )
     unlabeled = loaded["split"].get("unlabeled", "drop")
     if unlabeled not in UNLABELED_MODES:
@@ -2305,7 +2305,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     if unlabeled == "keep" and not loaded.get("target"):
         raise ValueError(
             "split.unlabeled: keep には目的変数が必要です (レシピに target "
-            "を書く. 目的変数に欠損のある行を残すため)"
+            "を書く。目的変数に欠損のある行を残すため)。"
         )
 
     return loaded

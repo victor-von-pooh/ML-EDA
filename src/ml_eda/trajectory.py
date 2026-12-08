@@ -267,7 +267,7 @@ def optional_info(path: Path, notes: list) -> Optional[dict]:
     try:
         info = parse_info(read_regular(path, MAX_INFO_BYTES, "説明"), path)
     except ValueError as error:
-        notes.append(f"説明を使わず, 列の名前と値から読みます: {error}")
+        notes.append(f"説明を使わず、列の名前と値から読みます: {error}")
         return None
 
     return info
@@ -325,7 +325,7 @@ def text_values(
         found = filled
     if bool(bad.any()):
         value = filled[bad].iloc[0]
-        raise ValueError(f"列 {name} の値 {value!r} は {kind} ではありません")
+        raise ValueError(f"列 {name} の値 {value!r} は {kind} ではありません。")
     values = np.empty(len(text), dtype=object)
     values[~missing] = found.to_numpy()
 
@@ -432,7 +432,7 @@ def arrow_values(
         values[~missing] = [int(value) for value in present]
     if found not in allowed:
         raise ValueError(
-            f"列 {name} の Parquet の型 {arrow_type} は {kind} ではありません"
+            f"列 {name} の Parquet の型 {arrow_type} は {kind} ではありません。"
         )
     if kind == "string":
         values = np.array(
@@ -486,7 +486,7 @@ def typed_series(
         ]
         if large:
             raise ValueError(
-                f"列 {name} の値 {large[0]} は int64 に入りません"
+                f"列 {name} の値 {large[0]} は int64 に入りません。"
             )
     data = filled.astype(dtype)
     if not missing.any():
@@ -535,11 +535,11 @@ def element_columns(columns: list, prefix: str, notes: list) -> list:
     single = prefix in columns
     if single and numbered:
         raise ValueError(
-            f"列 {prefix} と {prefix}_<番号> が同じ表に並んでいます"
+            f"列 {prefix} と {prefix}_<番号> が同じ表に並んでいます。"
         )
     if not single and not numbered:
         raise ValueError(
-            f"{prefix} か {prefix}_<番号> の列がありません (軌跡の表の列)"
+            f"{prefix} か {prefix}_<番号> の列がありません (軌跡の表の列)。"
         )
     if single:
         return [prefix]
@@ -605,7 +605,7 @@ def read_columns(
             if name not in declared or declared[name] == fallback:
                 raise
             notes.append(
-                f"説明の型 {declared[name]} で列 {name} を読めないので, "
+                f"説明の型 {declared[name]} で列 {name} を読めないので、"
                 f"型を決め直します: {error}"
             )
             values, missing, kind = read(column, fallback, name)
@@ -646,11 +646,11 @@ def csv_table(raw: bytes) -> tuple[list, pd.DataFrame]:
     try:
         decoded = raw.decode("utf-8-sig")
     except UnicodeDecodeError as error:
-        raise ValueError("表が UTF-8 ではありません") from error
+        raise ValueError("表が UTF-8 ではありません。") from error
     rows = csv.reader(io.StringIO(decoded))
     header = next(rows, None)
     if not header:
-        raise ValueError("表に見出しの行がありません")
+        raise ValueError("表に見出しの行がありません。")
     columns = list(header)
 
     # 列の数が見出しと違う行はエラー (pandas は黙って切ることがあるため)
@@ -658,7 +658,7 @@ def csv_table(raw: bytes) -> tuple[list, pd.DataFrame]:
         if row and len(row) != len(columns):
             raise ValueError(
                 f"表の {rows.line_num} 行目の値の数 ({len(row)}) が列の数 "
-                f"({len(columns)}) と違います"
+                f"({len(columns)}) と違います。"
             )
 
     # 値は全て文字のまま読み, 型は列ごとに決める
@@ -669,7 +669,7 @@ def csv_table(raw: bytes) -> tuple[list, pd.DataFrame]:
             names=[str(index) for index in range(len(columns))]
         )
     except (pd.errors.ParserError, ValueError) as error:
-        raise ValueError(f"表を CSV として読めません ({error})") from error
+        raise ValueError(f"表を CSV として読めません ({error})。") from error
     text.columns = columns
 
     return columns, text
@@ -702,18 +702,18 @@ def parquet_table(raw: bytes) -> Any:
         import pyarrow.parquet as pq
     except ImportError as error:
         raise ImportError(
-            "parquet を読むには pyarrow が必要です (pip install pyarrow)"
+            "parquet を読むには pyarrow が必要です (pip install pyarrow)。"
         ) from error
     try:
         rows = pq.ParquetFile(pa.BufferReader(raw)).metadata.num_rows
         if rows > MAX_PARQUET_ROWS:
             raise ValueError(
                 f"Parquet の表の行の数 ({rows}) が上限 "
-                f"({MAX_PARQUET_ROWS}) を超えるので読みません"
+                f"({MAX_PARQUET_ROWS}) を超えるので読みません。"
             )
         table = pq.read_table(pa.BufferReader(raw))
     except (pa.ArrowException, OSError) as error:
-        raise ValueError(f"表を Parquet として読めません ({error})") from error
+        raise ValueError(f"表を Parquet として読めません ({error})。") from error
 
     return table
 
@@ -798,7 +798,7 @@ def check_columns(
             )
     for name in ("episode", "step", "terminated", "truncated"):
         if bool(frame[name].isna().any()):
-            raise ValueError(f"列 {name} に空の値があります")
+            raise ValueError(f"列 {name} に空の値があります。")
 
 
 def order_rows(frame: pd.DataFrame, notes: list) -> pd.DataFrame:
@@ -825,12 +825,12 @@ def order_rows(frame: pd.DataFrame, notes: list) -> pd.DataFrame:
             (keys[1:, 0] == keys[:-1, 0]) & (keys[1:, 1] >= keys[:-1, 1])
         )
         if not bool(later.all()):
-            notes.append("行がエピソード, ステップの順でないので並べ直しました")
+            notes.append("行がエピソード、ステップの順でないので並べ直しました。")
             ordered = frame.sort_values(
                 ["episode", "step"], kind="stable"
             ).reset_index(drop=True)
     if bool(ordered.duplicated(["episode", "step"]).any()):
-        notes.append("同じエピソードの同じステップの行が重なっています")
+        notes.append("同じエピソードの同じステップの行が重なっています。")
 
     return ordered
 
@@ -868,8 +868,8 @@ def compare_info(
     if version > TRAJECTORY_FORMAT_VERSION:
         notes.append(
             f"説明のバージョン {version} はこの ML-EDA の知るバージョン "
-            f"{TRAJECTORY_FORMAT_VERSION} より新しい ML-Found の出力です. "
-            "読める項目だけを使います"
+            f"{TRAJECTORY_FORMAT_VERSION} より新しい ML-Found の出力です。"
+            "読める項目だけを使います。"
         )
 
     # 列と数は表の方を使い, 違えば知らせる
@@ -884,7 +884,7 @@ def compare_info(
         if key in info and info[key] != actual:
             notes.append(
                 f"説明の {key} ({short_text(info[key])}) が表 "
-                f"({short_text(actual)}) と違います. 表の方を使います"
+                f"({short_text(actual)}) と違います。表の方を使います。"
             )
 
 
@@ -946,7 +946,7 @@ def load_trajectory(path: Union[str, Path]) -> Trajectory:
         if info is not None and info.get("file", path.name) != path.name:
             notes.append(
                 f"隣の説明の file ({short_text(info.get('file'))}) が表の"
-                f"名前 ({path.name}) と違うので, 説明を使いません"
+                f"名前 ({path.name}) と違うので、説明を使いません。"
             )
             info = None
     else:
@@ -1311,14 +1311,14 @@ def describe_trajectory(trajectory: Trajectory) -> dict:
     if prob is not None and prob["out_of_range"]:
         summary["notes"].append(
             f"{PROB_COLUMN} に 0 より大きく 1 以下でない値が "
-            f"{prob['out_of_range']} 件あります"
+            f"{prob['out_of_range']} 件あります。"
         )
 
     # エピソードごとの並びは先頭の上限まで (要約の値は全てのエピソードで)
     if summary["per_episode_truncated"]:
         summary["notes"].append(
-            f"エピソードが {len(episodes)} 件あるので, per_episode には先頭"
-            f"の {MAX_EPISODE_ROWS} 件だけを並べます"
+            f"エピソードが {len(episodes)} 件あるので、per_episode には先頭"
+            f"の {MAX_EPISODE_ROWS} 件だけを並べます。"
         )
     summary = to_json(summary)
 

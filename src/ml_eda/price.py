@@ -66,8 +66,8 @@ def numeric_values(values: pd.Series, name: str, label: str) -> pd.Series:
     if not numeric:
         examples = values.dropna().astype(str).unique().tolist()[:3]
         raise ValueError(
-            f"{label} {name} が数ではありません ({values.dtype}. 例: "
-            f"{', '.join(examples)})"
+            f"{label} {name} が数ではありません ({values.dtype}。例: "
+            f"{', '.join(examples)})。"
         )
     numbers = values.astype("float64")
 
@@ -100,16 +100,16 @@ def price_values(values: pd.Series, name: str) -> pd.Series:
     missing = int(prices.isna().sum())
     if missing:
         raise ValueError(
-            f"値段の列 {name} に欠損があります ({missing} 行). 読み込む前の"
-            "表から削除してください"
+            f"値段の列 {name} に欠損があります ({missing} 行)。読み込む前の"
+            "表から削除してください。"
         )
     wrong = ~np.isfinite(prices.to_numpy()) | (prices.to_numpy() <= 0)
     if wrong.any():
         examples = prices[wrong].astype(str).unique().tolist()[:3]
         raise ValueError(
             f"値段の列 {name} に 0 以下か無限大の値があります "
-            f"({int(wrong.sum())} 行. 例: {', '.join(examples)}). 読み込む"
-            "前の表で直してください"
+            f"({int(wrong.sum())} 行。例: {', '.join(examples)})。読み込む"
+            "前の表で直してください。"
         )
 
     return prices
@@ -141,16 +141,16 @@ def cost_values(values: pd.Series, name: str) -> pd.Series:
     missing = int(costs.isna().sum())
     if missing:
         raise ValueError(
-            f"原価の列 {name} に欠損があります ({missing} 行). 読み込む前の"
-            "表で埋めるか削除してください"
+            f"原価の列 {name} に欠損があります ({missing} 行)。読み込む前の"
+            "表で埋めるか削除してください。"
         )
     wrong = ~np.isfinite(costs.to_numpy()) | (costs.to_numpy() < 0)
     if wrong.any():
         examples = costs[wrong].astype(str).unique().tolist()[:3]
         raise ValueError(
             f"原価の列 {name} に負か無限大の値があります ({int(wrong.sum())}"
-            f" 行. 例: {', '.join(examples)}). 読み込む前の表で直して"
-            "ください"
+            f" 行。例: {', '.join(examples)})。読み込む前の表で直して"
+            "ください。"
         )
 
     return costs
@@ -184,8 +184,8 @@ def units_values(values: pd.Series, name: str) -> pd.Series:
         examples = values[wrong].astype(str).unique().tolist()[:3]
         raise ValueError(
             f"販売数の列 {name} に負か無限大の値があります "
-            f"({int(wrong.sum())} 行. 例: {', '.join(examples)}). 読み込む"
-            "前の表で直してください"
+            f"({int(wrong.sum())} 行。例: {', '.join(examples)})。読み込む"
+            "前の表で直してください。"
         )
     units = values
 
@@ -217,8 +217,8 @@ def product_values(values: pd.Series, name: str) -> pd.Series:
     missing = int(values.isna().sum())
     if missing:
         raise ValueError(
-            f"商品の id の列 {name} に欠損があります ({missing} 行). 読み込む"
-            "前の表で埋めるか削除してください"
+            f"商品の id の列 {name} に欠損があります ({missing} 行)。読み込む"
+            "前の表で埋めるか削除してください。"
         )
     products = values
 
@@ -450,7 +450,7 @@ def confounding_columns(
         column = column_of(frame, name, "関わりの列")
         if str(name) in reserved:
             raise ValueError(
-                "関わりの列に値段, 販売数, 原価, 商品の id, 行の id の列は"
+                "関わりの列に値段、販売数、原価、商品の id、行の id の列は"
                 f"渡せません: {name}"
             )
         chosen.append((str(name), infer_type(column, roles)))
@@ -533,7 +533,7 @@ def value_findings(
         product_missing, units_missing の気付き
     """
     # 書き出しではエラーになるもの
-    fix = "書き出しではエラーになるので, 読み込む前の表で直してください"
+    fix = "書き出しではエラーになるので、読み込む前の表で直してください。"
     findings = []
     checks = [
         ("price_missing", missing["price"], "price", "値段の列", "欠損のある行"),
@@ -542,7 +542,7 @@ def value_findings(
         ("units_invalid", invalid["units"], "units", "販売数の列",
          "負か無限大の行"),
         ("cost_invalid", (missing["cost"] or 0) + (invalid["cost"] or 0),
-         "cost", "原価の列", "欠損したか, 負か無限大の行"),
+         "cost", "原価の列", "欠損したか、負か無限大の行"),
         ("product_missing", missing["product"], "product", "商品の id の列",
          "欠損のある行"),
     ]
@@ -550,7 +550,7 @@ def value_findings(
         if count:
             findings.append(finding(
                 "warning", code,
-                f"{label} {names[key]} の{kind}が {count} 行あります. {fix}",
+                f"{label} {names[key]} の{kind}が {count} 行あります。{fix}",
                 [names[key]]
             ))
 
@@ -559,8 +559,8 @@ def value_findings(
         findings.append(finding(
             "info", "units_missing",
             f"販売数の列 {names['units']} に欠損のある行が {missing['units']} "
-            "行あります. 書き出しでは split.unlabeled で削除するか unlabeled "
-            "の分割に残します", [names["units"]]
+            "行あります。書き出しでは split.unlabeled で削除するか unlabeled "
+            "の分割に残します。", [names["units"]]
         ))
 
     return findings
@@ -595,9 +595,9 @@ def range_findings(
     if distinct < MIN_PRICES:
         findings.append(finding(
             "warning", "few_prices",
-            f"値段の種類が {distinct} つです ({MIN_PRICES} つ未満). 値段を"
-            "変えたときの販売数の曲がり方を学べないので, 試す値段を"
-            "増やしてください", [price]
+            f"値段の種類が {distinct} つです ({MIN_PRICES} つ未満)。値段を"
+            "変えたときの販売数の曲がり方を学べないので、試す値段を"
+            "増やしてください。", [price]
         ))
 
     # 試した値段が 1 つの商品
@@ -606,8 +606,8 @@ def range_findings(
         findings.append(finding(
             "warning", "single_price_products",
             f"試した値段が 1 つの商品が {len(singles)} 件あります "
-            f"({listed(singles)}). その商品の値段を変えたときの売れ行きは"
-            "他の商品からしか分からないので, 値段を変えて試してください",
+            f"({listed(singles)})。その商品の値段を変えたときの売れ行きは"
+            "他の商品からしか分からないので、値段を変えて試してください。",
             [names["product"], price]
         ))
 
@@ -619,9 +619,9 @@ def range_findings(
         )
         findings.append(finding(
             "warning", "narrow_price_range",
-            f"{kind}が {width:.1%} です ({NARROW_WIDTH:.0%} 未満. 幅は "
-            "(最大 − 最小) / 中央値). 候補の値段の多くが記録の外になり"
-            "予測が当てにならないので, 値段を変える幅を広げてください",
+            f"{kind}が {width:.1%} です ({NARROW_WIDTH:.0%} 未満。幅は "
+            "(最大 − 最小) / 中央値)。候補の値段の多くが記録の外になり"
+            "予測が当てにならないので、値段を変える幅を広げてください。",
             [price]
         ))
 
@@ -656,8 +656,8 @@ def confounded_findings(
     findings = [finding(
         "warning", "price_confounded",
         f"値段と {listed(names)} が強く関わっています (関わりの強さが "
-        f"{CONFOUNDED} 以上). 値段を無作為に近く変えた記録に見えないので, "
-        "変え方を確認してください (偏りのある値段の記録は今の約束の外です)",
+        f"{CONFOUNDED} 以上)。値段を無作為に近く変えた記録に見えないので、"
+        "変え方を確認してください (偏りのある値段の記録は今の約束の外です)。",
         names + [price]
     )]
 
@@ -704,7 +704,7 @@ def cost_summary(
         findings.append(finding(
             "info", "price_below_cost",
             f"値段が原価 ({name}) より低い行が {below} 行あります (売るほど"
-            "損になる値段の記録)", [name]
+            "損になる値段の記録)。", [name]
         ))
 
     return summary, findings
@@ -765,8 +765,8 @@ def describe_price(
     given = {key: str(name) for key, name in names.items() if name is not None}
     if len(set(given.values())) != len(given):
         raise ValueError(
-            "値段, 販売数, 原価, 商品の id, 行の id の列は違う列にして"
-            "ください"
+            "値段、販売数、原価、商品の id、行の id の列は違う列にして"
+            "ください。"
         )
     labels = {"price": "値段の列", "units": "販売数の列", "cost": "原価の列",
               "product": "商品の id の列", "id": "行の id の列"}

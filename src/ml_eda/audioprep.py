@@ -42,20 +42,20 @@ def audio_parts(audio: Any, op: str) -> tuple[np.ndarray, int]:
     if not isinstance(audio, dict) or "samples" not in audio:
         raise ValueError(
             f"{op} には read_audio の形 (samples と sample_rate の辞書) を"
-            "渡してください"
+            "渡してください。"
         )
     samples = np.asarray(audio["samples"], dtype=np.float32)
     if samples.ndim != 2:
         raise ValueError(
             f"{op} の samples は (標本の数, チャンネル) の 2 次元にして"
-            f"ください (今は {samples.ndim} 次元)"
+            f"ください (今は {samples.ndim} 次元)。"
         )
     rate = audio.get("sample_rate")
     if isinstance(rate, bool) or not isinstance(
         rate, (int, np.integer)
     ) or rate < 1:
         raise ValueError(
-            f"{op} の sample_rate は 1 以上の整数にしてください (今は {rate})"
+            f"{op} の sample_rate は 1 以上の整数にしてください (今は {rate})。"
         )
     parts = (samples, int(rate))
 
@@ -90,7 +90,7 @@ def whole_number(op: str, name: str, value: Any) -> int:
         value, (int, np.integer)
     ) or value < 1:
         raise ValueError(
-            f"{op} の {name} は 1 以上の整数にしてください (今は {value})"
+            f"{op} の {name} は 1 以上の整数にしてください (今は {value})。"
         )
     number = int(value)
 
@@ -125,7 +125,7 @@ def positive_number(op: str, name: str, value: Any) -> float:
         value, (int, float, np.integer, np.floating)
     ) or not math.isfinite(value) or value <= 0:
         raise ValueError(
-            f"{op} の {name} は 0 より大きい数にしてください (今は {value})"
+            f"{op} の {name} は 0 より大きい数にしてください (今は {value})。"
         )
     number = float(value)
 
@@ -334,8 +334,8 @@ def mix_channels(audio: Any, params: dict, state: dict) -> dict:
     else:
         raise ValueError(
             f"{have} チャンネルの音声を {channels} チャンネルにする混ぜ方は"
-            "決まっていません (1 チャンネルにするか, 同じチャンネルの数の"
-            "音声だけにしてください)"
+            "決まっていません (1 チャンネルにするか、同じチャンネルの数の"
+            "音声だけにしてください)。"
         )
     mixed = {**audio, "samples": values}
 

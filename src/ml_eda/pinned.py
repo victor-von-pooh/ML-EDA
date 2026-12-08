@@ -46,7 +46,7 @@ def entry_name(final: Path) -> str:
     name = final.name
     if name in ("", ".", ".."):
         raise ValueError(
-            f"{final} の最後の部分は, 開いた親の中の名前にできません"
+            f"{final} の最後の部分は、開いた親の中の名前にできません。"
         )
 
     return name
@@ -175,7 +175,7 @@ def copy_entry(source: Path, parent: int, name: str) -> None:
                 else:
                     raise OSError(
                         f"{entry.path} は普通のファイルでもディレクトリでも"
-                        "ないのでコピーしません"
+                        "ないのでコピーしません。"
                     )
     finally:
         os.close(fd)
@@ -259,7 +259,7 @@ def clear_leftover(parent: int, leftover: str, final: Path) -> None:
     if state == "other":
         raise FileExistsError(
             f"{final} の隣の {leftover} はこの書き出しの残りではないので"
-            "消しません. 確認してからもう一度書き出してください"
+            "消しません。確認してからもう一度書き出してください。"
         )
     if state == "dataset":
         remove_entry(parent, leftover)
@@ -309,7 +309,7 @@ def replace_entry(
         if entry_state(parent, name) is None:
             os.rename(aside, name, src_dir_fd=parent, dst_dir_fd=parent)
         raise FileExistsError(
-            f"{final} はデータセットではないので置き換えません"
+            f"{final} はデータセットではないので置き換えません。"
         )
 
     # 新しいものを置いてから, 退避した前のデータセットの消去
@@ -422,7 +422,7 @@ def open_under(parent: int, name: str, place: Any) -> BinaryIO:
                 fds.append(os.open(part, flags, dir_fd=where))
             except FileNotFoundError as error:
                 raise FileNotFoundError(
-                    f"データセットに {text} がありません"
+                    f"データセットに {text} がありません。"
                 ) from error
             except OSError as error:
                 raise ValueError(
@@ -430,7 +430,7 @@ def open_under(parent: int, name: str, place: Any) -> BinaryIO:
                 ) from error
         if not stat.S_ISREG(os.fstat(fds[-1]).st_mode):
             raise ValueError(
-                f"データセットの {text} は普通のファイルではありません"
+                f"データセットの {text} は普通のファイルではありません。"
             )
         file = os.fdopen(fds[-1], "rb")
         fds.pop()
@@ -482,9 +482,9 @@ def refused_reason(
     except OSError:
         linked = False
     reason = (
-        f"{what} がシンボリックリンクなので読みません" if linked
+        f"{what} がシンボリックリンクなので読みません。" if linked
         else f"{what} を開けないので読みません (ディレクトリでないもの"
-        "などです)"
+        "などです)。"
     )
 
     return reason

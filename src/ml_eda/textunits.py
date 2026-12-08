@@ -252,14 +252,14 @@ def recommend(candidates: list[dict]) -> tuple[dict, str]:
     if not usable:
         best = min(candidates, key=lambda c: c["unknown_rate"])
         reason = (
-            "どの区切り方でも語彙に無い語が 1 % を超えるので, 最も少ない"
-            f"{unit_label(best)}にしました"
+            "どの区切り方でも語彙に無い語が 1 % を超えるので、最も少ない"
+            f"{unit_label(best)}にしました。"
         )
     elif len(usable) == 1:
         best = usable[0]
         reason = (
             f"語彙に無い語が 1 % 以下なのは{unit_label(best)}だけなので"
-            "選びました"
+            "選びました。"
         )
     else:
         ordered = sorted(usable, key=lambda c: c["vocabulary"])
@@ -270,16 +270,16 @@ def recommend(candidates: list[dict]) -> tuple[dict, str]:
                 previous, best = best, candidate
         if previous is None:
             reason = (
-                "語彙の大きい区切り方でも並びが 2 割以上短くならないので, "
-                f"語彙の最も小さい{unit_label(best)}にしました"
+                "語彙の大きい区切り方でも並びが 2 割以上短くならないので、"
+                f"語彙の最も小さい{unit_label(best)}にしました。"
             )
         else:
             reason = (
-                f"{unit_label(best)}は, 語彙に無い語が 1 % 以下で, 語彙の"
+                f"{unit_label(best)}は、語彙に無い語が 1 % 以下で、語彙の"
                 f"小さい{unit_label(previous)}より並びが 2 割以上短い "
-                f"(95 % の文が {best['tokens_p95']:.0f} 個以下. "
+                f"(95 % の文が {best['tokens_p95']:.0f} 個以下。"
                 f"{unit_label(previous)}は {previous['tokens_p95']:.0f} 個)"
-                " ので選びました"
+                " ので選びました。"
             )
 
     return best, reason
@@ -311,7 +311,7 @@ def compare_tokenizers(
     if not values:
         return {
             "candidates": [], "recommended": None,
-            "reason": "空でない文がありません", "notes": [],
+            "reason": "空でない文がありません。", "notes": [],
         }
     rng = np.random.default_rng(seed)
     if len(values) > sample:
@@ -325,7 +325,7 @@ def compare_tokenizers(
     if len(test_texts) < 10:
         # 少ない文は, 語彙を作った文での計測 (語彙に無い割合は甘くなる)
         fit_texts = test_texts = values
-        notes.append("文が少ないので, 語彙を作った文で測りました")
+        notes.append("文が少ないので、語彙を作った文で測りました。")
 
     # 部分語は語彙の大きさを変えての比較 (文字の種類より十分に大きいもの)
     kinds = len({c for text in fit_texts for c in text.lower()})
@@ -336,8 +336,8 @@ def compare_tokenizers(
         ]
     else:
         notes.append(
-            "tokenizers が無いので, サブワードは比べていません "
-            "(pip install tokenizers)"
+            "tokenizers が無いので、サブワードは比べていません "
+            "(pip install tokenizers)。"
         )
     candidates: list[dict] = []
     for unit, size in units:

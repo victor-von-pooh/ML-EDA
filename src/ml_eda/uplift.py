@@ -101,14 +101,14 @@ def treatment_values(values: pd.Series, name: str) -> pd.Series:
     missing = int(values.isna().sum())
     if missing:
         raise ValueError(
-            f"処置の列 {name} に欠損があります ({missing} 行). 読み込む"
-            "前の表から削除してください"
+            f"処置の列 {name} に欠損があります ({missing} 行)。読み込む"
+            "前の表から削除してください。"
         )
     labels, others = zero_one(values)
     if labels is None:
         raise ValueError(
-            f"処置の列 {name} は, 処置群を 1 か真, 対照群を 0 か偽に"
-            f"してください (他の値: {', '.join(others)})"
+            f"処置の列 {name} は、処置群を 1 か真、対照群を 0 か偽に"
+            f"してください (他の値: {', '.join(others)})。"
         )
 
     return labels
@@ -148,8 +148,8 @@ def choose_outcome_kind(
     labels, others = zero_one(values)
     if kind == "binary" and labels is None:
         raise ValueError(
-            f"結果の列 {name} は, binary では 1 か真, 0 か偽にしてください "
-            f"(他の値: {', '.join(others)})"
+            f"結果の列 {name} は、binary では 1 か真、0 か偽にしてください "
+            f"(他の値: {', '.join(others)})。"
         )
     numeric = labels is not None or (
         pd.api.types.is_numeric_dtype(values)
@@ -157,8 +157,8 @@ def choose_outcome_kind(
     )
     if not numeric:
         raise ValueError(
-            f"結果の列 {name} が数ではありません (例: {', '.join(others)}). "
-            "買ったかは 0 と 1, 買った額は数にしてください"
+            f"結果の列 {name} が数ではありません (例: {', '.join(others)})。"
+            "買ったかは 0 と 1、買った額は数にしてください。"
         )
 
     # 書かなければ, 0 と 1 だけの場合の binary
@@ -225,15 +225,15 @@ def uplift_table(
     if isinstance(source, Data):
         if loader is not None or options:
             raise ValueError(
-                "読んだデータ (Data) を渡す場合は, 読み込みの名前と設定を"
-                "渡さないでください"
+                "読んだデータ (Data) を渡す場合は、読み込みの名前と設定を"
+                "渡さないでください。"
             )
         data = source
     else:
         data = load_data(source, loader=loader, **options)
     if data.kind not in UPLIFT_KINDS:
         raise ValueError(
-            f"{label}は表にしてください ({data.kind} のデータです)"
+            f"{label}は表にしてください ({data.kind} のデータです)。"
         )
 
     return data
@@ -265,7 +265,7 @@ def column_of(frame: pd.DataFrame, name: Any, label: str) -> pd.Series:
     # 1 つだけある列 (同じ名前の列は取り違えるのでエラー)
     count = list(frame.columns).count(str(name))
     if count != 1:
-        raise ValueError(f"{label} {name} がありません (か 2 つ以上)")
+        raise ValueError(f"{label} {name} がありません (か 2 つ以上)。")
     column = frame[str(name)]
 
     return column
@@ -314,7 +314,7 @@ def balance_columns(
         column = column_of(frame, name, "バランスの列")
         if str(name) in reserved:
             raise ValueError(
-                f"バランスの列に処置, 結果, 行の id の列は渡せません: {name}"
+                f"バランスの列に処置、結果、行の id の列は渡せません: {name}"
             )
         chosen.append((str(name), infer_type(column, roles)))
 
@@ -486,8 +486,8 @@ def post_treatment_findings(
             continue
         findings.append(finding(
             "warning", "post_treatment",
-            f"{name} は{reason}. 処置の後に決まる列 (クーポンを使ったか, "
-            "結果から作った列など) は効果を見誤るので, 削除してください",
+            f"{name} は{reason}。処置の後に決まる列 (クーポンを使ったか、"
+            "結果から作った列など) は効果を見誤るので、削除してください。",
             [name]
         ))
 
@@ -523,10 +523,10 @@ def group_findings(
         return []
     findings = [finding(
         "warning", "small_group",
-        f"処置群が {treated_rows} 行, 対照群が {control_rows} 行です "
-        f"(処置の割合 {rate:.1%}). 処置群か対照群の行が少ないと効果の差が揺れ, 分割に"
-        "処置群と対照群の両方を置けないことがあります. 記録を足すか, 配った割合を"
-        "確認してください", [treatment]
+        f"処置群が {treated_rows} 行、対照群が {control_rows} 行です "
+        f"(処置の割合 {rate:.1%})。処置群か対照群の行が少ないと効果の差が揺れ、分割に"
+        "処置群と対照群の両方を置けないことがあります。記録を足すか、配った割合を"
+        "確認してください。", [treatment]
     )]
 
     return findings
@@ -567,9 +567,9 @@ def imbalance_findings(
     findings = [finding(
         "warning", "treatment_imbalance",
         f"処置群と対照群で {shown}{more} のバランスが大きく崩れています "
-        f"(標準化した平均の差の絶対値が {IMBALANCE} 以上). 無作為に配った"
-        "記録に見えないので, 配り方を確認してください (偏りのある記録の"
-        "傾向の見積もりは今の約束の外です)", names + [treatment]
+        f"(標準化した平均の差の絶対値が {IMBALANCE} 以上)。無作為に配った"
+        "記録に見えないので、配り方を確認してください (偏りのある記録の"
+        "傾向の見積もりは今の約束の外です)。", names + [treatment]
     )]
 
     return findings
@@ -604,15 +604,15 @@ def missing_findings(
         findings.append(finding(
             "warning", "treatment_missing",
             f"処置の列 {treatment} に欠損のある行が {treatment_missing} 行あり"
-            "ます. 書き出しではエラーになるので, 読み込む前の表から削除して"
-            "ください", [treatment]
+            "ます。書き出しではエラーになるので、読み込む前の表から削除して"
+            "ください。", [treatment]
         ))
     if outcome_missing:
         findings.append(finding(
             "info", "outcome_missing",
-            f"結果の列 {outcome} に欠損のある行が {outcome_missing} 行あります. "
+            f"結果の列 {outcome} に欠損のある行が {outcome_missing} 行あります。"
             "書き出しでは split.unlabeled で削除するか unlabeled の分割に"
-            "残します", [outcome]
+            "残します。", [outcome]
         ))
 
     return findings
@@ -666,7 +666,7 @@ def describe_uplift(
     treat = column_of(frame, treatment, "処置の列")
     result = column_of(frame, outcome, "結果の列")
     if str(treatment) == str(outcome):
-        raise ValueError("処置の列と結果の列は違う列にしてください")
+        raise ValueError("処置の列と結果の列は違う列にしてください。")
     if id is not None:
         column_of(frame, id, "行の id の列")
     reserved = [str(treatment), str(outcome)] + (

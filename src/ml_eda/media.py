@@ -281,7 +281,7 @@ def load_images(path: Path, **options: Any) -> Data:
     if not files:
         raise ValueError(
             f"{path.name} の直下か 1 つ下に画像がありません (train/cat/x.png "
-            "のような形なら, train のディレクトリを選んでください)"
+            "のような形なら、train のディレクトリを選んでください)。"
         )
 
     # ヘッダーから大きさとモード (外を指すリンクは読まずに理由を残す)
@@ -460,7 +460,7 @@ def load_text(path: Path, **options: Any) -> Data:
             {"text": line} for line in content.splitlines() if line.strip()
         ]
     if not rows:
-        raise ValueError(f"{path.name} に文がありません")
+        raise ValueError(f"{path.name} に文がありません。")
     frame = pd.DataFrame(rows)
 
     # 文の長さと語の数 (分析と絞り込みのため. 読まなかった件は欠損)
@@ -503,7 +503,7 @@ def parse_ply(path: Path) -> dict:
     raw = path.read_bytes()
     found = re.search(rb"^end_header\r?$", raw, re.M)
     if not raw.startswith(b"ply") or found is None:
-        raise ValueError(f"{path.name} は PLY ではありません")
+        raise ValueError(f"{path.name} は PLY ではありません。")
     end = found.start()
     header = raw[:end].decode("ascii", errors="replace").splitlines()
     body = raw[raw.index(b"\n", end) + 1:]
@@ -522,9 +522,9 @@ def parse_ply(path: Path) -> dict:
     # 頂点の要素の前にある要素の大きさは分からないので, 頂点が最初の場合だけ
     vertex = elements[0] if elements else None
     if not vertex or vertex["name"] != "vertex":
-        raise ValueError("PLY の最初の要素が頂点ではありません")
+        raise ValueError("PLY の最初の要素が頂点ではありません。")
     if any(prop[0] == "list" for prop in vertex["props"]):
-        raise ValueError("頂点にリストの属性がある PLY は読めません")
+        raise ValueError("頂点にリストの属性がある PLY は読めません。")
     types = {
         "char": "i1", "uchar": "u1", "short": "i2", "ushort": "u2",
         "int": "i4", "uint": "u4", "float": "f4", "double": "f8",
@@ -574,10 +574,10 @@ def cloud_from_columns(table: dict) -> dict:
     # 座標は精度を保つ float64 (地理座標など). 色は浮動小数で 1 以下なら
     # 0 から 1 の値として 255 倍する
     if not all(axis in table for axis in "xyz"):
-        raise ValueError("点群に x, y, z の座標がありません")
+        raise ValueError("点群に x, y, z の座標がありません。")
     points = np.stack([table[a] for a in "xyz"], axis=1).astype(np.float64)
     if len(points) == 0:
-        raise ValueError("点が 1 つもありません")
+        raise ValueError("点が 1 つもありません。")
     colors = None
     for keys in (("red", "green", "blue"), ("r", "g", "b")):
         if all(key in table for key in keys):
@@ -631,7 +631,7 @@ def parse_pcd(path: Path) -> dict:
             counts = [int(value) for value in parts[1:]]
         if parts[:1] == ["DATA"]:
             if parts[1] != "ascii":
-                raise ValueError("バイナリの PCD は読めません (ASCII だけ)")
+                raise ValueError("バイナリの PCD は読めません (ASCII だけ)。")
             start = number + 1
             break
     values = np.loadtxt(lines[start:], ndmin=2)
@@ -846,7 +846,7 @@ def load_points(path: Path, **options: Any) -> Data:
         if path.is_dir() else [path]
     )
     if not files:
-        raise ValueError(f"{path.name} に点群のファイルがありません")
+        raise ValueError(f"{path.name} に点群のファイルがありません。")
     labels = labels_of(root, files) if path.is_dir() else None
 
     # ファイルごとの点の数と範囲 (外を指すリンクは読まずに理由を残す)
@@ -904,8 +904,8 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
         findings.append({
             "severity": "warning", "code": "too_many_files",
             "message": (
-                f"ファイルが多いので, 名前の順で先頭の {MAX_FILES} 件だけを"
-                "読みました (後ろのクラスが欠けている場合があります)"
+                f"ファイルが多いので、名前の順で先頭の {MAX_FILES} 件だけを"
+                "読みました (後ろのクラスが欠けている場合があります)。"
             ),
             "columns": [],
         })
@@ -950,8 +950,8 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "message": (
                     f"画像の大きさが {len(sizes)} 種類あります (最も多いのは "
                     f"{result['sizes'][0]['width']}x"
-                    f"{result['sizes'][0]['height']}). 学習の前に resize で"
-                    "そろえてください"
+                    f"{result['sizes'][0]['height']})。学習の前に resize で"
+                    "そろえてください。"
                 ),
                 "columns": ["width", "height"],
             })
@@ -965,9 +965,9 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                     "severity": "warning", "code": "duplicate_items",
                     "message": (
                         f"同じ画像 (ファイルの中身が同じ) が {repeated} 件"
-                        "あります (2 回目以降の数). 学習用と検証用に分かれる"
-                        "と正解率が実際より高く出るので, drop_duplicates (columns: "
-                        "[digest]) で除いてください"
+                        "あります (2 回目以降の数)。学習用と検証用に分かれる"
+                        "と正解率が実際より高く出るので、drop_duplicates (columns: "
+                        "[digest]) で除いてください。"
                     ),
                     "columns": ["digest"],
                 })
@@ -990,10 +990,10 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                     "severity": "warning", "code": "sparse_classes",
                     "message": (
                         f"読めた写真が {SPARSE_CLASS} 枚未満の種類が "
-                        f"{len(sparse)} 個あります (例: {listed}). 似た写真の"
-                        "検索では, 索引とクエリの両方に振り分けられず, 同じ"
-                        "種類を正解にする評価で正解が無くなります. 写真を"
-                        "足すか, 種類をまとめてください"
+                        f"{len(sparse)} 個あります (例: {listed})。似た写真の"
+                        "検索では、索引とクエリの両方に振り分けられず、同じ"
+                        "種類を正解にする評価で正解が無くなります。写真を"
+                        "足すか、種類をまとめてください。"
                     ),
                     "columns": ["label"],
                 })
@@ -1002,8 +1002,8 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "severity": "info", "code": "mixed_modes",
                 "message": (
                     "色の形式がそろいません ("
-                    + ", ".join(result["modes"]) + "). 灰色にそろえるなら "
-                    "grayscale を使ってください"
+                    + ", ".join(result["modes"]) + ")。灰色にそろえるなら "
+                    "grayscale を使ってください。"
                 ),
                 "columns": ["mode"],
             })
@@ -1017,9 +1017,9 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "severity": "info", "code": "mixed_points",
                 "message": (
                     "点の数が点群ごとに違います (最少 "
-                    f"{int(frame['points'].min())}, 最多 "
-                    f"{int(frame['points'].max())}). 学習の前に "
-                    "sample_points でそろえてください"
+                    f"{int(frame['points'].min())}、最多 "
+                    f"{int(frame['points'].max())})。学習の前に "
+                    "sample_points でそろえてください。"
                 ),
                 "columns": ["points"],
             })
@@ -1031,8 +1031,8 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "severity": "info", "code": "invalid_points",
                 "message": (
                     f"座標が数でない点 (NaN, inf) が {clouds} 件の点群に計 "
-                    f"{int(invalid.fillna(0).sum())} 点あります. "
-                    "sample_points は有限の点だけを使います"
+                    f"{int(invalid.fillna(0).sum())} 点あります。"
+                    "sample_points は有限の点だけを使います。"
                 ),
                 "columns": ["invalid_points"],
             })
@@ -1047,7 +1047,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
     if unreadable:
         findings.append({
             "severity": "warning", "code": "unreadable_items",
-            "message": f"読めないファイルが {unreadable} 件あります",
+            "message": f"読めないファイルが {unreadable} 件あります。",
             "columns": [],
         })
     if data.kind == "text":
@@ -1072,9 +1072,9 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
             findings.append({
                 "severity": "warning", "code": "duplicate_items",
                 "message": (
-                    f"同じ文が {repeated} 件あります (2 回目以降の数). "
-                    "学習用と検証用に分かれると正解率が実際より高く出るので, "
-                    f"drop_duplicates (columns: [{text}]) で除いてください"
+                    f"同じ文が {repeated} 件あります (2 回目以降の数)。"
+                    "学習用と検証用に分かれると正解率が実際より高く出るので、"
+                    f"drop_duplicates (columns: [{text}]) で除いてください。"
                 ),
                 "columns": [text],
             })
@@ -1082,9 +1082,9 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
             findings.append({
                 "severity": "info", "code": "empty_items",
                 "message": (
-                    f"空の文が {empty} 件あります. 全てがパディングになるので, "
+                    f"空の文が {empty} 件あります。全てがパディングになるので、"
                     f"filter_rows ({data.roles.get('length', 'length')} が 0 "
-                    "より大きい) で除くことを検討してください"
+                    "より大きい) で除くことを検討してください。"
                 ),
                 "columns": [text],
             })
@@ -1108,22 +1108,22 @@ def register_collections() -> None:
     # 1 件ずつの中身を持つ種類
     register_loader(Loader(
         "image_folder", "image", IMAGE_EXTENSIONS, sniff_image, load_images,
-        {"digest": "中身の hash を求めるか (既定 true. false で, 大きな"
-                   "フォルダの全てのファイルを読む時間を省く. 同じ画像の"
+        {"digest": "中身の hash を求めるか (既定 true。false で、大きな"
+                   "フォルダの全てのファイルを読む時間を省く。同じ画像の"
                    "気付きは出ない)",
          "follow_links": FOLLOW_LINKS_HELP},
-        "画像 (1 枚か, <クラス>/<画像> のディレクトリ. Pillow が必要)"
+        "画像 (1 枚か、<クラス>/<画像> のディレクトリ。Pillow が必要)"
     ))
     register_loader(Loader(
         "text_lines", "text", (".txt",), sniff_text, load_text,
         {"encoding": "文字コード (既定 utf-8)",
          "follow_links": FOLLOW_LINKS_HELP},
-        "文 (1 行 1 文の .txt か, <クラス>/<文>.txt のディレクトリ)"
+        "文 (1 行 1 文の .txt か、<クラス>/<文>.txt のディレクトリ)"
     ))
     register_loader(Loader(
         "pointcloud", "pointcloud", POINT_EXTENSIONS, sniff_points,
         load_points, {"follow_links": FOLLOW_LINKS_HELP},
-        "点群 (.ply, .pcd (ASCII), .xyz, .pts, .npy. 1 つかディレクトリ)"
+        "点群 (.ply, .pcd (ASCII), .xyz, .pts, .npy。1 つかディレクトリ)"
     ))
 
 
