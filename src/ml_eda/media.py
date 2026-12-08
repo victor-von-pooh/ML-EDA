@@ -688,7 +688,9 @@ def parse_xyz(path: Path) -> dict:
         values = np.loadtxt(rows, ndmin=2)
     values = np.asarray(values, dtype=np.float64)
     if values.ndim != 2 or values.shape[1] < 3:
-        raise ValueError(f"点群は (点の数, 3 以上) の形にしてください {values.shape}")
+        raise ValueError(
+            f"点群は (点の数, 3 以上) の形にしてください (今は {values.shape})。"
+        )
     if len(header) == values.shape[1]:
         table = {name.lower(): values[:, k] for k, name in enumerate(header)}
         return cloud_from_columns(table)

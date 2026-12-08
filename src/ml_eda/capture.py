@@ -922,8 +922,8 @@ def describe_captures(data: Data) -> dict:
         findings.append({
             "severity": "warning", "code": "missing_files",
             "message": (
-                f"{len(missing)} 件の撮影で、transforms.json にある画像が"
-                "無い (か撮影のディレクトリの外を指す) 枚があります (計 "
+                f"{len(missing)} 件の撮影で、transforms.json にある画像の"
+                "うち、無いか撮影のディレクトリの外を指すものがあります (計 "
                 f"{int(missing['missing_files'].sum())} 枚)。"
             ),
             "columns": ["missing_files"],
@@ -961,8 +961,9 @@ def describe_captures(data: Data) -> dict:
             "severity": "info", "code": "no_orbit",
             "message": (
                 f"{len(still)} 件の撮影は、物の周りを回った撮影と見なせない"
-                "ので、方位の隙間を求めていません (視線がほぼ平行、物の中心"
-                "が多くのカメラの後ろ、その場で向きだけを変えた、のどれか)。"
+                "ので、方位の隙間を求めていません (視線がほぼ平行か、物の中心"
+                "が多くのカメラの後ろか、その場で向きだけを変えたか、"
+                "のどれか)。"
             ),
             "columns": ["view_gap"],
         })

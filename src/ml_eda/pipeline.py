@@ -2188,9 +2188,9 @@ def overlap_findings(
                 "info" if method == "time" else "warning", "group_overlap",
                 f"{group} の同じ値が {overlap['values']} 個 (計 "
                 f"{overlap['rows']} 行) 複数の分割にまたがります (例: "
-                f"{', '.join(overlap['examples'])})。学習用にいる人や物を"
-                "検証用で当てると、新しい人や物に当てはめる力より甘く"
-                f"測ります。{usual}新しい {group} に当てはめるなら、分割を "
+                f"{', '.join(overlap['examples'])})。学習用にいる人や物が"
+                "検証用にもいると、新しい人や物に当てはめる力を実際より"
+                f"高く測ってしまいます。{usual}新しい {group} に当てはめるなら、分割を "
                 f"{advice} (column: {group}) にしてください。",
                 [group]
             ))
@@ -3938,7 +3938,7 @@ class Dataset:
                     )
                     raise ValueError(
                         f"{spec['op']} にかける列がありません: "
-                        f"{', '.join(absent)}{hint}"
+                        f"{', '.join(absent)}{hint or '。'}"
                     )
             result = step.apply(result, params, state)
             # 除いた目的の列の欠損の目印は, 学習のときと同じ 0 (目的の列が

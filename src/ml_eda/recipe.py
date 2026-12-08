@@ -2304,8 +2304,8 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     # 書かないと前と後の様子と書き出しの全てでエラーになるため)
     if unlabeled == "keep" and not loaded.get("target"):
         raise ValueError(
-            "split.unlabeled: keep には目的変数が必要です (レシピに target "
-            "を書く。目的変数に欠損のある行を残すため)。"
+            "split.unlabeled: keep には目的変数が必要です (目的変数に欠損のある行を"
+            "残すため、レシピに target を書いてください)。"
         )
 
     return loaded

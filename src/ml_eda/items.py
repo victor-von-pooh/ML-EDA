@@ -1497,7 +1497,7 @@ def normalize_capture(
     if dropped:
         notes.append(notice(
             "dropped_frames", dropped,
-            f"{source.name} の撮影の、画像の無い (か外を指すリンクの) "
+            f"{source.name} の撮影から、画像の無い (か外を指すリンクの) "
             f"{dropped} 枚を除きました。"
         ))
 
