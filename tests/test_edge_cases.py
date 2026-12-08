@@ -118,7 +118,7 @@ def test_csv_with_description_rows(tmp_path: Path) -> None:
         load_data(tmp_path / "jma.csv")
     message = str(caught.value)
     assert "jma.csv を表として読めません。" in message
-    assert "は 1 列ですが、下の行は 4 列あります" in message
+    assert "は 1 列ですが、データの行は 4 列あります" in message
     assert "先頭に説明の行がある CSV のようです" in message
     # 直し方は読み方を決めること (行の番号などのプログラマの言葉は出さない)
     assert "「読み方を決める」で" in message

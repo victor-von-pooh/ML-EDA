@@ -24,10 +24,10 @@ from ml_eda.pipeline import (
 from ml_eda.price import describe_price
 from ml_eda.profile import profile
 from ml_eda.reactions import Reactions, describe_reactions, load_reactions
-from ml_eda.shape import suggest_shape
 from ml_eda.recipe import (
     STEPS, Step, describe_steps, load_recipe, register_step
 )
+from ml_eda.shape import suggest_shape
 from ml_eda.textunits import compare_tokenizers
 from ml_eda.trajectory import (
     TRAJECTORY_FORMAT_VERSION, Trajectory, describe_trajectory,

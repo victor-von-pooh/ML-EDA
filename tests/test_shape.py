@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pytest
 import yaml
 
@@ -11,10 +12,23 @@ from ml_eda import describe_loaders, export_dataset, load_data, suggest_shape
 # 時刻の行, 空行, 地点の行, 項目名の行, 空の行, 補足の行, データの順)
 JMA = Path(__file__).parent / "data" / "jma_small.csv"
 
-# 推す設定で使う列 (値の列だけ. 品質情報, 均質番号, 現象なし情報は外す)
+# 同じ形の最近の CSV (行の数が違い, 最後の日は降水量と天気概況が欠ける)
+RECENT = Path(__file__).parent / "data" / "jma_small_recent.csv"
+
+# おすすめの設定で使う列 (値の列だけ. 品質情報, 均質番号, 現象なし情報は
+# 外す)
 NAMES = [
     "年月日", "平均気温(℃)", "降水量の合計(mm)", "天気概況(昼：06時～18時)"
 ]
+
+# 学習のときに決めた読み方 (名前を付け替え, 降水量から umbrella を作る)
+OPTIONS = {
+    "header_row": 3, "data_start": 6, "columns": [0, 1, 4],
+    "names": ["date", "temp", "rain"],
+    "headers": ["年月日", "平均気温(℃)", "降水量の合計(mm)"],
+    "derive": [{"name": "umbrella", "column": "rain", "compare": ">=",
+                "value": 1}],
+}
 
 
 def test_suggest_shape_for_jma() -> None:
@@ -30,17 +44,17 @@ def test_suggest_shape_for_jma() -> None:
     ----------
     None
     """
-    # 推す設定
+    # おすすめの設定
     shape = suggest_shape(JMA)
     assert shape["encoding"] == "cp932"
     assert shape["sep"] == ","
     assert shape["needed"] is True
     assert shape["options"] == {
         "header_row": 3, "data_start": 6, "columns": [0, 1, 4, 8],
-        "names": NAMES,
+        "names": NAMES, "headers": NAMES,
     }
 
-    # 先頭の生の行 (空行は空の並び. 行の位置は設定の数え方と同じ)
+    # 先頭の生の行 (空行は空のリスト. 行の位置は設定の数え方と同じ)
     rows = shape["rows"]
     assert len(rows) == 12
     assert rows[0] == ["ダウンロードした時刻：2026/12/08 21:28:31"]
@@ -48,7 +62,7 @@ def test_suggest_shape_for_jma() -> None:
     assert rows[3][:2] == ["年月日", "平均気温(℃)"]
     assert rows[6][0] == "2016/1/1"
 
-    # 列ごとの見本 (外した列には補足の行の文字)
+    # 列ごとのサンプル (外した列には補足の行の文字列)
     columns = shape["columns"]
     assert len(columns) == 11
     assert columns[1] == {
@@ -62,7 +76,7 @@ def test_suggest_shape_for_jma() -> None:
 
 def test_suggest_shape_for_plain_csv(tmp_path: Path) -> None:
     """
-    普通の CSV では, 先頭の行を列の名前とし, 設定が要らないとする
+    普通の CSV では, 先頭の行を列の名前の行とし, 設定が要らないとする
     ことを確かめる関数
 
     Parameters
@@ -80,15 +94,55 @@ def test_suggest_shape_for_plain_csv(tmp_path: Path) -> None:
     assert shape["needed"] is False
     assert shape["options"] == {
         "header_row": 0, "data_start": 1, "columns": [0, 1],
-        "names": ["a", "b"],
+        "names": ["a", "b"], "headers": ["a", "b"],
     }
 
-    # 全ての列が文字の表も, 先頭の行を列の名前とする
+    # 全ての列が文字列の表も, 先頭の行を列の名前の行とする
     (tmp_path / "words.csv").write_text("name,city\nab,cd\nef,gh\n")
     shape = suggest_shape(tmp_path / "words.csv")
     assert shape["needed"] is False
     assert shape["options"]["header_row"] == 0
     assert shape["options"]["data_start"] == 1
+
+    # データの先頭の行に欠損 (NA) があっても, その行から始める
+    (tmp_path / "na.csv").write_text(
+        "a,b,c\nNA,2,3\n" + "".join(f"{i},{i},{i}\n" for i in range(8))
+    )
+    shape = suggest_shape(tmp_path / "na.csv")
+    assert shape["needed"] is False
+    assert shape["options"]["data_start"] == 1
+
+    # 先頭や列の名前の行の後に空行があるだけなら, 設定は要らない
+    (tmp_path / "blank.csv").write_text("\na,b\n\n1,x\n2,y\n")
+    shape = suggest_shape(tmp_path / "blank.csv")
+    assert shape["needed"] is False
+    assert shape["options"]["header_row"] == 1
+    assert shape["options"]["data_start"] == 3
+
+
+def test_suggest_shape_keeps_sparse_columns(tmp_path: Path) -> None:
+    """
+    先頭が空の列とまばらな列を外さないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # c は 100 行目から値が入る. 見る範囲の値が全て空でも使う
+    body = "".join(
+        f"{i},{i * 2},{i if i >= 100 else ''}\n" for i in range(120)
+    )
+    (tmp_path / "sparse.csv").write_text("a,b,c\n" + body)
+    shape = suggest_shape(tmp_path / "sparse.csv")
+    assert shape["options"]["columns"] == [0, 1, 2]
+    assert shape["columns"][2]["used"] is True
+    assert shape["columns"][2]["values"] == []
+    assert shape["needed"] is False
 
 
 def test_load_with_shape_and_derive() -> None:
@@ -121,45 +175,77 @@ def test_load_with_shape_and_derive() -> None:
     assert data.frame["temp"].tolist()[:2] == [7.5, 7.3]
     assert data.source["options"] == options
 
-    # 名前を省くと列の名前の行の文字 (重なる名前には番号)
+    # 名前を省くと列の名前の行の文字列 (重なる名前には番号)
     data = load_data(JMA, header_row=3, data_start=6, columns=[0, 1, 2])
     assert list(data.frame.columns) == [
         "年月日", "平均気温(℃)", "平均気温(℃).1"
     ]
 
-    # 画面からの文字の設定も読む (値の文字は数として比べる)
+    # 画面からの文字列の設定も読む (値の文字列は数として比べる). 見出しの
+    # 行の infer は指定なしと同じ
     data = load_data(
-        JMA, header_row="3", data_start="6", columns="0, 4",
-        names=["date", "rain"],
+        JMA, header="infer", header_row="3", data_start="6",
+        columns="0, 4", names=["date", "rain"],
         derive={"name": "wet", "column": "rain", "compare": ">",
                 "value": "0"}
     )
     assert data.frame["wet"].tolist() == [0, 1, 1, 1, 1, 0]
 
-    # 文字の列は文字で比べる
-    data = load_data(
-        JMA, header_row=3, data_start=6, columns=[0, 8],
-        names=["date", "weather"],
-        derive=[{"name": "fine", "column": "weather", "compare": "in",
-                 "value": ["快晴", "晴"]}]
-    )
-    assert data.frame["fine"].tolist() == [1, 0, 0, 0, 0, 1]
+    # 文字列の列は文字列で比べる. in の値の文字列はカンマで分ける
+    for value in (["快晴", "晴"], "快晴, 晴"):
+        data = load_data(
+            JMA, header_row=3, data_start=6, columns=[0, 8],
+            names=["date", "weather"],
+            derive=[{"name": "fine", "column": "weather", "compare": "in",
+                     "value": value}]
+        )
+        assert data.frame["fine"].tolist() == [1, 0, 0, 0, 0, 1]
 
-    # in の値の文字はカンマで分ける
+    # 数の列の in は, 分けた後の各値を数にする (桁区切りと取り違えない)
     data = load_data(
-        JMA, header_row=3, data_start=6, columns=[0, 8],
-        names=["date", "weather"],
-        derive=[{"name": "fine", "column": "weather", "compare": "in",
-                 "value": "快晴, 晴"}]
+        JMA, header_row=3, data_start=6, columns=[0, 4],
+        names=["date", "rain"],
+        derive=[{"name": "some", "column": "rain", "compare": "in",
+                 "value": "0, 1"}]
     )
-    assert data.frame["fine"].tolist() == [1, 0, 0, 0, 0, 1]
+    assert data.frame["some"].tolist() == [1, 0, 0, 1, 0, 1]
+
+
+def test_derive_type_is_same_with_missing() -> None:
+    """
+    作る列の型が, 元の列の欠損の有無に依らず同じ (学習と推論で同じ) こと
+    を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 欠損の無い学習のデータと, 最後の日が欠けた最近のデータ
+    train = load_data(JMA, **OPTIONS).frame
+    recent = load_data(RECENT, **OPTIONS).frame
+    assert train["umbrella"].dtype == recent["umbrella"].dtype == "float64"
+    assert recent["umbrella"].tolist()[:2] == [0.0, 1.0]
+    assert pd.isna(recent["umbrella"].iloc[2])
+
+    # 文字列の値はそのまま
+    data = load_data(
+        JMA, **{**OPTIONS, "derive": [
+            {"name": "sky", "column": "rain", "compare": ">=", "value": 1,
+             "positive": "雨", "negative": "晴"}
+        ]}
+    )
+    assert data.frame["sky"].tolist()[:3] == ["晴", "晴", "雨"]
 
 
 def test_shape_options_kept_for_reading_again(tmp_path: Path) -> None:
     """
     書き出した dataset.yaml の source.options に読み込みの設定が残り,
-    その設定で読み直すと同じ表になる (推論で同じ読み方になる) ことを
-    確かめる関数
+    その設定で最近の CSV を読み直すと, 学習のときと同じ列の表になる
+    (推論で同じ読み方になる) ことを確かめる関数
 
     Parameters
     ----------
@@ -171,13 +257,7 @@ def test_shape_options_kept_for_reading_again(tmp_path: Path) -> None:
     None
     """
     # 読み込みの設定ごと書き出す
-    options = {
-        "header_row": 3, "data_start": 6, "columns": [0, 1, 4],
-        "names": ["date", "temp", "rain"],
-        "derive": [{"name": "umbrella", "column": "rain", "compare": ">=",
-                    "value": 1}],
-    }
-    data = load_data(JMA, **options)
+    data = load_data(JMA, **OPTIONS)
     recipe = {
         "target": "umbrella", "task": "classification",
         "steps": [{"op": "drop_columns", "columns": ["rain"]}],
@@ -189,42 +269,83 @@ def test_shape_options_kept_for_reading_again(tmp_path: Path) -> None:
     )
     source = written["source"]
     assert source["loader"] == "csv"
-    assert source["options"] == options
+    assert source["options"] == OPTIONS
 
     # 残した名前と設定で読み直すと同じ表
     again = load_data(JMA, loader=source["loader"], **source["options"])
     assert again.frame.equals(data.frame)
 
+    # 最近の CSV も同じ列と型で読める (行の数は違う)
+    recent = load_data(RECENT, loader=source["loader"], **source["options"])
+    assert list(recent.frame.columns) == list(data.frame.columns)
+    assert list(recent.frame.dtypes) == list(data.frame.dtypes)
+    assert len(recent.frame) == 3
+
+
+def test_headers_changed(tmp_path: Path) -> None:
+    """
+    列の名前の行が読み方を決めたときと違うファイル (項目が足されて列が
+    ずれたもの) を, 黙って別の項目として読まずに止めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 平均気温の前に最高気温の 3 列が入った CSV
+    lines = JMA.read_bytes().decode("cp932").split("\r\n")
+    shifted = []
+    for index, line in enumerate(lines):
+        cells = line.split(",")
+        if len(cells) > 1:
+            extra = {3: ["最高気温(℃)"] * 3, 5: ["", "品質情報", "均質番号"]}
+            cells[1:1] = extra.get(index, ["", "", ""] if index < 6 else
+                                   ["9.9", "8", "1"])
+        shifted.append(",".join(cells))
+    (tmp_path / "shifted.csv").write_bytes(
+        "\r\n".join(shifted).encode("cp932")
+    )
+    message = "左から 2 列目は「最高気温(℃)」で、読み方を決めたときの"
+    with pytest.raises(ValueError, match=re.escape(message)):
+        load_data(tmp_path / "shifted.csv", **OPTIONS)
+
 
 @pytest.mark.parametrize(("options", "message"), [
-    ({"header": 3, "header_row": 3}, "header は、表に整える設定"),
+    ({"header": 3, "header_row": 3},
+     "見出しの行の指定と、読み方を決める設定は一緒に使えません。"),
     ({"header_row": 6, "data_start": 3}, "列の名前の行より後に"),
     ({"header_row": 3, "data_start": 6, "columns": [0, 40]},
-     "左から 41 列目"),
+     "ファイルに無い列 (左から 41 列目) があります。"),
     ({"header_row": 3, "data_start": 6, "columns": [0, 1],
       "names": ["date"]}, "列の名前は 1 個ですが、使う列は 2 列です"),
     ({"header_row": 3, "data_start": 6, "columns": [0, 0]},
-     "同じ列が 2 回"),
+     "使う列に同じ列が 2 回あります"),
+    ({"header_row": 3, "data_start": 6, "columns": "0,,1"},
+     "使う列の位置は、0,1,4 のようにカンマで区切って"),
     ({"header_row": 3, "data_start": 6, "columns": [0, 1],
       "names": ["a", "a"]}, "列の名前 a が 2 回"),
-    ({"header_row": -1}, "0 以上の整数"),
-    ({"data_start": 50}, "データの始まる行 (51 行目) より後に行が"),
+    ({"header_row": -1}, "列の名前の行は 0 以上の整数で指定してください"),
+    ({"data_start": 50}, "データの始まる行 (上から 51 行目) より後に行が"),
     ({"header_row": 3, "data_start": 6, "derive": [
         {"name": "x", "column": "雨", "compare": ">=", "value": 1}]},
      "作る列 x の元の列 雨 がありません"),
     ({"header_row": 3, "data_start": 6, "derive": [
         {"name": "x", "column": "年月日", "compare": "~", "value": 1}]},
-     "比べ方 ~ には対応していません"),
+     "作る列 x の比べ方 ~ には対応していません"),
     ({"header_row": 3, "data_start": 6, "columns": [0, 4],
       "names": ["date", "rain"], "derive": [
         {"name": "x", "column": "rain", "compare": ">=", "value": "多い"}]},
-     "比べる値 '多い' が数ではありません"),
+     "作る列 x の比べる値 多い が数ではありません"),
     ({"header_row": 3, "data_start": 6, "columns": [0, 4],
       "names": ["date", "rain"], "derive": [
         {"name": "rain", "column": "rain", "compare": ">=", "value": 1}]},
      "作る列の名前 rain は、もうある列と同じです"),
     ({"header_row": 3, "data_start": 6, "derive": [{"column": "年月日"}]},
-     "作る列の名前 (name) を入れてください"),
+     "作る列の名前を入れてください"),
 ])
 def test_shape_option_errors(options: dict[str, Any], message: str) -> None:
     """
@@ -235,7 +356,7 @@ def test_shape_option_errors(options: dict[str, Any], message: str) -> None:
     options: dict[str, Any]
         読み込みの設定
     message: str
-        エラーの文に含む文字
+        エラーの文に含む文字列
 
     Returns
     ----------
@@ -260,6 +381,8 @@ def test_shape_options_listed() -> None:
     """
     # csv だけが持つ
     listed = {item["name"]: item["options"] for item in describe_loaders()}
-    for name in ("header_row", "data_start", "columns", "names", "derive"):
+    names = ("header_row", "data_start", "columns", "names", "headers",
+             "derive")
+    for name in names:
         assert name in listed["csv"]
         assert name not in listed["json"]
