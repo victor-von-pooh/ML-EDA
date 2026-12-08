@@ -27,6 +27,7 @@ from ml_eda.reactions import Reactions, describe_reactions, load_reactions
 from ml_eda.recipe import (
     STEPS, Step, describe_steps, load_recipe, register_step
 )
+from ml_eda.shape import suggest_shape
 from ml_eda.textunits import compare_tokenizers
 from ml_eda.trajectory import (
     TRAJECTORY_FORMAT_VERSION, Trajectory, describe_trajectory,
@@ -58,5 +59,6 @@ __all__ = [
     "preview_items", "read_audio", "read_capture", "read_cloud",
     "read_image",
     "profile",
-    "register_loader", "register_step", "transform_entry", "__version__",
+    "register_loader", "register_step", "suggest_shape", "transform_entry",
+    "__version__",
 ]

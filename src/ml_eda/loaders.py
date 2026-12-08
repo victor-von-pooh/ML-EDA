@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.data import Data
+from ml_eda.recipe import COMPARES, apply_condition
 
 # 中身の推定に読む先頭のバイト数
 SNIFF_BYTES = 64 * 1024
@@ -918,7 +919,7 @@ def field_counts(text: str, sep: str) -> list[tuple[str, int]]:
     counts: list[tuple[str, int]]
         空でない行と, その列の数の組 (最後の行は途中で切れているので除く)
     """
-    lines = [line for line in text.splitlines()[:-1] if line.strip()]
+    lines = [line for line in split_lines(text)[:-1] if line.strip()]
     if sep == " ":
         counts = [(line, len(line.split())) for line in lines]
     else:
@@ -932,11 +933,10 @@ def field_counts(text: str, sep: str) -> list[tuple[str, int]]:
     return counts
 
 
-def short_header_message(
-    name: str, text: str, sep: str, header: Any
-) -> str:
+def short_header_message(name: str, text: str, sep: str) -> str:
     """
-    見出しの行より列の多い行がある表の, 読めない理由と直し方を返す関数
+    列の名前の行より列の多いデータの行がある表の, 読めない理由と直し方を
+    返す関数
 
     Parameters
     ----------
@@ -946,61 +946,48 @@ def short_header_message(
         ファイルの先頭の文
     sep: str
         区切り文字
-    header: Any
-        見出しの行の設定 (infer は先頭の行)
 
     Returns
     ----------
     message: str
-        見出しの行と下の行の列の数, 列の名前が並ぶ行の候補, 直し方
+        列の名前の行とデータの行の列の数と, 読み方を決めて読めることの
+        案内
     """
+    # 列の名前の行 (先頭の空でない行) と, データの行に多い列の数を比べる
     counts = field_counts(text, sep)
-    named = {
-        index for index, (line, _) in enumerate(counts)
-        if all(field.strip() for field in (
-            line.split() if sep == " "
-            else next(csv.reader([line], delimiter=sep[:1] or ","))
-        ))
-    }
-    at = header if isinstance(header, int) else 0
-    if not counts or at >= len(counts):
+    if not counts:
         message = (
-            f"{name} を表として読めません。見出しの行より列の多い行があります。"
-            "列の名前が並ぶ行を 1 行目にして保存し直してください。"
+            f"{name} を表として読めません。列の名前の行より列の多いデータの"
+            "行があります。"
+            "「読み方を決める」で、列の名前の行とデータの始まる行を選ぶと"
+            "読めます。"
         )
         return message
-    line, width = counts[at]
-    below = [count for _, count in counts[at + 1:]]
+    line, width = counts[0]
+    below = [count for _, count in counts[1:]]
     most = max(set(below), key=below.count) if below else width
-    # 列の名前の行の候補は, 下の行と同じ列の数で, 空の欄の無い最初の行
-    start = next(
-        (index for index, (_, count) in enumerate(counts)
-         if count == most and index in named),
-        None
-    )
     shown = line if len(line) <= 30 else line[:30] + "…"
     message = (
-        f"{name} を表として読めません。見出しの行 (「{shown}」) は "
-        f"{width} 列ですが、下の行は {most} 列あります。"
+        f"{name} を表として読めません。列の名前の行 (「{shown}」) は "
+        f"{width} 列ですが、データの行は {most} 列あります。"
     )
-    # 下の行と同じ列の数の名前の行が後ろにあれば, 先頭に説明の行がある
-    described = width == 1 or (start is not None and start > at)
-    if not described:
+    # 列の名前の行が 1 列か, データの行と同じ列の数で空の欄の無い行が後ろに
+    # あれば, 先頭に説明の行がある CSV (気象庁の CSV など)
+    named = any(
+        count == most and all(cell.strip() for cell in split_line(row, sep))
+        for row, count in counts[1:]
+    )
+    if width == 1 or named:
+        message += "先頭に説明の行がある CSV のようです。"
+    else:
         message += (
-            "行の末尾に余分な区切り文字があるか、見出しの行に列の名前が"
-            "足りません。列の数がそろうようにファイルを直してください。"
+            "行の末尾に余分な区切り文字があるか、列の名前の行に、名前の"
+            "無い列があるようです。"
         )
-        return message
     message += (
-        "先頭に説明の行がある CSV のようです。列の名前が並ぶ行を 1 行目にし、"
-        "その上の説明の行と、列の名前の下の補足の行を消して保存し直して"
-        "ください。"
+        "「読み方を決める」で、列の名前の行、データの始まる行、使う列を"
+        "選ぶと読めます。"
     )
-    if start is not None and start > at:
-        message += (
-            f"読み込みの設定で見出しの行 (header) を選べる場合は、{start} "
-            "(空行を除き、先頭を 0 として数えた行の番号) も試せます。"
-        )
 
     return message
 
@@ -1033,12 +1020,619 @@ def uneven_message(name: str, error: str) -> str:
         where = "行ごとに列の数が違います。"
     message = (
         f"{name} を表として読めません。{where}"
-        "区切り文字か見出しの行が合っていないか、値の中の区切り文字が"
-        "引用符で囲まれていない可能性があります。読み込みの設定で区切り文字"
-        " (sep) を選ぶか、列の数がそろうようにファイルを直してください。"
+        "区切り文字か列の名前の行が合っていないか、値の中の区切り文字が"
+        "引用符で囲まれていない可能性があります。「読み方を決める」で"
+        "区切り文字やデータの始まる行を選び直すか、列の数がそろうように"
+        "ファイルを直してください。"
     )
 
     return message
+
+
+def to_position(value: Any, label: str) -> Optional[int]:
+    """
+    行か列の位置の設定 (0 以上の整数) を読む関数 (画面からの文字列も読む)
+
+    Parameters
+    ----------
+    value: Any
+        設定の値 (整数か, 数字の文字列. None と空の文字列は指定なし)
+    label: str
+        設定の画面での呼び名 (エラーの文に書く. 列の名前の行など)
+
+    Returns
+    ----------
+    position: Optional[int]
+        位置 (指定が無ければ None)
+
+    Raises
+    ----------
+    ValueError
+        0 以上の整数として読めない場合
+    """
+    # 真偽値は整数として扱わない
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, (int, np.integer)) and not isinstance(value, bool):
+        if value >= 0:
+            return int(value)
+    elif isinstance(value, str) and value.strip().isdecimal():
+        return int(value.strip())
+    raise ValueError(
+        f"{label}は 0 以上の整数で指定してください (今の値: {value})。"
+    )
+
+
+def to_positions(value: Any) -> Optional[list[int]]:
+    """
+    使う列の位置のリストの設定 (columns) を読む関数 (画面からの「0,1,4」
+    の文字列も読む)
+
+    Parameters
+    ----------
+    value: Any
+        設定の値 (整数のリストか, カンマ区切りの文字列. None と空は指定
+        なし)
+
+    Returns
+    ----------
+    positions: Optional[list[int]]
+        位置のリスト (指定が無ければ None)
+
+    Raises
+    ----------
+    ValueError
+        リストとして読めない場合と, 同じ位置が 2 回ある場合
+    """
+    # 文字列はカンマで分ける
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, str):
+        value = value.split(",")
+    if not isinstance(value, (list, tuple)) or not value or any(
+        isinstance(item, str) and not item.strip() for item in value
+    ):
+        raise ValueError(
+            "使う列の位置は、0,1,4 のようにカンマで区切って指定して"
+            "ください。"
+        )
+    positions = [to_position(item, "使う列の位置") for item in value]
+    if len(set(positions)) < len(positions):
+        raise ValueError(
+            "使う列に同じ列が 2 回あります。どちらかを外してください。"
+        )
+
+    return [int(position) for position in positions if position is not None]
+
+
+def to_names(value: Any) -> Optional[list[str]]:
+    """
+    列の名前のリストの設定 (names, headers) を読む関数
+
+    Parameters
+    ----------
+    value: Any
+        設定の値 (文字列のリスト. None と空のリストは指定なし)
+
+    Returns
+    ----------
+    names: Optional[list[str]]
+        前後の空白を除いた名前のリスト (指定が無ければ None)
+
+    Raises
+    ----------
+    ValueError
+        文字列のリストでない場合
+    """
+    # 名前は使う列の順
+    if value is None or (isinstance(value, (list, tuple)) and not value):
+        return None
+    if not isinstance(value, (list, tuple)) or not all(
+        isinstance(item, str) for item in value
+    ):
+        raise ValueError(
+            "列の名前は、使う列ごとに 1 つずつ指定してください。"
+        )
+    names = [item.strip() for item in value]
+
+    return names
+
+
+def check_names(names: list[str]) -> None:
+    """
+    使う列に付ける名前に, 空の名前と重なる名前が無いことを確かめる関数
+
+    Parameters
+    ----------
+    names: list[str]
+        列の名前のリスト
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        空の名前か, 重なる名前がある場合
+    """
+    # 作る列が名前で列を指すので重ねない
+    if not all(names):
+        raise ValueError("列の名前に空のものがあります。名前を入れてください。")
+    repeated = sorted({item for item in names if names.count(item) > 1})
+    if repeated:
+        raise ValueError(
+            f"列の名前 {'、'.join(repeated)} が 2 回あります。"
+            "別の名前にしてください。"
+        )
+
+
+def split_lines(text: str) -> list[str]:
+    """
+    文字列を行に分ける関数 (改行は \\r\\n, \\n, \\r のどれも 1 つ)
+
+    ファイルの行 (newline="" で開いた行) と pandas の skiprows と同じ
+    数え方にするため, str.splitlines (他の区切りでも分ける) は使わない
+
+    Parameters
+    ----------
+    text: str
+        文字列
+
+    Returns
+    ----------
+    lines: list[str]
+        行のリスト (改行を除く. 末尾の改行の後の空の行は除く)
+    """
+    # 末尾の改行の後は行にしない
+    lines = re.split(r"\r\n|\r|\n", text)
+    if lines and lines[-1] == "":
+        lines.pop()
+
+    return lines
+
+
+def read_row(path: Path, encoding: str, sep: str, index: int) -> list[str]:
+    """
+    ファイルの 1 行を, 区切り文字で分けたセルのリストにして返す関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+    encoding: str
+        文字コード
+    sep: str
+        区切り文字 (空白は連続した空白を 1 つとして分ける)
+    index: int
+        行の位置 (先頭の行を 0 とし, 空行も数える)
+
+    Returns
+    ----------
+    cells: list[str]
+        セルのリスト (空行は空のリスト)
+
+    Raises
+    ----------
+    ValueError
+        ファイルにその行が無い場合
+    """
+    # 先頭から index 行目まで読む (大きなファイルでも後ろは読まない)
+    with open(path, encoding=encoding, newline="") as file:
+        for number, line in enumerate(file):
+            if number == index:
+                return split_line(line.rstrip("\r\n"), sep)
+    raise ValueError(
+        f"{path.name} には、列の名前の行に選んだ行 (上から {index + 1} 行目) "
+        "がありません。列の名前の行を選び直してください。"
+    )
+
+
+def split_line(line: str, sep: str) -> list[str]:
+    """
+    1 行の文字列を, 区切り文字で分けたセルのリストにする関数
+
+    Parameters
+    ----------
+    line: str
+        1 行の文字列 (改行を除く)
+    sep: str
+        区切り文字 (空白は連続した空白を 1 つとして分ける)
+
+    Returns
+    ----------
+    cells: list[str]
+        セルのリスト (空行は空のリスト. 引用符で囲んだ区切り文字は
+        分けない)
+    """
+    # 空行は空のリスト
+    if not line.strip():
+        return []
+    if sep == " ":
+        return line.split()
+    cells = next(csv.reader([line], delimiter=sep[:1] or ","))
+
+    return cells
+
+
+def shape_given(options: dict[str, Any]) -> bool:
+    """
+    表に整える読み込みの設定があるかを返す関数
+
+    Parameters
+    ----------
+    options: dict[str, Any]
+        読み込みの設定
+
+    Returns
+    ----------
+    given: bool
+        header_row, data_start, columns, names, headers のどれかが空で
+        ないか
+    """
+    # 空の文字列と空のリストは指定なし
+    values = (
+        options.get("header_row"), options.get("data_start"),
+        options.get("columns"), options.get("names"), options.get("headers"),
+    )
+    given = any(
+        value is not None and value != "" and value != []
+        for value in values
+    )
+
+    return given
+
+
+def check_headers(
+    header: list[str], positions: list[int], expected: list[str]
+) -> None:
+    """
+    列の名前の行の文字列が, 読み方を決めたときと同じかを確かめる関数
+
+    Parameters
+    ----------
+    header: list[str]
+        今のファイルの列の名前の行のセル
+    positions: list[int]
+        使う列の位置
+    expected: list[str]
+        読み方を決めたときに, 使う列の位置で列の名前の行に書かれていた
+        文字列 (位置の順)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        数が合わない場合と, 文字列が違う列がある場合
+    """
+    # 項目が増えて列がずれると, 黙って別の項目を読むので止める
+    if len(expected) != len(positions):
+        raise ValueError(
+            f"読み方を決めたときの列の名前は {len(expected)} 個ですが、"
+            f"使う列は {len(positions)} 列です。読み方を決め直して"
+            "ください。"
+        )
+    for position, text in zip(positions, expected):
+        found = header[position].strip() if position < len(header) else ""
+        # 全角と半角の違い (％ と %) では止めない. 大文字と小文字は区別
+        if same_text(found, text):
+            continue
+        where = f"列の名前の行の左から {position + 1} 列目"
+        now = (
+            f"{where}は「{found}」で、" if found
+            else f"{where}には列の名前がありません。"
+        )
+        raise ValueError(
+            f"{now}読み方を決めたときの列の名前は「{text}」です。"
+            "ファイルの項目が変わった可能性があります。読み方を決め直して"
+            "ください。"
+        )
+
+
+def same_text(first: str, second: str) -> bool:
+    """
+    2 つの文字列が, 全角と半角の違いを除いて同じかを返す関数
+
+    Parameters
+    ----------
+    first: str
+        文字列
+    second: str
+        文字列
+
+    Returns
+    ----------
+    same: bool
+        NFKC で正規化し, 前後の空白を除いた文字列が同じか (大文字と
+        小文字は区別する)
+    """
+    # 全角の英数字と記号を半角にそろえて比べる
+    same = unicodedata.normalize("NFKC", first).strip() == (
+        unicodedata.normalize("NFKC", second).strip()
+    )
+
+    return same
+
+
+def read_shaped(
+    path: Path, sep: str, encoding: str, options: dict[str, Any]
+) -> pd.DataFrame:
+    """
+    説明の行がある CSV を, 列の名前の行, データの始まる行, 使う列の
+    設定どおりに読む関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+    sep: str
+        区切り文字
+    encoding: str
+        文字コード
+    options: dict[str, Any]
+        読み込みの設定 (header_row, data_start, columns, names, headers)
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        使う列だけを, 設定の順と名前で並べた表
+
+    Raises
+    ----------
+    ValueError
+        設定が読めない場合と, ファイルと合わない場合
+    """
+    # 行の位置は先頭の行を 0 とし, 空行も数える (pandas の skiprows と同じ).
+    # header の infer は指定なしと同じ
+    if options.get("header", "infer") not in (None, "infer"):
+        raise ValueError(
+            "見出しの行の指定と、読み方を決める設定は一緒に使えません。"
+            "見出しの行の指定を外してください。"
+        )
+    header_row = to_position(options.get("header_row"), "列の名前の行")
+    data_start = to_position(options.get("data_start"), "データの始まる行")
+    if data_start is None:
+        data_start = 0 if header_row is None else header_row + 1
+    if header_row is not None and data_start <= header_row:
+        raise ValueError(
+            "データの始まる行は、列の名前の行より後にしてください。"
+        )
+    try:
+        frame = pd.read_csv(
+            path, sep=r"\s+" if sep == " " else sep, encoding=encoding,
+            header=None, skiprows=data_start,
+            engine="python" if sep == " " else "c",
+            **({} if sep == " " else {"low_memory": False})
+        )
+    except pd.errors.EmptyDataError as error:
+        raise ValueError(
+            f"{path.name} には、データの始まる行 (上から {data_start + 1} "
+            "行目) より後に行がありません。データの始まる行を選び直して"
+            "ください。"
+        ) from error
+
+    # 使う列を選ぶ
+    width = frame.shape[1]
+    positions = to_positions(options.get("columns"))
+    if positions is None:
+        positions = list(range(width))
+    outside = [position for position in positions if position >= width]
+    if outside:
+        raise ValueError(
+            f"ファイルに無い列 (左から {outside[0] + 1} 列目) があります。"
+            f"このファイルのデータは {width} 列です。使う列を選び直して"
+            "ください。"
+        )
+
+    # 列の名前の行が読み方を決めたときと同じかを確かめ, 名前を付ける
+    # (無ければ列の名前の行の文字列, それも無ければ位置の番号)
+    header = (
+        [] if header_row is None
+        else read_row(path, encoding, sep, header_row)
+    )
+    expected = to_names(options.get("headers"))
+    if expected is not None and header_row is not None:
+        check_headers(header, positions, expected)
+    names = to_names(options.get("names"))
+    if names is not None:
+        if len(names) != len(positions):
+            raise ValueError(
+                f"列の名前は {len(names)} 個ですが、使う列は "
+                f"{len(positions)} 列です。数をそろえてください。"
+            )
+        check_names(names)
+    else:
+        names = unique_names([
+            header[position].strip()
+            if position < len(header) and header[position].strip()
+            else str(position)
+            for position in positions
+        ])
+    frame = frame[positions]
+    frame.columns = names
+
+    return frame
+
+
+def number_value(value: Any) -> Optional[float]:
+    """
+    比べる値を数として読む関数 (画面からの文字列も読む)
+
+    Parameters
+    ----------
+    value: Any
+        比べる値
+
+    Returns
+    ----------
+    number: Optional[float]
+        数 (数として読めなければ None)
+    """
+    # 真偽値は数にしない. 全角の数字と桁区切りのカンマも読む
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        return float(value)
+    if not isinstance(value, str):
+        return None
+    text = unicodedata.normalize("NFKC", value).strip().replace(",", "")
+    try:
+        number = float(text)
+    except ValueError:
+        return None
+
+    return number
+
+
+def compared_values(
+    values: pd.Series, compare: str, value: Any, name: str
+) -> tuple[pd.Series, Any]:
+    """
+    作る列の元の列と比べる値を, 比べられる形にそろえる関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        元の列
+    compare: str
+        比べ方
+    value: Any
+        比べる値 (画面からは文字列)
+    name: str
+        作る列の名前 (エラーの文に書く)
+
+    Returns
+    ----------
+    values: pd.Series
+        比べる列 (大小を比べる文字列の列は数にしたもの)
+    value: Any
+        比べる値 (数の列と比べる数の文字列は数. in はリスト)
+
+    Raises
+    ----------
+    ValueError
+        大小を比べる値が数でない場合
+    """
+    # in の値はリスト (文字列は先にカンマで分ける). 数の列なら各値を数に
+    numeric = pd.api.types.is_numeric_dtype(values) and not (
+        pd.api.types.is_bool_dtype(values)
+    )
+    if compare == "in":
+        items = value.split(",") if isinstance(value, str) else value
+        if not isinstance(items, (list, tuple)):
+            items = [items]
+        items = [item.strip() if isinstance(item, str) else item
+                 for item in items]
+        if numeric:
+            items = [
+                number if (number := number_value(item)) is not None
+                else item
+                for item in items
+            ]
+        return values, items
+
+    # 大小を比べる場合は, 値と列を数にそろえる
+    number = number_value(value)
+    ordered = compare in ("<", "<=", ">", ">=")
+    if ordered and number is None:
+        raise ValueError(
+            f"作る列 {name} の比べる値 {value} が数ではありません。"
+            "数を入れてください。"
+        )
+    if (ordered or numeric) and number is not None:
+        value = number
+        if not numeric:
+            converted = to_numbers(values)
+            values = converted if converted is not None else (
+                pd.to_numeric(values, errors="coerce")
+            )
+
+    return values, value
+
+
+def derive_columns(frame: pd.DataFrame, specs: Any) -> pd.DataFrame:
+    """
+    読み込みの設定 derive の, 条件から作る列を表に足す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        読み込んだ表
+    specs: Any
+        作る列の辞書のリスト (1 つなら辞書でもよい). 辞書のキーは前処理の
+        手順 condition と同じ (name, column, compare, value, positive,
+        negative). name は必ず書く
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        作った列を後ろに足した表. 合う値と合わない値が両方とも数なら,
+        作る列は欠損の有無に依らず float にする (学習と推論で型を
+        そろえるため)
+
+    Raises
+    ----------
+    ValueError
+        設定が読めない場合と, 元の列が無い場合, 作る列の名前が重なる場合
+    """
+    # 比べ方は前処理の手順 condition と同じものを使う
+    if specs is None or specs == [] or specs == "":
+        return frame
+    if isinstance(specs, dict):
+        specs = [specs]
+    if not isinstance(specs, (list, tuple)) or not all(
+        isinstance(spec, dict) for spec in specs
+    ):
+        raise ValueError(
+            "作る列の設定が読めません。作る列ごとに、名前、元の列、比べ方、"
+            "比べる値を指定してください。"
+        )
+    result = frame
+    for spec in specs:
+        name = str(spec.get("name") or "").strip()
+        column = spec.get("column")
+        compare = spec.get("compare", "==")
+        if not name:
+            raise ValueError("作る列の名前を入れてください。")
+        if name in result.columns:
+            raise ValueError(
+                f"作る列の名前 {name} は、もうある列と同じです。"
+                "別の名前にしてください。"
+            )
+        if column not in result.columns:
+            raise ValueError(
+                f"作る列 {name} の元の列 {column} がありません。"
+                "元の列を選び直してください。"
+            )
+        if compare not in COMPARES:
+            raise ValueError(
+                f"作る列 {name} の比べ方 {compare} には対応していません。"
+                f"{'、'.join(COMPARES)} のどれかを選んでください。"
+            )
+        values, value = compared_values(
+            result[column], compare, spec.get("value"), name
+        )
+        positive, negative = spec.get("positive", 1), spec.get("negative", 0)
+        made = apply_condition(
+            pd.DataFrame({"value": values}),
+            {"column": "value", "compare": compare, "value": value,
+             "name": "made", "positive": positive, "negative": negative},
+            {}
+        )["made"]
+
+        # 数の値は欠損が無くても float (欠損が入る推論のときと同じ型)
+        if all(
+            isinstance(item, (int, float, np.integer, np.floating))
+            and not isinstance(item, bool) for item in (positive, negative)
+        ):
+            made = made.astype(float)
+        result = result.copy()
+        result[name] = made.to_numpy()
+
+    return result
 
 
 def load_csv(path: Path, **options: Any) -> Data:
@@ -1051,7 +1645,10 @@ def load_csv(path: Path, **options: Any) -> Data:
         ファイル
     **options: Any
         sep (区切り文字), encoding (文字コード), header (ヘッダーの行,
-        無い場合は None), time_column (日時の列), kind (table で時系列の
+        無い場合は None), header_row (列の名前の行), data_start (データの
+        始まる行), columns (使う列の位置), names (使う列の名前), headers
+        (読み方を決めたときに列の名前の行に書かれていた文字列), derive
+        (条件から作る列), time_column (日時の列), kind (table で時系列の
         推定を止める), text_column (文の列)
 
     Returns
@@ -1065,6 +1662,7 @@ def load_csv(path: Path, **options: Any) -> Data:
     text = head.decode(encoding, errors="replace")
     sep = options.get("sep") or guess_delimiter(text)
     header = options.get("header", "infer")
+    shaped = shape_given(options)
 
     # 読み込み (空白区切りは連続した空白を 1 つとして扱う). 先頭より後で
     # 読めない文字があれば, 次の文字コードで読み直す
@@ -1073,11 +1671,15 @@ def load_csv(path: Path, **options: Any) -> Data:
         order = [encoding]
     for candidate in order:
         try:
-            frame = pd.read_csv(
-                path, sep=r"\s+" if sep == " " else sep, encoding=candidate,
-                header=header, engine="python" if sep == " " else "c",
-                **({} if sep == " " else {"low_memory": False})
-            )
+            if shaped:
+                frame = read_shaped(path, sep, candidate, options)
+            else:
+                frame = pd.read_csv(
+                    path, sep=r"\s+" if sep == " " else sep,
+                    encoding=candidate, header=header,
+                    engine="python" if sep == " " else "c",
+                    **({} if sep == " " else {"low_memory": False})
+                )
             encoding = candidate
             break
         except UnicodeDecodeError:
@@ -1092,8 +1694,9 @@ def load_csv(path: Path, **options: Any) -> Data:
     # を読み違えた表に出さないため)
     if not frame.index.equals(pd.RangeIndex(len(frame))):
         raise ValueError(short_header_message(
-            path.name, head.decode(encoding, errors="replace"), sep, header
+            path.name, head.decode(encoding, errors="replace"), sep
         ))
+    frame = derive_columns(frame, options.get("derive"))
     data = finish_table(frame, options)
     data.source = {"encoding": encoding, "sep": sep}
 
@@ -1418,7 +2021,21 @@ def register_builtin() -> None:
         sniff_csv, load_csv,
         {"sep": "区切り文字 (省略すると推定)",
          "encoding": "文字コード (省略すると推定)",
-         "header": "ヘッダーの行 (無い場合は null)", **table_options},
+         "header": "ヘッダーの行 (無い場合は null)",
+         "header_row": "列の名前の行 (先頭の行を 0 とし、空行も数える。"
+                       "header と一緒には使えない)",
+         "data_start": "データの始まる行 (数え方は header_row と同じ。"
+                       "省略すると header_row の次の行)",
+         "columns": "使う列の位置のリスト (左端の列を 0 とする。省略すると"
+                    "全ての列)",
+         "names": "使う列に付ける名前のリスト (columns の順。省略すると列の"
+                  "名前の行の文字列)",
+         "headers": "読み方を決めたときに、使う列の位置で列の名前の行に"
+                    "書かれていた文字列 (columns の順。違うファイルは"
+                    "エラーにする)",
+         "derive": "条件から作る列のリスト (name、column、compare、value、"
+                   "positive、negative。比べ方は前処理の condition と同じ)",
+         **table_options},
         "区切り文字の表 (csv, tsv など)"
     ))
     register_loader(Loader(
