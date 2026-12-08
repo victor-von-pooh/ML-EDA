@@ -1312,17 +1312,49 @@ def check_headers(
     if len(expected) != len(positions):
         raise ValueError(
             f"読み方を決めたときの列の名前は {len(expected)} 個ですが、"
-            "使う列は "
-            f"{len(positions)} 列です。読み方を決め直してください。"
+            f"使う列は {len(positions)} 列です。読み方を決め直して"
+            "ください。"
         )
     for position, text in zip(positions, expected):
         found = header[position].strip() if position < len(header) else ""
-        if found != text:
-            raise ValueError(
-                f"列の名前の行の左から {position + 1} 列目は「{found}」で、"
-                f"読み方を決めたときの「{text}」と違います。ファイルの項目が"
-                "変わった可能性があります。読み方を決め直してください。"
-            )
+        # 全角と半角の違い (％ と %) では止めない. 大文字と小文字は区別
+        if same_text(found, text):
+            continue
+        where = f"列の名前の行の左から {position + 1} 列目"
+        now = (
+            f"{where}は「{found}」で、" if found
+            else f"{where}には列の名前がありません。"
+        )
+        raise ValueError(
+            f"{now}読み方を決めたときの列の名前は「{text}」です。"
+            "ファイルの項目が変わった可能性があります。読み方を決め直して"
+            "ください。"
+        )
+
+
+def same_text(first: str, second: str) -> bool:
+    """
+    2 つの文字列が, 全角と半角の違いを除いて同じかを返す関数
+
+    Parameters
+    ----------
+    first: str
+        文字列
+    second: str
+        文字列
+
+    Returns
+    ----------
+    same: bool
+        NFKC で正規化し, 前後の空白を除いた文字列が同じか (大文字と
+        小文字は区別する)
+    """
+    # 全角の英数字と記号を半角にそろえて比べる
+    same = unicodedata.normalize("NFKC", first).strip() == (
+        unicodedata.normalize("NFKC", second).strip()
+    )
+
+    return same
 
 
 def read_shaped(

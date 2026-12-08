@@ -386,3 +386,38 @@ def test_shape_options_listed() -> None:
     for name in names:
         assert name in listed["csv"]
         assert name not in listed["json"]
+
+
+def test_headers_width_and_empty(tmp_path: Path) -> None:
+    """
+    列の名前の行の比べ方が全角と半角の違いを許し, 大文字と小文字は区別
+    し, 名前の無い列を書き分けることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 全角の ｂ と ％ は, 半角の b と % と同じとみる
+    path = tmp_path / "width.csv"
+    path.write_text("a,ｂ,湿度(％)\n1,2,3\n4,5,6\n", encoding="utf-8")
+    shape = {"header_row": 0, "columns": [0, 1, 2]}
+    data = load_data(path, **shape, headers=["a", "b", "湿度(%)"])
+    assert list(data.frame.columns) == ["a", "ｂ", "湿度(％)"]
+
+    # 大文字と小文字は区別する
+    with pytest.raises(ValueError, match="左から 2 列目は「ｂ」で、"):
+        load_data(path, **shape, headers=["a", "B", "湿度(%)"])
+
+    # 今のファイルの列の名前が空
+    (tmp_path / "empty.csv").write_text("a,,c\n1,2,3\n4,5,6\n")
+    message = (
+        "列の名前の行の左から 2 列目には列の名前がありません。"
+        "読み方を決めたときの列の名前は「b」です。"
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
+        load_data(tmp_path / "empty.csv", **shape, headers=["a", "b", "c"])
