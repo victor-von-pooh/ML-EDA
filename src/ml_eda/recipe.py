@@ -1510,7 +1510,7 @@ def register_builtin_steps() -> None:
     register_step(Step(
         "drop_duplicates", None, apply_drop_duplicates,
         {"columns": "比べる列の名前の並び (省略すると全ての列)"},
-        "同じ行 (columns の値が同じ行) を削除する", changes_rows=True
+        "同じ行 (比べる列の値が同じ行) を削除する", changes_rows=True
     ))
     register_step(Step(
         "normalize_text", None, apply_normalize_text,
@@ -1533,8 +1533,10 @@ def register_builtin_steps() -> None:
     register_step(Step(
         "impute", fit_impute, apply_impute,
         {"columns": columns,
-         "strategy": "mean, median, most_frequent, constant",
-         "value": "constant の値", "indicator": "欠損を示す列を加えるか"},
+         "strategy": "mean (平均)、median (中央値)、most_frequent (最頻値)、"
+                     "constant (決めた値)",
+         "value": "埋める値 (埋め方が constant (決めた値) のとき)",
+         "indicator": "欠損を示す列を加えるか"},
         "欠損を埋める"
     ))
     register_step(Step(
@@ -1577,18 +1579,20 @@ def register_builtin_steps() -> None:
          "by": "系列を分ける列の並び (店ごとなど。省略すると 1 つの系列)",
          "time": "時刻でずらす場合の時刻の列 (省略すると行でずらす)",
          "freq": "時刻でずらす 1 つ分の間隔 (1D, 1h など。既定 1D)",
-         "match": "previous (無ければ前で最も近い値) か exact"},
-        "時系列のラグと移動平均の列を加える (by で系列ごとに、time で時刻に沿って求める)"
+         "match": "同じ時刻が無いときの合わせ方。previous (前で最も近い値) か "
+                  "exact (同じ時刻だけ)"},
+        "時系列のラグと移動平均の列を加える (系列を分ける列ごとに、時刻の列に"
+        "沿って求める)"
     ))
     register_step(Step(
         "lead", None, apply_lead,
         {"horizon": "何期先の値を正解にするか (1 以上の整数)",
-         "mode": "point (horizon 期先の 1 つ) か range (1 から horizon 期先"
-                 "の全て)。既定 point",
+         "mode": "point (指定した期先の 1 つ) か range (1 期先から指定した"
+                 "期先までの全て)。既定 point",
          "by": "系列を分ける列の並び (店ごとなど。省略すると 1 つの系列)",
          "time": "時刻でずらす場合の時刻の列 (省略すると行でずらす)",
          "freq": "時刻でずらす 1 つ分の間隔 (1D、1h など。既定 1D)"},
-        "目的変数を何期先の値にずらし、先の値を当てる表にする "
+        "目的変数を指定した期先の値にずらし、先の値を当てる表にする "
         "(先の値が無い行は削除する)", changes_rows=True
     ))
     register_step(Step(
@@ -1596,7 +1600,7 @@ def register_builtin_steps() -> None:
         {"column": "比べる列",
          "compare": "==、!=、<、<=、>、>=、in、notna、isna",
          "value": "比べる値",
-         "name": "作る列の名前 (省略すると column を書き換える)",
+         "name": "作る列の名前 (省略すると比べる列を書き換える)",
          "positive": "合う行の値 (既定 1)",
          "negative": "合わない行の値 (既定 0)"},
         "条件に合うかで 2 つの値の列を作る (しきい値で 2 クラスにするなど)"
