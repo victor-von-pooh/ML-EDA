@@ -1238,3 +1238,133 @@ def test_option_names_follow_keywords() -> None:
     # **options で ml_eda の外の関数に渡すとエラー
     with pytest.raises(AssertionError, match="辿れない"):
         read_option_names(unknown_reader, set())
+
+
+def test_text_time_split(tmp_path: Path) -> None:
+    """
+    文のデータと表を, 書いた日時の列 (split.time) の時刻の順に分けることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 行の順と時刻の順が違う, 論文の題と公開日の表
+    order = np.random.default_rng(0).permutation(20)
+    frame = pd.DataFrame({
+        "published": pd.date_range("2025-01-01", periods=20, freq="D")[order],
+        "title": [f"論文 {index}" for index in range(20)],
+        "label": ["関係する", "関係しない"] * 10,
+    })
+    path = tmp_path / "papers.csv"
+    frame.to_csv(path, index=False)
+    numbered = tmp_path / "numbered.csv"
+    frame.assign(number=np.arange(20)).to_csv(numbered, index=False)
+    recipe = {
+        "target": "label", "task": "classification", "steps": [],
+        "item_steps": [{"op": "vocabulary", "unit": "char", "length": 4}],
+        "split": {"method": "time", "time": "published", "valid": 0.2,
+                  "test": 0.2},
+    }
+
+    # 文として読んでも, 検証用とテスト用は学習用より新しい行
+    data = load_data(path, text_column="title")
+    assert data.kind == "text" and "time" not in data.roles
+    frames = prepare(data, recipe).frames
+    times = {name: pd.to_datetime(part["published"])
+             for name, part in frames.items()}
+    assert times["train"].max() < times["valid"].min()
+    assert times["valid"].max() < times["test"].min()
+    assert [len(frames[name]) for name in ("train", "valid", "test")] == [
+        12, 4, 4
+    ]
+
+    # 表として読んでも同じ. 時刻の列を手順で削除しても分割には使える
+    table = load_data(path, kind="table")
+    dropped = {**recipe, "item_steps": [],
+               "steps": [{"op": "drop_columns", "columns": ["published"]}]}
+    frames = prepare(table, dropped).frames
+    assert "published" not in frames["train"]
+    assert len(frames["valid"]) == 4
+
+    # 書かなければ, 日時の列が無いと分割の欄で選ぶよう案内して止まる
+    plain = {**recipe, "split": {"method": "time", "valid": 0.2}}
+    with pytest.raises(ValueError, match="時刻の順に分ける列を選んで"):
+        prepare(data, plain)
+
+    # 無い列, 日時として読めない文字の列, 数の列 (エポック秒として黙って
+    # 読まない) は止まる
+    for name, message in (("posted", "表にありません"),
+                          ("title", "日時として読めません"),
+                          ("number", "日時として読めません")):
+        broken = {**recipe, "split": {**recipe["split"], "time": name}}
+        with pytest.raises(ValueError, match=message):
+            prepare(load_data(numbered, text_column="title"), broken)
+
+    # 時刻で分けない分割では使わず, 確かめない (選び直した後の古い列)
+    stale = {**recipe, "split": {"method": "stratified", "time": "posted",
+                                 "valid": 0.2}}
+    assert len(prepare(data, stale).frames["valid"]) == 4
+
+
+def test_time_split_column_with_roles(tmp_path: Path) -> None:
+    """
+    時系列として読んだデータでは読み方の日時の列と同じ列だけを受け付け,
+    グループと時刻を組にした分割でも書いた日時の列を使うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 公開日と更新日のある表 (時系列として読むと公開日が日時の列)
+    days = pd.date_range("2025-01-01", periods=24, freq="D")
+    frame = pd.DataFrame({
+        "published": days,
+        "updated": days[::-1],
+        "author": [f"a{index // 3}" for index in range(24)],
+        "title": [f"論文 {index}" for index in range(24)],
+        "value": np.arange(24.0),
+        "label": ["関係する", "関係しない"] * 12,
+    })
+    path = tmp_path / "papers.csv"
+    frame.to_csv(path, index=False)
+    series = load_data(path)
+    assert series.roles.get("time") == "published"
+    recipe = {
+        "target": "label", "task": "classification",
+        "steps": [{"op": "drop_columns", "columns": ["title", "author"]}],
+        "split": {"method": "time", "valid": 0.25, "time": "published"},
+    }
+
+    # 読み方の日時の列と同じなら分け, 別の列なら止まる (先読みの時刻と
+    # 分割の時刻が黙ってずれないように)
+    valid = prepare(series, recipe).frames["valid"]
+    assert pd.to_datetime(valid["published"]).min() >= days[18]
+    other = {**recipe, "split": {**recipe["split"], "time": "updated"}}
+    with pytest.raises(ValueError, match="読み方の日時の列「published」"):
+        prepare(series, other)
+
+    # 文として読み, 著者ごとにまとめて時刻の順に分ける. 後の分割の著者は,
+    # 前の分割の著者より後に現れる
+    data = load_data(path, text_column="title")
+    grouped = {
+        "target": "label", "task": "classification", "steps": [],
+        "item_steps": [{"op": "vocabulary", "unit": "char", "length": 4}],
+        "split": {"method": "group_time", "column": "author",
+                  "time": "published", "valid": 0.25},
+    }
+    frames = prepare(data, grouped).frames
+    train, valid = frames["train"], frames["valid"]
+    assert not set(train["author"]) & set(valid["author"])
+    assert (pd.to_datetime(train["published"]).max()
+            < pd.to_datetime(valid["published"]).min())
