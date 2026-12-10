@@ -1535,7 +1535,7 @@ def register_builtin_steps() -> None:
         {"columns": columns,
          "strategy": "mean (平均)、median (中央値)、most_frequent (最頻値)、"
                      "constant (決めた値)",
-         "value": "埋める値 (埋め方が constant のとき)",
+         "value": "埋める値 (埋め方が constant (決めた値) のとき)",
          "indicator": "欠損を示す列を加えるか"},
         "欠損を埋める"
     ))
@@ -1582,17 +1582,17 @@ def register_builtin_steps() -> None:
          "match": "同じ時刻が無いときの合わせ方。previous (前で最も近い値) か "
                   "exact (同じ時刻だけ)"},
         "時系列のラグと移動平均の列を加える (系列を分ける列ごとに、時刻の列に"
-        "沿って求められる)"
+        "沿って求める)"
     ))
     register_step(Step(
         "lead", None, apply_lead,
         {"horizon": "何期先の値を正解にするか (1 以上の整数)",
-         "mode": "point (何期先の 1 つ) か range (1 期先から何期先までの"
-                 "全て)。既定 point",
+         "mode": "point (指定した期先の 1 つ) か range (1 期先から指定した"
+                 "期先までの全て)。既定 point",
          "by": "系列を分ける列の並び (店ごとなど。省略すると 1 つの系列)",
          "time": "時刻でずらす場合の時刻の列 (省略すると行でずらす)",
          "freq": "時刻でずらす 1 つ分の間隔 (1D、1h など。既定 1D)"},
-        "目的変数を何期先の値にずらし、先の値を当てる表にする "
+        "目的変数を指定した期先の値にずらし、先の値を当てる表にする "
         "(先の値が無い行は削除する)", changes_rows=True
     ))
     register_step(Step(
