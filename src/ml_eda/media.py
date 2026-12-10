@@ -1110,7 +1110,7 @@ def register_collections() -> None:
     # 1 件ずつの中身を持つ種類
     register_loader(Loader(
         "image_folder", "image", IMAGE_EXTENSIONS, sniff_image, load_images,
-        {"digest": "中身の hash を求めるか (既定 true。false で、大きな"
+        {"digest": "中身のハッシュを求めるか (既定 true。false で、大きな"
                    "フォルダの全てのファイルを読む時間を省く。同じ画像の"
                    "気付きは出ない)",
          "follow_links": FOLLOW_LINKS_HELP},
