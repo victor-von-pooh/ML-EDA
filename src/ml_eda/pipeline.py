@@ -273,7 +273,10 @@ def assign_splits(
     if method == "time":
         time = roles.get("time")
         if not time:
-            raise ValueError("時刻の順の分割には日時の列が必要です。")
+            raise ValueError(
+                "時刻の順の分割には日時の列が必要です。分割の欄で、時刻の順に"
+                "分ける列を選んでください。"
+            )
         times = pd.to_datetime(frame[time], utc=True)
         order = np.argsort(times.to_numpy(), kind="stable")
         labels = label_by_position(frame.index, order, n_valid, n_test)
@@ -470,6 +473,7 @@ def group_time_splits(
     if not time or time not in frame.columns:
         raise ValueError(
             "グループと時刻の組の分割 (group_time) には日時の列が必要です。"
+            "分割の欄で、時刻の順に分ける列を選んでください。"
         )
     codes = group_codes(frame, split)
     column = frame[split["column"]]
@@ -2025,6 +2029,73 @@ def first_fit(steps: list) -> int:
     return position
 
 
+def split_time_column(
+    frame: pd.DataFrame, split: dict, roles: dict
+) -> Optional[str]:
+    """
+    レシピの分割に書いた, 時刻の順に分ける日時の列の名前を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        手順をかける前の表 (列の名前は文字)
+    split: dict
+        レシピの分割 (time が時刻の順に分ける列)
+    roles: dict
+        列の役割 (時系列として読んだ場合は time が読み方の日時の列)
+
+    Returns
+    ----------
+    name: Optional[str]
+        日時の列の名前 (書いていないか, 時刻の順に分けない分割なら None)
+
+    Raises
+    ----------
+    ValueError
+        時刻の順に分ける分割で, 書いた列が表に無い場合, 日時として読めない
+        場合 (数の列を含む) と, 時系列として読んだ日時の列と違う場合
+    """
+    # 空の文字は書いていないものと同じ扱い. 時刻の順に分けない分割では
+    # 使わず, 確かめない (画面で分割の方法だけを選び直した場合など)
+    column = split.get("time")
+    name = None if column is None or column == "" else str(column)
+    if name is None or split.get("method") not in ("time", "group_time"):
+        return None
+    if name not in frame.columns:
+        raise ValueError(
+            f"分割に書いた時刻の列「{name}」が、表にありません。列の名前を"
+            "確認してください。"
+        )
+
+    # 数の列はエポック秒として黙って読まれるので, 日時の型か, 欠損でない
+    # 値が全て日時として読める文字の列だけ
+    values = frame[name]
+    readable = pd.api.types.is_datetime64_any_dtype(values)
+    if not readable and not pd.api.types.is_numeric_dtype(values):
+        present = values.dropna()
+        parsed = pd.to_datetime(
+            present.astype(str), errors="coerce", format="mixed", utc=True
+        )
+        readable = bool(parsed.notna().all()) and not present.empty
+    if not readable:
+        raise ValueError(
+            f"時刻の順に分ける列「{name}」を、日時として読めません。日付か"
+            "日時の列を選んでください。"
+        )
+
+    # 時系列として読んだデータは, 先読みの時刻 (正解の時刻) も読み方の
+    # 日時の列で数えるので, 別の列で分けると黙ってずれる
+    time = roles.get("time")
+    if time and time != name:
+        raise ValueError(
+            f"時系列として読んだデータは、読み方の日時の列「{time}」の順に"
+            f"分けます。分割の時刻の列を「{time}」にするか、空にしてくださ"
+            "い。"
+        )
+
+    return name
+
+
 def group_column(frame: pd.DataFrame, split: dict) -> Optional[str]:
     """
     レシピの分割に書いたグループの列の名前を返す関数
@@ -2562,7 +2633,9 @@ def apply_recipe(
 
     # 分割の前の手順, 分割, 分割の後の手順. 分割に使う日時とグループの
     # 列は, 手順で落としても使えるように別の列へのコピー
-    time = roles.get("time")
+    time = split_time_column(frame, recipe["split"], roles) or roles.get(
+        "time"
+    )
     if time and time in frame.columns:
         frame[TIME_COLUMN] = frame[time]
     group = group_column(frame, recipe["split"])
