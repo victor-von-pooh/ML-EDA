@@ -6,12 +6,16 @@
 読めても黙って使わないファイルが無いか, どれだけの大きさかを, 拡張子と
 ファイルの数と先頭の数行だけから決める
 """
-import itertools
+import csv
+import io
+import os
 from pathlib import Path
-from typing import Optional, Union
+from typing import NamedTuple, Optional, Union
 
 from ml_eda.loaders import detect
-from ml_eda.media import IMAGE_EXTENSIONS, MAX_FILES
+from ml_eda.media import (
+    IMAGE_EXTENSIONS, MAX_FILES, entry_is_dir, entry_is_file, scan_dir
+)
 
 # 圧縮ファイルの拡張子 (中は読まない)
 ARCHIVE_EXTENSIONS = (".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z",
@@ -21,7 +25,7 @@ ARCHIVE_EXTENSIONS = (".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z",
 DOCUMENT_EXTENSIONS = (".pdf", ".doc", ".docx", ".ppt", ".pptx", ".rtf",
                        ".odt", ".pages", ".key", ".html", ".htm", ".md")
 
-# 論文の一覧の書き出しの拡張子 (文献の管理のアプリが書くもの)
+# 論文の一覧の書き出しの拡張子 (文献管理のアプリが書くもの)
 REFERENCE_EXTENSIONS = (".bib", ".ris", ".enw", ".nbib")
 
 # 読めない画像の拡張子 (iPhone の写真と, カメラの RAW)
@@ -39,12 +43,42 @@ LINE_TABLE_EXTENSIONS = (".csv", ".tsv")
 # それより多くは数えずにすぐ返す)
 SCAN_FILES = MAX_FILES + 1
 
+# 中に入らないディレクトリ (隠しの名前は別に除く. 道具が作る大きな
+# ディレクトリで, データではないもの)
+SKIP_DIRS = ("node_modules", "__pycache__")
+
+# 先頭の行を読む大きさ (行の数え方と, ラベルの表の見出しを見るため)
+HEAD_BYTES = 1 << 16
+
+# ラベルの表に見える列の名前 (小文字にして比べる. ファイルの列とラベルの列)
+FILE_COLUMNS = ("file", "filename", "file_name", "path", "image", "img",
+                "name", "id")
+LABEL_COLUMNS = ("label", "labels", "class", "category", "target", "tag")
+
 # 読める形の案内 (読めない理由が分からないときに出す)
 READABLE_FORMS = (
     "表 (csv、tsv、xlsx、json、parquet)、画像のフォルダ (png、jpg など)、"
     "1 行に 1 つずつ文を書いた txt、音声 (wav など)、点群 (ply など) の"
     "どれかの形にして、選び直してください。"
 )
+
+
+class Found(NamedTuple):
+    """
+    場所の中の 1 つのファイル
+
+    Attributes
+    ----------
+    path: Path
+        場所
+    size: int
+        大きさ (バイト. 調べられなければ 0)
+    depth: int
+        選んだ場所からの深さ (直下が 1. ファイルを選んだ場合は 0)
+    """
+    path: Path
+    size: int
+    depth: int
 
 
 def check_place(path: Union[str, Path]) -> dict:
@@ -78,15 +112,15 @@ def check_place(path: Union[str, Path]) -> dict:
     files = list_place(target)
     truncated = len(files) > SCAN_FILES
     files = files[:SCAN_FILES]
-    size = sum(file_size(file) for file in files)
+    size = sum(file.size for file in files)
     candidates = detect(target)
     loader = candidates[0]["loader"] if candidates else None
     reason = None
     if loader is None:
-        reason = unreadable_reason(target)
+        reason = unreadable_reason(target, files)
     elif target.is_file() and target.suffix.lower() in LINE_TABLE_EXTENSIONS:
         reason = empty_table_reason(target)
-    notes = [] if reason else unused_notes(target, files, loader, truncated)
+    notes = [] if reason else unused_notes(target, files, loader)
     result = {
         "readable": reason is None, "reason": reason, "notes": notes,
         "bytes": size, "files": len(files), "truncated": truncated,
@@ -96,9 +130,14 @@ def check_place(path: Union[str, Path]) -> dict:
     return result
 
 
-def list_place(target: Path) -> list[Path]:
+def list_place(target: Path) -> list[Found]:
     """
     場所の中のファイルを, 調べる上限より 1 つ多いところまで並べる関数
+
+    数十万のファイルでもすぐ返すように, os.scandir の項目の種類と大きさ
+    を使い, 上限を超えたら止める. 隠しのディレクトリと道具のディレクトリ
+    (node_modules など) には入らず, 隠しのファイルは数えない. 調べられない
+    項目 (権限の無いディレクトリなど) は飛ばす
 
     Parameters
     ----------
@@ -107,22 +146,51 @@ def list_place(target: Path) -> list[Path]:
 
     Returns
     ----------
-    files: list[Path]
-        ファイル (隠しファイルを除く)
+    files: list[Found]
+        ファイル (上限より 1 つ多いところまで)
     """
-    # ファイル 1 つはそのもの. ディレクトリは下の全て (上限まで)
+    # ファイル 1 つはそのもの. ディレクトリは浅い順にたどる
     if target.is_file():
-        files = [target]
+        files = [Found(target, file_size(target), 0)]
         return files
-    found = (
-        item for item in target.rglob("*")
-        if not any(part.startswith(".")
-                   for part in item.relative_to(target).parts)
-        and item.is_file()
-    )
-    files = list(itertools.islice(found, SCAN_FILES + 1))
+    files = []
+    pending = [(str(target), 1)]
+    while pending and len(files) <= SCAN_FILES:
+        folder, depth = pending.pop(0)
+        for entry in scan_dir(folder):
+            if entry_is_dir(entry):
+                if entry.name not in SKIP_DIRS:
+                    pending.append((entry.path, depth + 1))
+            elif entry_is_file(entry):
+                files.append(Found(Path(entry.path), entry_size(entry),
+                                   depth))
+                if len(files) > SCAN_FILES:
+                    break
 
     return files
+
+
+def entry_size(entry: os.DirEntry) -> int:
+    """
+    項目の大きさを返す関数 (調べられなければ 0)
+
+    Parameters
+    ----------
+    entry: os.DirEntry
+        ファイルの項目
+
+    Returns
+    ----------
+    size: int
+        バイトの数
+    """
+    # 消えたファイルや権限の無いファイルは数えない
+    try:
+        size = entry.stat().st_size
+    except OSError:
+        size = 0
+
+    return size
 
 
 def file_size(file: Path) -> int:
@@ -148,7 +216,9 @@ def file_size(file: Path) -> int:
     return size
 
 
-def unreadable_reason(target: Path) -> str:
+def unreadable_reason(
+    target: Path, files: Optional[list[Found]] = None
+) -> str:
     """
     読める読み込みが無い場所について, 何が起きたかとどうすればよいかの
     2 文を返す関数
@@ -157,6 +227,8 @@ def unreadable_reason(target: Path) -> str:
     ----------
     target: Path
         ファイルかディレクトリ
+    files: Optional[list[Found]] = None
+        中のファイル (list_place の結果. None なら並べる)
 
     Returns
     ----------
@@ -168,16 +240,15 @@ def unreadable_reason(target: Path) -> str:
     if target.is_file():
         reason = file_reason(name, target.suffix.lower())
         return reason
-    files = list_place(target)[:SCAN_FILES]
-    if not files:
+    found = (list_place(target) if files is None else files)[:SCAN_FILES]
+    if not found:
         reason = (f"{name} は空のフォルダです。データのファイルを入れてから"
                   "選んでください。")
         return reason
-    suffixes = [file.suffix.lower() for file in files]
-    images = [file for file in files
-              if file.suffix.lower() in IMAGE_EXTENSIONS]
-    if images and all(len(file.relative_to(target).parts) > 2
-                      for file in images):
+    suffixes = [file.path.suffix.lower() for file in found]
+    images = [file for file in found
+              if file.path.suffix.lower() in IMAGE_EXTENSIONS]
+    if images and all(file.depth > 2 for file in images):
         reason = (f"{name} の画像は、選んだフォルダから 2 つ以上下のフォルダに"
                   "あるので読めません。読めるのは選んだフォルダの直下か 1 つ下"
                   "までなので、画像を直下か、クラスごとのフォルダ (cat、dog "
@@ -243,9 +314,42 @@ def file_reason(name: str, suffix: str) -> str:
     return reason
 
 
+def head_lines(target: Path) -> Optional[list[str]]:
+    """
+    ファイルの先頭の, 空でない行を返す関数
+
+    改行は LF, CRLF, CR のどれでも行を分ける (古い Mac の Excel が書く
+    CR だけの CSV も読み込みは読めるため)
+
+    Parameters
+    ----------
+    target: Path
+        ファイル
+
+    Returns
+    ----------
+    lines: Optional[list[str]]
+        先頭 (HEAD_BYTES まで) の空でない行 (読めなければ None. 文字
+        コードが分からない文字は置き換える)
+    """
+    # 行の区切りは splitlines (CR だけも区切る)
+    try:
+        with target.open("rb") as handle:
+            head = handle.read(HEAD_BYTES)
+    except OSError:
+        return None
+    text = head.decode("utf-8", errors="replace")
+    lines = [line for line in text.splitlines() if line.strip()]
+
+    return lines
+
+
 def empty_table_reason(target: Path) -> Optional[str]:
     """
     区切りの表に, 見出しの後のデータの行が無いときの理由を返す関数
+
+    読み込みは見出しだけの表も 0 行の表として読めるが, 後の段階で使えない
+    ので, 確認では読めないとする
 
     Parameters
     ----------
@@ -258,13 +362,8 @@ def empty_table_reason(target: Path) -> Optional[str]:
         データが 0 行なら理由と直し方, 1 行以上あるか読めなければ None
     """
     # 空でない行が 1 行以下なら, 見出しだけかまったく空
-    try:
-        with target.open("rb") as handle:
-            lines = [line for line in itertools.islice(handle, 3)
-                     if line.strip()]
-    except OSError:
-        return None
-    if len(lines) >= 2:
+    lines = head_lines(target)
+    if lines is None or len(lines) >= 2:
         return None
     if not lines:
         reason = (f"{target.name} は空のファイルです。データを書いてから"
@@ -277,7 +376,7 @@ def empty_table_reason(target: Path) -> Optional[str]:
 
 
 def unused_notes(
-    target: Path, files: list[Path], loader: str, truncated: bool
+    target: Path, files: list[Found], loader: str
 ) -> list[str]:
     """
     読めても黙って使わないものについての通知の文を返す関数
@@ -286,39 +385,120 @@ def unused_notes(
     ----------
     target: Path
         ファイルかディレクトリ
-    files: list[Path]
+    files: list[Found]
         中のファイル (調べた分)
     loader: str
         読み込みの名前
-    truncated: bool
-        ファイルが多く, 数え切らずに止めたか
 
     Returns
     ----------
     notes: list[str]
         通知の文の並び (無ければ空)
     """
-    # 画像のフォルダに置いた表 (ラベルのつもりのファイル) と, 読む数の上限
+    # 画像のフォルダに置いた表と, 読む数の上限. データセット (dataset.yaml
+    # がある) は表を説明として持つので除く
     notes: list[str] = []
     if loader != "image_folder" or not target.is_dir():
         return notes
-    tables = [file for file in files
-              if file.suffix.lower() in TABLE_EXTENSIONS]
-    if tables:
-        names = "、".join(file.name for file in tables[:3])
-        more = " など" if len(tables) > 3 else ""
-        notes.append(
-            f"表のファイル {len(tables)} 個 ({names}{more}) は使っていません。"
-            "画像のラベルは、表のファイルではなく、クラスごとのフォルダ (cat、"
-            "dog など) に分けて付けてください。"
-        )
-    images = sum(1 for file in files
-                 if file.suffix.lower() in IMAGE_EXTENSIONS)
+    if not (target / "dataset.yaml").is_file():
+        tables = [file.path for file in files
+                  if file.path.suffix.lower() in TABLE_EXTENSIONS]
+        if tables:
+            notes.append(table_note(tables))
+    images = sum(1 for file in files if file.depth <= 2
+                 and file.path.suffix.lower() in IMAGE_EXTENSIONS)
     if images > MAX_FILES:
+        limit = count_text(MAX_FILES)
         notes.append(
-            "画像が 10 万枚を超えるので、名前の順で先頭の 10 万枚だけを読み"
-            "ます。残りも使うなら、使わない画像を消すか別のフォルダに移して、"
-            "10 万枚以下にしてから選び直してください。"
+            f"画像が {limit}枚を超えるので、名前の順で先頭の {limit}枚だけを"
+            "読みます。残りも使うなら、使わない画像を消すか別のフォルダに"
+            f"移して、{limit}枚以下にしてから選び直してください。"
         )
 
     return notes
+
+
+def table_note(tables: list[Path]) -> str:
+    """
+    画像のフォルダに置いた表を使わないことの通知の文を返す関数
+
+    ラベルの案内は, ラベルの表に見えるとき (名前に label を含むか, 見出し
+    にファイルの列とラベルの列がある) だけ足す (関係の無い表に出すと,
+    読む人が迷うため)
+
+    Parameters
+    ----------
+    tables: list[Path]
+        表のファイル
+
+    Returns
+    ----------
+    note: str
+        通知の文
+    """
+    # 名前は 3 つまで並べる
+    names = "、".join(table.name for table in tables[:3])
+    more = " など" if len(tables) > 3 else ""
+    note = f"表のファイル {len(tables)} 個 ({names}{more}) は使っていません。"
+    if any(looks_like_labels(table) for table in tables[:20]):
+        note += ("画像のラベルは、表のファイルではなく、クラスごとのフォルダ "
+                 "(cat、dog など) に分けて付けてください。")
+
+    return note
+
+
+def looks_like_labels(table: Path) -> bool:
+    """
+    表がラベルの表に見えるかを返す関数
+
+    Parameters
+    ----------
+    table: Path
+        表のファイル
+
+    Returns
+    ----------
+    labels: bool
+        名前に label を含むか, csv か tsv の見出しにファイルの列とラベルの
+        列があるか
+    """
+    # 名前, 次に見出しの列の名前
+    if "label" in table.name.lower():
+        return True
+    if table.suffix.lower() not in LINE_TABLE_EXTENSIONS:
+        return False
+    lines = head_lines(table)
+    if not lines:
+        return False
+    delimiter = "\t" if table.suffix.lower() == ".tsv" else ","
+    header = next(csv.reader(io.StringIO(lines[0]), delimiter=delimiter), [])
+    columns = {column.strip().lower() for column in header}
+    labels = bool(columns & set(FILE_COLUMNS)) and bool(
+        columns & set(LABEL_COLUMNS)
+    )
+
+    return labels
+
+
+def count_text(count: int) -> str:
+    """
+    数を画面の言い方 (1 万で割り切れれば「10 万 」, それ以外は桁区切り)
+    にする関数
+
+    Parameters
+    ----------
+    count: int
+        数
+
+    Returns
+    ----------
+    text: str
+        後ろに単位を続ける形 (末尾に空白を付ける)
+    """
+    # 万の単位
+    if count % 10_000 == 0:
+        text = f"{count // 10_000} 万"
+    else:
+        text = f"{count:,} "
+
+    return text

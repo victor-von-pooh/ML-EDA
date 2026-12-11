@@ -9,7 +9,9 @@ from ml_eda.data import Data
 from ml_eda.loaders import (
     FOLLOW_LINKS_HELP, Loader, check_inside, register_loader
 )
-from ml_eda.media import MAX_FILES, labels_of, link_base, list_files
+from ml_eda.media import (
+    MAX_FILES, count_files, labels_of, link_base, list_files
+)
 
 # 標準ライブラリと numpy で読む拡張子 (WAVE)
 WAVE_EXTENSIONS = (".wav", ".wave")
@@ -395,10 +397,10 @@ def sniff_audio(path: Path) -> float:
             return 0.2
         return 0.8
     files = list_files(path, AUDIO_EXTENSIONS)
-    every = [p for _, p in zip(range(2000), path.rglob("*")) if p.is_file()]
+    every = count_files(path)
     if not files:
         return 0.0
-    score = 0.9 if len(files) >= 0.5 * max(len(every), 1) else 0.4
+    score = 0.9 if len(files) >= 0.5 * max(every, 1) else 0.4
 
     return score
 
