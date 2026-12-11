@@ -16,7 +16,7 @@ from ml_eda import trajectory as trajectory_module
 # ML-Found の save_trajectory が書いた軌跡 (説明付き)
 SAMPLES = Path(__file__).parent / "data" / "trajectories"
 
-# 利用者の表の見出し (説明無し)
+# ユーザーの表の見出し (説明無し)
 HEADER = "episode,step,obs,action,reward,terminated,truncated"
 
 

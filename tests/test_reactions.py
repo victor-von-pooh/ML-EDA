@@ -210,7 +210,7 @@ def test_reads_loaded_data(tmp_path: Path) -> None:
 
 def test_summary(tmp_path: Path) -> None:
     """
-    利用者, 品物, 反応の数, 分布, 人気の偏りの要約を確かめる関数
+    ユーザー, 品物, 反応の数, 分布, 人気の偏りの要約を確かめる関数
 
     Parameters
     ----------
@@ -221,7 +221,7 @@ def test_summary(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 利用者 a は 4 回 (x を 2 回), b は 2 回, c は 1 回
+    # ユーザー a は 4 回 (x を 2 回), b は 2 回, c は 1 回
     path = write_csv(tmp_path / "r.csv", [
         "u,i,t,w",
         "a,x,1,1", "a,x,2,1", "a,y,3,2", "a,z,4,1",
@@ -250,7 +250,7 @@ def test_summary(tmp_path: Path) -> None:
         "total": 1
     }
 
-    # 利用者ごとの数の分布 (4, 2, 1)
+    # ユーザーごとの数の分布 (4, 2, 1)
     per_user = summary["per_user"]
     assert per_user["min"] == 1 and per_user["max"] == 4
     assert per_user["median"] == 2
@@ -308,7 +308,7 @@ def test_empty_and_single(tmp_path: Path) -> None:
 
 def test_number_ids_stay_numbers(tmp_path: Path) -> None:
     """
-    数の利用者と品物の値が, 人気の品物の並びで数のままかを確かめる関数
+    数のユーザーと品物の値が, 人気の品物の並びで数のままかを確かめる関数
 
     Parameters
     ----------
@@ -366,7 +366,7 @@ def test_shown_rows(tmp_path: Path) -> None:
     assert reactions.dropped_not_positive == 1
     assert reactions.dropped_shown == 0
 
-    # 提示は利用者と時刻の組. 反応の表に無い品物は数える
+    # 提示はユーザーと時刻の組. 反応の表に無い品物は数える
     summary = describe_reactions(reactions)
     json.dumps(summary)
     assert summary["columns"]["shown"] == "seen"
@@ -452,7 +452,7 @@ def test_shown_broken_values(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match=message):
             load_reactions(broken, "u", "i", "t", shown="seen")
 
-    # 欠けた行を除いた後で判定 (フラグの残る行は欠けた利用者の行だけ)
+    # 欠けた行を除いた後で判定 (フラグの残る行は欠けたユーザーの行だけ)
     late = write_csv(
         tmp_path / "late.csv", ["u,i,t,seen", ",x,1,1", "a,y,2,"]
     )

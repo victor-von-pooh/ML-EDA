@@ -460,7 +460,7 @@ def vocabulary_index(vocabulary: list) -> dict[str, int]:
     index: dict[str, int]
         語から番号
     """
-    # 語彙の並びの id で覚える (多くなったら捨てる)
+    # 語彙の並びの id でキャッシュする (多くなったら捨てる)
     key = id(vocabulary)
     index = INDEX_CACHE.get(key)
     if index is None or len(index) != len(vocabulary):
