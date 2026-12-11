@@ -309,10 +309,9 @@ def load_data(
     if loader is None:
         candidates = detect(target, **options)
         if not candidates:
-            raise ValueError(
-                f"{target.name} を読める読み込みがありません (対応する形式: "
-                f"{', '.join(sorted(LOADERS))})。"
-            )
+            # 循環の import を避けるため, ここで読む
+            from ml_eda.place import unreadable_reason
+            raise ValueError(unreadable_reason(target))
         loader = candidates[0]["loader"]
     if loader not in LOADERS:
         raise ValueError(f"対応していない読み込みです: {loader}")
