@@ -573,8 +573,8 @@ def test_audio_export(tmp_path: Path) -> None:
         data, {**recipe, "item_steps": []}, read_items=False
     ).notes
     assert any("読めない件が 1 件" in note for note in notes)
-    for op in ("resample", "mix_channels", "fix_length"):
-        assert any(op in note for note in notes)
+    for step in ("リサンプリング", "チャンネル数の統一", "長さの統一"):
+        assert any(f"「{step}」" in note for note in notes)
     with pytest.raises(ValueError, match="method"):
         prepare(data, {**recipe, "item_steps": [
             {"op": "resample", "rate": 16000, "method": "cubic"}

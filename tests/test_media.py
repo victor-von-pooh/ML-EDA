@@ -75,7 +75,7 @@ def test_images(tmp_path: Path) -> None:
         "target": "label", "task": "classification",
         "split": {"method": "stratified", "valid": 0.34},
     }
-    with pytest.raises(ValueError, match="resize"):
+    with pytest.raises(ValueError, match="画像のリサイズ"):
         export_dataset(data, recipe, tmp_path / "bad")
 
     # そろえて正規化すると (件数, 3, 8, 8) の配列になる
@@ -362,7 +362,7 @@ def test_item_checks(tmp_path: Path) -> None:
     )
     assert prepared.arrays == {}
     assert len(prepared.notes) == 2
-    assert "1 件" in prepared.notes[0] and "resize" in prepared.notes[1]
+    assert "1 件" in prepared.notes[0] and "画像のリサイズ" in prepared.notes[1]
 
     # 読めない件を除き, 大きさをそろえれば注意は無い
     recipe["steps"] = [
