@@ -420,7 +420,7 @@ def drop_outside(
         notes.append(notice(
             "outside_links", len(outside),
             f"{label}のディレクトリの外を指すリンクが {len(outside)} 件あり、"
-            f"除きました (例: {', '.join(names[:EXAMPLES])}。読むには "
+            f"除きました (例: {', '.join(names[:EXAMPLES])}。読むには"
             f"{ARGUMENT_HINT} にしてください)。", label=label
         ))
     result = ([file for file in files if file not in outside], notes)

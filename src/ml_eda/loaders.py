@@ -196,7 +196,7 @@ def outside_message(name: str, hint: str = OPTION_HINT) -> str:
     # follow_links で読めることを添える
     message = (
         f"{name} は読み込んだディレクトリの外を指すリンクなので読みません "
-        f"(読むには {hint} にしてください)。"
+        f"(読むには{hint} にしてください)。"
     )
 
     return message

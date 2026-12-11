@@ -1796,7 +1796,8 @@ def check_demand_steps(steps: list) -> None:
     ]
     if late:
         raise ValueError(
-            "需要の予測 (task: demand) の lag は、値を学ぶ最初の手順より前に"
+            "需要の予測 (task: demand) の「ラグと移動平均」は、値を学ぶ最初の"
+            "手順より前に"
             f"置いてください (手順 {', '.join(map(str, late))})。過去の"
             "販売数は日ごとの全ての行でラグを取り、発注を決める日の行に"
             "絞るのはその後のためです。"
@@ -2385,17 +2386,19 @@ def check_lead_steps(steps: list, target: Any, task: str) -> None:
         return
     if task in NO_LEAD_TASKS:
         raise ValueError(
-            f"task: {task} では lead を使えません (正解の作り方が決まって"
+            f"task: {task} では「目的変数を先へずらす」を使えません (正解の"
+            "作り方が決まって"
             "いるため)。"
         )
     if len(places) > 1:
         raise ValueError(
-            "lead は 1 つのレシピに 1 つだけ書けます (手順 "
+            "「目的変数を先へずらす」は 1 つのレシピに 1 つだけ書けます (手順 "
             f"{', '.join(map(str, places))})。"
         )
     if places[0] > first_fit(steps):
         raise ValueError(
-            f"lead (手順 {places[0]}) は、値を学ぶ最初の手順より前に"
+            f"「目的変数を先へずらす」(手順 {places[0]}) は、値を学ぶ最初の"
+            "手順より前に"
             "置いてください。分割の前に全ての行で先の値を読むためです。"
         )
 
@@ -2408,7 +2411,8 @@ def check_lead_steps(steps: list, target: Any, task: str) -> None:
         targets = target if isinstance(target, list) else [target]
         if columns == "auto" or any(name in names for name in targets):
             raise ValueError(
-                f"手順 {number} の lag は目的変数を読むので、lead (手順 "
+                f"手順 {number} の「ラグと移動平均」は目的変数を読むので、"
+                "「目的変数を先へずらす」(手順 "
                 f"{places[0]}) より前に置いてください (先の値の過去の"
                 "値には、決める時点でまだ分からない値が入るため)。"
             )

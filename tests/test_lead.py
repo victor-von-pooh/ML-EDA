@@ -242,7 +242,7 @@ def test_lead_errors(tmp_path: Path) -> None:
          "値を学ぶ最初の手順より前"),
         ([lead, lead], "regression", "1 つだけ"),
         ([lead, {"op": "lag", "columns": "auto"}], "regression",
-         r"lead \(手順 1\) より前"),
+         r"「目的変数を先へずらす」\(手順 1\) より前"),
         ([lead, {"op": "condition", "column": "rain", "compare": ">",
                  "value": 1, "name": "wet"}], "regression", "別の列 wet"),
         ([{"op": "condition", "column": "temp", "compare": ">", "value": 1,
@@ -375,5 +375,5 @@ def test_lead_targets(tmp_path: Path) -> None:
     late = {**recipe, "steps": [
         recipe["steps"][1], {"op": "lag", "columns": ["temp"], "lags": [1]}
     ]}
-    with pytest.raises(ValueError, match="lead"):
+    with pytest.raises(ValueError, match="「目的変数を先へずらす」"):
         prepare(data, late)
