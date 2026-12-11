@@ -1096,14 +1096,14 @@ def window_means(
     columns: list
         平均を求める列
     shift: pd.Timedelta
-        窓の終わりを前にずらす長さ
+        ウィンドウの終わりを前にずらす長さ
     span: pd.Timedelta
-        窓の長さ
+        ウィンドウの長さ
 
     Returns
     ----------
     means: dict[str, np.ndarray]
-        列ごとの, 元の表の並びの平均 (窓に値が無ければ欠損)
+        列ごとの, 元の表の並びの平均 (ウィンドウに値が無ければ欠損)
     """
     # 系列ごとの累積和と値の数 (同じ時刻の行は全て入る)
     ordered = rows.reset_index(drop=True)
@@ -1121,7 +1121,7 @@ def window_means(
             if grouped is not None else counted.cumsum()
         )
 
-    # 窓の両端より前の累積 (端の時刻ちょうどは含めない)
+    # ウィンドウの両端より前の累積 (端の時刻ちょうどは含めない)
     edges = {}
     for edge, offset in (("hi", shift), ("lo", shift + span)):
         query = base[keys].copy()
@@ -1454,9 +1454,9 @@ def apply_time_lag(
             result[f"{name}_lag{lag}"] = values
 
     # 移動平均は w × freq 前からその時刻の前まで (その時刻は含めない. 同じ
-    # 時刻の行は全て平均に入れ, 期間にある値だけの平均). gap が g なら, 窓を
-    # (g - 1) × freq だけ前にずらし, 累積和で窓の平均を直接求める (ずらした
-    # 時刻に行が無い休みの日も, 窓に値があれば平均を出す)
+    # 時刻の行は全て平均に入れ, 期間にある値だけの平均). gap が g なら, ウィンドウを
+    # (g - 1) × freq だけ前にずらし, 累積和でウィンドウの平均を直接求める (ずらした
+    # 時刻に行が無い休みの日も, ウィンドウに値があれば平均を出す)
     gap = window_gap(params)
     positions = base.assign(**{row_key: np.arange(len(base))})
     for window in params.get("windows", []):

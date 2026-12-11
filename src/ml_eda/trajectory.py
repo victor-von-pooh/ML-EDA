@@ -261,7 +261,7 @@ def optional_info(path: Path, notes: list) -> Optional[dict]:
     info: Optional[dict]
         説明の中身. 無いか読めない場合は None (説明の無い表として読む)
     """
-    # 無ければ利用者の表. 読めなければ理由を残して説明の無い表として
+    # 無ければユーザーの表. 読めなければ理由を残して説明の無い表として
     if not path.exists() and not path.is_symlink():
         return None
     try:

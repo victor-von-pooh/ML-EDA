@@ -4159,7 +4159,7 @@ class Dataset:
         dropped: dict[int, str]
     ) -> pd.DataFrame:
         """
-        推論のときに行を落とす手順をかけ, 落とした行を覚える関数
+        推論のときに行を落とす手順をかけ, 落とした行を記録する関数
 
         Parameters
         ----------
@@ -4182,7 +4182,7 @@ class Dataset:
         ValueError
             絞る列が入力に無い場合
         """
-        # 重複は残した行を覚える. 欠損と条件は目的の列を見ない (推論の
+        # 重複は残した行を記録する. 欠損と条件は目的の列を見ない (推論の
         # ときは目的の列が分からない行を予測するため)
         op = spec["op"]
         params = {k: v for k, v in spec.items() if k not in ("op", "state")}

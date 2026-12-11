@@ -43,7 +43,7 @@ class Reactions:
     time_kind: str
     # 読んだ行の数 (除く前)
     rows: int
-    # 利用者, 品物, 時刻か提示の欠けで除いた行の数 (日時として読めない
+    # ユーザー, 品物, 時刻か提示の欠けで除いた行の数 (日時として読めない
     # 時刻も)
     dropped_missing: int
     # 反応の強さが 0 以下か数でないので除いた行の数
@@ -76,7 +76,7 @@ def role_columns(
     Parameters
     ----------
     user: Hashable
-        利用者の列
+        ユーザーの列
     item: Hashable
         品物の列
     time: Hashable
@@ -361,7 +361,7 @@ def load_reactions(
     source: Union[str, Path, Data]
         反応の表のファイルか, load_data で読んだデータ
     user: Hashable
-        利用者の列
+        ユーザーの列
     item: Hashable
         品物の列
     time: Hashable
@@ -374,7 +374,7 @@ def load_reactions(
         表示だけのフラグの列 (真は表示だけ, 偽と欠けは選んだ反応), None
         の場合は全ての行を選んだ反応とみなす
     presentation: Optional[Hashable] = None
-        提示の列 (フラグの列が要る), None の場合は利用者と時刻の組で 1 回の
+        提示の列 (フラグの列が要る), None の場合はユーザーと時刻の組で 1 回の
         提示を決める
     **options: Any
         読み込みの設定 (load_data と同じ)
@@ -423,7 +423,7 @@ def load_reactions(
     table["time"], time_kind = read_time(raw_time, columns["time"])
     unreadable = int((raw_time.notna() & table["time"].isna()).sum())
 
-    # 利用者, 品物, 時刻か提示の欠けた行の除外
+    # ユーザー, 品物, 時刻か提示の欠けた行の除外
     notes = []
     rows = len(table)
     needed = list(REQUIRED_ROLES)
@@ -503,12 +503,12 @@ def load_reactions(
 
 def count_distribution(counts: np.ndarray) -> dict:
     """
-    利用者か品物ごとの反応の数の分布をまとめる関数
+    ユーザーか品物ごとの反応の数の分布をまとめる関数
 
     Parameters
     ----------
     counts: np.ndarray
-        利用者か品物ごとの反応の数
+        ユーザーか品物ごとの反応の数
 
     Returns
     ----------
@@ -564,7 +564,7 @@ def gini(counts: np.ndarray) -> Optional[float]:
 
 def json_value(value: Any) -> Any:
     """
-    利用者か品物の値を JSON にできる値にする関数
+    ユーザーか品物の値を JSON にできる値にする関数
 
     Parameters
     ----------
@@ -671,7 +671,7 @@ def describe_shown(reactions: Reactions) -> Optional[dict]:
     if shown is None:
         return None
 
-    # 1 回の提示は利用者と提示の組か, 提示の列が無ければ利用者と時刻の組
+    # 1 回の提示はユーザーと提示の組か, 提示の列が無ければユーザーと時刻の組
     by = PRESENTATION_ROLE if PRESENTATION_ROLE in shown else "time"
     keys = ["user", by]
     chosen = frame[keys].drop_duplicates()
@@ -691,7 +691,7 @@ def describe_shown(reactions: Reactions) -> Optional[dict]:
 
 def describe_reactions(reactions: Reactions) -> dict:
     """
-    反応の表の利用者, 品物, 反応の数, 偏り, 時刻の範囲, 除いた行を
+    反応の表のユーザー, 品物, 反応の数, 偏り, 時刻の範囲, 除いた行を
     まとめる関数
 
     Parameters
@@ -704,7 +704,7 @@ def describe_reactions(reactions: Reactions) -> dict:
     summary: dict
         JSON にできる辞書. 鍵は docs/DESIGN.md の「ランキングの反応の表」
     """
-    # 利用者と品物ごとの反応の数
+    # ユーザーと品物ごとの反応の数
     frame = reactions.frame
     total = int(len(frame))
     user_counts = frame["user"].value_counts(sort=False)
@@ -750,7 +750,7 @@ def describe_reactions(reactions: Reactions) -> dict:
         "notes": list(reactions.notes),
     }
 
-    # 並べて確かめるには, 利用者と品物が 2 つ以上要る
+    # 並べて確かめるには, ユーザーと品物が 2 つ以上要る
     if total and (users < 2 or items < 2):
         summary["notes"].append(
             "ユーザーかアイテムが 1 つだけなので、並べて確認できません。"

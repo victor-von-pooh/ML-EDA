@@ -955,11 +955,11 @@ def test_lag_window_gap() -> None:
                               "gap": 2, "time": "date"}, {})
     assert list(times["v_mean2_gap2"].iloc[3:]) == [1.5, 2.5]
 
-    # 窓が一部だけ埋まる行と, gap を付けてもずらした値は変わらない
+    # ウィンドウが一部だけ埋まる行と, gap を付けてもずらした値は変わらない
     assert times["v_mean2_gap2"].iloc[2] == 1.0
     assert list(times["v_lag2"].iloc[2:]) == [1.0, 2.0, 3.0]
 
-    # 休みの日 (3 日) を挟んでも, 窓に値があれば平均を出す. 系列ごと
+    # 休みの日 (3 日) を挟んでも, ウィンドウに値があれば平均を出す. 系列ごと
     holiday = pd.DataFrame({
         "date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-04",
                                 "2024-01-05", "2024-01-01", "2024-01-03"]),
@@ -972,7 +972,7 @@ def test_lag_window_gap() -> None:
     }, {})
     assert gapped.loc[2, "v_mean2_gap2"] == 1.5
     assert gapped.loc[3, "v_mean2_gap2"] == 2.0
-    # 店 B の 3 日は 1 日と 2 日の窓 (B の 1 日の 10 だけ. A の値は入らない)
+    # 店 B の 3 日は 1 日と 2 日のウィンドウ (B の 1 日の 10 だけ. A の値は入らない)
     assert gapped.loc[5, "v_mean2_gap2"] == 10.0
     assert np.isnan(gapped.loc[4, "v_mean2_gap2"])
 
