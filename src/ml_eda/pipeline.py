@@ -93,7 +93,7 @@ ANOMALY_KINDS = ("table", "timeseries")
 
 # 異常の検知で, 割合を書いた検証用かテスト用に異常の行が無い場合の注意
 NO_ANOMALY_NOTE = (
-    "{split} に異常の行がありません ({split} では上位 K 件の適合率と "
+    "{split} に異常の行がありません ({split} では上位 K 件の precision と "
     "PR-AUC を数えられない。異常の行を増やすか、valid と test の割合を"
     "見直す)。"
 )
@@ -2284,7 +2284,7 @@ def overlap_findings(
                 "warning", "item_overlap",
                 f"同じ画像 (ファイルの中身が同じ) が {overlap['values']} "
                 f"種類 (計 {overlap['rows']} 枚) 複数の分割にまたがります。"
-                "検証用に学習用と同じ画像があると正解率が実際より高く出るので、"
+                "検証用に学習用と同じ画像があると accuracy が実際より高く出るので、"
                 "分割の前に「重複した行の削除」で列 digest が同じ行を除いて"
                 "ください。",
                 ["digest"]

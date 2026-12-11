@@ -1077,7 +1077,7 @@ def anomaly_issues(anomaly: dict) -> list:
             "warning", "few_anomalies",
             f"異常の正解の行が {anomaly['anomaly']} 行で、検証用とテスト用の"
             f"両方には配れません ({MIN_ANOMALIES} 行以上で両方に 1 行以上)。"
-            "異常の行の無い分割では上位 K 件の適合率と PR-AUC を数えられない"
+            "異常の行の無い分割では上位 K 件の precision と PR-AUC を数えられない"
             "ので、異常の行に正解を足すか、異常スコアの分布で確認することを検討"
             "してください。", [target]
         ))
@@ -1336,7 +1336,7 @@ def target_issues(result: dict, target: str) -> list:
                 "warning", "class_imbalance",
                 f"目的変数 {target} のクラスが偏っています (最多 "
                 f"{max(counts)} 件、最少 {min(counts)} 件)。層化して分割し、"
-                "評価には正解率ではなく F1 や AUC を使うことを検討して"
+                "評価には accuracy ではなく F1 や AUC を使うことを検討して"
                 "ください。", [target]
             ))
 

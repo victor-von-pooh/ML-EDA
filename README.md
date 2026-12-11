@@ -200,7 +200,7 @@ dataset = load_dataset("datasets/sales")
 x = dataset.price_inputs("test", dataset.price("test") * 1.1)  # 1 割上げた値段
 ```
 
-需要予測 (予測期間の需要を分位点で予測し, 損失の比から決まる分位点で発注数を決める) は `task: demand` で書く. 日ごとの販売数の列 (`target`), 商品の ID の列 (`product`), 日付の列 (`date`) は必ず書き, 在庫数の列 (`stock`) は任意. 書き出す 1 行は (商品, 発注を決める日) の組で, 発注を決める日は最も早い日から `interval` 日ごとに置く (既定は `horizon` と同じ). 目的変数は, 発注を決める日から `horizon` 日 (既定は 7) の販売数の合計 `demand`. 比較の基準は, その前の `horizon` 日の合計 `demand_previous` (`dataset.previous(split)`). 欠損日を含む期間では合計を作らない. 在庫数は発注を決める日の値を残す (`dataset.stock(split)`). 過去の販売数は, 値を学習する手順より前に置いた `lag` で, 日ごとの行から作る. 分割の方法は `time` だけで, 予測期間が分割の境目をまたぐ行は除く. `dataset.yaml` の `demand` には, 分割ごとの日付の範囲, 合計の平均, 予測期間に在庫 0 の日を含む行の数が入る.
+需要予測 (予測期間の需要を分位点で予測し, 損の比から決まる分位点で発注数を決める) は `task: demand` で書く. 日ごとの販売数の列 (`target`), 商品の ID の列 (`product`), 日付の列 (`date`) は必ず書き, 在庫数の列 (`stock`) は任意. 書き出す 1 行は (商品, 発注を決める日) の組で, 発注を決める日は最も早い日から `interval` 日ごとに置く (既定は `horizon` と同じ). 目的変数は, 発注を決める日から `horizon` 日 (既定は 7) の販売数の合計 `demand`. 比較の基準は, その前の `horizon` 日の合計 `demand_previous` (`dataset.previous(split)`). 欠損日を含む期間では合計を作らない. 在庫数は発注を決める日の値を残す (`dataset.stock(split)`). 過去の販売数は, 値を学習する手順より前に置いた `lag` で, 日ごとの行から作る. 分割の方法は `time` だけで, 予測期間が分割の境目をまたぐ行は除く. `dataset.yaml` の `demand` には, 分割ごとの日付の範囲, 合計の平均, 予測期間に在庫 0 の日を含む行の数が入る.
 
 ```yaml
 task: demand
