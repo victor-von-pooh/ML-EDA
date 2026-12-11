@@ -223,7 +223,7 @@ def resolve_columns(
             if fixed is not None and fixed in names:
                 raise ValueError(
                     f"{label} {fixed} は手順で変えられません (書き出しには"
-                    "元の値を置くため。削除する drop_columns は使える)。"
+                    "元の値を置くため。「列の削除」は使える)。"
                 )
         return names
 

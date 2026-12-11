@@ -952,8 +952,8 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "message": (
                     f"画像の大きさが {len(sizes)} 種類あります (最も多いのは "
                     f"{result['sizes'][0]['width']}x"
-                    f"{result['sizes'][0]['height']})。学習の前に resize で"
-                    "そろえてください。"
+                    f"{result['sizes'][0]['height']})。学習の前に"
+                    "「画像のリサイズ」でそろえてください。"
                 ),
                 "columns": ["width", "height"],
             })
@@ -968,8 +968,8 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                     "message": (
                         f"同じ画像 (ファイルの中身が同じ) が {repeated} 件"
                         "あります (2 回目以降の数)。学習用と検証用に分かれる"
-                        "と正解率が実際より高く出るので、drop_duplicates (columns: "
-                        "[digest]) で除いてください。"
+                        "と正解率が実際より高く出るので、「重複した行の削除」"
+                        "で列 digest が同じ行を除いてください。"
                     ),
                     "columns": ["digest"],
                 })
@@ -1004,8 +1004,8 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "severity": "info", "code": "mixed_modes",
                 "message": (
                     "色の形式がそろいません ("
-                    + ", ".join(result["modes"]) + ")。灰色にそろえるなら "
-                    "grayscale を使ってください。"
+                    + ", ".join(result["modes"]) + ")。灰色にそろえるなら"
+                    "「グレースケール化」を使ってください。"
                 ),
                 "columns": ["mode"],
             })
@@ -1020,8 +1020,8 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "message": (
                     "点の数が点群ごとに違います (最少 "
                     f"{int(frame['points'].min())}、最多 "
-                    f"{int(frame['points'].max())})。学習の前に "
-                    "sample_points でそろえてください。"
+                    f"{int(frame['points'].max())})。学習の前に"
+                    "「点の数の統一」でそろえてください。"
                 ),
                 "columns": ["points"],
             })
@@ -1034,7 +1034,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "message": (
                     f"座標が数でない点 (NaN, inf) が {clouds} 件の点群に計 "
                     f"{int(invalid.fillna(0).sum())} 点あります。"
-                    "sample_points は有限の点だけを使います。"
+                    "「点の数の統一」は有限の点だけを使います。"
                 ),
                 "columns": ["invalid_points"],
             })
@@ -1076,7 +1076,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "message": (
                     f"同じ文が {repeated} 件あります (2 回目以降の数)。"
                     "学習用と検証用に分かれると正解率が実際より高く出るので、"
-                    f"drop_duplicates (columns: [{text}]) で除いてください。"
+                    f"「重複した行の削除」で列 {text} が同じ行を除いてください。"
                 ),
                 "columns": [text],
             })
@@ -1085,8 +1085,9 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "severity": "info", "code": "empty_items",
                 "message": (
                     f"空の文が {empty} 件あります。全てがパディングになるので、"
-                    f"filter_rows ({data.roles.get('length', 'length')} が 0 "
-                    "より大きい) で除くことを検討してください。"
+                    "「行の絞り込み」で列 "
+                    f"{data.roles.get('length', 'length')} が 0 より大きい"
+                    "行だけを残すことを検討してください。"
                 ),
                 "columns": [text],
             })

@@ -2276,7 +2276,7 @@ def overlap_findings(
                 f"同じ画像 (ファイルの中身が同じ) が {overlap['values']} "
                 f"種類 (計 {overlap['rows']} 枚) 複数の分割にまたがります。"
                 "検証用に学習用と同じ画像があると正解率が実際より高く出るので、"
-                "分割の前に drop_duplicates (columns: [digest]) で削除して"
+                "分割の前に「重複した行の削除」で列 digest が同じ行を除いて"
                 "ください。",
                 ["digest"]
             ))
@@ -2529,7 +2529,7 @@ def run_step(
             if text and text in params["columns"] and not step.changes_rows:
                 raise ValueError(
                     f"文の列 {text} は表の手順では変えられません。1 件ごとの"
-                    "前処理 (item_steps の normalize_text など) を使ってください。"
+                    "前処理 (「表記ゆれの統一」など) を使ってください。"
                 )
         state: dict = {}
         if step.fit is not None:
@@ -3028,16 +3028,18 @@ def prepare(
     for name in features:
         if not pd.api.types.is_numeric_dtype(result[name]):
             notes.append(
-                f"{name} は数値ではありません ({result[name].dtype})。"
-                "学習の前にエンコード (one_hot, label_encode) か日時の分解を"
-                "してください。"
+                f"列 {name} は数値ではありません ({result[name].dtype})。"
+                "学習の前に「ワンホットエンコード」か「ラベルエンコード」か"
+                "「日時の分解」のどれかを足してください。"
             )
         elif result[name].isna().any():
-            notes.append(f"{name} に欠損が残っています (impute で埋める)。")
+            notes.append(
+                f"列 {name} に欠損が残っています (「欠損の補完」で埋める)。"
+            )
         elif UNLABELED in frames and frames[UNLABELED][name].isna().any():
             notes.append(
-                f"{name} の欠損が {UNLABELED} の分割にだけ残っています "
-                "(impute で埋める)。"
+                f"列 {name} の欠損が {UNLABELED} の分割にだけ残っています "
+                "(「欠損の補完」で埋める)。"
             )
     notes.extend(overlaps)
     if target and recipe["task"] == "none":
@@ -3204,9 +3206,9 @@ def item_reader(data: Data) -> Any:
             where = row.get("path", row.get("file", index))
             raise ValueError(
                 f"{where} を読めません ({str(error).removesuffix('。')})。"
-                "表の手順 filter_rows で、"
-                "読めない件 (画像は width が欠損、点群と音声は error がある"
-                "件) を除いてください。"
+                "表の手順「行の絞り込み」で、"
+                "読めない件 (画像は列 width が欠損、点群と音声は列 error が"
+                "ある件) を除いてください。"
             ) from error
 
         return item

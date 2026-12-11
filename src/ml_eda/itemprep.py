@@ -286,8 +286,8 @@ def fit_normalize_image(items: list, params: dict) -> dict:
             squares = np.zeros(flat.shape[0])
         if flat.shape[0] != len(total):
             raise ValueError(
-                "チャンネル数がそろいません。先に grayscale か rgb で"
-                "そろえてください。"
+                "チャンネル数がそろいません。先に「グレースケール化」か"
+                "「RGB への変換」でそろえてください。"
             )
         total += flat.sum(axis=1)
         squares += (flat ** 2).sum(axis=1)
@@ -327,8 +327,8 @@ def normalize_image(
     if array.shape[0] != len(state["mean"]):
         raise ValueError(
             f"チャンネル数 {array.shape[0]} が当てはめたとき "
-            f"({len(state['mean'])}) と違います。grayscale か rgb で"
-            "そろえてください。"
+            f"({len(state['mean'])}) と違います。「グレースケール化」か"
+            "「RGB への変換」でそろえてください。"
         )
     mean = np.array(state["mean"], dtype=np.float32)[:, None, None]
     std = np.array(state["std"], dtype=np.float32)[:, None, None]
@@ -523,8 +523,8 @@ def encode_tokens(text: str, params: dict, state: dict) -> list[int]:
 
         if "tokenizer" not in state:
             raise ValueError(
-                "サブワードの区切りがありません。vocabulary を当てはめ直して"
-                "ください。"
+                "サブワードの区切りがありません。「語彙の作成とトークン化」を"
+                "当てはめ直してください。"
             )
         value = str(text)
         if params.get("lowercase", True):
@@ -766,10 +766,12 @@ def item_notes(frame: pd.DataFrame, steps: list, kind: str) -> list[str]:
     elif "error" in frame.columns:
         unreadable = int(frame["error"].notna().sum())
     if unreadable:
-        how = "width が notna" if kind == "image" else "error が isna"
+        how = (
+            "列 width が欠損でない" if kind == "image" else "列 error が欠損の"
+        )
         notes.append(
             f"読めない件が {unreadable} 件あります。書き出しで失敗するので、"
-            f"表の手順 filter_rows ({how}) で除いてください。"
+            f"表の手順「行の絞り込み」で{how}行だけを残してください。"
         )
 
     # 形がそろわない (大きさ, 色の形式, 点の数)
@@ -779,19 +781,22 @@ def item_notes(frame: pd.DataFrame, steps: list, kind: str) -> list[str]:
     if kind == "image" and "resize" not in ops and len(
         readable.groupby(["width", "height"])
     ) > 1:
-        notes.append("画像の大きさがそろっていません。resize を足してください。")
+        notes.append(
+            "画像の大きさがそろっていません。「画像のリサイズ」を足して"
+            "ください。"
+        )
     if kind == "image" and not ops & {"rgb", "grayscale"} and (
         "channels" in readable.columns and readable["channels"].nunique() > 1
     ):
         notes.append(
-            "灰色とカラーの画像が混ざっています。rgb か grayscale を"
-            "足してください。"
+            "灰色とカラーの画像が混ざっています。「RGB への変換」か"
+            "「グレースケール化」を足してください。"
         )
     if kind == "pointcloud" and "sample_points" not in ops and (
         "points" in readable.columns and readable["points"].nunique() > 1
     ):
         notes.append(
-            "点の数がそろっていません。sample_points を足してください。"
+            "点の数がそろっていません。「点の数の統一」を足してください。"
         )
     if kind == "audio":
         notes.extend(audio_notes(readable, ops))
@@ -819,20 +824,20 @@ def audio_notes(frame: pd.DataFrame, ops: set) -> list[str]:
     # そろえる場合, 長さは秒での比べ)
     length = "duration" if "resample" in ops else "frames"
     checks = (
-        ("sample_rate", "resample", "標本化の周波数"),
-        ("channels", "mix_channels", "チャンネルの数"),
-        (length, "fix_length", "長さ"),
+        ("sample_rate", "resample", "リサンプリング", "標本化の周波数"),
+        ("channels", "mix_channels", "チャンネル数の統一", "チャンネルの数"),
+        (length, "fix_length", "長さの統一", "長さ"),
     )
     notes = []
-    for column, op, label in checks:
+    for column, op, step, label in checks:
         if op in ops or column not in frame.columns:
             continue
         values = frame[column].dropna()
         if column == "duration":
             values = values.round(3)
         if values.nunique() > 1:
-            notes.append(f"音声の{label}がそろっていません。{op} を足して"
-                         "ください。")
+            notes.append(f"音声の{label}がそろっていません。「{step}」を"
+                         "足してください。")
 
     return notes
 
@@ -979,9 +984,10 @@ def stack_items(
         if value.shape != stacked.shape[1:]:
             raise ValueError(
                 f"中身の形がそろいません ({stacked.shape[1:]} と "
-                f"{value.shape})。画像は resize (と grayscale か rgb)、"
-                "点群は sample_points、音声は resample, mix_channels, "
-                "fix_length で形をそろえてください。"
+                f"{value.shape})。画像は「画像のリサイズ」(と「グレース"
+                "ケール化」か「RGB への変換」)、点群は「点の数の統一」、"
+                "音声は「リサンプリング」「チャンネル数の統一」「長さの"
+                "統一」で形をそろえてください。"
             )
         stacked[number] = value
     if stacked is None:

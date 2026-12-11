@@ -113,7 +113,7 @@ def test_audio_links(tmp_path: Path) -> None:
     # 既定は外を読まず, 理由を残す. 中のリンクは読む
     data = load_data(folder)
     frame = data.frame.set_index("path")
-    assert "follow_links" in frame.loc["out.wav", "error"]
+    assert "外を指すリンクの先も読む" in frame.loc["out.wav", "error"]
     assert np.isnan(frame.loc["out.wav", "sample_rate"])
     assert frame.loc["same.wav", "sample_rate"] == 16000
     position = list(data.frame["path"]).index("out.wav")
@@ -208,7 +208,7 @@ def test_image_links(tmp_path: Path) -> None:
     # 既定は外を読まない (大きさ, hash も求めない)
     data = load_data(folder)
     frame = data.frame.set_index("path")
-    assert "follow_links" in frame.loc["out.png", "error"]
+    assert "外を指すリンクの先も読む" in frame.loc["out.png", "error"]
     assert np.isnan(frame.loc["out.png", "width"])
     assert frame.loc["same.png", "width"] == 6
     result = profile(data)["items"]
@@ -496,7 +496,7 @@ def test_text_links(tmp_path: Path) -> None:
     # 既定は外を読まず, 理由を残す (空の文には数えない)
     data = load_data(folder, loader="text_lines")
     frame = data.frame.set_index("file")
-    assert "follow_links を true にしてください" in frame.loc[
+    assert "「外を指すリンクの先も読む」を true にしてください" in frame.loc[
         "out.txt", "error"
     ]
     assert pd.isna(frame.loc["out.txt", "text"])

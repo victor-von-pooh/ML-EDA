@@ -37,7 +37,7 @@ TRUE_WORDS = ("true", "1", "yes", "on")
 FALSE_WORDS = ("false", "0", "no", "off", "")
 
 # 外を指すリンクを読む案内 (読み込みの設定と, 関数の引数)
-OPTION_HINT = "読み込みの設定 follow_links を true"
+OPTION_HINT = "読み込みの設定「外を指すリンクの先も読む」を true"
 ARGUMENT_HINT = "引数 follow_links=True"
 
 # 試す文字コード (日本語の csv によくあるものを含む)
