@@ -59,9 +59,9 @@ def test_readable_table(tmp_path: Path) -> None:
     ("images.zip", None, "圧縮ファイル"),
     ("old.xls", b"\xd0\xcf\x11\xe0" + b"\0" * 64, ".xlsx か CSV"),
     ("papers.bib", b"@article{a, title={X}}\n", "要旨を列にした CSV"),
-    ("doc.pdf", b"%PDF-1.4\n", "1 行に 1 文の txt"),
+    ("doc.pdf", b"%PDF-1.4\n", "1 行に 1 つずつ文を書いた txt"),
     ("photo.HEIC", b"\0\0\0\x18ftypheic", "jpg か png"),
-    ("model.bin", b"\0\1\2", "表 (csv"),
+    ("model.bin", b"\0\1\2", "どれかの形にして"),
 ])
 def test_unreadable_file(
     tmp_path: Path, name: str, content: "bytes | None", words: str
@@ -155,14 +155,14 @@ def test_unreadable_folders(tmp_path: Path) -> None:
 
     # 2 段以上深い画像
     write_images(tmp_path / "deep" / "a" / "b")
-    assert "1 段だけ" in check_place(tmp_path / "deep")["reason"]
+    assert "1 つ下までなので" in check_place(tmp_path / "deep")["reason"]
 
     # 表のファイルが 2 つ
     tables = tmp_path / "tables"
     tables.mkdir()
     for name in ("a.csv", "b.csv"):
         (tables / name).write_text("a,b\n1,2\n", encoding="utf-8")
-    assert "1 つ選んで" in check_place(tables)["reason"]
+    assert "1 つだけ選んで" in check_place(tables)["reason"]
 
     # 読めない画像の形式だけ
     heic = tmp_path / "heic"
@@ -195,7 +195,9 @@ def test_unused_label_table(tmp_path: Path) -> None:
     result = check_place(folder)
     assert result["readable"] is True and result["loader"] == "image_folder"
     assert len(result["notes"]) == 1
-    assert result["notes"][0].startswith("labels.csv は使っていません。")
+    assert result["notes"][0].startswith(
+        "表のファイル 1 個 (labels.csv) は使っていません。"
+    )
     assert "クラスごとのフォルダ" in result["notes"][0]
 
 

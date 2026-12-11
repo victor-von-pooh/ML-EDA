@@ -41,9 +41,9 @@ SCAN_FILES = MAX_FILES + 1
 
 # 読める形の案内 (読めない理由が分からないときに出す)
 READABLE_FORMS = (
-    "表 (csv, tsv, xlsx, json, parquet)、画像のフォルダ (png, jpg など)、"
-    "文 (1 行に 1 文の txt)、音声 (wav など)、点群 (ply など) にして"
-    "ください。"
+    "表 (csv、tsv、xlsx、json、parquet)、画像のフォルダ (png、jpg など)、"
+    "1 行に 1 つずつ文を書いた txt、音声 (wav など)、点群 (ply など) の"
+    "どれかの形にして、選び直してください。"
 )
 
 
@@ -178,15 +178,16 @@ def unreadable_reason(target: Path) -> str:
               if file.suffix.lower() in IMAGE_EXTENSIONS]
     if images and all(len(file.relative_to(target).parts) > 2
                       for file in images):
-        reason = (f"{name} の画像は、選んだフォルダから 2 段以上深いフォルダに"
-                  "あるので読めません。画像を選んだフォルダの直下に置くか、"
-                  "クラスごとのフォルダを 1 段だけ作って、その中に置いてください。")
+        reason = (f"{name} の画像は、選んだフォルダから 2 つ以上下のフォルダに"
+                  "あるので読めません。読めるのは選んだフォルダの直下か 1 つ下"
+                  "までなので、画像を直下か、クラスごとのフォルダ (cat、dog "
+                  "など) の中に置いてください。")
         return reason
     tables = [suffix for suffix in suffixes if suffix in TABLE_EXTENSIONS]
     if len(tables) >= 2:
         reason = (f"{name} には表のファイルが {len(tables)} 個あり、まとめては"
-                  "読めません。フォルダを開いて、読みたいファイルを 1 つ選んで"
-                  "ください。")
+                  "読めません。フォルダを開いて、読みたいファイルを 1 つだけ"
+                  "選んで、入れ直してください。")
         return reason
     # 最も多い拡張子が, 理由の分かる読めない形なら, その理由を使う
     common = max(set(suffixes), key=suffixes.count)
@@ -222,15 +223,16 @@ def file_reason(name: str, suffix: str) -> str:
         reason = (f"{head}は圧縮ファイルなので読めません。展開して、できた"
                   "フォルダを選んでください。")
     elif suffix == ".xls":
-        reason = (f"{head}は古い Excel の形式 (.xls) なので読めません。Excel で"
-                  " .xlsx か CSV の形式で保存し直してください。")
+        reason = (f"{head}は古い Excel の形式 (.xls) なので読めません。Excel で、"
+                  ".xlsx か CSV の形式で保存し直してください。")
     elif suffix in REFERENCE_EXTENSIONS:
         reason = (f"{head}は論文の一覧の形式 ({suffix}) なので読めません。"
-                  "文献の管理のアプリから、題や要旨を列にした CSV で書き出して"
+                  "文献管理のアプリから、題や要旨を列にした CSV で書き出して"
                   "ください。")
     elif suffix in DOCUMENT_EXTENSIONS:
-        reason = (f"{head}は文書の形式 ({suffix}) なので読めません。表なら CSV "
-                  "に、文なら 1 行に 1 文の txt に書き出してください。")
+        reason = (f"{head}は文書の形式 ({suffix}) なので読めません。文章なら"
+                  " 1 行に 1 つずつ文を書いた txt に、表なら CSV に書き出して"
+                  "ください。")
     elif suffix in OTHER_IMAGE_EXTENSIONS:
         reason = (f"{head}は読めない画像の形式 ({suffix}) です。jpg か png に"
                   "変換してください。")
@@ -304,19 +306,19 @@ def unused_notes(
               if file.suffix.lower() in TABLE_EXTENSIONS]
     if tables:
         names = "、".join(file.name for file in tables[:3])
-        more = f" など {len(tables)} 個" if len(tables) > 3 else ""
+        more = " など" if len(tables) > 3 else ""
         notes.append(
-            f"{names}{more} は使っていません。画像のラベルは、表のファイル"
-            "ではなく、クラスごとのフォルダ (cat、dog など) に分けて付けて"
-            "ください。"
+            f"表のファイル {len(tables)} 個 ({names}{more}) は使っていません。"
+            "画像のラベルは、表のファイルではなく、クラスごとのフォルダ (cat、"
+            "dog など) に分けて付けてください。"
         )
     images = sum(1 for file in files
                  if file.suffix.lower() in IMAGE_EXTENSIONS)
     if images > MAX_FILES:
         notes.append(
-            f"画像が {MAX_FILES:,} 枚を超えるので、名前の順で先頭の "
-            f"{MAX_FILES:,} 枚だけを読みます。全てを使うなら、フォルダを"
-            "分けてください。"
+            "画像が 10 万枚を超えるので、名前の順で先頭の 10 万枚だけを読み"
+            "ます。残りも使うなら、使わない画像を消すか別のフォルダに移して、"
+            "10 万枚以下にしてから選び直してください。"
         )
 
     return notes
