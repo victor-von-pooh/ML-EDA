@@ -483,3 +483,29 @@ def test_quiet_folders(tmp_path: Path) -> None:
                                        encoding="utf-8")
     result = check_place(root)
     assert result["readable"] is True and result["notes"] == []
+
+
+def test_items_dataset(tmp_path: Path) -> None:
+    """
+    ファイルの組のデータセットは, load_data の候補に無くても読めるとする
+    ことを確認する
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 画像と領域の対を書き出したデータセット
+    pytest.importorskip("PIL")
+    from ml_eda import export_image_masks, synthetic
+    written = synthetic.write_image_masks(tmp_path / "raw", count=6,
+                                          size=(16, 16))
+    items = tmp_path / "items"
+    export_image_masks(written["images"], written["masks"], items)
+    result = check_place(items)
+    assert result["readable"] is True and result["loader"] == "items"
+    assert result["notes"] == []

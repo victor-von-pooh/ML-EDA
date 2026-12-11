@@ -10,9 +10,12 @@ import csv
 import io
 import os
 from pathlib import Path
+
+import yaml
 from typing import NamedTuple, Optional, Union
 
 from ml_eda.loaders import detect
+from ml_eda.pipeline import ITEMS_FORMAT_VERSIONS
 from ml_eda.media import (
     IMAGE_EXTENSIONS, MAX_FILES, entry_is_dir, entry_is_file, scan_dir
 )
@@ -104,7 +107,8 @@ def check_place(path: Union[str, Path]) -> dict:
         通知の文の並び), bytes (大きさの合計. ディレクトリは調べた
         ファイルまで), files (ファイルの数. ディレクトリは調べた数まで),
         truncated (ファイルが多く, 数え切らずに止めたか), loader (最も
-        確からしい読み込みの名前. 読めなければ None)
+        確からしい読み込みの名前. ファイルの組のデータセットは items.
+        読めなければ None)
 
     Raises
     ----------
@@ -119,7 +123,12 @@ def check_place(path: Union[str, Path]) -> dict:
     truncated = len(files) > SCAN_FILES
     files = files[:SCAN_FILES]
     size = sum(file.size for file in files)
-    candidates = detect(target)
+    # ファイルの組のデータセットは load_items で読む (load_data の候補には
+    # 出ない)
+    if is_items(target):
+        candidates = [{"loader": "items"}]
+    else:
+        candidates = detect(target)
     loader = candidates[0]["loader"] if candidates else None
     # 権限の無いファイルがあると, 読み込みは途中で止まるので先に断る
     locked = [file for file in files if not file.readable and file.depth <= 2]
@@ -286,6 +295,35 @@ def unreadable_reason(
     reason = f"{name} は読める形のデータではありません。{READABLE_FORMS}"
 
     return reason
+
+
+def is_items(target: Path) -> bool:
+    """
+    場所がファイルの組のデータセット (dataset.yaml のバージョンが 2 か 3
+    のディレクトリ) かを返す関数
+
+    Parameters
+    ----------
+    target: Path
+        ファイルかディレクトリ
+
+    Returns
+    ----------
+    items: bool
+        ファイルの組のデータセットか (dataset.yaml が読めなければ False)
+    """
+    # 先頭の format_version だけを見る
+    path = target / "dataset.yaml"
+    if not path.is_file():
+        return False
+    try:
+        info = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return False
+    items = (isinstance(info, dict)
+             and info.get("format_version") in ITEMS_FORMAT_VERSIONS)
+
+    return items
 
 
 def hidden_only(target: Path) -> bool:
