@@ -1804,8 +1804,8 @@ def check_demand_steps(steps: list) -> None:
     ]
     if late:
         raise ValueError(
-            "需要の予測と発注の「ラグと移動平均」の手順は、値を学ぶ最初の"
-            "手順より前に置いてください (手順 "
+            "「需要の予測と発注」のタスクでは、「ラグと移動平均」の手順を、"
+            "値を学ぶ最初の手順より前に置いてください (手順 "
             f"{', '.join(map(str, late))})。過去の"
             "販売数は日ごとの全ての行でラグを取り、発注を決める日の行に"
             "絞るのはその後のためです。"
@@ -2394,7 +2394,8 @@ def check_lead_steps(steps: list, target: Any, task: str) -> None:
         return
     if task in NO_LEAD_TASKS:
         raise ValueError(
-            f"{NO_LEAD_TASK_NAMES[task]}では「目的変数を先へずらす」の手順を"
+            f"「{NO_LEAD_TASK_NAMES[task]}」のタスクでは「目的変数を先へずらす」"
+            "の手順を"
             "使えません (正解の作り方が決まって"
             "いるため)。"
         )
