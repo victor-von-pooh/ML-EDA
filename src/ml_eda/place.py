@@ -306,7 +306,7 @@ def unused_notes(
         names = "、".join(file.name for file in tables[:3])
         more = f" など {len(tables)} 個" if len(tables) > 3 else ""
         notes.append(
-            f"{names}{more} は使っていません。画像のラベルは、ファイルの表から"
+            f"{names}{more} は使っていません。画像のラベルは、表のファイル"
             "ではなく、クラスごとのフォルダ (cat、dog など) に分けて付けて"
             "ください。"
         )
