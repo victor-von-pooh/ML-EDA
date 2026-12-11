@@ -2276,8 +2276,8 @@ def overlap_findings(
                 f"同じ画像 (ファイルの中身が同じ) が {overlap['values']} "
                 f"種類 (計 {overlap['rows']} 枚) 複数の分割にまたがります。"
                 "検証用に学習用と同じ画像があると正解率が実際より高く出るので、"
-                "分割の前に「重複した行の削除」で列 digest を比べて削除"
-                "してください。",
+                "分割の前に「重複した行の削除」で列 digest が同じ行を除いて"
+                "ください。",
                 ["digest"]
             ))
 
@@ -3028,17 +3028,17 @@ def prepare(
     for name in features:
         if not pd.api.types.is_numeric_dtype(result[name]):
             notes.append(
-                f"{name} は数値ではありません ({result[name].dtype})。"
+                f"列 {name} は数値ではありません ({result[name].dtype})。"
                 "学習の前に「ワンホットエンコード」か「ラベルエンコード」か"
-                "「日時の分解」をかけてください。"
+                "「日時の分解」のどれかを足してください。"
             )
         elif result[name].isna().any():
             notes.append(
-                f"{name} に欠損が残っています (「欠損の補完」で埋める)。"
+                f"列 {name} に欠損が残っています (「欠損の補完」で埋める)。"
             )
         elif UNLABELED in frames and frames[UNLABELED][name].isna().any():
             notes.append(
-                f"{name} の欠損が {UNLABELED} の分割にだけ残っています "
+                f"列 {name} の欠損が {UNLABELED} の分割にだけ残っています "
                 "(「欠損の補完」で埋める)。"
             )
     notes.extend(overlaps)
