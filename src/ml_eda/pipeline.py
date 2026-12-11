@@ -3482,6 +3482,11 @@ def finish_writing(
     target.rename(final)
 
 
+# 書き出し直しで比べる, 前の dataset.yaml の大きさの上限 (超えれば違う
+# とする)
+INFO_LIMIT = 16 * 1024 * 1024
+
+
 def dump_info(info: dict) -> str:
     """
     dataset.yaml に書く文字を返す関数
@@ -3538,7 +3543,7 @@ def keep_times(
     except OSError:
         return
     try:
-        text = read_file(fd, "dataset.yaml").decode("utf-8")
+        text = read_file(fd, "dataset.yaml", INFO_LIMIT).decode("utf-8")
         candidate = with_times(info, yaml.safe_load(text))
 
         # 前の時刻にした説明と, 他のファイルの比べ
@@ -3546,7 +3551,9 @@ def keep_times(
             candidate is not None and dump_info(candidate) == text
             and same_tree(target, fd, frozenset({"dataset.yaml"}))
         )
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    except Exception:
+        # 前のものが読めない, 壊れている (日付として正しくない値, 深すぎる
+        # 入れ子など) 場合は違うとし, 書き出しは止めない
         same = False
     finally:
         os.close(fd)

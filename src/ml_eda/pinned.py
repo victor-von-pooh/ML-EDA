@@ -612,7 +612,7 @@ def same_file(source: Path, fd: int, name: str) -> bool:
                     return True
 
 
-def read_file(fd: int, name: str) -> bytes:
+def read_file(fd: int, name: str, limit: Optional[int] = None) -> bytes:
     """
     開いたディレクトリの中の普通のファイルを, リンクをたどらずに読む関数
 
@@ -622,6 +622,8 @@ def read_file(fd: int, name: str) -> bytes:
         ファイルのあるディレクトリの記述子
     name: str
         ファイルの名前
+    limit: Optional[int] = None
+        読む大きさの上限 (バイト. None なら上限なし)
 
     Returns
     ----------
@@ -631,12 +633,17 @@ def read_file(fd: int, name: str) -> bytes:
     Raises
     ----------
     OSError
-        無いか開けない場合と, 普通のファイルでない場合
+        無いか開けない場合, 普通のファイルでない場合, 上限より大きい場合
     """
     # リンクをたどらない開きと, 普通のファイルかの確認
     with os.fdopen(os.open(name, FILE_READ_FLAGS, dir_fd=fd), "rb") as file:
-        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+        state = os.fstat(file.fileno())
+        if not stat.S_ISREG(state.st_mode):
             raise OSError(f"{name} は普通のファイルではありません。")
-        data = file.read()
+        if limit is not None and state.st_size > limit:
+            raise OSError(f"{name} は大きすぎるので読みません。")
+        data = file.read() if limit is None else file.read(limit + 1)
+        if limit is not None and len(data) > limit:
+            raise OSError(f"{name} は大きすぎるので読みません。")
 
     return data

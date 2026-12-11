@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import pytest
 import yaml
 
 from ml_eda import export_dataset, export_group_rows, load_data
@@ -128,13 +129,87 @@ def test_same_group_rows_keep_time(tmp_path: Path) -> None:
 
 def test_resaved_source_keeps_time(tmp_path: Path) -> None:
     # 元のファイルを同じ中身で保存し直しても前の時刻のまま
-    first = export_dataset(small_table(tmp_path), RECIPE, tmp_path / "ds")
+    data = small_table(tmp_path)
+    first = export_dataset(data, RECIPE, tmp_path / "ds")
     before = (tmp_path / "ds" / "dataset.yaml").read_bytes()
     os.utime(tmp_path / "table.csv", (1, 1))
-    second = export_dataset(
-        small_table(tmp_path), RECIPE, tmp_path / "ds", overwrite=True
-    )
+    again = load_data(tmp_path / "table.csv")
+    assert again.source["modified"] != data.source["modified"]
+    second = export_dataset(again, RECIPE, tmp_path / "ds", overwrite=True)
 
     assert second["created_at"] == first["created_at"]
     assert second["source"]["modified"] == first["source"]["modified"]
     assert (tmp_path / "ds" / "dataset.yaml").read_bytes() == before
+
+
+@pytest.mark.parametrize("broken", [
+    b"memo: 2026-13-45\n", b"\xff\xfe", b"- a\n- b\n", b"name: ds\n",
+    b"[" * 2000 + b"]" * 2000,
+])
+def test_broken_previous_info_still_writes(
+    tmp_path: Path, broken: bytes
+) -> None:
+    # 前の dataset.yaml が壊れていても書き出しは止めず, 新しい時刻
+    data = small_table(tmp_path)
+    export_dataset(data, RECIPE, tmp_path / "ds")
+    place = tmp_path / "ds" / "dataset.yaml"
+    place.write_bytes(
+        place.read_bytes() + broken if broken.startswith(b"memo")
+        else broken
+    )
+    info = export_dataset(data, RECIPE, tmp_path / "ds", overwrite=True)
+
+    assert yaml.safe_load(place.read_text(encoding="utf-8")) == info
+
+
+def test_extra_directory_gets_new_time(tmp_path: Path) -> None:
+    # 前のデータセットに余分なディレクトリがあれば同じとしない
+    data = small_table(tmp_path)
+    first = export_dataset(data, RECIPE, tmp_path / "ds")
+    (tmp_path / "ds" / "more").mkdir()
+    second = export_dataset(data, RECIPE, tmp_path / "ds", overwrite=True)
+
+    assert second["created_at"] != first["created_at"]
+
+
+def test_linked_file_gets_new_time(tmp_path: Path) -> None:
+    # 前の側のファイルがリンクに替わっていれば, 中身が同じでも同じとしない
+    data = small_table(tmp_path)
+    first = export_dataset(data, RECIPE, tmp_path / "ds")
+    recipe = tmp_path / "ds" / "recipe.yaml"
+    (tmp_path / "copy.yaml").write_bytes(recipe.read_bytes())
+    recipe.unlink()
+    recipe.symlink_to(tmp_path / "copy.yaml")
+    second = export_dataset(data, RECIPE, tmp_path / "ds", overwrite=True)
+
+    assert second["created_at"] != first["created_at"]
+
+
+def test_changed_into_parent_gets_new_time(tmp_path: Path) -> None:
+    # 開いた親に対する書き出しでも, 値が違えば新しい時刻
+    place = tmp_path / "project"
+    place.mkdir()
+    fd = os.open(place, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        first = export_dataset(
+            small_table(tmp_path), RECIPE, place / "ds", parent=fd
+        )
+        second = export_dataset(
+            small_table(tmp_path, shift=100), RECIPE, place / "ds",
+            overwrite=True, parent=fd
+        )
+    finally:
+        os.close(fd)
+
+    assert second["created_at"] != first["created_at"]
+
+
+def test_changed_group_rows_get_new_time(tmp_path: Path) -> None:
+    # バージョン 2 の書き出しでも, 値が違えば新しい時刻
+    first = export_group_rows(small_table(tmp_path), tmp_path / "ds", ["x"])
+    second = export_group_rows(
+        small_table(tmp_path, shift=100), tmp_path / "ds", ["x"],
+        overwrite=True
+    )
+
+    assert second["created_at"] != first["created_at"]
