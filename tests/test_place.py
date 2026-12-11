@@ -136,6 +136,32 @@ def test_empty_table(tmp_path: Path, text: str, words: str) -> None:
     assert words in result["reason"]
 
 
+def test_wide_table(tmp_path: Path) -> None:
+    """
+    見出しの行が先頭の読む量 (HEAD_BYTES) を超える列の多い CSV も, データ
+    の行があれば読めると判定することを確認する
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 8000 列の見出し (約 120 KB) とデータ 1 行. 見出しだけで先頭を超える
+    count = 8000
+    header = ",".join(f"feature_{index:06d}" for index in range(count))
+    assert len(header) > place.HEAD_BYTES
+    path = tmp_path / "wide.csv"
+    path.write_text(header + "\n" + ",".join(["1"] * count) + "\n",
+                    encoding="utf-8")
+    result = check_place(path)
+    assert result["readable"] is True, result["reason"]
+    assert result["loader"] == "csv"
+
+
 def test_unreadable_folders(tmp_path: Path) -> None:
     """
     読めないフォルダは, 空, 深い画像, 複数の表, 読めない画像で理由を

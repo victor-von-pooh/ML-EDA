@@ -502,11 +502,19 @@ def empty_table_reason(target: Path) -> Optional[str]:
     Returns
     ----------
     reason: Optional[str]
-        データが 0 行なら理由と直し方, 1 行以上あるか読めなければ None
+        データが 0 行なら理由と直し方, 1 行以上あるか, 読めないか, 先頭に
+        収まらず分からなければ None
     """
-    # 空でない行が 1 行以下なら, 見出しだけかまったく空
+    # 空でない行が 1 行以下なら, 見出しだけかまったく空. ただし, ファイル
+    # が先頭の読む量より大きいときは決めない (列の多い表は見出しの行だけで
+    # HEAD_BYTES を超え, データの行が先頭に入らないため)
     lines = head_lines(target)
     if lines is None or len(lines) >= 2:
+        return None
+    try:
+        if target.stat().st_size > HEAD_BYTES:
+            return None
+    except OSError:
         return None
     if not lines:
         reason = (f"{target.name} は空のファイルです。データを書いてから"
