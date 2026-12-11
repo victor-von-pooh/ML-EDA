@@ -695,7 +695,10 @@ def check_item_steps(steps: Any, kind: str) -> None:
 
     # 文は語彙で番号にしないと学習に渡せない
     if kind == "text" and not any(s["op"] == "vocabulary" for s in steps):
-        raise ValueError("文は vocabulary の手順で番号の並びにしてください。")
+        raise ValueError(
+            "文は 1 件ごとの前処理の「語彙の作成とトークン化」の手順で番号の"
+            "並びにしてください。"
+        )
 
 
 def check_audio_params(op: str, spec: dict) -> None:

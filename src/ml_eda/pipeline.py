@@ -63,6 +63,14 @@ HIDDEN_COLUMNS = (SPLIT_COLUMN, TIME_COLUMN, ROW_COLUMN, GROUP_COLUMN,
 # タスク)
 NO_LEAD_TASKS = ("anomaly", "uplift", "price", "demand")
 
+# 正解を先へずらせないタスクの画面の名前 (ML-Fathom の
+# frontend/src/lib/format.ts の TASK_LABELS と同じ. エラーメッセージを画面の
+# タスクの名前で書くため)
+NO_LEAD_TASK_NAMES = {
+    "anomaly": "異常の検知", "uplift": "効果を見積もる",
+    "price": "価格の最適化", "demand": "需要の予測と発注",
+}
+
 # 重なりの例として挙げる値の数
 OVERLAP_EXAMPLES = 3
 
@@ -1796,8 +1804,9 @@ def check_demand_steps(steps: list) -> None:
     ]
     if late:
         raise ValueError(
-            "需要の予測 (task: demand) の lag は、値を学ぶ最初の手順より前に"
-            f"置いてください (手順 {', '.join(map(str, late))})。過去の"
+            "「需要の予測と発注」のタスクでは、「ラグと移動平均」の手順を、"
+            "値を学ぶ最初の手順より前に置いてください (手順 "
+            f"{', '.join(map(str, late))})。過去の"
             "販売数は日ごとの全ての行でラグを取り、発注を決める日の行に"
             "絞るのはその後のためです。"
         )
@@ -2385,18 +2394,21 @@ def check_lead_steps(steps: list, target: Any, task: str) -> None:
         return
     if task in NO_LEAD_TASKS:
         raise ValueError(
-            f"task: {task} では lead を使えません (正解の作り方が決まって"
+            f"「{NO_LEAD_TASK_NAMES[task]}」のタスクでは「目的変数を先へずらす」"
+            "の手順を"
+            "使えません (正解の作り方が決まって"
             "いるため)。"
         )
     if len(places) > 1:
         raise ValueError(
-            "lead は 1 つのレシピに 1 つだけ書けます (手順 "
-            f"{', '.join(map(str, places))})。"
+            "「目的変数を先へずらす」の手順は 1 つのレシピに 1 つだけ書けます"
+            f" (手順 {', '.join(map(str, places))})。"
         )
     if places[0] > first_fit(steps):
         raise ValueError(
-            f"lead (手順 {places[0]}) は、値を学ぶ最初の手順より前に"
-            "置いてください。分割の前に全ての行で先の値を読むためです。"
+            f"手順 {places[0]} の「目的変数を先へずらす」は、値を学ぶ最初の"
+            "手順より前に置いてください。分割の前に全ての行で先の値を読む"
+            "ためです。"
         )
 
     # 先の値の過去の値は, 決める時点ではまだ分からない値を含む
@@ -2408,9 +2420,10 @@ def check_lead_steps(steps: list, target: Any, task: str) -> None:
         targets = target if isinstance(target, list) else [target]
         if columns == "auto" or any(name in names for name in targets):
             raise ValueError(
-                f"手順 {number} の lag は目的変数を読むので、lead (手順 "
-                f"{places[0]}) より前に置いてください (先の値の過去の"
-                "値には、決める時点でまだ分からない値が入るため)。"
+                f"手順 {number} の「ラグと移動平均」は目的変数を読むので、"
+                f"手順 {places[0]} の「目的変数を先へずらす」より前に置いて"
+                "ください (先の値の過去の値には、決める時点でまだ分からない"
+                "値が入るため)。"
             )
 
 

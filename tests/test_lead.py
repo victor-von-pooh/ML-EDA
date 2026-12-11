@@ -8,6 +8,7 @@ from ml_eda import (
     export_dataset, load_data, load_dataset, load_recipe, model_inputs,
     prepare, preview
 )
+from ml_eda.pipeline import NO_LEAD_TASK_NAMES, NO_LEAD_TASKS, check_lead_steps
 from ml_eda.recipe import apply_condition, apply_lead
 
 
@@ -242,7 +243,7 @@ def test_lead_errors(tmp_path: Path) -> None:
          "値を学ぶ最初の手順より前"),
         ([lead, lead], "regression", "1 つだけ"),
         ([lead, {"op": "lag", "columns": "auto"}], "regression",
-         r"lead \(手順 1\) より前"),
+         "手順 1 の「目的変数を先へずらす」より前"),
         ([lead, {"op": "condition", "column": "rain", "compare": ">",
                  "value": 1, "name": "wet"}], "regression", "別の列 wet"),
         ([{"op": "condition", "column": "temp", "compare": ">", "value": 1,
@@ -253,6 +254,12 @@ def test_lead_errors(tmp_path: Path) -> None:
                   "split": {"method": "none"}}
         with pytest.raises(ValueError, match=words):
             prepare(data, recipe)
+
+    # 正解の作り方が決まったタスクでは, 画面のタスクの名前で断る
+    assert set(NO_LEAD_TASK_NAMES) == set(NO_LEAD_TASKS)
+    for task, name in NO_LEAD_TASK_NAMES.items():
+        with pytest.raises(ValueError, match=f"「{name}」のタスクでは「目的変数を先へ"):
+            check_lead_steps([lead], "rain", task)
 
     # 目的変数が無い
     with pytest.raises(ValueError, match="目的変数が必要"):
@@ -375,5 +382,5 @@ def test_lead_targets(tmp_path: Path) -> None:
     late = {**recipe, "steps": [
         recipe["steps"][1], {"op": "lag", "columns": ["temp"], "lags": [1]}
     ]}
-    with pytest.raises(ValueError, match="lead"):
+    with pytest.raises(ValueError, match="「目的変数を先へずらす」"):
         prepare(data, late)
