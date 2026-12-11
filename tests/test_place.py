@@ -368,3 +368,190 @@ def test_missing_place(tmp_path: Path) -> None:
     # 作っていない名前
     with pytest.raises(FileNotFoundError):
         check_place(tmp_path / "none.csv")
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0,
+                    reason="権限で読めなくする確認は POSIX の一般のユーザーで")
+def test_locked_files(tmp_path: Path) -> None:
+    """
+    名前は並べられるが中を読めないファイルがあれば, 数と場所を挙げて
+    止めることを確認する
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 0o444 のフォルダは名前を並べられるが, 中のファイルを調べられない
+    root = tmp_path / "photos"
+    write_images(root / "cat")
+    write_images(root / "dog")
+    locked = root / "dog"
+    locked.chmod(0o444)
+    try:
+        result = check_place(root)
+    finally:
+        locked.chmod(0o755)
+    assert result["readable"] is False and result["loader"] is None
+    assert result["reason"] == (
+        "photos には、読み出しの権限が無くて読めないファイルが 3 個あります "
+        "(dog/0.png、dog/1.png、dog/2.png)。権限を付けてから、選び直して"
+        "ください。"
+    )
+
+    # 選んだフォルダ自体が 0o444 でも落ちずに止める
+    root.chmod(0o444)
+    try:
+        result = check_place(root)
+    finally:
+        root.chmod(0o755)
+    assert result["readable"] is False
+    assert result["reason"] == (
+        "photos は、読み出しの権限が無くて中を読めません。権限を付けてから、"
+        "選び直してください。"
+    )
+
+    # 読めないファイル 1 つ
+    table = tmp_path / "rows.csv"
+    table.write_text("a,b\n1,2\n", encoding="utf-8")
+    table.chmod(0o000)
+    reason = ("rows.csv は、読み出しの権限が無くて読めません。権限を付けて"
+              "から、選び直してください。")
+    try:
+        assert check_place(table)["reason"] == reason
+        with pytest.raises(ValueError) as error:
+            load_data(table)
+        assert str(error.value) == reason
+    finally:
+        table.chmod(0o644)
+
+
+def test_hidden_only(tmp_path: Path) -> None:
+    """
+    名前が . で始まるものしか無いフォルダは, 名前を変えるよう案内し,
+    OS の置くファイルだけのフォルダは空のフォルダとすることを確認する
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 隠しのフォルダの画像と隠しの表. 読み込みも同じ文
+    root = tmp_path / "photos"
+    write_images(root / ".cat")
+    (root / ".rows.csv").write_text("a\n1\n", encoding="utf-8")
+    reason = ("photos の中のファイルとフォルダは、名前が「.」で始まるので"
+              "読みません。「.」で始まらない名前に変えてください。")
+    assert check_place(root)["reason"] == reason
+    with pytest.raises(ValueError) as error:
+        load_data(root)
+    assert str(error.value) == reason
+
+    # .DS_Store と .git が混ざっていても隠しの文
+    mixed = tmp_path / "mixed"
+    write_images(mixed / ".git")
+    (mixed / ".DS_Store").write_bytes(b"\0")
+    assert check_place(mixed)["reason"].startswith(
+        "mixed の中のファイルとフォルダは、名前が「.」で始まるので"
+    )
+
+    # .DS_Store だけは空のフォルダ
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    (empty / ".DS_Store").write_bytes(b"\0")
+    assert check_place(empty)["reason"].startswith("empty は空のフォルダです。")
+
+
+def test_quiet_folders(tmp_path: Path) -> None:
+    """
+    クラスごとのフォルダに説明の txt と .DS_Store を置いても, データ
+    セットのフォルダに表を置いても, 読めて通知が出ないことを確認する
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # クラスごとのフォルダ, README.txt, .DS_Store
+    root = tmp_path / "photos"
+    write_images(root / "cat")
+    write_images(root / "dog")
+    (root / "README.txt").write_text("猫と犬の写真\n", encoding="utf-8")
+    (root / ".DS_Store").write_bytes(b"\0")
+    (root / "cat" / ".DS_Store").write_bytes(b"\0")
+    result = check_place(root)
+    assert result["readable"] is True and result["notes"] == []
+    assert result["loader"] == "image_folder"
+
+    # dataset.yaml のあるフォルダの labels.csv
+    (root / "README.txt").unlink()
+    (root / "labels.csv").write_text("file,label\ncat/0.png,cat\n",
+                                     encoding="utf-8")
+    (root / "dataset.yaml").write_text("format_version: 1\n",
+                                       encoding="utf-8")
+    result = check_place(root)
+    assert result["readable"] is True and result["notes"] == []
+
+
+def test_items_dataset(tmp_path: Path) -> None:
+    """
+    ファイルの組のデータセットは, load_data の候補に無くても読めるとする
+    ことを確認する
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 画像と領域の対を書き出したデータセット
+    pytest.importorskip("PIL")
+    from ml_eda import export_image_masks, synthetic
+    written = synthetic.write_image_masks(tmp_path / "raw", count=6,
+                                          size=(16, 16))
+    items = tmp_path / "items"
+    export_image_masks(written["images"], written["masks"], items)
+    result = check_place(items)
+    assert result["readable"] is True and result["loader"] == "items"
+    assert result["notes"] == []
+    assert place.is_items(items) is True
+
+
+@pytest.mark.parametrize("text", ["format_version: 1\n", "format_version: [\n",
+                                  "- 2\n", "format_version: '2'\n",
+                                  "format_version: 2.0\n"])
+def test_not_items(tmp_path: Path, text: str) -> None:
+    """
+    バージョン 1, 壊れた YAML, 辞書でない YAML, 文字列のバージョンの
+    dataset.yaml は, ファイルの組のデータセットとしないことを確認する
+    (ML-Quest の is_items と同じ)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    text: str
+        dataset.yaml の中身
+
+    Returns
+    ----------
+    None
+    """
+    # dataset.yaml だけのフォルダ
+    (tmp_path / "dataset.yaml").write_text(text, encoding="utf-8")
+    assert place.is_items(tmp_path) is False
