@@ -1092,7 +1092,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                     "message": (
                         f"同じ画像 (ファイルの中身が同じ) が {repeated} 件"
                         "あります (2 回目以降の数)。学習用と検証用に分かれる"
-                        "と正解率が実際より高く出るので、「重複した行の削除」"
+                        "と accuracy が実際より高く出るので、「重複した行の削除」"
                         "で列 digest が同じ行を除いてください。"
                     ),
                     "columns": ["digest"],
@@ -1199,7 +1199,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 "severity": "warning", "code": "duplicate_items",
                 "message": (
                     f"同じ文が {repeated} 件あります (2 回目以降の数)。"
-                    "学習用と検証用に分かれると正解率が実際より高く出るので、"
+                    "学習用と検証用に分かれると accuracy が実際より高く出るので、"
                     f"「重複した行の削除」で列 {text} が同じ行を除いてください。"
                 ),
                 "columns": [text],
