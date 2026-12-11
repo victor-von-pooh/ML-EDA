@@ -47,6 +47,9 @@ SCAN_FILES = MAX_FILES + 1
 # ディレクトリで, データではないもの)
 SKIP_DIRS = ("node_modules", "__pycache__")
 
+# OS が置く隠しのファイル (これだけのフォルダは空のフォルダとして扱う)
+SYSTEM_FILES = (".DS_Store", ".localized")
+
 # 先頭の行を読む大きさ (行の数え方と, ラベルの表の見出しを見るため)
 HEAD_BYTES = 1 << 16
 
@@ -75,10 +78,13 @@ class Found(NamedTuple):
         大きさ (バイト. 調べられなければ 0)
     depth: int
         選んだ場所からの深さ (直下が 1. ファイルを選んだ場合は 0)
+    readable: bool
+        調べられたか (権限が無いなどで調べられなければ False)
     """
     path: Path
     size: int
     depth: int
+    readable: bool = True
 
 
 def check_place(path: Union[str, Path]) -> dict:
@@ -115,8 +121,12 @@ def check_place(path: Union[str, Path]) -> dict:
     size = sum(file.size for file in files)
     candidates = detect(target)
     loader = candidates[0]["loader"] if candidates else None
+    # 権限の無いファイルがあると, 読み込みは途中で止まるので先に断る
+    locked = [file for file in files if not file.readable and file.depth <= 2]
     reason = None
-    if loader is None:
+    if locked:
+        reason = locked_reason(target, locked)
+    elif loader is None:
         reason = unreadable_reason(target, files)
     elif target.is_file() and target.suffix.lower() in LINE_TABLE_EXTENSIONS:
         reason = empty_table_reason(target)
@@ -151,7 +161,9 @@ def list_place(target: Path) -> list[Found]:
     """
     # ファイル 1 つはそのもの. ディレクトリは浅い順にたどる
     if target.is_file():
-        files = [Found(target, file_size(target), 0)]
+        size = file_size(target)
+        readable = size is not None and os.access(target, os.R_OK)
+        files = [Found(target, size or 0, 0, readable)]
         return files
     files = []
     pending = [(str(target), 1)]
@@ -162,17 +174,18 @@ def list_place(target: Path) -> list[Found]:
                 if entry.name not in SKIP_DIRS:
                     pending.append((entry.path, depth + 1))
             elif entry_is_file(entry):
-                files.append(Found(Path(entry.path), entry_size(entry),
-                                   depth))
+                size = entry_size(entry)
+                files.append(Found(Path(entry.path), size or 0, depth,
+                                   size is not None))
                 if len(files) > SCAN_FILES:
                     break
 
     return files
 
 
-def entry_size(entry: os.DirEntry) -> int:
+def entry_size(entry: os.DirEntry) -> Optional[int]:
     """
-    項目の大きさを返す関数 (調べられなければ 0)
+    項目の大きさを返す関数 (調べられなければ None)
 
     Parameters
     ----------
@@ -181,21 +194,21 @@ def entry_size(entry: os.DirEntry) -> int:
 
     Returns
     ----------
-    size: int
-        バイトの数
+    size: Optional[int]
+        バイトの数 (調べられなければ None)
     """
-    # 消えたファイルや権限の無いファイルは数えない
+    # 消えたファイルや, 権限の無いフォルダの中のファイル
     try:
         size = entry.stat().st_size
     except OSError:
-        size = 0
+        size = None
 
     return size
 
 
-def file_size(file: Path) -> int:
+def file_size(file: Path) -> Optional[int]:
     """
-    ファイルの大きさを返す関数 (調べられなければ 0)
+    ファイルの大きさを返す関数 (調べられなければ None)
 
     Parameters
     ----------
@@ -204,14 +217,14 @@ def file_size(file: Path) -> int:
 
     Returns
     ----------
-    size: int
-        バイトの数
+    size: Optional[int]
+        バイトの数 (調べられなければ None)
     """
-    # 消えたファイルや権限の無いファイルは数えない
+    # 消えたファイルや, 権限の無いフォルダの中のファイル
     try:
         size = file.stat().st_size
     except OSError:
-        size = 0
+        size = None
 
     return size
 
@@ -241,6 +254,10 @@ def unreadable_reason(
         reason = file_reason(name, target.suffix.lower())
         return reason
     found = (list_place(target) if files is None else files)[:SCAN_FILES]
+    if not found and hidden_only(target):
+        reason = (f"{name} の中のファイルとフォルダは、名前が . で始まるので"
+                  "読みません。名前を、. で始まらないものに変えてください。")
+        return reason
     if not found:
         reason = (f"{name} は空のフォルダです。データのファイルを入れてから"
                   "選んでください。")
@@ -267,6 +284,64 @@ def unreadable_reason(
         reason = f"{name} の中のファイルは、{known.lstrip('は')}"
         return reason
     reason = f"{name} は読める形のデータではありません。{READABLE_FORMS}"
+
+    return reason
+
+
+def hidden_only(target: Path) -> bool:
+    """
+    フォルダに, 名前が . で始まるもの (OS が置くファイルを除く) がある
+    かを返す関数
+
+    Parameters
+    ----------
+    target: Path
+        ディレクトリ
+
+    Returns
+    ----------
+    hidden: bool
+        名前が . で始まるファイルかフォルダがあるか
+    """
+    # .DS_Store などだけなら空のフォルダ
+    try:
+        with os.scandir(target) as found:
+            hidden = any(entry.name.startswith(".")
+                         and entry.name not in SYSTEM_FILES
+                         for entry in found)
+    except OSError:
+        hidden = False
+
+    return hidden
+
+
+def locked_reason(target: Path, locked: list[Found]) -> str:
+    """
+    権限が無くて読めないファイルについて, 何が起きたかとどうすればよいか
+    の 2 文を返す関数
+
+    Parameters
+    ----------
+    target: Path
+        ファイルかディレクトリ
+    locked: list[Found]
+        読めないファイル (1 つ以上)
+
+    Returns
+    ----------
+    reason: str
+        読めない理由と直し方
+    """
+    # フォルダなら数と, 選んだ場所からのパスを 3 つまで
+    fix = "読み出しの権限を付けてから、選び直してください。"
+    if target.is_file():
+        reason = f"{target.name} は権限が無くて読めません。{fix}"
+        return reason
+    names = "、".join(file.path.relative_to(target).as_posix()
+                     for file in locked[:3])
+    more = " など" if len(locked) > 3 else ""
+    reason = (f"{target.name} には、権限が無くて読めないファイルが "
+              f"{len(locked)} 個あります ({names}{more})。{fix}")
 
     return reason
 
