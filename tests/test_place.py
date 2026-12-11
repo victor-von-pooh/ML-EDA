@@ -397,25 +397,37 @@ def test_locked_files(tmp_path: Path) -> None:
     finally:
         locked.chmod(0o755)
     assert result["readable"] is False and result["loader"] is None
-    assert result["reason"].startswith(
-        "photos には、権限が無くて読めないファイルが 3 個あります (dog/"
+    assert result["reason"] == (
+        "photos には、読み出しの権限が無くて読めないファイルが 3 個あります "
+        "(dog/0.png、dog/1.png、dog/2.png)。権限を付けてから、選び直して"
+        "ください。"
     )
-    assert result["reason"].endswith(
-        ")。読み出しの権限を付けてから、選び直してください。"
+
+    # 選んだフォルダ自体が 0o444 でも落ちずに止める
+    root.chmod(0o444)
+    try:
+        result = check_place(root)
+    finally:
+        root.chmod(0o755)
+    assert result["readable"] is False
+    assert result["reason"] == (
+        "photos は、読み出しの権限が無くて中を読めません。権限を付けてから、"
+        "選び直してください。"
     )
 
     # 読めないファイル 1 つ
     table = tmp_path / "rows.csv"
     table.write_text("a,b\n1,2\n", encoding="utf-8")
     table.chmod(0o000)
+    reason = ("rows.csv は、読み出しの権限が無くて読めません。権限を付けて"
+              "から、選び直してください。")
     try:
-        result = check_place(table)
+        assert check_place(table)["reason"] == reason
+        with pytest.raises(ValueError) as error:
+            load_data(table)
+        assert str(error.value) == reason
     finally:
         table.chmod(0o644)
-    assert result["reason"] == (
-        "rows.csv は権限が無くて読めません。読み出しの権限を付けてから、"
-        "選び直してください。"
-    )
 
 
 def test_hidden_only(tmp_path: Path) -> None:
@@ -436,12 +448,20 @@ def test_hidden_only(tmp_path: Path) -> None:
     root = tmp_path / "photos"
     write_images(root / ".cat")
     (root / ".rows.csv").write_text("a\n1\n", encoding="utf-8")
-    reason = ("photos の中のファイルとフォルダは、名前が . で始まるので"
-              "読みません。名前を、. で始まらないものに変えてください。")
+    reason = ("photos の中のファイルとフォルダは、名前が「.」で始まるので"
+              "読みません。「.」で始まらない名前に変えてください。")
     assert check_place(root)["reason"] == reason
     with pytest.raises(ValueError) as error:
         load_data(root)
     assert str(error.value) == reason
+
+    # .DS_Store と .git が混ざっていても隠しの文
+    mixed = tmp_path / "mixed"
+    write_images(mixed / ".git")
+    (mixed / ".DS_Store").write_bytes(b"\0")
+    assert check_place(mixed)["reason"].startswith(
+        "mixed の中のファイルとフォルダは、名前が「.」で始まるので"
+    )
 
     # .DS_Store だけは空のフォルダ
     empty = tmp_path / "empty"
@@ -509,3 +529,29 @@ def test_items_dataset(tmp_path: Path) -> None:
     result = check_place(items)
     assert result["readable"] is True and result["loader"] == "items"
     assert result["notes"] == []
+    assert place.is_items(items) is True
+
+
+@pytest.mark.parametrize("text", ["format_version: 1\n", "format_version: [\n",
+                                  "- 2\n", "format_version: '2'\n",
+                                  "format_version: 2.0\n"])
+def test_not_items(tmp_path: Path, text: str) -> None:
+    """
+    バージョン 1, 壊れた YAML, 辞書でない YAML, 文字列のバージョンの
+    dataset.yaml は, ファイルの組のデータセットとしないことを確認する
+    (ML-Quest の is_items と同じ)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    text: str
+        dataset.yaml の中身
+
+    Returns
+    ----------
+    None
+    """
+    # dataset.yaml だけのフォルダ
+    (tmp_path / "dataset.yaml").write_text(text, encoding="utf-8")
+    assert place.is_items(tmp_path) is False

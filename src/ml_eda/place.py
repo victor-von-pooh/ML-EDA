@@ -131,11 +131,8 @@ def check_place(path: Union[str, Path]) -> dict:
         candidates = detect(target)
     loader = candidates[0]["loader"] if candidates else None
     # 権限の無いファイルがあると, 読み込みは途中で止まるので先に断る
-    locked = [file for file in files if not file.readable and file.depth <= 2]
     reason = None
-    if locked:
-        reason = locked_reason(target, locked)
-    elif loader is None:
+    if loader is None or locked_files(files):
         reason = unreadable_reason(target, files)
     elif target.is_file() and target.suffix.lower() in LINE_TABLE_EXTENSIONS:
         reason = empty_table_reason(target)
@@ -257,15 +254,23 @@ def unreadable_reason(
     reason: str
         読めない理由と直し方
     """
-    # ファイルは拡張子から, ディレクトリは中のファイルの拡張子から
+    # 権限, ファイルは拡張子から, ディレクトリは中のファイルの拡張子から
     name = target.name
+    found = (list_place(target) if files is None else files)[:SCAN_FILES]
+    locked = locked_files(found)
+    if locked:
+        reason = locked_reason(target, locked)
+        return reason
     if target.is_file():
         reason = file_reason(name, target.suffix.lower())
         return reason
-    found = (list_place(target) if files is None else files)[:SCAN_FILES]
+    if not found and not os.access(target, os.R_OK | os.X_OK):
+        reason = (f"{name} は、読み出しの権限が無くて中を読めません。権限を"
+                  "付けてから、選び直してください。")
+        return reason
     if not found and hidden_only(target):
-        reason = (f"{name} の中のファイルとフォルダは、名前が . で始まるので"
-                  "読みません。名前を、. で始まらないものに変えてください。")
+        reason = (f"{name} の中のファイルとフォルダは、名前が「.」で始まるので"
+                  "読みません。「.」で始まらない名前に変えてください。")
         return reason
     if not found:
         reason = (f"{name} は空のフォルダです。データのファイルを入れてから"
@@ -312,16 +317,19 @@ def is_items(target: Path) -> bool:
     items: bool
         ファイルの組のデータセットか (dataset.yaml が読めなければ False)
     """
-    # 先頭の format_version だけを見る
+    # format_version だけを見る. 調べられない場所 (権限の無いフォルダ
+    # など) は, 読めない理由の側で扱う
     path = target / "dataset.yaml"
-    if not path.is_file():
-        return False
     try:
+        if not path.is_file():
+            return False
         info = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return False
-    items = (isinstance(info, dict)
-             and info.get("format_version") in ITEMS_FORMAT_VERSIONS)
+    # True == 1 などの取り違えを除く (ML-Quest の is_items と同じ)
+    version = info.get("format_version") if isinstance(info, dict) else None
+    items = (isinstance(version, int) and not isinstance(version, bool)
+             and version in ITEMS_FORMAT_VERSIONS)
 
     return items
 
@@ -353,6 +361,27 @@ def hidden_only(target: Path) -> bool:
     return hidden
 
 
+def locked_files(files: list[Found]) -> list[Found]:
+    """
+    読み込みが読む深さ (直下と 1 つ下) の, 調べられなかったファイルを
+    返す関数
+
+    Parameters
+    ----------
+    files: list[Found]
+        中のファイル (list_place の結果)
+
+    Returns
+    ----------
+    locked: list[Found]
+        調べられなかったファイル
+    """
+    # 深いファイルは読み込みが読まないので除く
+    locked = [file for file in files if not file.readable and file.depth <= 2]
+
+    return locked
+
+
 def locked_reason(target: Path, locked: list[Found]) -> str:
     """
     権限が無くて読めないファイルについて, 何が起きたかとどうすればよいか
@@ -370,16 +399,17 @@ def locked_reason(target: Path, locked: list[Found]) -> str:
     reason: str
         読めない理由と直し方
     """
-    # フォルダなら数と, 選んだ場所からのパスを 3 つまで
-    fix = "読み出しの権限を付けてから、選び直してください。"
+    # フォルダなら数と, 選んだ場所からのパスを名前の順に 3 つまで
+    fix = "権限を付けてから、選び直してください。"
     if target.is_file():
-        reason = f"{target.name} は権限が無くて読めません。{fix}"
+        reason = f"{target.name} は、読み出しの権限が無くて読めません。{fix}"
         return reason
-    names = "、".join(file.path.relative_to(target).as_posix()
-                     for file in locked[:3])
-    more = " など" if len(locked) > 3 else ""
-    reason = (f"{target.name} には、権限が無くて読めないファイルが "
-              f"{len(locked)} 個あります ({names}{more})。{fix}")
+    paths = sorted(file.path.relative_to(target).as_posix()
+                   for file in locked)
+    names = "、".join(paths[:3])
+    more = " など" if len(paths) > 3 else ""
+    reason = (f"{target.name} には、読み出しの権限が無くて読めないファイルが "
+              f"{len(paths)} 個あります ({names}{more})。{fix}")
 
     return reason
 
