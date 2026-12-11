@@ -218,6 +218,8 @@ def test_subword_export(tmp_path: Path) -> None:
     assert len(state["vocabulary"]) <= 100
 
 
+
+
 def test_vocabulary_index_reused_id() -> None:
     """
     消えた語彙の id が別の語彙に使い回されても, 前の語彙の辞書を使わない
@@ -231,16 +233,38 @@ def test_vocabulary_index_reused_id() -> None:
     ----------
     None
     """
-    # 同じ長さの別の語彙の辞書が, 今の語彙の id のキャッシュに残っている
-    # 状態 (前の語彙が消え, id が使い回された状態) を作る
-    vocabulary = ["<pad>", "<unk>", "a", "b"]
-    stale = ["<pad>", "<unk>", "x", "y"]
-    itemprep.INDEX_CACHE[id(vocabulary)] = (
-        stale, {word: k for k, word in enumerate(stale)}
-    )
-    try:
-        index = itemprep.vocabulary_index(vocabulary)
-    finally:
-        itemprep.INDEX_CACHE.clear()
-    assert index == {"<pad>": 0, "<unk>": 1, "a": 2, "b": 3}
+    # 語彙 first の辞書を作り, first を消す. 同じ長さで中身の違う語彙を,
+    # first と同じ id になるまで作り直す (直す前は, 消したリストの場所が
+    # すぐ使い回され, first の辞書が返った). 並べる途中のリストは先に作る
+    itemprep.INDEX_CACHE.clear()
+    kept: list = []
+    first = ["<pad>", "<unk>", "a", "b"]
+    itemprep.vocabulary_index(first)
+    old_id = id(first)
+    del first
+    reused = None
+    for count in range(10_000):
+        candidate = ["<pad>", "<unk>", f"x{count}", f"y{count}"]
+        if id(candidate) == old_id:
+            reused = candidate
+            break
+        kept.append(candidate)
+    if reused is None:
+        # キャッシュが first を持つ間は, その id は使い回されない
+        assert itemprep.INDEX_CACHE[old_id][0] == ["<pad>", "<unk>", "a", "b"]
+        reused = kept[0]
+    index = itemprep.vocabulary_index(reused)
+    assert index == {word: k for k, word in enumerate(reused)}
 
+    # 同じ語彙なら同じ辞書. 足した後は作り直す. 9 件を超えると捨てる
+    assert itemprep.vocabulary_index(reused) is index
+    reused.append("z")
+    assert itemprep.vocabulary_index(reused)["z"] == 4
+    itemprep.INDEX_CACHE.clear()
+    words = [["<pad>", "<unk>", f"w{count}"] for count in range(10)]
+    for vocabulary in words[:9]:
+        itemprep.vocabulary_index(vocabulary)
+    assert len(itemprep.INDEX_CACHE) == 9
+    itemprep.vocabulary_index(words[9])
+    assert len(itemprep.INDEX_CACHE) == 1
+    itemprep.INDEX_CACHE.clear()
