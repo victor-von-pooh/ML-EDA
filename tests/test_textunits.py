@@ -8,6 +8,7 @@ from ml_eda import (
     compare_tokenizers, export_dataset, load_data, load_dataset, profile,
     textunits
 )
+from ml_eda import itemprep
 from ml_eda.itemprep import (
     check_item_steps, encode_tokens, fit_vocabulary
 )
@@ -215,3 +216,31 @@ def test_subword_export(tmp_path: Path) -> None:
         "unit": "subword", "max_tokens": 100
     })
     assert len(state["vocabulary"]) <= 100
+
+
+def test_vocabulary_index_reused_id() -> None:
+    """
+    消えた語彙の id が別の語彙に使い回されても, 前の語彙の辞書を使わない
+    ことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 同じ長さの別の語彙の辞書が, 今の語彙の id のキャッシュに残っている
+    # 状態 (前の語彙が消え, id が使い回された状態) を作る
+    vocabulary = ["<pad>", "<unk>", "a", "b"]
+    stale = ["<pad>", "<unk>", "x", "y"]
+    itemprep.INDEX_CACHE[id(vocabulary)] = (
+        stale, {word: k for k, word in enumerate(stale)}
+    )
+    try:
+        index = itemprep.vocabulary_index(vocabulary)
+    finally:
+        itemprep.INDEX_CACHE.clear()
+    assert index == {"<pad>": 0, "<unk>": 1, "a": 2, "b": 3}
+

@@ -442,8 +442,8 @@ def fit_vocabulary(items: list, params: dict) -> dict:
     return state
 
 
-# 語彙から番号への辞書 (語彙ごとに 1 度だけ作る)
-INDEX_CACHE: dict[int, dict[str, int]] = {}
+# 語彙から番号への辞書 (語彙ごとに 1 度だけ作る). 値は (語彙, 辞書) の組
+INDEX_CACHE: dict[int, tuple[list, dict[str, int]]] = {}
 
 
 def vocabulary_index(vocabulary: list) -> dict[str, int]:
@@ -460,14 +460,18 @@ def vocabulary_index(vocabulary: list) -> dict[str, int]:
     index: dict[str, int]
         語から番号
     """
-    # 語彙の並びの id でキャッシュする (多くなったら捨てる)
+    # 語彙の並びの id でキャッシュする (多くなったら捨てる). 消えた語彙の
+    # id は別の語彙に使い回されるので, 同じ並びのものかも見る (並びを
+    # 持っておくので, 持っている間は使い回されない)
     key = id(vocabulary)
-    index = INDEX_CACHE.get(key)
-    if index is None or len(index) != len(vocabulary):
-        if len(INDEX_CACHE) > 8:
-            INDEX_CACHE.clear()
-        index = {word: k for k, word in enumerate(vocabulary)}
-        INDEX_CACHE[key] = index
+    cached = INDEX_CACHE.get(key)
+    if (cached is not None and cached[0] is vocabulary
+            and len(cached[1]) == len(vocabulary)):
+        return cached[1]
+    if len(INDEX_CACHE) > 8:
+        INDEX_CACHE.clear()
+    index = {word: k for k, word in enumerate(vocabulary)}
+    INDEX_CACHE[key] = (vocabulary, index)
 
     return index
 
