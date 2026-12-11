@@ -579,7 +579,7 @@ def test_lag_after_fit() -> None:
         {"op": "lag", "columns": ["units"], "lags": [1],
          "by": ["product_id"], "time": "date"},
     ])
-    with pytest.raises(ValueError, match="「ラグと移動平均」は、値を学ぶ最初の"):
+    with pytest.raises(ValueError, match="「ラグと移動平均」の手順は、値を学ぶ最初の"):
         prepare(table_data(make_sales()), recipe)
 
 
