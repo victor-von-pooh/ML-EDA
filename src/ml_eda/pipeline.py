@@ -22,7 +22,7 @@ from ml_eda.itemprep import (
 from ml_eda.loaders import within
 from ml_eda.pinned import (
     drop_holder, entry_name, entry_state, make_holder, move_into,
-    open_under
+    open_previous, open_under, read_file, same_tree
 )
 from ml_eda.price import (
     PRICE_KINDS, RAW_PRICE, cost_values, price_layers, price_values,
@@ -3470,17 +3470,126 @@ def finish_writing(
         parent を渡し, 書き出す場所がデータセットではないものに替わった
         場合
     """
-    # 説明は最後に書き, 前のデータセットと入れ替える
-    (target / "dataset.yaml").write_text(
-        yaml.safe_dump(info, allow_unicode=True, sort_keys=False),
-        encoding="utf-8"
-    )
+    # 説明は最後に書き, 前のデータセットと入れ替える. 中身が前と同じなら
+    # 時刻も前のままにし, 説明のファイルを変えない
+    keep_times(target, final, info, parent)
+    (target / "dataset.yaml").write_text(dump_info(info), encoding="utf-8")
     if parent is not None:
         move_into(target, parent, entry_name(final), final)
         return
     if final.exists():
         shutil.rmtree(final)
     target.rename(final)
+
+
+# 書き出し直しで比べる, 前の dataset.yaml の大きさの上限 (超えれば違う
+# とする)
+INFO_LIMIT = 16 * 1024 * 1024
+
+
+def dump_info(info: dict) -> str:
+    """
+    dataset.yaml に書く文字を返す関数
+
+    Parameters
+    ----------
+    info: dict
+        dataset.yaml の中身
+
+    Returns
+    ----------
+    text: str
+        YAML の文字
+    """
+    # 項目の順は書いた順のまま
+    text = yaml.safe_dump(info, allow_unicode=True, sort_keys=False)
+
+    return text
+
+
+def keep_times(
+    target: Path, final: Path, info: dict, parent: Optional[int] = None
+) -> None:
+    """
+    書き出す場所の前のデータセットと中身が同じなら, 説明の時刻を前の
+    時刻に戻す関数
+
+    学習の実験は dataset.yaml のハッシュ値をデータセットの目印に残す.
+    中身が同じ書き出し直しで時刻だけが替わると, 学習し直す必要が無いのに
+    目印が違ってしまうため. 戻す時刻は作った時刻 (created_at) と, 元の
+    ファイルを変えた時刻 (source.modified). 同じとするのは, dataset.yaml
+    以外のファイルがバイトまで同じで, dataset.yaml も前の時刻にすれば
+    同じ文字になる場合だけ. 前のデータセットが無いか読めなければ何も
+    しない
+
+    Parameters
+    ----------
+    target: Path
+        中身を書き終えた一時ディレクトリ (dataset.yaml はまだ無い)
+    final: Path
+        書き出す場所
+    info: dict
+        dataset.yaml の中身 (同じなら時刻を前の時刻に替える)
+    parent: Optional[int] = None
+        start_writing に渡した親の記述子
+
+    Returns
+    ----------
+    None
+    """
+    # 前のデータセットの説明 (リンクはたどらない)
+    try:
+        fd = open_previous(final, parent)
+    except OSError:
+        return
+    try:
+        text = read_file(fd, "dataset.yaml", INFO_LIMIT).decode("utf-8")
+        candidate = with_times(info, yaml.safe_load(text))
+
+        # 前の時刻にした説明と, 他のファイルの比べ
+        same = (
+            candidate is not None and dump_info(candidate) == text
+            and same_tree(target, fd, frozenset({"dataset.yaml"}))
+        )
+    except Exception:
+        # 前のものが読めない, 壊れている (日付として正しくない値, 深すぎる
+        # 入れ子など) 場合は違うとし, 書き出しは止めない
+        same = False
+    finally:
+        os.close(fd)
+    if same and candidate is not None:
+        info.update(candidate)
+
+
+def with_times(info: dict, before: Any) -> Optional[dict]:
+    """
+    説明の時刻を, 前の説明の時刻に替えたコピーを返す関数
+
+    Parameters
+    ----------
+    info: dict
+        今の dataset.yaml の中身
+    before: Any
+        前の dataset.yaml を読んだ値
+
+    Returns
+    ----------
+    candidate: Optional[dict]
+        created_at と source.modified (両方にある場合) を前の値にした
+        コピー. 前の説明に created_at が無ければ None
+    """
+    # 作った時刻
+    if not isinstance(before, dict) or before.get("created_at") is None:
+        return None
+    candidate = {**info, "created_at": before["created_at"]}
+
+    # 元のファイルを変えた時刻 (同じ中身を書き直しても替わるため)
+    source, previous = info.get("source"), before.get("source")
+    if (isinstance(source, dict) and isinstance(previous, dict)
+            and "modified" in source and "modified" in previous):
+        candidate["source"] = {**source, "modified": previous["modified"]}
+
+    return candidate
 
 
 def source_name(place: Union[str, Path]) -> str:

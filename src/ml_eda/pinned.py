@@ -488,3 +488,162 @@ def refused_reason(
     )
 
     return reason
+
+
+def open_previous(final: Path, parent: Optional[int] = None) -> int:
+    """
+    書き出す場所にある前のデータセットのディレクトリを, リンクをたどらずに
+    開く関数
+
+    Parameters
+    ----------
+    final: Path
+        書き出す場所
+    parent: Optional[int] = None
+        開いた親の記述子 (渡すと final の最後の部分を親の中の名前とする)
+
+    Returns
+    ----------
+    fd: int
+        前のデータセットのディレクトリの記述子 (閉じるのは呼ぶ側)
+
+    Raises
+    ----------
+    OSError
+        無い場合と, リンクかディレクトリでない場合
+    """
+    # 開いた親の中の名前か, 書き出す場所そのもの
+    if parent is not None:
+        fd = os.open(entry_name(final), DIRECTORY_FLAGS, dir_fd=parent)
+    else:
+        fd = os.open(final, DIRECTORY_FLAGS)
+
+    return fd
+
+
+def same_tree(
+    source: Path, fd: int, skip: frozenset[str] = frozenset()
+) -> bool:
+    """
+    手元のディレクトリと開いたディレクトリの中身が, バイトまで同じかを
+    返す関数
+
+    開いた側はリンクをたどらずに読み, リンクや普通のファイルでもディレク
+    トリでもないものがあれば違うとする
+
+    Parameters
+    ----------
+    source: Path
+        手元のディレクトリ
+    fd: int
+        比べるディレクトリの記述子
+    skip: frozenset[str] = frozenset()
+        この階層で比べない名前
+
+    Returns
+    ----------
+    same: bool
+        名前の組, ディレクトリの形, ファイルの中身が全て同じか
+    """
+    # 名前の組の比べ
+    with os.scandir(source) as entries:
+        mine = {entry.name: entry for entry in entries
+                if entry.name not in skip}
+    theirs = {name for name in os.listdir(fd) if name not in skip}
+    if set(mine) != theirs:
+        return False
+
+    # ディレクトリは奥へ, ファイルは大きさと中身の比べ
+    for name, entry in mine.items():
+        if entry.is_dir(follow_symlinks=False):
+            try:
+                child = os.open(name, DIRECTORY_FLAGS, dir_fd=fd)
+            except OSError:
+                return False
+            try:
+                if not same_tree(Path(entry.path), child):
+                    return False
+            finally:
+                os.close(child)
+        elif entry.is_file(follow_symlinks=False):
+            if not same_file(Path(entry.path), fd, name):
+                return False
+        else:
+            return False
+
+    return True
+
+
+def same_file(source: Path, fd: int, name: str) -> bool:
+    """
+    手元のファイルと開いたディレクトリの中のファイルの中身が同じかを
+    返す関数
+
+    Parameters
+    ----------
+    source: Path
+        手元のファイル
+    fd: int
+        比べるファイルのあるディレクトリの記述子
+    name: str
+        比べるファイルの名前
+
+    Returns
+    ----------
+    same: bool
+        相手が普通のファイルで, 中身がバイトまで同じか
+    """
+    # リンクをたどらない開きと, 普通のファイルかの確認
+    try:
+        other = os.open(name, FILE_READ_FLAGS, dir_fd=fd)
+    except OSError:
+        return False
+    with os.fdopen(other, "rb") as theirs:
+        state = os.fstat(theirs.fileno())
+        if (not stat.S_ISREG(state.st_mode)
+                or state.st_size != source.stat().st_size):
+            return False
+        with open(source, "rb") as mine:
+            while True:
+                block = mine.read(1 << 20)
+                if block != theirs.read(len(block) or 1):
+                    return False
+                if not block:
+                    return True
+
+
+def read_file(fd: int, name: str, limit: Optional[int] = None) -> bytes:
+    """
+    開いたディレクトリの中の普通のファイルを, リンクをたどらずに読む関数
+
+    Parameters
+    ----------
+    fd: int
+        ファイルのあるディレクトリの記述子
+    name: str
+        ファイルの名前
+    limit: Optional[int] = None
+        読む大きさの上限 (バイト. None なら上限なし)
+
+    Returns
+    ----------
+    data: bytes
+        ファイルの中身
+
+    Raises
+    ----------
+    OSError
+        無いか開けない場合, 普通のファイルでない場合, 上限より大きい場合
+    """
+    # リンクをたどらない開きと, 普通のファイルかの確認
+    with os.fdopen(os.open(name, FILE_READ_FLAGS, dir_fd=fd), "rb") as file:
+        state = os.fstat(file.fileno())
+        if not stat.S_ISREG(state.st_mode):
+            raise OSError(f"{name} は普通のファイルではありません。")
+        if limit is not None and state.st_size > limit:
+            raise OSError(f"{name} は大きすぎるので読みません。")
+        data = file.read() if limit is None else file.read(limit + 1)
+        if limit is not None and len(data) > limit:
+            raise OSError(f"{name} は大きすぎるので読みません。")
+
+    return data
