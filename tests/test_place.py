@@ -138,8 +138,8 @@ def test_empty_table(tmp_path: Path, text: str, words: str) -> None:
 
 def test_wide_table(tmp_path: Path) -> None:
     """
-    見出しの行が先頭の読む量 (HEAD_BYTES) を超える列の多い CSV も, データ
-    の行があれば読めると判定することを確認する
+    見出しの行が HEAD_BYTES を超える列の多い CSV も, データの行があれば
+    読めると判定することを確認する
 
     Parameters
     ----------
@@ -160,6 +160,37 @@ def test_wide_table(tmp_path: Path) -> None:
     result = check_place(path)
     assert result["readable"] is True, result["reason"]
     assert result["loader"] == "csv"
+
+
+def test_header_only_edge(tmp_path: Path) -> None:
+    """
+    見出しだけの CSV は, ちょうど HEAD_BYTES なら 0 行で止め, それより
+    大きければ止めないことを確認する
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 改行を含めて HEAD_BYTES ちょうどの見出し. 全体を読めるので 0 行と分かる
+    path = tmp_path / "edge.csv"
+    columns = place.HEAD_BYTES // 8
+    header = ",".join(f"c{index:06d}" for index in range(columns))
+    header = header[:place.HEAD_BYTES - 1]
+    path.write_text(header + "\n", encoding="utf-8")
+    assert path.stat().st_size == place.HEAD_BYTES
+    result = check_place(path)
+    assert result["readable"] is False
+    assert "0 行" in result["reason"]
+    # 1 バイト大きいと先頭に収まらないので, ここでは決めない
+    path.write_text(header + "0\n", encoding="utf-8")
+    assert path.stat().st_size == place.HEAD_BYTES + 1
+    result = check_place(path)
+    assert result["readable"] is True, result["reason"]
 
 
 def test_unreadable_folders(tmp_path: Path) -> None:
