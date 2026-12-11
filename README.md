@@ -374,7 +374,7 @@ reactions.frame                       # user, item, time, reaction の列 (時�
 summary = describe_reactions(reactions)     # JSON にできる辞書
 summary["users"], summary["items"], summary["reactions"]
 summary["dropped"]                    # 欠損のある行の数と, 強さが 0 以下か数値でない行の数
-summary["per_user"]                   # ユーザーごとの反応の数の min, max, 区間ごとの人数など
+summary["per_user"]                   # ユーザーごとの反応数の min, max, 区間ごとの人数など
 summary["popularity"]                 # 上位 10% のアイテムが占める反応の割合, ジニ係数, 人気のアイテム
 summary["time"]                       # 時刻の型と範囲
 
