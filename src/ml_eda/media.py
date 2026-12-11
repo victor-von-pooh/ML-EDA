@@ -1,6 +1,8 @@
 import hashlib
+import os
 import re
 import struct
+from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Optional, Union
@@ -49,20 +51,115 @@ def list_files(root: Path, extensions: tuple) -> list[Path]:
         名前の順のファイル (隠しファイルを除く, 上限まで)
     """
     # 直下と, 1 つ下のディレクトリ (クラスごとのフォルダ) を探す. 隠しの
-    # 判定は root より下の名前だけで行う
-    files = []
-    for depth in ("*", "*/*"):
-        for path in root.glob(depth):
-            hidden = any(
-                part.startswith(".") for part in path.relative_to(root).parts
-            )
-            if path.is_file() and not hidden and (
-                path.suffix.lower() in extensions
-            ):
-                files.append(path)
-    files = sorted(files)[:MAX_FILES]
+    # 判定は root より下の名前だけで行う. 数十万のファイルでも速く並べる
+    # ため, os.scandir の項目の種類 (リンクは指す先) で見分ける
+    # 並びは Path の比べ方 (root からの名前の組の順) と同じにする
+    found = []
+    for entry, parts in scan_two_levels(root):
+        if os.path.splitext(entry.name)[1].lower() in extensions and (
+            entry_is_file(entry)
+        ):
+            found.append((parts, entry.path))
+    found.sort()
+    files = [Path(path) for _, path in found[:MAX_FILES]]
 
     return files
+
+
+def scan_two_levels(
+    root: Path
+) -> Iterator[tuple[os.DirEntry, tuple[str, ...]]]:
+    """
+    ディレクトリの直下と 1 つ下の, 隠しでない項目を返す関数
+
+    Parameters
+    ----------
+    root: Path
+        ディレクトリ
+
+    Returns
+    ----------
+    entries: Iterator[tuple[os.DirEntry, tuple[str, ...]]]
+        項目と, root からの名前の組 (読めないディレクトリは飛ばす)
+    """
+    # 直下を並べ, ディレクトリなら 1 つ下も並べる
+    for entry in scan_dir(str(root)):
+        yield entry, (entry.name,)
+        if entry_is_dir(entry):
+            for child in scan_dir(entry.path):
+                yield child, (entry.name, child.name)
+
+
+def scan_dir(path: str) -> list[os.DirEntry]:
+    """
+    ディレクトリの隠しでない項目を並べる関数 (読めなければ空)
+
+    Parameters
+    ----------
+    path: str
+        ディレクトリ
+
+    Returns
+    ----------
+    entries: list[os.DirEntry]
+        項目
+    """
+    # 権限の無いディレクトリは飛ばす
+    try:
+        with os.scandir(path) as found:
+            entries = [entry for entry in found
+                       if not entry.name.startswith(".")]
+    except OSError:
+        entries = []
+
+    return entries
+
+
+def entry_is_file(entry: os.DirEntry) -> bool:
+    """
+    項目がファイル (リンクは指す先) かを返す関数 (調べられなければ False)
+
+    Parameters
+    ----------
+    entry: os.DirEntry
+        項目
+
+    Returns
+    ----------
+    is_file: bool
+        ファイルか
+    """
+    # 壊れたリンクや権限の無い項目は数えない
+    try:
+        is_file = entry.is_file()
+    except OSError:
+        is_file = False
+
+    return is_file
+
+
+def entry_is_dir(entry: os.DirEntry) -> bool:
+    """
+    項目がディレクトリ (リンクは指す先) かを返す関数 (調べられなければ
+    False)
+
+    Parameters
+    ----------
+    entry: os.DirEntry
+        項目
+
+    Returns
+    ----------
+    is_dir: bool
+        ディレクトリか
+    """
+    # 壊れたリンクや権限の無い項目はたどらない
+    try:
+        is_dir = entry.is_dir()
+    except OSError:
+        is_dir = False
+
+    return is_dir
 
 
 def link_base(path: Path, options: dict) -> Optional[Path]:
@@ -118,6 +215,33 @@ def labels_of(root: Path, files: list[Path]) -> Optional[list[str]]:
     return labels
 
 
+def count_files(path: Path, limit: int = 2000) -> int:
+    """
+    ディレクトリの下のファイルを, 深さを問わず上限まで数える関数
+    (読めないディレクトリは飛ばす)
+
+    Parameters
+    ----------
+    path: Path
+        ディレクトリ
+    limit: int
+        数える上限
+
+    Returns
+    ----------
+    count: int
+        ファイルの数 (上限で止める)
+    """
+    # 権限の無いディレクトリでも例外を出さないよう, onerror で無視
+    count = 0
+    for _, _, names in os.walk(path, onerror=lambda error: None):
+        count += len(names)
+        if count >= limit:
+            return limit
+
+    return count
+
+
 def sniff_image(path: Path) -> float:
     """
     画像 (1 枚か, 画像を集めたディレクトリ) として読めるかの確率を
@@ -137,10 +261,10 @@ def sniff_image(path: Path) -> float:
     if path.is_file():
         return 0.7 if path.suffix.lower() in IMAGE_EXTENSIONS else 0.0
     files = list_files(path, IMAGE_EXTENSIONS)
-    every = [p for _, p in zip(range(2000), path.rglob("*")) if p.is_file()]
+    every = count_files(path)
     if not files:
         return 0.0
-    score = 0.9 if len(files) >= 0.5 * max(len(every), 1) else 0.4
+    score = 0.9 if len(files) >= 0.5 * max(every, 1) else 0.4
 
     return score
 

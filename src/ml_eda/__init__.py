@@ -16,6 +16,7 @@ from ml_eda.loaders import (
     LOADERS, Loader, describe_loaders, detect, load_data, register_loader
 )
 from ml_eda.media import read_cloud, read_image
+from ml_eda.place import check_place
 from ml_eda.pipeline import (
     DATASET_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS, Dataset, Prepared,
     export_dataset, frame_view, load_dataset, model_inputs, prepare, preview,
@@ -43,7 +44,7 @@ __all__ = [
     "TRAJECTORY_FORMAT_VERSION",
     "Data", "Dataset", "ItemDataset", "ItemSplit", "Loader",
     "Prepared", "Reactions", "Step", "Trajectory", "capture_layout",
-    "capture_shift",
+    "capture_shift", "check_place",
     "compare_tokenizers", "describe_groups",
     "describe_item_steps", "describe_reactions", "export_capture_clouds",
     "export_image_masks",
