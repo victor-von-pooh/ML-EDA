@@ -17,7 +17,8 @@ from ml_eda.itemprep import (
     apply_steps, check_entry_steps, mask_steps, nearest
 )
 from ml_eda.loaders import (
-    ARGUMENT_HINT, load_data, option_flag, points_outside, within
+    ARGUMENT_HINT, error_reason, load_data, option_flag, points_outside,
+    within
 )
 from ml_eda.media import (
     IMAGE_EXTENSIONS, POINT_EXTENSIONS, image_header, list_files,
@@ -1036,7 +1037,9 @@ def export_image_masks(
     mask_dir = Path(masks).expanduser()
     for place in (image_dir, mask_dir):
         if not place.is_dir():
-            raise ValueError(f"{place} はディレクトリではありません。")
+            raise ValueError(
+                f"{source_name(place) or '選んだ場所'} はディレクトリではありません。"
+            )
     image_files, image_notes = drop_outside(
         list_files(image_dir, IMAGE_EXTENSIONS), image_dir, "画像",
         follow_links
@@ -1786,7 +1789,7 @@ def copy_capture_cloud(
         notes.append(notice(
             "cloud_unreadable", 1,
             f"{source.name} の撮影の点群を読めず、除きました "
-            f"({str(error).removesuffix('。')})。"
+            f"({error_reason(error).removesuffix('。')})。"
         ))
 
     return notes
@@ -1817,9 +1820,11 @@ def find_clouds(
     ValueError
         ディレクトリでない場合と, 同じ stem が 2 つある場合
     """
-    # 直下の, 隠しでない点群のファイル
+    # 直下の, 隠しでない点群のファイル. 文には場所の名前だけを書く
     if not path.is_dir():
-        raise ValueError(f"{path} はディレクトリではありません。")
+        raise ValueError(
+            f"{source_name(path) or '選んだ場所'} はディレクトリではありません。"
+        )
     files = sorted(
         child for child in path.iterdir()
         if child.is_file() and not child.name.startswith(".")

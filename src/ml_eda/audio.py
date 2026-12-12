@@ -1,3 +1,4 @@
+import logging
 import struct
 from pathlib import Path
 from typing import Any, Optional, Union
@@ -7,11 +8,14 @@ import pandas as pd
 
 from ml_eda.data import Data
 from ml_eda.loaders import (
-    FOLLOW_LINKS_HELP, Loader, check_inside, register_loader
+    FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, register_loader
 )
 from ml_eda.media import (
     MAX_FILES, count_files, labels_of, link_base, list_files
 )
+
+# 開発者向けのログ (読めなかった元の例外を残す)
+LOGGER = logging.getLogger(__name__)
 
 # 標準ライブラリと numpy で読む拡張子 (WAVE)
 WAVE_EXTENSIONS = (".wav", ".wave")
@@ -196,10 +200,15 @@ def library_chunks(path: Path) -> dict:
             )
 
     # ヘッダーと中身の形式
+    # libsndfile の英語の文と手元の場所はログだけに残す
     try:
         info = module.info(str(path))
     except RuntimeError as error:
-        raise ValueError(f"{path.name} を読めません ({error})。") from error
+        LOGGER.warning("音声の形式を読めません: %s", error)
+        raise ValueError(
+            f"{path.name} を音声として読めません。壊れているか、"
+            "読めない形式のファイルです。"
+        ) from error
     if info.samplerate < 1 or info.channels < 1:
         raise ValueError(f"{path.name} の周波数かチャンネルが正しくありません。")
     form, bits = SUBTYPES.get(str(info.subtype), ("compressed", None))
@@ -275,7 +284,11 @@ def read_library(path: Path, seconds: Optional[float] = None) -> dict:
                 count = max(int(seconds * chunks["sample_rate"]), 0)
             samples = stream.read(count, dtype="float32", always_2d=True)
     except RuntimeError as error:
-        raise ValueError(f"{path.name} を読めません ({error})。") from error
+        LOGGER.warning("音声の中身を読めません: %s", error)
+        raise ValueError(
+            f"{path.name} の音声を最後まで読めません。ファイルが途中で"
+            "切れているか、壊れています。"
+        ) from error
     audio = {
         "samples": np.ascontiguousarray(samples, dtype=np.float32),
         "sample_rate": chunks["sample_rate"],
@@ -461,7 +474,7 @@ def load_audio(path: Path, **options: Any) -> Data:
             row["error"] = str(error)
             missing += 1
         except (ValueError, OSError, struct.error) as error:
-            row["error"] = str(error) or type(error).__name__
+            row["error"] = error_reason(error)
         rows.append(row)
     if missing == len(files):
         soundfile_module()

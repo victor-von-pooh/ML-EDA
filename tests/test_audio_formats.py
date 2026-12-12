@@ -140,7 +140,10 @@ def test_library_formats(tmp_path: Path) -> None:
         assert table.loc[name, "format"] == "compressed"
         assert np.isnan(table.loc[name, "bits"])
         assert table.loc[name, "duration"] == pytest.approx(0.5, abs=0.05)
-    assert "読めません" in table.loc["dog/broken.flac", "error"]
+    # 読めない理由は日本語で, 手元の場所と libsndfile の英語の文は出さない
+    reason = table.loc["dog/broken.flac", "error"]
+    assert reason.startswith("broken.flac を音声として読めません。")
+    assert str(tmp_path) not in reason and "Error" not in reason
 
     # 中身: read_audio と同じ形 ((標本の数, チャンネル) の float32)
     for name in files:
@@ -153,8 +156,9 @@ def test_library_formats(tmp_path: Path) -> None:
     )
     head = read_audio(root / "dog/a16.flac", seconds=0.1)
     assert head["samples"].shape == (1600, 1)
-    with pytest.raises(ValueError, match="読めません"):
+    with pytest.raises(ValueError, match="音声として読めません") as caught:
         read_audio(root / "dog" / "broken.flac")
+    assert str(tmp_path) not in str(caught.value)
 
     # 分析の結果と気付き (soundfile があるので missing_reader は無い)
     result = profile(data)

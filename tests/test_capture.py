@@ -314,3 +314,26 @@ def test_capture_layout(tmp_path: Path) -> None:
     still = write_capture(tmp_path / "still", [0, 30, 60], 200, radius=0.0)
     layout = capture_layout(load_data(still).load_item(0))
     assert not layout["orbit"] and layout["cameras"][0]["x"] is None
+
+
+def test_unreadable_depth_reason(tmp_path: Path) -> None:
+    """
+    日本語の名前のディレクトリで深度の画像が壊れていても, Pillow の英語の
+    文と手元の場所を error の列に出さないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 深度の画像を壊す (Pillow は場所を入れた英語の文を投げる)
+    root = tmp_path / "撮影"
+    place = write_capture(root / "a", [0, 90, 180, 270], 50)
+    (place / "raw_depth" / "0.png").write_bytes(b"not a png")
+    frame = load_data(root).frame.set_index("path")
+    reason = frame.loc["a", "error"]
+    assert reason == "壊れているか、読めない形式のファイルです。"

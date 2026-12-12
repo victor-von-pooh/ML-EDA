@@ -14,7 +14,7 @@ from pathlib import Path
 import yaml
 from typing import NamedTuple, Optional, Union
 
-from ml_eda.loaders import detect
+from ml_eda.loaders import detect, place_name
 from ml_eda.pipeline import ITEMS_FORMAT_VERSIONS
 from ml_eda.media import (
     IMAGE_EXTENSIONS, MAX_FILES, entry_is_dir, entry_is_file, scan_dir
@@ -118,7 +118,7 @@ def check_place(path: Union[str, Path]) -> dict:
     # 大きさ, 読み込みの候補, 読めない理由, 使わないものの順
     target = Path(path).expanduser()
     if not target.exists():
-        raise FileNotFoundError(f"{target} がありません。")
+        raise FileNotFoundError(f"{place_name(target)} がありません。")
     files = list_place(target)
     truncated = len(files) > SCAN_FILES
     files = files[:SCAN_FILES]

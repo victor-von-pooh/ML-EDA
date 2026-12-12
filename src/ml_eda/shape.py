@@ -4,8 +4,8 @@ from pathlib import Path
 from typing import Any, Optional, Union
 
 from ml_eda.loaders import (
-    SNIFF_BYTES, guess_delimiter, guess_encoding, read_head, split_line,
-    split_lines, unique_names
+    SNIFF_BYTES, guess_delimiter, guess_encoding, place_name, read_head,
+    split_line, split_lines, unique_names
 )
 
 # 推定に使う先頭の行の数
@@ -309,7 +309,7 @@ def suggest_shape(
     # 最後の行は除く. 行の数え方はファイルの行と同じ)
     target = Path(path).expanduser()
     if not target.is_file():
-        raise FileNotFoundError(f"{target} がありません。")
+        raise FileNotFoundError(f"{place_name(target)} がありません。")
     head = read_head(target)
     encoding = guess_encoding(head)
     text = head.decode(encoding, errors="replace")
