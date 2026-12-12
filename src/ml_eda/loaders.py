@@ -669,11 +669,10 @@ def table_kind(frame: pd.DataFrame) -> tuple[str, dict]:
     roles: dict = {}
     for name in frame.columns:
         column = frame[name]
-        if pd.api.types.is_datetime64_any_dtype(column):
+        form = date_form(column)
+        if form == "datetime":
             converted = column
-        elif pd.api.types.is_object_dtype(column) or (
-            pd.api.types.is_string_dtype(column)
-        ):
+        elif form == "text":
             converted = to_datetime(column)
             if converted is None:
                 continue
@@ -775,6 +774,71 @@ def to_datetime(column: pd.Series) -> Optional[pd.Series]:
         return None
 
     return converted
+
+
+def date_form(column: pd.Series) -> Optional[str]:
+    """
+    読み込みが日時にするかを調べるときの, 列の型の分け方を返す関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        列
+
+    Returns
+    ----------
+    form: Optional[str]
+        日時の型なら datetime, object か文字の型なら text (to_datetime を
+        試す). それ以外 (数, 真偽値, period など) は None (日時にしない)
+    """
+    if pd.api.types.is_datetime64_any_dtype(column):
+        return "datetime"
+    if pd.api.types.is_object_dtype(column) or (
+        pd.api.types.is_string_dtype(column)
+    ):
+        return "text"
+
+    return None
+
+
+def readable_as_datetime(
+    column: pd.Series, sample: Optional[int] = 10_000
+) -> bool:
+    """
+    読み込みがその列を日時にするかを返す関数
+
+    読み込みが文字の列を日時に変えるとき (to_datetime) と同じ決まりで
+    判定する. 設定 (time_column, kind) を渡さずに読み込んだときに日時に
+    するかを返す. 大きな列は, 欠損でない値から無作為に選んだ sample 個で
+    判定する (区切りを含むのに日時でない値の多い列は, 全ての値を読むと
+    遅いため). 割合が 8 割の境目に近い列では, 全ての値で判定したときと
+    答えが変わりうる
+
+    Parameters
+    ----------
+    column: pd.Series
+        列
+    sample: Optional[int] = 10_000
+        判定に使う値の数の上限 (None なら全ての値)
+
+    Returns
+    ----------
+    readable: bool
+        日時の型の列か, object か文字の型の列で to_datetime が日時に
+        変えるなら True. 他の型の列 (数, 真偽値, period など) は False
+    """
+    # 列の型の分け方は読み込みと同じ
+    form = date_form(column)
+    if form != "text":
+        return form == "datetime"
+
+    # 大きな列は欠損でない値から選ぶ
+    values = column.dropna()
+    if sample is not None and len(values) > sample:
+        values = values.sample(n=sample, random_state=0)
+    readable = to_datetime(values) is not None
+
+    return readable
 
 
 def to_numbers(column: pd.Series) -> Optional[pd.Series]:

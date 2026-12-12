@@ -12,7 +12,8 @@ import pytest
 
 from ml_eda import (
     describe_loaders, describe_steps, detect, export_dataset, load_data,
-    load_dataset, load_recipe, prepare, preview, profile
+    load_dataset, load_recipe, prepare, preview, profile,
+    readable_as_datetime
 )
 from ml_eda.loaders import (
     LOADERS, finish_table, option_flag, table_kind, to_datetime, to_numbers
@@ -394,6 +395,33 @@ def test_review_fixes_units_panel() -> None:
     stamps = to_datetime(pd.Series(["2024年1月3日12時30分", "2024年1月4日9時"]))
     assert stamps.dt.hour.tolist() == [12, 9]
     assert to_datetime(pd.Series(["2024年1月", "2024年2月"])).notna().all()
+
+    # 読み込みが日時として読む列かの判定 (変換と同じ決まり). 点で区切った
+    # コード, 数, 真偽値は日時にしない
+    assert readable_as_datetime(pd.Series(["2024年1月3日 12時30分"] * 3))
+    assert readable_as_datetime(pd.Series(["2024-01-05", None, "2024/1/6"]))
+    assert readable_as_datetime(pd.Series(pd.date_range("2024-01-01",
+                                                        periods=3)))
+    assert readable_as_datetime(
+        pd.Series(["2024-01-05", "2024-01-06"], dtype="category")
+    )
+    assert not readable_as_datetime(pd.Series(["1.2.10", "1999.1", "A1"]))
+    assert not readable_as_datetime(pd.Series([20240105, 20240106]))
+    assert not readable_as_datetime(pd.Series([True, False]))
+    assert not readable_as_datetime(
+        pd.Series(pd.period_range("2024-01", periods=3, freq="M"))
+    )
+
+    # 大きな列は標本で判定する (全ての値で判定するのと同じ答え). 日付の
+    # 区切りを含むが日時でない郵便番号の列は, 標本でも日時にしない
+    days = pd.Series(pd.date_range("2024-01-01", periods=30_000).strftime(
+        "%Y-%m-%d"
+    ))
+    assert readable_as_datetime(days)
+    assert readable_as_datetime(days, sample=None)
+    postal = pd.Series([f"{index % 900 + 100}-{index:04d}"
+                        for index in range(30_000)])
+    assert not readable_as_datetime(postal)
 
     # 注文の表 (顧客ごとの日がまばら) は時系列にしない
     rng = np.random.default_rng(0)
@@ -1001,16 +1029,18 @@ def test_public_names_for_screen_and_inference() -> None:
     import ml_eda
     from ml_eda import (
         DATASET_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS, PLACEMENTS, frame_view,
-        read_image
+        read_image, readable_as_datetime
     )
-    from ml_eda import items, media, pipeline
+    from ml_eda import items, loaders, media, pipeline
 
     # 公開の名前と, 元のモジュールの名前が同じもの
     for name in ("frame_view", "DATASET_FORMAT_VERSION",
-                 "ITEMS_FORMAT_VERSIONS", "PLACEMENTS", "read_image"):
+                 "ITEMS_FORMAT_VERSIONS", "PLACEMENTS", "read_image",
+                 "readable_as_datetime"):
         assert name in ml_eda.__all__
     assert frame_view is pipeline.frame_view
     assert read_image is media.read_image
+    assert readable_as_datetime is loaders.readable_as_datetime
     assert DATASET_FORMAT_VERSION == pipeline.DATASET_FORMAT_VERSION == 1
     assert ITEMS_FORMAT_VERSIONS == pipeline.ITEMS_FORMAT_VERSIONS == (2, 3)
 
