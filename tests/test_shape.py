@@ -311,8 +311,8 @@ def test_headers_changed(tmp_path: Path) -> None:
     )
     message = (
         "左から 2 列目は「最高気温(℃)」で、読み方を決めたときに保存した"
-        "列の名前は「平均気温(℃)」です。ファイルの列が増えたか減ったかして、"
-        "位置がずれた可能性があります。"
+        "列の名前は「平均気温(℃)」です。ファイルの列が増えたか減ったか、"
+        "列の名前が変わった可能性があります。"
     )
     with pytest.raises(ValueError, match=re.escape(message)):
         load_data(tmp_path / "shifted.csv", **OPTIONS)
