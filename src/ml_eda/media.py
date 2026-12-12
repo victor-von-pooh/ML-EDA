@@ -13,7 +13,8 @@ import pandas as pd
 from ml_eda.data import Data
 from ml_eda.loaders import (
     FOLLOW_LINKS_HELP, Loader, check_inside, guess_encoding, option_flag,
-    outside_message, points_outside, read_head, register_loader
+    outside_message, points_outside, read_head, register_loader,
+    unreadable_reason
 )
 
 # 画像の拡張子
@@ -986,7 +987,7 @@ def load_points(path: Path, **options: Any) -> Data:
             check_inside(base, file, row["path"])
             row.update(describe_cloud(read_cloud(file)))
         except (ValueError, OSError, struct.error, IndexError) as error:
-            row["error"] = str(error) or type(error).__name__
+            row["error"] = unreadable_reason(error)
         rows.append(row)
     frame = pd.DataFrame(rows)
     roles = {"path": "path"}

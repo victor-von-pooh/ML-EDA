@@ -253,6 +253,14 @@ def test_image_mask_errors(tmp_path: Path) -> None:
                 made["images"], made["masks"], tmp_path / "x", **options
             )
 
+    # ディレクトリでない正解の場所は, 手元の場所を出さず名前だけを書く
+    with pytest.raises(ValueError) as caught:
+        export_image_masks(
+            made["images"], made["images"] / "sample_000.png",
+            tmp_path / "x"
+        )
+    assert str(caught.value) == "sample_000.png はディレクトリではありません。"
+
     # データセットでないディレクトリは置き換えない
     (tmp_path / "plain").mkdir()
     with pytest.raises(FileExistsError):

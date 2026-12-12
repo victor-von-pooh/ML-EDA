@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import logging
 import math
 import os
 import re
@@ -13,6 +14,9 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.profile import to_json
+
+# 開発者向けのログ (読めなかった元の例外を残す)
+LOGGER = logging.getLogger(__name__)
 
 # 読める軌跡の説明のバージョン
 TRAJECTORY_FORMAT_VERSION = 1
@@ -137,34 +141,41 @@ def read_regular(path: Path, limit: int, what: str) -> bytes:
     ValueError
         リンク, 普通でないファイル, 上限を超える場合
     """
-    # リンクは辿らず, FIFO で待たないように開く
+    # リンクは辿らず, FIFO で待たないように開く. 文には手元の場所を書かない
     if path.is_symlink():
-        raise ValueError(f"{what}がシンボリックリンクなので読みません: {path}")
+        raise ValueError(
+            f"{what}がシンボリックリンクなので読みません: {path.name}"
+        )
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(
         os, "O_NONBLOCK", 0
     ) | getattr(os, "O_BINARY", 0)
     try:
         descriptor = os.open(path, flags)
     except FileNotFoundError:
-        raise FileNotFoundError(f"{what}がありません: {path}") from None
+        raise FileNotFoundError(f"{what}がありません: {path.name}") from None
     except OSError as error:
-        raise ValueError(f"{what}を開けません: {path} ({error})") from error
+        LOGGER.warning("%sを開けません: %s", what, error)
+        raise ValueError(
+            f"{what}を開けません: {path.name} (読む権限があるかを見てください)"
+        ) from error
 
     # 開いたものが普通のファイルで, 上限に収まる場合だけ
     status = os.fstat(descriptor)
     if not stat.S_ISREG(status.st_mode):
         os.close(descriptor)
-        raise ValueError(f"{what}が普通のファイルではありません: {path}")
+        raise ValueError(
+            f"{what}が普通のファイルではありません: {path.name}"
+        )
     if status.st_size > limit:
         os.close(descriptor)
         raise ValueError(
-            f"{what}が {limit >> 20} MiB を超えるので読みません: {path}"
+            f"{what}が {limit >> 20} MiB を超えるので読みません: {path.name}"
         )
     with os.fdopen(descriptor, "rb") as file:
         raw = file.read(limit + 1)
     if len(raw) > limit:
         raise ValueError(
-            f"{what}が {limit >> 20} MiB を超えるので読みません: {path}"
+            f"{what}が {limit >> 20} MiB を超えるので読みません: {path.name}"
         )
 
     return raw
@@ -195,15 +206,18 @@ def parse_info(raw: bytes, path: Path) -> dict:
     try:
         info = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as error:
-        raise ValueError(f"説明を JSON として読めません: {path}") from error
+        raise ValueError(
+            f"説明を JSON として読めません: {path.name}"
+        ) from error
     if not isinstance(info, dict):
-        raise ValueError(f"説明が JSON の辞書ではありません: {path}")
+        raise ValueError(f"説明が JSON の辞書ではありません: {path.name}")
     version = info.get("format_version")
     if not isinstance(version, int) or isinstance(version, bool) or (
         version < 1
     ):
         raise ValueError(
-            f"説明の format_version が 1 以上の整数ではありません: {path}"
+            f"説明の format_version が 1 以上の整数ではありません: "
+            f"{path.name}"
         )
 
     return info
@@ -669,7 +683,11 @@ def csv_table(raw: bytes) -> tuple[list, pd.DataFrame]:
             names=[str(index) for index in range(len(columns))]
         )
     except (pd.errors.ParserError, ValueError) as error:
-        raise ValueError(f"表を CSV として読めません ({error})。") from error
+        LOGGER.warning("軌跡の表を CSV として読めません: %s", error)
+        raise ValueError(
+            "表を CSV として読めません。引用符 (\") が閉じているかと、"
+            "区切りがカンマかを見てください。"
+        ) from error
     text.columns = columns
 
     return columns, text
@@ -713,7 +731,11 @@ def parquet_table(raw: bytes) -> Any:
             )
         table = pq.read_table(pa.BufferReader(raw))
     except (pa.ArrowException, OSError) as error:
-        raise ValueError(f"表を Parquet として読めません ({error})。") from error
+        LOGGER.warning("軌跡の表を Parquet として読めません: %s", error)
+        raise ValueError(
+            "表を Parquet として読めません。壊れているか、Parquet でない"
+            "ファイルです。"
+        ) from error
 
     return table
 
@@ -951,7 +973,8 @@ def load_trajectory(path: Union[str, Path]) -> Trajectory:
             info = None
     else:
         raise ValueError(
-            f"軌跡の表は .csv か .parquet のファイルにしてください: {path}"
+            f"軌跡の表は .csv か .parquet のファイルにしてください: "
+            f"{path.name}"
         )
     table_format = TABLE_FORMATS[path.suffix.lower()]
 

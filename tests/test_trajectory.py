@@ -855,3 +855,66 @@ def test_reads_pandas_parquet(
     monkeypatch.setattr(trajectory_module, "MAX_PARQUET_ROWS", 2)
     with pytest.raises(ValueError, match="行の数"):
         load_trajectory(path)
+
+
+def test_errors_without_local_places(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture
+) -> None:
+    """
+    読めないときの文に手元の場所と英語の例外が出ず, 元の例外はログに残る
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        CSV を読む pandas の関数を差し替える
+    caplog: pytest.LogCaptureFixture
+        ログを受け取る
+
+    Returns
+    ----------
+    None
+    """
+    # リンク, 拡張子, 説明の文はファイルの名前だけ
+    path = copy_sample(tmp_path, "valid")
+    link = tmp_path / "link.csv"
+    link.symlink_to(path)
+    with pytest.raises(ValueError, match="link.csv") as caught:
+        load_trajectory(link)
+    assert str(tmp_path) not in str(caught.value)
+    with pytest.raises(ValueError, match="valid.txt") as caught:
+        load_trajectory(tmp_path / "valid.txt")
+    assert str(tmp_path) not in str(caught.value)
+    info = tmp_path / "broken.json"
+    info.write_text("{", encoding="utf-8")
+    with pytest.raises(ValueError, match="broken.json") as caught:
+        load_trajectory(info)
+    assert str(tmp_path) not in str(caught.value)
+
+    # CSV を pandas が読めないときも英語の文を出さない
+    def fail(*args: object, **kwargs: object) -> None:
+        # pandas が引用符の崩れた表で出す英語の例外
+        raise pd.errors.ParserError("Error tokenizing data. C error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(trajectory_module.pd, "read_csv", fail)
+        with pytest.raises(ValueError) as caught:
+            load_trajectory(path)
+    assert "引用符" in str(caught.value)
+    assert "Error" not in str(caught.value)
+
+    # 壊れた Parquet は日本語の文で, 元の例外はログだけに
+    pytest.importorskip("pyarrow")
+    broken = tmp_path / "broken.parquet"
+    broken.write_bytes(b"PAR1" + b"\0" * 8 + b"PAR1")
+    with caplog.at_level("WARNING", logger="ml_eda.trajectory"):
+        with pytest.raises(ValueError) as caught:
+            load_trajectory(broken)
+    assert str(caught.value) == (
+        "表を Parquet として読めません。壊れているか、Parquet でない"
+        "ファイルです。"
+    )
+    assert "Parquet として読めません" in caplog.text

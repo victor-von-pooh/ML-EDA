@@ -1,5 +1,6 @@
 import csv
 import json
+import logging
 import os
 import re
 import unicodedata
@@ -12,6 +13,12 @@ import pandas as pd
 
 from ml_eda.data import Data
 from ml_eda.recipe import COMPARES, apply_condition
+
+# 開発者向けのログ (読めなかった元の例外を残す)
+LOGGER = logging.getLogger(__name__)
+
+# 日本語の文か (仮名か漢字を含むか)
+JAPANESE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
 # 中身の推定に読む先頭のバイト数
 SNIFF_BYTES = 64 * 1024
@@ -200,6 +207,38 @@ def outside_message(name: str, hint: str = OPTION_HINT) -> str:
     )
 
     return message
+
+
+def unreadable_reason(error: Exception) -> str:
+    """
+    1 件を読めない理由を, 画面に出せる日本語の文で返す関数
+
+    このライブラリが書いた日本語の文はそのまま返す. OS と外部のライブラリの
+    英語の文 (手元の場所を含むことがある) はログに残し, 日本語の文に替える
+
+    Parameters
+    ----------
+    error: Exception
+        読むときに起きた例外
+
+    Returns
+    ----------
+    reason: str
+        読めない理由
+    """
+    # OS の例外は errno を持つ (このライブラリの FileNotFoundError は持たない)
+    from_os = isinstance(error, OSError) and error.errno is not None
+    reason = str(error)
+    if from_os or not JAPANESE.search(reason):
+        LOGGER.warning(
+            "1 件を読めません: %s: %s", type(error).__name__, error
+        )
+        reason = (
+            "読む権限が無いか、ファイルを開けません。"
+            if from_os else "壊れているか、読めない形式のファイルです。"
+        )
+
+    return reason
 
 
 def check_inside(

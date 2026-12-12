@@ -10,6 +10,7 @@ from ml_eda import (
     Data, export_dataset, load_data, load_dataset, load_recipe, prepare,
     preview, profile
 )
+from ml_eda.loaders import unreadable_reason
 from ml_eda.pipeline import assign_splits
 
 
@@ -1063,3 +1064,45 @@ def test_unknown_item_step_params() -> None:
         prepare(data, recipe, read_items=False)
     with pytest.raises(ValueError, match="リスト"):
         load_recipe({"item_steps": {"op": "resize"}})
+
+
+def test_unreadable_reason(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """
+    1 件を読めない理由が, このライブラリの日本語の文はそのままで, OS と
+    外部のライブラリの英語の文はログに残して日本語に替わることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    caplog: pytest.LogCaptureFixture
+        ログを受け取る
+
+    Returns
+    ----------
+    None
+    """
+    # このライブラリの日本語の文はそのまま
+    own = ValueError("a.ply の点の数が上限を超えます。")
+    assert unreadable_reason(own) == "a.ply の点の数が上限を超えます。"
+    assert unreadable_reason(FileNotFoundError("a.ply がありません。")) == (
+        "a.ply がありません。"
+    )
+
+    # OS の例外は手元の場所 (日本語の名前も) を出さない
+    place = tmp_path / "点群.ply"
+    with caplog.at_level("WARNING", logger="ml_eda.loaders"):
+        try:
+            place.read_bytes()
+        except OSError as error:
+            reason = unreadable_reason(error)
+    assert reason == "読む権限が無いか、ファイルを開けません。"
+    assert str(place) in caplog.text
+
+    # 外部のライブラリの英語の文も出さない
+    assert unreadable_reason(IndexError("index 3 is out of bounds")) == (
+        "壊れているか、読めない形式のファイルです。"
+    )
