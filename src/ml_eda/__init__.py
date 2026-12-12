@@ -13,7 +13,8 @@ from ml_eda.items import (
     read_capture, transform_entry
 )
 from ml_eda.loaders import (
-    LOADERS, Loader, describe_loaders, detect, load_data, register_loader
+    LOADERS, Loader, describe_loaders, detect, load_data,
+    readable_as_datetime, register_loader
 )
 from ml_eda.media import read_cloud, read_image
 from ml_eda.place import check_place
@@ -59,7 +60,7 @@ __all__ = [
     "prepare", "preview",
     "preview_items", "read_audio", "read_capture", "read_cloud",
     "read_image",
-    "profile",
+    "profile", "readable_as_datetime",
     "register_loader", "register_step", "suggest_shape", "transform_entry",
     "__version__",
 ]

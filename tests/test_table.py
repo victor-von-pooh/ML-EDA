@@ -12,7 +12,8 @@ import pytest
 
 from ml_eda import (
     describe_loaders, describe_steps, detect, export_dataset, load_data,
-    load_dataset, load_recipe, prepare, preview, profile
+    load_dataset, load_recipe, prepare, preview, profile,
+    readable_as_datetime
 )
 from ml_eda.loaders import (
     LOADERS, finish_table, option_flag, table_kind, to_datetime, to_numbers
@@ -394,6 +395,19 @@ def test_review_fixes_units_panel() -> None:
     stamps = to_datetime(pd.Series(["2024年1月3日12時30分", "2024年1月4日9時"]))
     assert stamps.dt.hour.tolist() == [12, 9]
     assert to_datetime(pd.Series(["2024年1月", "2024年2月"])).notna().all()
+
+    # 読み込みが日時として読む列かの判定 (変換と同じ決まり). 点で区切った
+    # コード, 数, 真偽値は日時にしない
+    assert readable_as_datetime(pd.Series(["2024年1月3日 12時30分"] * 3))
+    assert readable_as_datetime(pd.Series(["2024-01-05", None, "2024/1/6"]))
+    assert readable_as_datetime(pd.Series(pd.date_range("2024-01-01",
+                                                        periods=3)))
+    assert readable_as_datetime(
+        pd.Series(["2024-01-05", "2024-01-06"], dtype="category")
+    )
+    assert not readable_as_datetime(pd.Series(["1.2.10", "1999.1", "A1"]))
+    assert not readable_as_datetime(pd.Series([20240105, 20240106]))
+    assert not readable_as_datetime(pd.Series([True, False]))
 
     # 注文の表 (顧客ごとの日がまばら) は時系列にしない
     rng = np.random.default_rng(0)

@@ -777,6 +777,36 @@ def to_datetime(column: pd.Series) -> Optional[pd.Series]:
     return converted
 
 
+def readable_as_datetime(column: pd.Series) -> bool:
+    """
+    列を, 読み込みが日時の列として読むかを返す関数
+
+    読み込みが文字の列を日時に変える決まり (to_datetime) と同じ決まりで
+    判定する. 日時の型の列は日時として読む
+
+    Parameters
+    ----------
+    column: pd.Series
+        列
+
+    Returns
+    ----------
+    readable: bool
+        日時の型の列か, 文字の列で to_datetime が日時に変えるなら True.
+        数の列と真偽値の列は False
+    """
+    # 日時の型はそのまま. 文字の列だけ変換を試す
+    if pd.api.types.is_datetime64_any_dtype(column):
+        return True
+    if pd.api.types.is_numeric_dtype(column) or (
+        pd.api.types.is_bool_dtype(column)
+    ):
+        return False
+    readable = to_datetime(column.astype(object)) is not None
+
+    return readable
+
+
 def to_numbers(column: pd.Series) -> Optional[pd.Series]:
     """
     桁区切りのカンマ付きの数の列を数に変換する関数
