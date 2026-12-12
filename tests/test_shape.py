@@ -309,7 +309,11 @@ def test_headers_changed(tmp_path: Path) -> None:
     (tmp_path / "shifted.csv").write_bytes(
         "\r\n".join(shifted).encode("cp932")
     )
-    message = "左から 2 列目は「最高気温(℃)」で、読み方を決めたときの"
+    message = (
+        "左から 2 列目は「最高気温(℃)」で、読み方を決めたときに保存した"
+        "列の名前は「平均気温(℃)」です。ファイルの列が増えたか減ったかして、"
+        "位置がずれた可能性があります。"
+    )
     with pytest.raises(ValueError, match=re.escape(message)):
         load_data(tmp_path / "shifted.csv", **OPTIONS)
 
@@ -417,7 +421,7 @@ def test_headers_width_and_empty(tmp_path: Path) -> None:
     (tmp_path / "empty.csv").write_text("a,,c\n1,2,3\n4,5,6\n")
     message = (
         "列の名前の行の左から 2 列目には列の名前がありません。"
-        "読み方を決めたときの列の名前は「b」です。"
+        "読み方を決めたときに保存した列の名前は「b」です。"
     )
     with pytest.raises(ValueError, match=re.escape(message)):
         load_data(tmp_path / "empty.csv", **shape, headers=["a", "b", "c"])
