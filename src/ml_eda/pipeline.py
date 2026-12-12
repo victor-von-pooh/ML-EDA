@@ -19,7 +19,7 @@ from ml_eda.itemprep import (
     apply_steps, check_item_steps, fit_item_steps, item_notes,
     run_item_steps, to_array
 )
-from ml_eda.loaders import unreadable_reason, within
+from ml_eda.loaders import error_reason, within
 from ml_eda.pinned import (
     drop_holder, entry_name, entry_state, make_holder, move_into,
     open_previous, open_under, read_file, same_tree
@@ -3219,7 +3219,7 @@ def item_reader(data: Data) -> Any:
             where = row.get("path", row.get("file", index))
             raise ValueError(
                 f"{where} を読めません "
-                f"({unreadable_reason(error).removesuffix('。')})。"
+                f"({error_reason(error).removesuffix('。')})。"
                 "表の手順「行の絞り込み」で、"
                 "読めない件 (画像は列 width が欠損、点群と音声は列 error が"
                 "ある件) を除いてください。"

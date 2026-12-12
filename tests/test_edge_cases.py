@@ -10,7 +10,7 @@ from ml_eda import (
     Data, export_dataset, load_data, load_dataset, load_recipe, prepare,
     preview, profile
 )
-from ml_eda.loaders import unreadable_reason
+from ml_eda.loaders import error_reason
 from ml_eda.pipeline import assign_splits
 
 
@@ -1066,13 +1066,13 @@ def test_unknown_item_step_params() -> None:
         load_recipe({"item_steps": {"op": "resize"}})
 
 
-def test_unreadable_reason(
+def test_error_reason(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """
-    1 件を読めない理由が, このライブラリの日本語の文はそのままで, OS と
-    外部のライブラリの英語の文はログに残して日本語に替わることを確かめる
-    関数
+    1 件を読めない理由が, このライブラリが投げた日本語の文はそのままで,
+    OS と外部のライブラリが英語で出す文はログに残して日本語に替わることを
+    確かめる関数
 
     Parameters
     ----------
@@ -1085,24 +1085,44 @@ def test_unreadable_reason(
     ----------
     None
     """
-    # このライブラリの日本語の文はそのまま
-    own = ValueError("a.ply の点の数が上限を超えます。")
-    assert unreadable_reason(own) == "a.ply の点の数が上限を超えます。"
-    assert unreadable_reason(FileNotFoundError("a.ply がありません。")) == (
-        "a.ply がありません。"
+    # 日本語の名前のディレクトリの点群. 2 列だけの点群はこのライブラリの
+    # 文のまま. 中身の「点」で numpy が投げた文は, 日本語を含んでも出さない
+    folder = tmp_path / "点群"
+    folder.mkdir()
+    (folder / "a.xyz").write_text("0 0 0\n1 0 0\n", encoding="utf-8")
+    (folder / "b.xyz").write_text("0 0\n1 0\n", encoding="utf-8")
+    (folder / "c.xyz").write_text("0 0 0\n点 1 0\n", encoding="utf-8")
+    with caplog.at_level("WARNING", logger="ml_eda.loaders"):
+        frame = load_data(folder).frame.set_index("path")
+    assert frame.loc["b.xyz", "error"].startswith("点群は (点の数, 3 以上)")
+    assert frame.loc["c.xyz", "error"] == (
+        "壊れているか、読めない形式のファイルです。"
     )
+    assert "could not convert" in caplog.text
 
-    # OS の例外は手元の場所 (日本語の名前も) を出さない
+    # OS の例外は種類ごとの文にし, 手元の場所 (日本語の名前も) を出さない
     place = tmp_path / "点群.ply"
     with caplog.at_level("WARNING", logger="ml_eda.loaders"):
         try:
             place.read_bytes()
         except OSError as error:
-            reason = unreadable_reason(error)
-    assert reason == "読む権限が無いか、ファイルを開けません。"
+            assert error_reason(error) == "ファイルが見つかりません。"
+        try:
+            folder.read_bytes()
+        except OSError as error:
+            assert error_reason(error) == (
+                "ファイルでなくフォルダなので読めません。"
+            )
     assert str(place) in caplog.text
+    denied = PermissionError(13, "Permission denied", str(place))
+    assert error_reason(denied) == (
+        "ファイルを開けません。読む権限があるかを見てください。"
+    )
 
-    # 外部のライブラリの英語の文も出さない
-    assert unreadable_reason(IndexError("index 3 is out of bounds")) == (
+    # 投げていない例外と外部のライブラリの英語の文も出さない
+    assert error_reason(ValueError("a.ply を読めません。")) == (
+        "壊れているか、読めない形式のファイルです。"
+    )
+    assert error_reason(IndexError("index 3 is out of bounds")) == (
         "壊れているか、読めない形式のファイルです。"
     )

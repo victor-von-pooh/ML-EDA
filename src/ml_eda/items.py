@@ -17,7 +17,7 @@ from ml_eda.itemprep import (
     apply_steps, check_entry_steps, mask_steps, nearest
 )
 from ml_eda.loaders import (
-    ARGUMENT_HINT, load_data, option_flag, points_outside, unreadable_reason,
+    ARGUMENT_HINT, error_reason, load_data, option_flag, points_outside,
     within
 )
 from ml_eda.media import (
@@ -1789,7 +1789,7 @@ def copy_capture_cloud(
         notes.append(notice(
             "cloud_unreadable", 1,
             f"{source.name} の撮影の点群を読めず、除きました "
-            f"({unreadable_reason(error).removesuffix('。')})。"
+            f"({error_reason(error).removesuffix('。')})。"
         ))
 
     return notes

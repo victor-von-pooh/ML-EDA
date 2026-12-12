@@ -10,8 +10,8 @@ import pandas as pd
 
 from ml_eda.data import Data
 from ml_eda.loaders import (
-    FOLLOW_LINKS_HELP, OPTION_HINT, Loader, check_inside, option_flag,
-    points_outside, register_loader, unreadable_reason
+    FOLLOW_LINKS_HELP, OPTION_HINT, Loader, check_inside, error_reason,
+    option_flag, points_outside, register_loader
 )
 
 # 撮影の決まりのファイルの名前
@@ -825,7 +825,7 @@ def load_captures(path: Path, **options: Any) -> Data:
                 capture, min_confidence, with_depth, base
             ))
         except (OSError, ValueError, KeyError, TypeError) as error:
-            row["error"] = unreadable_reason(error)
+            row["error"] = error_reason(error)
         rows.append(row)
     frame = pd.DataFrame(rows).reindex(columns=list(COLUMNS))
     data = Data(

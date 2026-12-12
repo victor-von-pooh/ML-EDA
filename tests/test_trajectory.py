@@ -9,7 +9,8 @@ import pandas as pd
 import pytest
 
 from ml_eda import (
-    TRAJECTORY_FORMAT_VERSION, describe_trajectory, load_trajectory
+    TRAJECTORY_FORMAT_VERSION, describe_trajectory, load_data,
+    load_trajectory
 )
 from ml_eda import trajectory as trajectory_module
 
@@ -888,6 +889,13 @@ def test_errors_without_local_places(
     with pytest.raises(ValueError, match="valid.txt") as caught:
         load_trajectory(tmp_path / "valid.txt")
     assert str(tmp_path) not in str(caught.value)
+    with pytest.raises(FileNotFoundError) as caught:
+        load_trajectory(tmp_path / "none.csv")
+    assert str(caught.value) == "表がありません: none.csv。"
+    assert isinstance(caught.value.__cause__, FileNotFoundError)
+    with pytest.raises(FileNotFoundError) as caught:
+        load_data(tmp_path / "none")
+    assert str(caught.value) == "none がありません。"
     info = tmp_path / "broken.json"
     info.write_text("{", encoding="utf-8")
     with pytest.raises(ValueError, match="broken.json") as caught:

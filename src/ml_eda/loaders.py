@@ -209,12 +209,63 @@ def outside_message(name: str, hint: str = OPTION_HINT) -> str:
     return message
 
 
-def unreadable_reason(error: Exception) -> str:
+def place_name(target: Path) -> str:
+    """
+    エラーの文に書く, 場所の名前を返す関数
+
+    手元のディレクトリの構成を出さないため, 最後の部分だけにする
+
+    Parameters
+    ----------
+    target: Path
+        場所 (ファイルかディレクトリ)
+
+    Returns
+    ----------
+    name: str
+        場所の名前 (. と .. は畳んだ先の名前. ルートなど名前の無い場所は
+        「選んだ場所」)
+    """
+    # . と .. だけを畳み, シンボリックリンクはたどらない
+    name = Path(os.path.abspath(target)).name or "選んだ場所"
+
+    return name
+
+
+def raised_here(error: Exception) -> bool:
+    """
+    例外をこのライブラリのコードが投げたかを返す関数
+
+    Parameters
+    ----------
+    error: Exception
+        起きた例外
+
+    Returns
+    ----------
+    here: bool
+        一番深いフレームが ml_eda のモジュールか (文の中身では決めない.
+        外部のライブラリの文も, 場所や中身の日本語を含むことがあるため)
+    """
+    # 投げた所まで traceback をたどる
+    trace = error.__traceback__
+    if trace is None:
+        here = False
+        return here
+    while trace.tb_next is not None:
+        trace = trace.tb_next
+    module = str(trace.tb_frame.f_globals.get("__name__", ""))
+    here = module == "ml_eda" or module.startswith("ml_eda.")
+
+    return here
+
+
+def error_reason(error: Exception) -> str:
     """
     1 件を読めない理由を, 画面に出せる日本語の文で返す関数
 
-    このライブラリが書いた日本語の文はそのまま返す. OS と外部のライブラリの
-    英語の文 (手元の場所を含むことがある) はログに残し, 日本語の文に替える
+    このライブラリが書いた文はそのまま返す. OS と外部のライブラリが英語で
+    出す文 (手元の場所を含むことがある) はログに残し, 日本語の文に替える
 
     Parameters
     ----------
@@ -226,17 +277,23 @@ def unreadable_reason(error: Exception) -> str:
     reason: str
         読めない理由
     """
-    # OS の例外は errno を持つ (このライブラリの FileNotFoundError は持たない)
+    # このライブラリが投げた日本語の文だけを残す. OS の例外は errno を持つ
+    # (このライブラリが投げる FileNotFoundError は持たない)
     from_os = isinstance(error, OSError) and error.errno is not None
     reason = str(error)
-    if from_os or not JAPANESE.search(reason):
-        LOGGER.warning(
-            "1 件を読めません: %s: %s", type(error).__name__, error
-        )
-        reason = (
-            "読む権限が無いか、ファイルを開けません。"
-            if from_os else "壊れているか、読めない形式のファイルです。"
-        )
+    if not from_os and raised_here(error) and JAPANESE.search(reason):
+        return reason
+    LOGGER.warning("1 件を読めません: %s: %s", type(error).__name__, error)
+    if isinstance(error, FileNotFoundError) and from_os:
+        reason = "ファイルが見つかりません。"
+    elif isinstance(error, PermissionError):
+        reason = "ファイルを開けません。読む権限があるかを見てください。"
+    elif isinstance(error, IsADirectoryError):
+        reason = "ファイルでなくフォルダなので読めません。"
+    elif from_os:
+        reason = "ファイルを開けません。"
+    else:
+        reason = "壊れているか、読めない形式のファイルです。"
 
     return reason
 
@@ -300,7 +357,7 @@ def detect(path: Union[str, Path], **options: Any) -> list[dict]:
     # 全ての読み込みに確率を聞く
     target = Path(path).expanduser()
     if not target.exists():
-        raise FileNotFoundError(f"{target} がありません。")
+        raise FileNotFoundError(f"{place_name(target)} がありません。")
     candidates = []
     for loader in LOADERS.values():
         try:

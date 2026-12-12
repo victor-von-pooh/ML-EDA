@@ -8,8 +8,7 @@ import pandas as pd
 
 from ml_eda.data import Data
 from ml_eda.loaders import (
-    FOLLOW_LINKS_HELP, Loader, check_inside, register_loader,
-    unreadable_reason
+    FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, register_loader
 )
 from ml_eda.media import (
     MAX_FILES, count_files, labels_of, link_base, list_files
@@ -287,7 +286,7 @@ def read_library(path: Path, seconds: Optional[float] = None) -> dict:
     except RuntimeError as error:
         LOGGER.warning("音声の中身を読めません: %s", error)
         raise ValueError(
-            f"{path.name} の音声の中身を読めません。ファイルが途中で"
+            f"{path.name} の音声を最後まで読めません。ファイルが途中で"
             "切れているか、壊れています。"
         ) from error
     audio = {
@@ -475,7 +474,7 @@ def load_audio(path: Path, **options: Any) -> Data:
             row["error"] = str(error)
             missing += 1
         except (ValueError, OSError, struct.error) as error:
-            row["error"] = unreadable_reason(error)
+            row["error"] = error_reason(error)
         rows.append(row)
     if missing == len(files):
         soundfile_module()

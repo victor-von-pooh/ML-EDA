@@ -144,19 +144,20 @@ def read_regular(path: Path, limit: int, what: str) -> bytes:
     # リンクは辿らず, FIFO で待たないように開く. 文には手元の場所を書かない
     if path.is_symlink():
         raise ValueError(
-            f"{what}がシンボリックリンクなので読みません: {path.name}"
+            f"{what}がシンボリックリンクなので読みません: {path.name}。"
         )
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(
         os, "O_NONBLOCK", 0
     ) | getattr(os, "O_BINARY", 0)
     try:
         descriptor = os.open(path, flags)
-    except FileNotFoundError:
-        raise FileNotFoundError(f"{what}がありません: {path.name}") from None
+    except FileNotFoundError as error:
+        LOGGER.warning("%sがありません: %s", what, error)
+        raise FileNotFoundError(f"{what}がありません: {path.name}。") from error
     except OSError as error:
         LOGGER.warning("%sを開けません: %s", what, error)
         raise ValueError(
-            f"{what}を開けません: {path.name} (読む権限があるかを見てください)"
+            f"{what}を開けません: {path.name}。読む権限があるかを見てください。"
         ) from error
 
     # 開いたものが普通のファイルで, 上限に収まる場合だけ
@@ -164,18 +165,20 @@ def read_regular(path: Path, limit: int, what: str) -> bytes:
     if not stat.S_ISREG(status.st_mode):
         os.close(descriptor)
         raise ValueError(
-            f"{what}が普通のファイルではありません: {path.name}"
+            f"{what}が普通のファイルではありません: {path.name}。"
         )
     if status.st_size > limit:
         os.close(descriptor)
         raise ValueError(
-            f"{what}が {limit >> 20} MiB を超えるので読みません: {path.name}"
+            f"{what}が {limit >> 20} MiB を超えるので読みません: "
+            f"{path.name}。"
         )
     with os.fdopen(descriptor, "rb") as file:
         raw = file.read(limit + 1)
     if len(raw) > limit:
         raise ValueError(
-            f"{what}が {limit >> 20} MiB を超えるので読みません: {path.name}"
+            f"{what}が {limit >> 20} MiB を超えるので読みません: "
+            f"{path.name}。"
         )
 
     return raw
@@ -207,17 +210,19 @@ def parse_info(raw: bytes, path: Path) -> dict:
         info = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as error:
         raise ValueError(
-            f"説明を JSON として読めません: {path.name}"
+            f"説明を JSON として読めません: {path.name}。"
         ) from error
     if not isinstance(info, dict):
-        raise ValueError(f"説明が JSON の辞書ではありません: {path.name}")
+        raise ValueError(
+            f"説明が JSON の辞書ではありません: {path.name}。"
+        )
     version = info.get("format_version")
     if not isinstance(version, int) or isinstance(version, bool) or (
         version < 1
     ):
         raise ValueError(
             f"説明の format_version が 1 以上の整数ではありません: "
-            f"{path.name}"
+            f"{path.name}。"
         )
 
     return info
@@ -685,8 +690,8 @@ def csv_table(raw: bytes) -> tuple[list, pd.DataFrame]:
     except (pd.errors.ParserError, ValueError) as error:
         LOGGER.warning("軌跡の表を CSV として読めません: %s", error)
         raise ValueError(
-            "表を CSV として読めません。引用符 (\") が閉じているかと、"
-            "区切りがカンマかを見てください。"
+            "表を CSV として読めません。引用符 (\") の閉じ忘れが無いかと、"
+            "区切りがカンマになっているかを見てください。"
         ) from error
     text.columns = columns
 
@@ -974,7 +979,7 @@ def load_trajectory(path: Union[str, Path]) -> Trajectory:
     else:
         raise ValueError(
             f"軌跡の表は .csv か .parquet のファイルにしてください: "
-            f"{path.name}"
+            f"{path.name}。"
         )
     table_format = TABLE_FORMATS[path.suffix.lower()]
 
