@@ -181,7 +181,7 @@ def find_header_row(rows: list[list[str]], anchor: int) -> Optional[int]:
         anchor より前で, 数でないセルが最も多い行 (同じ数なら後ろの行.
         無ければ None)
     """
-    # 地点の行のように 1 つ欠けた行より, 全てが埋まった項目の行を選ぶ
+    # 地点の行のように 1 つ欠けた行より, 全てが埋まった列の名前の行を選ぶ
     best, best_count = None, 0
     for index in range(anchor):
         count = sum(
