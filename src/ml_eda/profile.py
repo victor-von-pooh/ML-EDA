@@ -1078,7 +1078,7 @@ def anomaly_issues(anomaly: dict) -> list:
             "warning", "few_anomalies",
             f"異常の正解の行が {anomaly['anomaly']} 行で、検証用とテスト用の"
             f"両方には配れません ({MIN_ANOMALIES} 行以上で両方に 1 行以上)。"
-            "異常の行の無い分割では上位 K 件の precision と PR-AUC を数えられない"
+            "異常の行の無い分割では Precision@K と PR-AUC を数えられない"
             "ので、異常の行に正解を足すか、異常スコアの分布で確認することを検討"
             "してください。", [target]
         ))

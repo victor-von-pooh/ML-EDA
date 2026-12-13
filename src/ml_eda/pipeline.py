@@ -95,7 +95,7 @@ ANOMALY_KINDS = ("table", "timeseries")
 
 # 異常の検知で, 割合を書いた検証用かテスト用に異常の行が無い場合の注意
 NO_ANOMALY_NOTE = (
-    "{split} に異常の行がありません ({split} では上位 K 件の precision と "
+    "{split} に異常の行がありません ({split} では Precision@K と "
     "PR-AUC を数えられない。異常の行を増やすか、valid と test の割合を"
     "見直す)。"
 )

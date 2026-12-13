@@ -722,7 +722,7 @@ def measure_stability(
     Returns
     ----------
     found: dict
-        ari (調整ランド指数の平均), ari_min (最も低い値), jaccard (群ごと
+        ari (調整ランド指数 (ARI) の平均), ari_min (最も低い値), jaccard (群ごと
         の Jaccard 係数の平均. 行の無い群は NaN)
     """
     # 作り直すたびに別の種. 標本を変えるなら行の一部を引き直す (ML-Quest の

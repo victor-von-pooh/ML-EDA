@@ -307,6 +307,9 @@ def test_no_anomaly_note() -> None:
     prepared = prepare(load_data_frame(frame), anomaly_recipe("drop"))
     assert any(note.startswith("valid に異常") for note in prepared.notes)
     assert any(note.startswith("test に異常") for note in prepared.notes)
+    # 指標の名前は ML-Quest の METRIC_NAMES と同じ言い方
+    assert any("Precision@K と PR-AUC を数えられない" in note
+               for note in prepared.notes)
 
     # 異常の行が 1 件だけ (検証用に入り, テスト用だけの注意)
     frame = make_readings([1] + [0] * 49)
