@@ -18,6 +18,7 @@ from ml_eda.loaders import (
 )
 from ml_eda.media import read_cloud, read_image
 from ml_eda.place import check_place
+from ml_eda.fingerprint import LEARNED_FILE, LEARNED_SPLITS, row_digests
 from ml_eda.pipeline import (
     DATASET_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS, Dataset, Prepared,
     export_dataset, frame_view, load_dataset, model_inputs, prepare, preview,
@@ -41,7 +42,8 @@ __version__ = "0.1.0"
 
 __all__ = [
     "DATASET_FORMAT_VERSION", "ITEMS_FORMAT_VERSIONS", "ITEM_STEPS",
-    "KINDS", "LOADERS", "NOTICE_CODES", "PLACEMENTS", "STEPS",
+    "KINDS", "LEARNED_FILE", "LEARNED_SPLITS", "LOADERS", "NOTICE_CODES",
+    "PLACEMENTS", "STEPS",
     "TRAJECTORY_FORMAT_VERSION",
     "Data", "Dataset", "ItemDataset", "ItemSplit", "Loader",
     "Prepared", "Reactions", "Step", "Trajectory", "capture_layout",
@@ -61,6 +63,7 @@ __all__ = [
     "preview_items", "read_audio", "read_capture", "read_cloud",
     "read_image",
     "profile", "readable_as_datetime",
-    "register_loader", "register_step", "suggest_shape", "transform_entry",
+    "register_loader", "register_step", "row_digests", "suggest_shape",
+    "transform_entry",
     "__version__",
 ]
