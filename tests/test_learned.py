@@ -76,7 +76,8 @@ def test_export_writes_row_digests(tmp_path: Path) -> None:
     path = tmp_path / "dataset" / LEARNED_FILE
     with np.load(path, allow_pickle=False) as stored:
         assert list(stored["columns"]) == ["id", "a", "color"]
-        learned = {name: {bytes(v) for v in stored[name]}
+        # 固定長のバイト列は末尾の 0 のバイトを落とすので, 16 バイトに戻す
+        learned = {name: {bytes(v).ljust(16, b"\x00") for v in stored[name]}
                    for name in LEARNED_SPLITS}
 
     # 元の行ごとの分割と, 指紋から分かる分割が合う (テスト用は入らない)
