@@ -121,16 +121,18 @@ def is_data_row(row: list[str], usual: list[str]) -> bool:
     Returns
     ----------
     data: bool
-        列の数が同じで, 補足の印が無く, 空でないセルの半分以上が多い種類
-        と合う行なら True (先頭の行の 1 つの欠損を, データでないと取り
-        違えないため)
+        列の数が多すぎず, 補足の印が無く, 空でないセルの半分以上が多い
+        種類と合う行なら True (先頭の行の欠損を, データでないと取り違え
+        ないため)
     """
-    # 空行, 空のセルだけの行, 補足の行, 単位の行はデータでない
-    if len(row) != len(usual) or any(
+    # 末尾の欄が欠けた行は, 欠けた欄を空のセルとして比べる
+    if len(row) > len(usual) or any(
         word in cell for cell in row for word in NOTE_WORDS
     ):
         return False
-    ratio = match_ratio(row, usual)
+    padded = row + [""] * (len(usual) - len(row))
+    # 空行, 空のセルだけの行, 補足の行, 単位の行はデータでない
+    ratio = match_ratio(padded, usual)
     data = ratio is not None and ratio >= 0.5
 
     return data

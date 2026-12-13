@@ -112,6 +112,14 @@ def test_suggest_shape_for_plain_csv(tmp_path: Path) -> None:
     assert shape["needed"] is False
     assert shape["options"]["data_start"] == 1
 
+    # データの先頭の行で末尾の欄が欠けていても, その行から始める
+    (tmp_path / "short.csv").write_text(
+        "a,b,c\n0,0\n" + "".join(f"{i},{i},{i}\n" for i in range(8))
+    )
+    shape = suggest_shape(tmp_path / "short.csv")
+    assert shape["needed"] is False
+    assert shape["options"]["data_start"] == 1
+
     # 先頭や列の名前の行の後に空行があるだけなら, 設定は要らない
     (tmp_path / "blank.csv").write_text("\na,b\n\n1,x\n2,y\n")
     shape = suggest_shape(tmp_path / "blank.csv")
