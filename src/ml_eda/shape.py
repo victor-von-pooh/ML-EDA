@@ -121,17 +121,27 @@ def is_data_row(row: list[str], usual: list[str]) -> bool:
     Returns
     ----------
     data: bool
-        列の数が同じで, 補足の印が無く, 空でないセルの半分以上が多い種類
-        と合う行なら True (先頭の行の 1 つの欠損を, データでないと取り
-        違えないため)
+        列の数が多くなく, 補足の印が無く, 多い種類と合うセルが十分にある
+        行なら True. 列の数が同じ行は空でないセルの半分以上, 末尾の欄が
+        欠けた行は全ての列の半分より多く合えばよい (先頭の行の欠損を,
+        データでないと取り違えないため)
     """
     # 空行, 空のセルだけの行, 補足の行, 単位の行はデータでない
-    if len(row) != len(usual) or any(
+    if len(row) > len(usual) or any(
         word in cell for cell in row for word in NOTE_WORDS
     ):
         return False
-    ratio = match_ratio(row, usual)
-    data = ratio is not None and ratio >= 0.5
+    ratio = match_ratio(row, usual[:len(row)])
+    if ratio is None:
+        return False
+    if len(row) == len(usual):
+        return ratio >= 0.5
+    # 末尾の欠けた欄と空のセルは合わないセルとして数える (1 欄だけの注の
+    # 行を, データと取り違えないため)
+    matched = sum(
+        cell_class(cell) == usual[index] for index, cell in enumerate(row)
+    )
+    data = matched / len(usual) > 0.5
 
     return data
 
