@@ -5,6 +5,10 @@ from ml_eda.audio import read_audio
 from ml_eda.capture import capture_layout
 from ml_eda.data import KINDS, Data
 from ml_eda.demand import describe_demand
+from ml_eda.fingerprint import (
+    LEARNED_FILE, LEARNED_FORMAT_VERSION, LEARNED_OVERLAP_LIMIT,
+    LEARNED_SPLITS, distinguishable, row_digests
+)
 from ml_eda.groups import describe_groups, export_group_rows
 from ml_eda.itemprep import ITEM_STEPS, describe_item_steps
 from ml_eda.items import (
@@ -18,7 +22,6 @@ from ml_eda.loaders import (
 )
 from ml_eda.media import read_cloud, read_image
 from ml_eda.place import check_place
-from ml_eda.fingerprint import LEARNED_FILE, LEARNED_SPLITS, row_digests
 from ml_eda.pipeline import (
     DATASET_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS, Dataset, Prepared,
     export_dataset, frame_view, load_dataset, model_inputs, prepare, preview,
@@ -42,7 +45,8 @@ __version__ = "0.1.0"
 
 __all__ = [
     "DATASET_FORMAT_VERSION", "ITEMS_FORMAT_VERSIONS", "ITEM_STEPS",
-    "KINDS", "LEARNED_FILE", "LEARNED_SPLITS", "LOADERS", "NOTICE_CODES",
+    "KINDS", "LEARNED_FILE", "LEARNED_FORMAT_VERSION",
+    "LEARNED_OVERLAP_LIMIT", "LEARNED_SPLITS", "LOADERS", "NOTICE_CODES",
     "PLACEMENTS", "STEPS",
     "TRAJECTORY_FORMAT_VERSION",
     "Data", "Dataset", "ItemDataset", "ItemSplit", "Loader",
@@ -53,6 +57,7 @@ __all__ = [
     "export_image_masks",
     "describe_demand", "describe_loaders", "describe_price",
     "describe_steps", "describe_trajectory", "describe_uplift", "detect",
+    "distinguishable",
     "export_dataset",
     "export_group_rows",
     "frame_view", "load_data",

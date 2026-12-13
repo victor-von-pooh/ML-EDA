@@ -3667,6 +3667,31 @@ def shared_source(data: Data) -> dict:
     return shared
 
 
+def learned_targets(data: Data, prepared: Prepared) -> list[str]:
+    """
+    元の行の指紋で比べない目的変数の列を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    prepared: Prepared
+        前処理の結果
+
+    Returns
+    ----------
+    targets: list[str]
+        書き出しの目的変数と正解の列に, レシピか読み込みの目的変数を足した
+        もの (時系列の lead の range では書き出しの目的変数が y_lead1 に
+        置き換わり, 元の y が残るため)
+    """
+    names = [prepared.target, *prepared.targets,
+             prepared.recipe.get("target"), data.roles.get("target")]
+    targets = [str(name) for name in names if name]
+
+    return targets
+
+
 def export_dataset(
     data: Data, recipe: Union[str, Path, dict], path: Union[str, Path],
     name: Optional[str] = None, overwrite: bool = False,
@@ -3765,9 +3790,7 @@ def export_dataset(
             write_learned(
                 data.frame, prepared.positions,
                 compared_columns(
-                    data.frame,
-                    [prepared.target, *prepared.targets]
-                    if prepared.target else list(prepared.targets),
+                    data.frame, learned_targets(data, prepared),
                     data.source.get("options") or {}
                 ),
                 target
