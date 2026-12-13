@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import numpy as np
@@ -258,7 +259,8 @@ def test_lead_errors(tmp_path: Path) -> None:
     # 正解の作り方が決まったタスクでは, 画面のタスクの名前で断る
     assert set(NO_LEAD_TASK_NAMES) == set(NO_LEAD_TASKS)
     for task, name in NO_LEAD_TASK_NAMES.items():
-        with pytest.raises(ValueError, match=f"「{name}」のタスクでは「目的変数を先へ"):
+        words = re.escape(f"「{name}」のタスクでは「目的変数を先へ")
+        with pytest.raises(ValueError, match=words):
             check_lead_steps([lead], "rain", task)
 
     # 目的変数が無い

@@ -65,11 +65,11 @@ HIDDEN_COLUMNS = (SPLIT_COLUMN, TIME_COLUMN, ROW_COLUMN, GROUP_COLUMN,
 # タスク)
 NO_LEAD_TASKS = ("anomaly", "uplift", "price", "demand")
 
-# 正解を先へずらせないタスクの画面の名前 (ML-Fathom の
-# frontend/src/lib/format.ts の TASK_LABELS と同じ. エラーメッセージを画面の
-# タスクの名前で書くため)
+# 正解を先へずらせないタスクの画面の名前 (エラーメッセージを画面のタスクの
+# 名前で書くため). 正は ML-Quest のタスクの名前で, これはその写し. ML-Quest
+# のテストが, 写しが正と一致するかを確かめる
 NO_LEAD_TASK_NAMES = {
-    "anomaly": "異常の検知", "uplift": "効果を見積もる",
+    "anomaly": "異常の検知", "uplift": "効果を見積もる (uplift)",
     "price": "価格の最適化", "demand": "需要の予測と発注",
 }
 
@@ -1809,7 +1809,7 @@ def check_demand_steps(steps: list) -> None:
     ]
     if late:
         raise ValueError(
-            f"「需要の予測と発注」のタスクでは、{quoted_step('lag')}の手順を、"
+            f"「{NO_LEAD_TASK_NAMES['demand']}」のタスクでは、{quoted_step('lag')}の手順を、"
             "値を学ぶ最初の手順より前に置いてください (手順 "
             f"{', '.join(map(str, late))})。過去の"
             "販売数は日ごとの全ての行でラグを取り、発注を決める日の行に"
