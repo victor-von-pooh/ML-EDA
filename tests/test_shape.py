@@ -442,3 +442,32 @@ def test_headers_width_and_empty(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match=re.escape(message)):
         load_data(tmp_path / "empty.csv", **shape, headers=["a", "b", "c"])
+
+
+def test_suggest_shape_with_given_sep(tmp_path: Path) -> None:
+    """
+    渡した区切り文字と文字コードで案を出すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 推定では「,」になる CSV を, 「;」で分ける
+    (tmp_path / "semi.csv").write_text(
+        "a;b,c\n" + "".join(f"{i};{i},{i}\n" for i in range(8))
+    )
+    guessed = suggest_shape(tmp_path / "semi.csv")
+    assert guessed["sep"] == ","
+    shape = suggest_shape(tmp_path / "semi.csv", sep=";", encoding="utf-8")
+    assert shape["sep"] == ";"
+    assert shape["encoding"] == "utf-8"
+    assert shape["options"]["names"] == ["a", "b,c"]
+
+    # 使えない文字コードは, 選び直しを促す文で止める
+    with pytest.raises(ValueError, match="文字コード"):
+        suggest_shape(tmp_path / "semi.csv", encoding="no-such-code")
