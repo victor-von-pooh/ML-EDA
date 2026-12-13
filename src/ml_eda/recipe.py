@@ -9,6 +9,7 @@ import pandas as pd
 import yaml
 
 from ml_eda.itemprep import ITEM_STEPS
+from ml_eda.names import quoted_step
 
 # レシピの形式のバージョン
 FORMAT_VERSION = 1
@@ -223,7 +224,7 @@ def resolve_columns(
             if fixed is not None and fixed in names:
                 raise ValueError(
                     f"{label} {fixed} は手順で変えられません (書き出しには"
-                    "元の値を置くため。「列の削除」は使える)。"
+                    f"元の値を置くため。{quoted_step('drop_columns')}は使える)。"
                 )
         return names
 

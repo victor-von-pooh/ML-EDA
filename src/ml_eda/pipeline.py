@@ -21,6 +21,7 @@ from ml_eda.itemprep import (
 )
 from ml_eda.fingerprint import compared_columns, write_learned
 from ml_eda.loaders import error_reason, within
+from ml_eda.names import quoted_step
 from ml_eda.pinned import (
     drop_holder, entry_name, entry_state, make_holder, move_into,
     open_previous, open_under, read_file, same_tree
@@ -64,11 +65,11 @@ HIDDEN_COLUMNS = (SPLIT_COLUMN, TIME_COLUMN, ROW_COLUMN, GROUP_COLUMN,
 # タスク)
 NO_LEAD_TASKS = ("anomaly", "uplift", "price", "demand")
 
-# 正解を先へずらせないタスクの画面の名前 (ML-Fathom の
-# frontend/src/lib/format.ts の TASK_LABELS と同じ. エラーメッセージを画面の
-# タスクの名前で書くため)
+# 正解を先へずらせないタスクの画面の名前 (エラーメッセージを画面のタスクの
+# 名前で書くため). 正は ML-Quest のタスクの名前で, これはその写し. ML-Quest
+# のテストが, 写しが正と一致するかを確かめる
 NO_LEAD_TASK_NAMES = {
-    "anomaly": "異常の検知", "uplift": "効果を見積もる",
+    "anomaly": "異常の検知", "uplift": "効果を見積もる (uplift)",
     "price": "価格の最適化", "demand": "需要の予測と発注",
 }
 
@@ -1808,7 +1809,7 @@ def check_demand_steps(steps: list) -> None:
     ]
     if late:
         raise ValueError(
-            "「需要の予測と発注」のタスクでは、「ラグと移動平均」の手順を、"
+            f"「{NO_LEAD_TASK_NAMES['demand']}」のタスクでは、{quoted_step('lag')}の手順を、"
             "値を学ぶ最初の手順より前に置いてください (手順 "
             f"{', '.join(map(str, late))})。過去の"
             "販売数は日ごとの全ての行でラグを取り、発注を決める日の行に"
@@ -2289,8 +2290,8 @@ def overlap_findings(
                 f"同じ画像 (ファイルの中身が同じ) が {overlap['values']} "
                 f"種類 (計 {overlap['rows']} 枚) 複数の分割にまたがります。"
                 "検証用に学習用と同じ画像があると accuracy が実際より高く出るので、"
-                "分割の前に「重複した行の削除」で列 digest が同じ行を除いて"
-                "ください。",
+                f"分割の前に{quoted_step('drop_duplicates')}で列 digest が同じ"
+                "行を除いてください。",
                 ["digest"]
             ))
 
@@ -2398,19 +2399,18 @@ def check_lead_steps(steps: list, target: Any, task: str) -> None:
         return
     if task in NO_LEAD_TASKS:
         raise ValueError(
-            f"「{NO_LEAD_TASK_NAMES[task]}」のタスクでは「目的変数を先へずらす」"
-            "の手順を"
-            "使えません (正解の作り方が決まって"
+            f"「{NO_LEAD_TASK_NAMES[task]}」のタスクでは"
+            f"{quoted_step('lead')}の手順を使えません (正解の作り方が決まって"
             "いるため)。"
         )
     if len(places) > 1:
         raise ValueError(
-            "「目的変数を先へずらす」の手順は 1 つのレシピに 1 つだけ書けます"
+            f"{quoted_step('lead')}の手順は 1 つのレシピに 1 つだけ書けます"
             f" (手順 {', '.join(map(str, places))})。"
         )
     if places[0] > first_fit(steps):
         raise ValueError(
-            f"手順 {places[0]} の「目的変数を先へずらす」は、値を学ぶ最初の"
+            f"手順 {places[0]} の{quoted_step('lead')}は、値を学ぶ最初の"
             "手順より前に置いてください。分割の前に全ての行で先の値を読む"
             "ためです。"
         )
@@ -2424,8 +2424,8 @@ def check_lead_steps(steps: list, target: Any, task: str) -> None:
         targets = target if isinstance(target, list) else [target]
         if columns == "auto" or any(name in names for name in targets):
             raise ValueError(
-                f"手順 {number} の「ラグと移動平均」は目的変数を読むので、"
-                f"手順 {places[0]} の「目的変数を先へずらす」より前に置いて"
+                f"手順 {number} の{quoted_step('lag')}は目的変数を読むので、"
+                f"手順 {places[0]} の{quoted_step('lead')}より前に置いて"
                 "ください (先の値の過去の値には、決める時点でまだ分からない"
                 "値が入るため)。"
             )
@@ -2546,7 +2546,7 @@ def run_step(
             if text and text in params["columns"] and not step.changes_rows:
                 raise ValueError(
                     f"文の列 {text} は表の手順では変えられません。1 件ごとの"
-                    "前処理 (「表記ゆれの統一」など) を使ってください。"
+                    f"前処理 ({quoted_step('normalize_text')}など) を使ってください。"
                 )
         state: dict = {}
         if step.fit is not None:
@@ -3046,17 +3046,17 @@ def prepare(
         if not pd.api.types.is_numeric_dtype(result[name]):
             notes.append(
                 f"列 {name} は数値ではありません ({result[name].dtype})。"
-                "学習の前に「ワンホットエンコード」か「ラベルエンコード」か"
-                "「日時の分解」のどれかを足してください。"
+                f"学習の前に{quoted_step('one_hot')}か{quoted_step('label_encode')}か"
+                f"{quoted_step('datetime_parts')}のどれかを足してください。"
             )
         elif result[name].isna().any():
             notes.append(
-                f"列 {name} に欠損が残っています (「欠損の補完」で埋める)。"
+                f"列 {name} に欠損が残っています ({quoted_step('impute')}で埋める)。"
             )
         elif UNLABELED in frames and frames[UNLABELED][name].isna().any():
             notes.append(
                 f"列 {name} の欠損が {UNLABELED} の分割にだけ残っています "
-                "(「欠損の補完」で埋める)。"
+                f"({quoted_step('impute')}で埋める)。"
             )
     notes.extend(overlaps)
     if target and recipe["task"] == "none":
@@ -3226,7 +3226,7 @@ def item_reader(data: Data) -> Any:
             raise ValueError(
                 f"{where} を読めません "
                 f"({error_reason(error).removesuffix('。')})。"
-                "表の手順「行の絞り込み」で、"
+                f"表の手順{quoted_step('filter_rows')}で、"
                 "読めない件 (画像は列 width が欠損、点群と音声は列 error が"
                 "ある件) を除いてください。"
             ) from error

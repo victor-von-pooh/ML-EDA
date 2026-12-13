@@ -10,6 +10,7 @@ from ml_eda.audioprep import (
     ALIGNS, RESAMPLE_METHODS, audio_array, fix_length, mix_channels,
     positive_number, resample, whole_number
 )
+from ml_eda.names import quoted_step
 
 # 当てはめに使う学習用の件数の上限 (画像の平均など)
 FIT_SAMPLE = 500
@@ -286,8 +287,8 @@ def fit_normalize_image(items: list, params: dict) -> dict:
             squares = np.zeros(flat.shape[0])
         if flat.shape[0] != len(total):
             raise ValueError(
-                "チャンネル数がそろいません。先に「グレースケール化」か"
-                "「RGB への変換」でそろえてください。"
+                f"チャンネル数がそろいません。先に{quoted_step('grayscale')}か"
+                f"{quoted_step('rgb')}でそろえてください。"
             )
         total += flat.sum(axis=1)
         squares += (flat ** 2).sum(axis=1)
@@ -327,8 +328,8 @@ def normalize_image(
     if array.shape[0] != len(state["mean"]):
         raise ValueError(
             f"チャンネル数 {array.shape[0]} が当てはめたとき "
-            f"({len(state['mean'])}) と違います。「グレースケール化」か"
-            "「RGB への変換」でそろえてください。"
+            f"({len(state['mean'])}) と違います。{quoted_step('grayscale')}か"
+            f"{quoted_step('rgb')}でそろえてください。"
         )
     mean = np.array(state["mean"], dtype=np.float32)[:, None, None]
     std = np.array(state["std"], dtype=np.float32)[:, None, None]
@@ -527,7 +528,7 @@ def encode_tokens(text: str, params: dict, state: dict) -> list[int]:
 
         if "tokenizer" not in state:
             raise ValueError(
-                "サブワードの区切りがありません。「語彙の作成とトークン化」を"
+                f"サブワードの区切りがありません。{quoted_step('vocabulary')}を"
                 "当てはめ直してください。"
             )
         value = str(text)
@@ -700,7 +701,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
     # 文は語彙で番号にしないと学習に渡せない
     if kind == "text" and not any(s["op"] == "vocabulary" for s in steps):
         raise ValueError(
-            "文は 1 件ごとの前処理の「語彙の作成とトークン化」の手順で番号の"
+            f"文は 1 件ごとの前処理の{quoted_step('vocabulary')}の手順で番号の"
             "並びにしてください。"
         )
 
@@ -778,7 +779,7 @@ def item_notes(frame: pd.DataFrame, steps: list, kind: str) -> list[str]:
         )
         notes.append(
             f"読めない件が {unreadable} 件あります。書き出しで失敗するので、"
-            f"表の手順「行の絞り込み」で{how}行だけを残してください。"
+            f"表の手順{quoted_step('filter_rows')}で{how}行だけを残してください。"
         )
 
     # 形がそろわない (大きさ, 色の形式, 点の数)
@@ -789,21 +790,22 @@ def item_notes(frame: pd.DataFrame, steps: list, kind: str) -> list[str]:
         readable.groupby(["width", "height"])
     ) > 1:
         notes.append(
-            "画像の大きさがそろっていません。「画像のリサイズ」を足して"
+            f"画像の大きさがそろっていません。{quoted_step('resize')}を足して"
             "ください。"
         )
     if kind == "image" and not ops & {"rgb", "grayscale"} and (
         "channels" in readable.columns and readable["channels"].nunique() > 1
     ):
         notes.append(
-            "灰色とカラーの画像が混ざっています。「RGB への変換」か"
-            "「グレースケール化」を足してください。"
+            f"灰色とカラーの画像が混ざっています。{quoted_step('rgb')}か"
+            f"{quoted_step('grayscale')}を足してください。"
         )
     if kind == "pointcloud" and "sample_points" not in ops and (
         "points" in readable.columns and readable["points"].nunique() > 1
     ):
         notes.append(
-            "点の数がそろっていません。「点の数の統一」を足してください。"
+            f"点の数がそろっていません。{quoted_step('sample_points')}を足して"
+            "ください。"
         )
     if kind == "audio":
         notes.extend(audio_notes(readable, ops))
@@ -831,20 +833,20 @@ def audio_notes(frame: pd.DataFrame, ops: set) -> list[str]:
     # そろえる場合, 長さは秒での比べ)
     length = "duration" if "resample" in ops else "frames"
     checks = (
-        ("sample_rate", "resample", "リサンプリング", "標本化の周波数"),
-        ("channels", "mix_channels", "チャンネル数の統一", "チャンネルの数"),
-        (length, "fix_length", "長さの統一", "長さ"),
+        ("sample_rate", "resample", "標本化の周波数"),
+        ("channels", "mix_channels", "チャンネルの数"),
+        (length, "fix_length", "長さ"),
     )
     notes = []
-    for column, op, step, label in checks:
+    for column, op, label in checks:
         if op in ops or column not in frame.columns:
             continue
         values = frame[column].dropna()
         if column == "duration":
             values = values.round(3)
         if values.nunique() > 1:
-            notes.append(f"音声の{label}がそろっていません。「{step}」を"
-                         "足してください。")
+            notes.append(f"音声の{label}がそろっていません。"
+                         f"{quoted_step(op)}を足してください。")
 
     return notes
 
@@ -991,10 +993,11 @@ def stack_items(
         if value.shape != stacked.shape[1:]:
             raise ValueError(
                 f"中身の形がそろいません ({stacked.shape[1:]} と "
-                f"{value.shape})。画像は「画像のリサイズ」(と「グレース"
-                "ケール化」か「RGB への変換」)、点群は「点の数の統一」、"
-                "音声は「リサンプリング」「チャンネル数の統一」「長さの"
-                "統一」で形をそろえてください。"
+                f"{value.shape})。画像は{quoted_step('resize')}(と"
+                f"{quoted_step('grayscale')}か{quoted_step('rgb')})、点群は"
+                f"{quoted_step('sample_points')}、音声は{quoted_step('resample')}"
+                f"{quoted_step('mix_channels')}{quoted_step('fix_length')}で形を"
+                "そろえてください。"
             )
         stacked[number] = value
     if stacked is None:
