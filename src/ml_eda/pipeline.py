@@ -19,6 +19,7 @@ from ml_eda.itemprep import (
     apply_steps, check_item_steps, fit_item_steps, item_notes,
     run_item_steps, to_array
 )
+from ml_eda.fingerprint import compared_columns, write_learned
 from ml_eda.loaders import error_reason, within
 from ml_eda.pinned import (
     drop_holder, entry_name, entry_state, make_holder, move_into,
@@ -167,6 +168,9 @@ class Prepared:
     # 複数の正解の列 (targets か lead の mode: range. 正解の列が 1 つなら
     # 空. 最初の列が target)
     targets: list = field(default_factory=list)
+    # 分割の名前から, その分割に入った元の行の位置 (表と時系列の書き出しが
+    # 学習に使った行の指紋を作るため. 需要の予測と画像などは空)
+    positions: dict = field(default_factory=dict)
 
 
 def split_counts(count: int, valid: float, test: float) -> tuple[int, int]:
@@ -3097,7 +3101,9 @@ def prepare(
     prepared = Prepared(
         frames=frames, recipe=recipe, features=features, target=target,
         classes=classes, notes=notes, findings=findings, anomaly=summary,
-        uplift=effects, price=prices, demand=demands, targets=targets
+        uplift=effects, price=prices, demand=demands, targets=targets,
+        # 需要の予測の位置は, 元の行でなく発注を決める日の窓の位置
+        positions={} if demanded else positions
     )
 
     return prepared
@@ -3661,6 +3667,31 @@ def shared_source(data: Data) -> dict:
     return shared
 
 
+def learned_targets(data: Data, prepared: Prepared) -> list[str]:
+    """
+    元の行の指紋で比べない目的変数の列を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    prepared: Prepared
+        前処理の結果
+
+    Returns
+    ----------
+    targets: list[str]
+        書き出しの目的変数と正解の列に, レシピか読み込みの目的変数を足した
+        もの (時系列の lead の range では書き出しの目的変数が y_lead1 に
+        置き換わり, 元の y が残るため)
+    """
+    names = [prepared.target, *prepared.targets,
+             prepared.recipe.get("target"), data.roles.get("target")]
+    targets = [str(name) for name in names if name]
+
+    return targets
+
+
 def export_dataset(
     data: Data, recipe: Union[str, Path, dict], path: Union[str, Path],
     name: Optional[str] = None, overwrite: bool = False,
@@ -3753,6 +3784,17 @@ def export_dataset(
             info["price"] = to_plain(prepared.price)
         if prepared.demand is not None:
             info["demand"] = to_plain(prepared.demand)
+        # 表と時系列は, 学習用と検証用に入った元の行の指紋 (推論で学習に
+        # 使った行を見分けるため)
+        if data.kind in ("table", "timeseries") and prepared.positions:
+            write_learned(
+                data.frame, prepared.positions,
+                compared_columns(
+                    data.frame, learned_targets(data, prepared),
+                    data.source.get("options") or {}
+                ),
+                target
+            )
         finish_writing(target, final, info, parent)
     except Exception:
         drop_writing(target, parent)
