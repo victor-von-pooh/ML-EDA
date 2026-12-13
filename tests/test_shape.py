@@ -471,3 +471,41 @@ def test_suggest_shape_with_given_sep(tmp_path: Path) -> None:
     # 使えない文字コードは, 選び直しを促す文で止める
     with pytest.raises(ValueError, match="文字コード"):
         suggest_shape(tmp_path / "semi.csv", encoding="no-such-code")
+
+
+def test_suggest_shape_given_encoding_edges(tmp_path: Path) -> None:
+    """
+    BOM 付きのファイルと, 2 文字以上の区切り文字と, 合わない文字コードを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # utf-8 を選んでも, BOM を列の名前に含めない (load_data と同じ)
+    body = "a,b\n" + "".join(f"{i},{i}\n" for i in range(8))
+    (tmp_path / "bom.csv").write_bytes(body.encode("utf-8-sig"))
+    shape = suggest_shape(tmp_path / "bom.csv", encoding="utf-8")
+    assert shape["options"]["names"] == ["a", "b"]
+    assert list(
+        load_data(tmp_path / "bom.csv", encoding="utf-8").frame.columns
+    ) == ["a", "b"]
+
+    # 2 文字以上の区切り文字は, 選び直しを促す文で止める
+    with pytest.raises(ValueError, match="1 文字"):
+        suggest_shape(tmp_path / "bom.csv", sep="::")
+
+    # 選んだ文字コードで読めないときは, load_data も選び直しを促す文で
+    # 止める
+    (tmp_path / "sjis.csv").write_bytes(
+        ("名前,値\n" + "".join(f"東京{i},{i}\n" for i in range(8))).encode(
+            "cp932"
+        )
+    )
+    with pytest.raises(ValueError, match="文字コード「utf-8」では読めません"):
+        load_data(tmp_path / "sjis.csv", encoding="utf-8")

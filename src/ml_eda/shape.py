@@ -318,8 +318,8 @@ def suggest_shape(
     FileNotFoundError
         ファイルが無い場合
     ValueError
-        空の場合と, 表の形の行が見つからない場合と, 使えない文字コードを
-        渡した場合
+        空の場合, 表の形の行が見つからない場合, 使えない文字コードか
+        2 文字以上の区切り文字を渡した場合
     """
     # 先頭を文字コードを推定して読み, 行ごとにセルに分ける (途中で切れた
     # 最後の行は除く. 行の数え方はファイルの行と同じ)
@@ -335,7 +335,15 @@ def suggest_shape(
             f"文字コード「{encoding}」は使えません。"
             "読み込みの設定で文字コードを選び直してください。"
         ) from error
+    # BOM は pandas と同じく除く (utf-8 を選んだ BOM 付きのファイルでも,
+    # 列の名前を load_data と同じにするため)
+    text = text.removeprefix("\ufeff")
     sep = sep or guess_delimiter(text)
+    if len(sep) != 1:
+        raise ValueError(
+            f"区切り文字「{sep}」は使えません。"
+            "区切り文字は 1 文字で選んでください。"
+        )
     raw = split_lines(text)
     if len(head) >= SNIFF_BYTES:
         raw = raw[:-1]
