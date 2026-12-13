@@ -1847,6 +1847,12 @@ def load_csv(path: Path, **options: Any) -> Data:
             raise ValueError(f"{path.name} は空です。") from error
         except pd.errors.ParserError as error:
             raise ValueError(uneven_message(path.name, str(error))) from error
+    else:
+        # 選んだ文字コードで読めない (推定では最後の候補が必ず読める)
+        raise ValueError(
+            f"{path.name} は文字コード「{encoding}」では読めません。"
+            "読み込みの設定で文字コードを選び直してください。"
+        )
 
     # 見出しの行より列の多い行があると, pandas は多い分を行の名前 (index)
     # にして読む. 列を取り違えた表になるので, 読めないとして止める (気付き

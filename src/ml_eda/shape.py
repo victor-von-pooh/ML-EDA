@@ -273,7 +273,8 @@ def column_notes(
 
 
 def suggest_shape(
-    path: Union[str, Path], lines: int = 15, samples: int = 5
+    path: Union[str, Path], lines: int = 15, samples: int = 5,
+    sep: Optional[str] = None, encoding: Optional[str] = None
 ) -> dict[str, Any]:
     """
     生の CSV を表に整える読み込みの設定の案を返す関数
@@ -290,13 +291,17 @@ def suggest_shape(
         返す先頭の行の数
     samples: int = 5
         列ごとに返すサンプルの値の数
+    sep: Optional[str] = None
+        区切り文字 (None なら推定する. 読み込みの設定で選んだ値を渡す)
+    encoding: Optional[str] = None
+        文字コード (None なら推定する. 読み込みの設定で選んだ値を渡す)
 
     Returns
     ----------
     shape: dict[str, Any]
         次のキーを持つ辞書
-        - encoding: 推定した文字コード
-        - sep: 推定した区切り文字
+        - encoding: 使った文字コード (渡した値か, 推定した値)
+        - sep: 使った区切り文字 (渡した値か, 推定した値)
         - rows: 先頭の lines 行を, セルに分けたリスト (空行は空の
           リスト. 行の位置は設定の header_row と data_start の数え方と
           同じ)
@@ -313,7 +318,8 @@ def suggest_shape(
     FileNotFoundError
         ファイルが無い場合
     ValueError
-        空の場合と, 表の形の行が見つからない場合
+        空の場合, 表の形の行が見つからない場合, 使えない文字コードか
+        2 文字以上の区切り文字を渡した場合
     """
     # 先頭を文字コードを推定して読み, 行ごとにセルに分ける (途中で切れた
     # 最後の行は除く. 行の数え方はファイルの行と同じ)
@@ -321,9 +327,23 @@ def suggest_shape(
     if not target.is_file():
         raise FileNotFoundError(f"{place_name(target)} がありません。")
     head = read_head(target)
-    encoding = guess_encoding(head)
-    text = head.decode(encoding, errors="replace")
-    sep = guess_delimiter(text)
+    encoding = encoding or guess_encoding(head)
+    try:
+        text = head.decode(encoding, errors="replace")
+    except LookupError as error:
+        raise ValueError(
+            f"文字コード「{encoding}」は使えません。"
+            "読み込みの設定で文字コードを選び直してください。"
+        ) from error
+    # BOM は pandas と同じく除く (utf-8 を選んだ BOM 付きのファイルでも,
+    # 列の名前を load_data と同じにするため)
+    text = text.removeprefix("\ufeff")
+    sep = sep or guess_delimiter(text)
+    if len(sep) != 1:
+        raise ValueError(
+            f"区切り文字「{sep}」は使えません。"
+            "区切り文字は 1 文字で選んでください。"
+        )
     raw = split_lines(text)
     if len(head) >= SNIFF_BYTES:
         raw = raw[:-1]
