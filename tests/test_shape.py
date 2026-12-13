@@ -120,6 +120,15 @@ def test_suggest_shape_for_plain_csv(tmp_path: Path) -> None:
     assert shape["needed"] is False
     assert shape["options"]["data_start"] == 1
 
+    # 列の名前の行の次にある 1 欄だけの注の行は, データとみなさない
+    for note in ("単位", "(注),", "2020", "2020/1/1 作成"):
+        (tmp_path / "note.csv").write_text(
+            f"a,b,c\n{note}\n"
+            + "".join(f"{i},{i * 0.5},{i}\n" for i in range(8))
+        )
+        shape = suggest_shape(tmp_path / "note.csv")
+        assert shape["options"]["data_start"] == 2, note
+
     # 先頭や列の名前の行の後に空行があるだけなら, 設定は要らない
     (tmp_path / "blank.csv").write_text("\na,b\n\n1,x\n2,y\n")
     shape = suggest_shape(tmp_path / "blank.csv")
