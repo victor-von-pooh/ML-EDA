@@ -4,10 +4,11 @@ import re
 from pathlib import Path
 
 from ml_eda import (
-    ENTRY_KIND_NAMES, ITEM_STEPS, KIND_NAMES, KINDS, STEP_NAMES, STEPS,
-    TYPE_NAMES
+    END_NAMES, ENTRY_KIND_NAMES, GUARD_NAMES, ITEM_STEPS, KIND_NAMES, KINDS,
+    LOADER_NAMES, LOADERS, ORIGIN_NAMES, STEP_NAMES, STEPS, TYPE_NAMES
 )
 from ml_eda.groups import CATEGORY_KIND, NUMBER_KIND
+from ml_eda.items import ORIGIN_TYPES
 from ml_eda.names import quoted_step
 from ml_eda.profile import infer_type
 
@@ -79,6 +80,68 @@ def test_every_entry_kind_has_a_name() -> None:
     assert designed == set(ENTRY_KIND_NAMES)
     assert ENTRY_KIND_NAMES["capture"] == KIND_NAMES["capture"]
     assert all(ENTRY_KIND_NAMES.values())
+
+
+def test_every_loader_has_a_name() -> None:
+    """
+    登録した読み込みの全てに名前があるかを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert set(LOADER_NAMES) == set(LOADERS)
+    assert all(LOADER_NAMES.values())
+
+
+def test_every_origin_has_a_name() -> None:
+    """
+    データセットに書ける正解の出どころの全てと, 学習のプロジェクトだけが
+    使う出どころに名前があるかを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    extra = {"environment", "self", "none"}
+
+    assert set(ORIGIN_NAMES) == set(ORIGIN_TYPES) | extra
+    assert all(ORIGIN_NAMES.values())
+
+
+def test_every_end_and_guard_has_a_name() -> None:
+    """
+    記録した軌跡の終わり方と安全上の制約の結果 (設計に挙げた値) の全てに
+    名前があるかを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    lines = DESIGN.read_text(encoding="utf-8").splitlines()
+    ends = next(line for line in lines if line.startswith("| `ends` |"))
+    guard = next(
+        line for line in lines if line.startswith("| `guard`, `guard_reasons`")
+    )
+    designed_ends = set(re.findall(r"`(\w+)`", ends)) - {"ends"}
+    designed_guard = set(re.findall(r"`(\w+)`", guard.split("|")[4]))
+
+    assert designed_ends | {"max_steps"} == set(END_NAMES)
+    assert designed_guard | {"missing"} == set(GUARD_NAMES)
+    assert all(END_NAMES.values())
+    assert all(GUARD_NAMES.values())
 
 
 def test_every_type_has_a_name() -> None:
