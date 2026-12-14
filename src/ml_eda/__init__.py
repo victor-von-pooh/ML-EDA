@@ -21,7 +21,9 @@ from ml_eda.loaders import (
     readable_as_datetime, register_loader
 )
 from ml_eda.media import read_cloud, read_image
-from ml_eda.names import KIND_NAMES, STEP_NAMES, TYPE_NAMES
+from ml_eda.names import (
+    ENTRY_KIND_NAMES, KIND_NAMES, STEP_NAMES, TYPE_NAMES
+)
 from ml_eda.place import check_place
 from ml_eda.pipeline import (
     DATASET_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS, Dataset, Prepared,
@@ -45,7 +47,8 @@ from ml_eda.uplift import describe_uplift
 __version__ = "0.1.0"
 
 __all__ = [
-    "DATASET_FORMAT_VERSION", "ITEMS_FORMAT_VERSIONS", "ITEM_STEPS",
+    "DATASET_FORMAT_VERSION", "ENTRY_KIND_NAMES", "ITEMS_FORMAT_VERSIONS",
+    "ITEM_STEPS",
     "KINDS", "KIND_NAMES", "LEARNED_FILE", "LEARNED_FORMAT_VERSION",
     "LEARNED_OVERLAP_LIMIT", "LEARNED_SPLITS", "LOADERS", "NOTICE_CODES",
     "PLACEMENTS", "STEPS", "STEP_NAMES",
