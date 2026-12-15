@@ -240,7 +240,7 @@ def test_reads_action_prob() -> None:
 
 def test_action_prob_checks(tmp_path: Path) -> None:
     """
-    確率の範囲の外の値と, 説明の with_action_prob の食い違いを知らせる
+    確率の範囲の外の値と, 説明の with_action_prob の食い違いを通知する
     ことを確かめる関数
 
     Parameters
@@ -276,7 +276,7 @@ def test_action_prob_checks(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="action_prob"):
         load_trajectory(path)
 
-    # 説明の with_action_prob が表と違えば, 表の方を使い知らせる
+    # 説明の with_action_prob が表と違えば, 表の方を使い通知する
     path = copy_sample(tmp_path, "prob")
     info_path = tmp_path / "prob.json"
     info = json.loads(info_path.read_text(encoding="utf-8"))
@@ -483,7 +483,7 @@ def test_rejects_bad_values(tmp_path: Path, line: str) -> None:
 
 def test_reorders_rows(tmp_path: Path) -> None:
     """
-    エピソード, 歩の順でない表を並べ直して知らせ, 終わりの目印の無い
+    エピソード, 歩の順でない表を並べ直して通知し, 終わりの目印の無い
     エピソードを open にすることを確かめる関数
 
     Parameters
@@ -513,7 +513,7 @@ def test_reorders_rows(tmp_path: Path) -> None:
 
 def test_info_notes(tmp_path: Path) -> None:
     """
-    説明の新しいバージョン, 誤ったバージョン, 表との食い違いを知らせることを確かめる
+    説明の新しいバージョン, 誤ったバージョン, 表との食い違いを通知することを確かめる
     関数
 
     Parameters
@@ -525,7 +525,7 @@ def test_info_notes(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 新しいバージョンは読める項目を使う. 行の数の食い違いも知らせる
+    # 新しいバージョンは読める項目を使う. 行の数の食い違いも通知する
     path = copy_sample(tmp_path, "valid")
     info_path = tmp_path / "valid.json"
     info = json.loads(info_path.read_text(encoding="utf-8"))
@@ -777,7 +777,7 @@ def test_limits_per_episode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    要約のエピソードごとの並びを上限で切り, 目印と気付きで知らせることを
+    要約のエピソードごとの並びを上限で切り, 目印と気付きで通知することを
     確かめる関数
 
     Parameters

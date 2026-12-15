@@ -899,7 +899,7 @@ def compare_info(
             "読める項目だけを使います。"
         )
 
-    # 列と数は表の方を使い, 違えば知らせる
+    # 列と数は表の方を使い, 違えば通知する
     episodes = int(frame["episode"].nunique())
     checks = (
         ("columns", list(frame.columns)), ("observation_columns", observation),
@@ -995,7 +995,7 @@ def load_trajectory(path: Union[str, Path]) -> Trajectory:
     check_columns(frame, types, observation, action)
     frame = order_rows(frame, notes)
 
-    # 守りと確率の列は表にあるかで決め, 説明と違えば知らせる
+    # 守りと確率の列は表にあるかで決め, 説明と違えば通知する
     guarded = "guard" in frame.columns
     with_action_prob = PROB_COLUMN in frame.columns
     if info is not None:
