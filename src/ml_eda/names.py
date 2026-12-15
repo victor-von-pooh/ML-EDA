@@ -107,18 +107,18 @@ ORIGIN_NAMES = {
     "synthetic": "作った正確な正解",
     "environment": "環境の報酬",
     "self": "データ自身から作った正解",
-    "none": "無い",
+    "none": "正解なし",
     "unknown": "分からない",
 }
 
 # エピソードの終わり方の名前 (キーは記録した軌跡の要約の ends と, ML-Found
 # の安全上の制約付きの評価の end. max_steps はその評価だけが返す値)
 END_NAMES = {
-    "terminated": "終了",
-    "truncated": "打ち切り",
+    "terminated": "終了 (terminated)",
+    "truncated": "打ち切り (truncated)",
     "max_steps": "ステップ数の上限",
     "stop": "安全上の制約で停止",
-    "handover": "安全上の制約で引き継ぎ",
+    "handover": "安全上の制約で元の制御に戻した",
     "open": "終わりの記録なし",
 }
 
@@ -129,9 +129,10 @@ GUARD_NAMES = {
     "clipped": "範囲内に補正",
     "fallback": "決めた行動に切り替え",
     "stop": "停止",
-    "handover": "引き継ぎ",
-    "missing": "空",
+    "handover": "元の制御に戻す",
+    "missing": "記録なし",
 }
+
 
 def quoted_step(op: str) -> str:
     """
