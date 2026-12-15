@@ -1,5 +1,6 @@
 # 画面に出す日本語の名前の表. 前処理の手順, 列の型, データの種類, 項目の
-# 種類の名前はこの 1 か所にだけ置き, このライブラリの文と ML-Fathom などの
+# 種類, 読み込み, 正解の出どころ, エピソードの終わり方, 安全上の制約の結果
+# の名前はこの 1 か所にだけ置き, このライブラリの文と ML-Fathom などの
 # 画面はここから読む. キーは保存するレシピ, 分析の結果, データセットの説明に
 # 書く名前で, 変えない.
 
@@ -78,6 +79,58 @@ ENTRY_KIND_NAMES = {
     "value": "数の値",
     "class": "種類の値",
     "id": "ID",
+}
+
+
+# 読み込みの名前 (キーは register_loader で登録した読み込みの name)
+LOADER_NAMES = {
+    "csv": "CSV",
+    "json": "JSON",
+    "parquet": "Parquet",
+    "excel": "Excel",
+    "npy": "NumPy の配列",
+    "image_folder": "画像のフォルダ",
+    "text_lines": "文のファイル",
+    "pointcloud": "点群のファイル",
+    "capture": "多視点の撮影のフォルダ",
+    "audio_folder": "音声のフォルダ",
+}
+
+# 正解の出どころの名前 (キーはデータセットの説明の target.origin.type と,
+# 学習のプロジェクトの task.yaml と推論パッケージの正解の出どころ).
+# environment, self, none は task.yaml だけが使う値で, データセットには
+# 書けない. torch を入れない画面からも読めるよう, ここにまとめて置く
+ORIGIN_NAMES = {
+    "process": "今ある処理の出力",
+    "annotation": "人が付けた",
+    "measurement": "測定",
+    "synthetic": "作った正確な正解",
+    "environment": "環境の報酬",
+    "self": "データ自身から作った正解",
+    "none": "正解なし",
+    "unknown": "分からない",
+}
+
+# エピソードの終わり方の名前 (キーは記録した軌跡の要約の ends と, ML-Found
+# の安全上の制約付きの評価の end. max_steps はその評価だけが返す値)
+END_NAMES = {
+    "terminated": "終了 (terminated)",
+    "truncated": "打ち切り (truncated)",
+    "max_steps": "ステップ数の上限",
+    "stop": "安全上の制約で停止",
+    "handover": "安全上の制約で元の制御に戻した",
+    "open": "終わりの記録なし",
+}
+
+# 安全上の制約の結果の名前 (キーは記録した軌跡の guard の列の値と, 推論の
+# 1 回ごとの結果. missing は guard の列が空の行)
+GUARD_NAMES = {
+    "ok": "通過",
+    "clipped": "範囲内に補正",
+    "fallback": "決めた行動に切り替え",
+    "stop": "停止",
+    "handover": "元の制御に戻す",
+    "missing": "記録なし",
 }
 
 
