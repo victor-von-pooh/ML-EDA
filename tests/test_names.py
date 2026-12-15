@@ -9,7 +9,13 @@ from ml_eda import (
 )
 from ml_eda.groups import CATEGORY_KIND, NUMBER_KIND
 from ml_eda.items import ORIGIN_TYPES
-from ml_eda.names import quoted_step
+from ml_eda.itemprep import describe_item_steps
+from ml_eda.loaders import describe_loaders
+from ml_eda.names import (
+    ANOMALY_ROW_NAMES, OPTION_NAMES, PARAM_NAMES, SPLIT_METHOD_NAMES,
+    STEP_PARAM_NAMES, UNLABELED_NAMES, param_name, quoted_step
+)
+from ml_eda.recipe import SPLIT_METHODS, UNLABELED_MODES, describe_steps
 from ml_eda.profile import infer_type
 
 # このライブラリのコードの場所
@@ -209,3 +215,69 @@ def test_no_step_name_copied_into_messages() -> None:
                 copied.append(f"{path.name}: {name}")
 
     assert copied == []
+
+
+def test_every_param_has_a_name() -> None:
+    """
+    表の手順と 1 件ごとの前処理の全ての引数に名前があるかを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    params = {
+        name for step in describe_steps() + describe_item_steps()
+        for name in step["params"]
+    }
+
+    assert params - set(PARAM_NAMES) == set()
+    assert set(PARAM_NAMES) - params == set()
+    assert set(STEP_PARAM_NAMES) <= set(STEPS)
+    assert param_name("value", "impute") == "定数の値"
+    assert param_name("value", "filter_rows") == "比べる値"
+    assert param_name("other") == "other"
+
+
+def test_every_option_has_a_name() -> None:
+    """
+    全ての読み込みの設定に名前があるかを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    options = {
+        name for loader in describe_loaders()
+        for name in loader.get("options", {})
+    }
+
+    assert options - set(OPTION_NAMES) == set()
+    assert set(OPTION_NAMES) - options == set()
+
+
+def test_split_names() -> None:
+    """
+    分割のしかた, 正解の欠けた行の扱い, 異常の検知の行の分け方の全てに
+    名前があるかを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert list(SPLIT_METHOD_NAMES) == list(SPLIT_METHODS)
+    assert list(UNLABELED_NAMES) == list(UNLABELED_MODES)
+    assert list(ANOMALY_ROW_NAMES) == [
+        "normal", "presumed", "anomaly", "unlabeled"
+    ]

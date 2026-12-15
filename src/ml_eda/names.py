@@ -1,7 +1,7 @@
-# 画面に出す日本語の名前の表. 前処理の手順, 列の型, データの種類, 項目の
-# 種類, 読み込み, 正解の出どころ, エピソードの終わり方, 安全上の制約の結果
-# の名前はこの 1 か所にだけ置き, このライブラリの文と ML-Fathom などの
-# 画面はここから読む. キーは保存するレシピ, 分析の結果, データセットの説明に
+# 画面に出す日本語の名前の表. 前処理の手順と引数, 列の型, データの種類,
+# 項目の種類, 読み込みと読み込みの設定, 分割のしかた, 正解の出どころ,
+# エピソードの終わり方, 安全上の制約の結果の名前はこの 1 か所にだけ置き,
+# このライブラリの文と ML-Fathom などの画面はここから読む. キーは保存するレシピ, 分析の結果, データセットの説明に
 # 書く名前で, 変えない.
 
 # 前処理の手順の名前 (キーは表の手順 STEPS と 1 件ごとの前処理 ITEM_STEPS の
@@ -132,6 +132,131 @@ GUARD_NAMES = {
     "handover": "元の制御に戻す",
     "missing": "記録なし",
 }
+
+
+# 前処理の手順の引数の名前 (キーは表の手順と 1 件ごとの前処理の引数の名前.
+# 手順ごとに意味の違う引数は STEP_PARAM_NAMES を先に引く)
+PARAM_NAMES = {
+    # 表の手順
+    "columns": "列",
+    "column": "列",
+    "by": "系列を分ける列",
+    "compare": "比べ方",
+    "value": "比べる値",
+    "drop": "元の列を削除する",
+    "factor": "四分位範囲の倍率",
+    "freq": "ずらす間隔",
+    "gap": "移動平均の始まり",
+    "horizon": "何期先",
+    "indicator": "欠損を示す列を加える",
+    "lags": "ラグ幅",
+    "windows": "移動平均の幅",
+    "lowercase": "小文字にする",
+    "match": "時刻の合わせ方",
+    "max_categories": "カテゴリの上限",
+    "mode": "正解の作り方",
+    "name": "作る列の名前",
+    "positive": "合う行の値",
+    "negative": "合わない行の値",
+    "parts": "取り出す部分",
+    "strategy": "埋め方",
+    "time": "時刻の列",
+    "to": "変換後の型",
+    # 1 件ごとの前処理
+    "width": "幅",
+    "height": "高さ",
+    "points": "点の数",
+    "seed": "乱数のシード",
+    "rate": "標本化の周波数",
+    "method": "補間の方法",
+    "channels": "チャンネルの数",
+    "seconds": "長さの秒数",
+    "align": "残す位置",
+    "max_tokens": "語彙の上限",
+    "min_count": "最小の出現数",
+    "length": "並びの長さ",
+    "unit": "区切りの単位",
+}
+
+# 手順ごとに意味の違う引数の名前 (キーは手順の op. value は行の絞り込みと
+# 条件で列を作るでは比べる値, 欠損の補完では埋める定数の値)
+STEP_PARAM_NAMES = {
+    "impute": {"value": "定数の値"},
+}
+
+# 読み込みの設定の名前 (キーは読み込みに渡す options の名前)
+OPTION_NAMES = {
+    "sep": "区切り文字",
+    "encoding": "文字コード",
+    "header": "列の名前の行",
+    "header_row": "表に整えるときの列の名前の行",
+    "data_start": "データの始まる行",
+    "names": "使う列に付ける名前",
+    "headers": "列の名前の行に書かれていた文字列",
+    "derive": "条件から作る列",
+    "time_column": "日時の列",
+    "text_column": "文の列",
+    "kind": "データの種類",
+    "sheet": "シート",
+    "records": "レコードの鍵",
+    "key": "配列の名前",
+    "columns": "列の名前",
+    "digest": "中身のハッシュを求める",
+    "follow_links": "外を指すリンクの先も読む",
+    "min_confidence": "深度の信頼度の下限",
+}
+
+# 分割のしかたの名前 (キーはレシピの split.method. SPLIT_METHODS の全て)
+SPLIT_METHOD_NAMES = {
+    "random": "無作為",
+    "stratified": "層化",
+    "time": "時刻の順",
+    "group": "グループごと",
+    "group_time": "グループと時刻の組",
+    "stratified_group": "グループの層化",
+    "none": "分けない",
+}
+
+# 正解の欠けた行の扱いの名前 (キーはレシピの split.unlabeled.
+# UNLABELED_MODES の全て. normal は異常の検知だけ)
+UNLABELED_NAMES = {
+    "drop": "削除する",
+    "keep": "unlabeled の分割に残す",
+    "normal": "正常と見なす",
+}
+
+# 異常の検知の行の分け方の名前 (キーはデータセットの説明の anomaly.rows の
+# 分割ごとの鍵)
+ANOMALY_ROW_NAMES = {
+    "normal": "正常",
+    "presumed": "正常 (見なし)",
+    "anomaly": "異常",
+    "unlabeled": "正解なし",
+}
+
+
+def param_name(name: str, op: str = "") -> str:
+    """
+    前処理の手順の引数の名前を返す関数
+
+    Parameters
+    ----------
+    name: str
+        引数の名前
+    op: str = ""
+        手順の名前 (渡せば手順ごとの名前を先に引く)
+
+    Returns
+    ----------
+    label: str
+        日本語の名前 (表に無い引数は名前のまま)
+    """
+    # 手順ごとの名前を先に
+    label = STEP_PARAM_NAMES.get(op, {}).get(name) or PARAM_NAMES.get(
+        name, name
+    )
+
+    return label
 
 
 def quoted_step(op: str) -> str:
