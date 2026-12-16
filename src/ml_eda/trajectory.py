@@ -77,6 +77,13 @@ MAX_ACTION_VALUES = 50
 # Parquet の行の数の上限 (64 MiB の CSV の最も短い行と同じ程度)
 MAX_PARQUET_ROWS = 4_000_000
 
+# 表が大きさの上限を超えた場合の直し方 (画面の文)
+TABLE_FIX = (
+    "Parquet で保存し直すか、エピソードの番号で表を分けて、どの表も "
+    f"{MAX_TABLE_BYTES >> 20} MiB 以下にしてから選び直してください (pandas "
+    "なら、episode の列で行を選んで書き出せます)。"
+)
+
 # 要約に並べるエピソードの数の上限
 MAX_EPISODE_ROWS = 1000
 
@@ -116,7 +123,9 @@ class Trajectory:
     with_action_prob: bool = False
 
 
-def read_regular(path: Path, limit: int, what: str) -> bytes:
+def read_regular(
+    path: Path, limit: int, what: str, fix: str = ""
+) -> bytes:
     """
     リンクでない普通のファイルを, 大きさの上限まで読む関数
 
@@ -128,6 +137,8 @@ def read_regular(path: Path, limit: int, what: str) -> bytes:
         読む大きさの上限 (バイト)
     what: str
         エラーに書くファイルの呼び名
+    fix: str = ""
+        上限を超えた場合のエラーに足す直し方 (画面の文)
 
     Returns
     ----------
@@ -167,19 +178,14 @@ def read_regular(path: Path, limit: int, what: str) -> bytes:
         raise ValueError(
             f"{what}が普通のファイルではありません: {path.name}。"
         )
+    message = f"{what}が {limit >> 20} MiB を超えるので読みません: {path.name}。"
     if status.st_size > limit:
         os.close(descriptor)
-        raise ValueError(
-            f"{what}が {limit >> 20} MiB を超えるので読みません: "
-            f"{path.name}。"
-        )
+        raise ValueError(message + fix)
     with os.fdopen(descriptor, "rb") as file:
         raw = file.read(limit + 1)
     if len(raw) > limit:
-        raise ValueError(
-            f"{what}が {limit >> 20} MiB を超えるので読みません: "
-            f"{path.name}。"
-        )
+        raise ValueError(message + fix)
 
     return raw
 
@@ -732,7 +738,9 @@ def parquet_table(raw: bytes) -> Any:
         if rows > MAX_PARQUET_ROWS:
             raise ValueError(
                 f"Parquet の表の行の数 ({rows}) が上限 "
-                f"({MAX_PARQUET_ROWS}) を超えるので読みません。"
+                f"({MAX_PARQUET_ROWS}) を超えるので読みません。エピソードの"
+                f"番号で表を分けて、どの表も {MAX_PARQUET_ROWS} 行以下にして"
+                "から選び直してください。"
             )
         table = pq.read_table(pa.BufferReader(raw))
     except (pa.ArrowException, OSError) as error:
@@ -984,7 +992,7 @@ def load_trajectory(path: Union[str, Path]) -> Trajectory:
     table_format = TABLE_FORMATS[path.suffix.lower()]
 
     # 表を型の値で読み, 観測と行動の列を名前で見分ける
-    raw = read_regular(path, MAX_TABLE_BYTES, "表")
+    raw = read_regular(path, MAX_TABLE_BYTES, "表", TABLE_FIX)
     frame, types = read_columns(
         raw, table_format, declared_types(info, notes), notes
     )

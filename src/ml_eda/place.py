@@ -14,10 +14,11 @@ from pathlib import Path
 import yaml
 from typing import NamedTuple, Optional, Union
 
-from ml_eda.loaders import detect, place_name
+from ml_eda.loaders import detect, excel_title_reason, place_name, read_head
 from ml_eda.pipeline import ITEMS_FORMAT_VERSIONS
 from ml_eda.media import (
-    IMAGE_EXTENSIONS, MAX_FILES, entry_is_dir, entry_is_file, scan_dir
+    BINARY_PCD_FIX, IMAGE_EXTENSIONS, MAX_FILES, binary_pcd, entry_is_dir,
+    entry_is_file, scan_dir
 )
 
 # 圧縮ファイルの拡張子 (中は読まない)
@@ -34,6 +35,33 @@ REFERENCE_EXTENSIONS = (".bib", ".ris", ".enw", ".nbib")
 # 読めない画像の拡張子 (iPhone の写真と, カメラの RAW)
 OTHER_IMAGE_EXTENSIONS = (".heic", ".heif", ".avif", ".dng", ".cr2",
                           ".cr3", ".nef", ".arw", ".raf", ".orf", ".rw2")
+
+# 読めない音声の拡張子 (ffmpeg で wav に変換できるもの)
+OTHER_AUDIO_EXTENSIONS = (".m4a", ".aac", ".wma", ".amr", ".caf")
+
+# 動画の拡張子
+VIDEO_EXTENSIONS = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".wmv",
+                    ".mpg", ".mpeg", ".3gp")
+
+# 医用画像の拡張子 (DICOM と NIfTI. NIfTI は gzip で圧縮したものも)
+DICOM_EXTENSIONS = (".dcm", ".dicom")
+NIFTI_EXTENSIONS = (".nii", ".nii.gz")
+
+# LAS の点群の拡張子 (LAZ は圧縮したもの)
+LAS_EXTENSIONS = (".las", ".laz")
+
+# HDF5 と SQLite の拡張子 (.db は他の形式にも使われるので, 中身の目印で
+# 見分ける)
+HDF5_EXTENSIONS = (".h5", ".hdf5", ".hdf", ".he5")
+SQLITE_EXTENSIONS = (".sqlite", ".sqlite3", ".db3")
+
+# 中身の目印 (始まる位置, 目印, 形式を表す拡張子). 拡張子の無い DICOM
+# と, .db などの拡張子の SQLite を見分けるため
+MAGIC_FORMS = (
+    (128, b"DICM", ".dcm"),
+    (0, b"\x89HDF\r\n\x1a\n", ".h5"),
+    (0, b"SQLite format 3\x00", ".sqlite"),
+)
 
 # 表のファイルの拡張子 (画像のフォルダに置いても使わない)
 TABLE_EXTENSIONS = (".csv", ".tsv", ".xlsx", ".xlsm", ".xls", ".json",
@@ -136,6 +164,10 @@ def check_place(path: Union[str, Path]) -> dict:
         reason = unreadable_reason(target, files)
     elif target.is_file() and target.suffix.lower() in LINE_TABLE_EXTENSIONS:
         reason = empty_table_reason(target)
+    elif target.is_file() and target.suffix.lower() in (".xlsx", ".xlsm"):
+        reason = excel_title_reason(target)
+    elif target.is_file() and target.suffix.lower() == ".pcd":
+        reason = binary_pcd_reason(target)
     notes = [] if reason else unused_notes(target, files, loader)
     result = {
         "readable": reason is None, "reason": reason, "notes": notes,
@@ -262,7 +294,7 @@ def unreadable_reason(
         reason = locked_reason(target, locked)
         return reason
     if target.is_file():
-        reason = file_reason(name, target.suffix.lower())
+        reason = file_reason(name, form_suffix(target))
         return reason
     if not found and not os.access(target, os.R_OK | os.X_OK):
         reason = (f"{name} は、読み出しの権限が無くて中を読めません。権限を"
@@ -276,7 +308,7 @@ def unreadable_reason(
         reason = (f"{name} は空のフォルダです。データのファイルを入れてから"
                   "選んでください。")
         return reason
-    suffixes = [file.path.suffix.lower() for file in found]
+    suffixes = [name_suffix(file.path) for file in found]
     images = [file for file in found
               if file.path.suffix.lower() in IMAGE_EXTENSIONS]
     if images and all(file.depth > 2 for file in images):
@@ -291,11 +323,16 @@ def unreadable_reason(
                   "読めません。フォルダを開いて、読みたいファイルを 1 つだけ"
                   "選んで、入れ直してください。")
         return reason
-    # 最も多い拡張子が, 理由の分かる読めない形なら, その理由を使う
+    # 最も多い拡張子が, 理由の分かる読めない形なら, その理由を使う.
+    # 拡張子から分からなければ, その拡張子の 1 つ目のファイルの中身の目印
     common = max(set(suffixes), key=suffixes.count)
     known = file_reason("", common)
+    if known.startswith("の形式"):
+        sample = next(file.path for file in found
+                      if name_suffix(file.path) == common)
+        known = file_reason("", form_suffix(sample))
     if not known.startswith("の形式"):
-        reason = f"{name} の中のファイルは、{known.lstrip('は')}"
+        reason = f"{name} の中のファイルは、{known.lstrip('は').lstrip()}"
         return reason
     reason = f"{name} は読める形のデータではありません。{READABLE_FORMS}"
 
@@ -431,9 +468,14 @@ def file_reason(name: str, suffix: str) -> str:
         読めない理由と直し方 (拡張子から分からなければ「の形式」で始まる
         読める形の案内)
     """
-    # 圧縮, 古い Excel, 論文の一覧, 文書, 読めない画像, その他
+    # 形式ごとの理由. 圧縮した NIfTI (.nii.gz) は圧縮ファイルより先に見る.
+    # 直し方の道具は, コードを書かずに使えるものを先に挙げる
     head = f"{name} " if name else ""
-    if suffix in ARCHIVE_EXTENSIONS:
+    if suffix in NIFTI_EXTENSIONS:
+        reason = (f"{head}は NIfTI (医用画像) の形式なので読めません。3D Slicer"
+                  " や ITK-SNAP などで断面を 1 枚ずつ png に書き出し (コード"
+                  "なら nibabel)、できたフォルダを選んでください。")
+    elif suffix in ARCHIVE_EXTENSIONS:
         reason = (f"{head}は圧縮ファイルなので読めません。展開して、できた"
                   "フォルダを選んでください。")
     elif suffix == ".xls":
@@ -450,9 +492,113 @@ def file_reason(name: str, suffix: str) -> str:
     elif suffix in OTHER_IMAGE_EXTENSIONS:
         reason = (f"{head}は読めない画像の形式 ({suffix}) です。jpg か png に"
                   "変換してください。")
+    elif suffix in OTHER_AUDIO_EXTENSIONS:
+        reason = (f"{head}は読めない音声の形式 ({suffix}) です。ffmpeg などで"
+                  " wav に変換してから選び直してください (例: ffmpeg -i "
+                  f"入力{suffix} 出力.wav)。")
+    elif suffix in VIDEO_EXTENSIONS:
+        reason = (f"{head}は動画の形式 ({suffix}) なので読めません。ffmpeg "
+                  "などで 1 コマずつ画像に書き出し、できたフォルダを選んで"
+                  "ください (1 秒に 1 枚書き出す例: ffmpeg -i "
+                  f"入力{suffix} -vf fps=1 コマ/%05d.png)。")
+    elif suffix in DICOM_EXTENSIONS:
+        reason = (f"{head}は DICOM (医用画像) の形式なので読めません。3D Slicer"
+                  " などで 1 枚ずつ png に書き出し (コードなら pydicom)、できた"
+                  "フォルダを選んでください。")
+    elif suffix in LAS_EXTENSIONS:
+        reason = (f"{head}は LAS (点群) の形式なので読めません。CloudCompare "
+                  "などで開いて PLY で保存してから選び直してください "
+                  f"(コマンドなら pdal translate 入力{suffix} 出力.ply)。")
+    elif suffix in HDF5_EXTENSIONS:
+        reason = (f"{head}は HDF5 の形式なので読めません。HDFView などで中を"
+                  "見て、表を CSV に書き出してから選び直してください (配列は、"
+                  "コードなら h5py で .npy に書き出せます)。")
+    elif suffix in SQLITE_EXTENSIONS:
+        reason = (f"{head}は SQLite のデータベースなので読めません。DB Browser "
+                  "for SQLite などで、使う表を CSV に書き出してから選び直して"
+                  "ください。")
     else:
         label = f" ({suffix}) " if suffix else ""
         reason = f"{head}の形式{label}は読めません。{READABLE_FORMS}"
+
+    return reason
+
+
+def name_suffix(path: Path) -> str:
+    """
+    ファイルの名前から形式を表す拡張子を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+
+    Returns
+    ----------
+    suffix: str
+        小文字の点付きの拡張子 (圧縮した NIfTI は .nii.gz)
+    """
+    # .nii.gz は 2 つの拡張子で 1 つの形式
+    if path.name.lower().endswith(".nii.gz"):
+        suffix = ".nii.gz"
+    else:
+        suffix = path.suffix.lower()
+
+    return suffix
+
+
+def form_suffix(path: Path) -> str:
+    """
+    ファイルの形式を表す拡張子を, 名前と中身の目印から返す関数
+
+    名前から理由の分かる形式なら名前の拡張子. 分からなければ, 先頭の
+    目印 (DICOM, HDF5, SQLite) からその形式の拡張子を返す
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+
+    Returns
+    ----------
+    suffix: str
+        小文字の点付きの拡張子 (目印も無ければ名前の拡張子)
+    """
+    # 名前で分かれば中身を読まない
+    suffix = name_suffix(path)
+    if not file_reason("", suffix).startswith("の形式"):
+        return suffix
+    try:
+        head = read_head(path, 132)
+    except OSError:
+        return suffix
+    for start, magic, form in MAGIC_FORMS:
+        if head[start:start + len(magic)] == magic:
+            suffix = form
+            break
+
+    return suffix
+
+
+def binary_pcd_reason(target: Path) -> Optional[str]:
+    """
+    バイナリの PCD のときの理由と直し方を返す関数
+
+    Parameters
+    ----------
+    target: Path
+        pcd のファイル
+
+    Returns
+    ----------
+    reason: Optional[str]
+        バイナリなら理由と直し方. ASCII か, 読めなければ None
+    """
+    # ヘッダーの DATA の行だけを見る
+    if not binary_pcd(target):
+        return None
+    reason = (f"{target.name} はバイナリの PCD なので読めません (読めるのは"
+              f" ASCII の PCD だけです)。{BINARY_PCD_FIX}")
 
     return reason
 
