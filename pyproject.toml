@@ -27,7 +27,8 @@ image = [
     "pillow>=10"
 ]
 text = [
-    "tokenizers>=0.20"
+    # 1.0 で trainers が無くなり, 部分語の区切りの学習が動かないため 1 未満
+    "tokenizers>=0.20,<1"
 ]
 audio = [
     "soundfile>=0.12"
