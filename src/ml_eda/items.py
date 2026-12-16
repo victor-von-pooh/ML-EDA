@@ -522,6 +522,83 @@ def pair_files(
     return result
 
 
+def unpaired_message(
+    images: list[Path], masks: list[Path], suffix: str
+) -> str:
+    """
+    画像と領域が 1 組も対応しないときの, 理由と直し方の文を返す関数
+
+    Parameters
+    ----------
+    images: list[Path]
+        画像のファイル
+    masks: list[Path]
+        領域のファイル
+    suffix: str
+        領域の名前の終わりから除く文字 (mask_suffix)
+
+    Returns
+    ----------
+    message: str
+        理由と直し方 (両方にファイルがあれば, 名前の例と直し方の例)
+    """
+    # 片方が空なら名前の例は出さない. 領域の名前が画像の名前に同じ文字を
+    # 足した形なら, その文字を書くよう案内する
+    if not images or not masks:
+        message = ("画像と領域の組がありません。画像と領域の両方のフォルダに"
+                   "ファイルを入れてください。")
+        return message
+    image, mask = sorted(images)[0], sorted(masks)[0]
+    head = (f"画像と領域の名前が対応しないので、組にできません (例: 画像 "
+            f"{image.name}、領域 {mask.name})。")
+    added = added_suffix([path.stem for path in images],
+                         [path.stem for path in masks])
+    if added and added != suffix:
+        message = (f"{head}領域の名前は画像の名前の終わりに {added} を足した"
+                   f"形なので、「領域の名前の終わり」に {added} と書いて"
+                   "ください。")
+        return message
+    message = (
+        f"{head}領域のファイルの名前を、画像と同じ名前 ({image.stem}"
+        f"{mask.suffix}) か、画像の名前の終わりに同じ文字を足した名前 "
+        f"({image.stem}_mask{mask.suffix}) にそろえてください。後の形に"
+        "したときは、足した文字を「領域の名前の終わり」に書いてください。"
+    )
+
+    return message
+
+
+def added_suffix(images: list[str], masks: list[str]) -> Optional[str]:
+    """
+    領域の名前が, 画像の名前の終わりに同じ文字を足した形なら, その文字を
+    返す関数
+
+    Parameters
+    ----------
+    images: list[str]
+        画像の名前 (拡張子を除く)
+    masks: list[str]
+        領域の名前 (拡張子を除く)
+
+    Returns
+    ----------
+    added: Optional[str]
+        足した文字 (名前の順で先頭の領域 20 件のうち, 最も多いもの). 無ければ
+        None
+    """
+    # 領域の名前の頭の部分が画像の名前に一致する所を, 長い方から探す
+    known = set(images)
+    found: list[str] = []
+    for stem in sorted(masks)[:20]:
+        for end in range(len(stem) - 1, 0, -1):
+            if stem[:end] in known:
+                found.append(stem[end:])
+                break
+    added = max(set(found), key=found.count) if found else None
+
+    return added
+
+
 def read_mask(path: Path) -> np.ndarray:
     """
     領域の画像を, 値をそのまま保った整数の配列として読む関数
@@ -1058,7 +1135,7 @@ def export_image_masks(
     pairs = [pair for pair in pairs if pair[2] is not None]
     if not pairs:
         raise ValueError(
-            "画像と領域の組がありません (ファイルの名前の stem で組にします)。"
+            unpaired_message(image_files, mask_files, mask_suffix)
         )
     origin_info = check_origin(origin)
     named = check_classes(classes)

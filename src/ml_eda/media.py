@@ -25,6 +25,12 @@ IMAGE_EXTENSIONS = (
 # 点群の拡張子
 POINT_EXTENSIONS = (".ply", ".pcd", ".xyz", ".pts", ".npy")
 
+# バイナリの PCD の直し方 (画面の文)
+BINARY_PCD_FIX = "Open3D などで、PLY か ASCII の PCD に書き出してください。"
+
+# PCD のヘッダーを探す大きさ (DATA の行はこの中にある)
+PCD_HEADER_BYTES = 4096
+
 # 1 つのディレクトリから読むファイルの上限
 MAX_FILES = 100_000
 
@@ -756,7 +762,10 @@ def parse_pcd(path: Path) -> dict:
             counts = [int(value) for value in parts[1:]]
         if parts[:1] == ["DATA"]:
             if parts[1] != "ascii":
-                raise ValueError("バイナリの PCD は読めません (ASCII だけ)。")
+                raise ValueError(
+                    "バイナリの PCD は読めません (読めるのは ASCII の PCD "
+                    f"だけです)。{BINARY_PCD_FIX}"
+                )
             start = number + 1
             break
     values = np.loadtxt(lines[start:], ndmin=2)
@@ -782,6 +791,37 @@ def parse_pcd(path: Path) -> dict:
     cloud = cloud_from_columns(table)
 
     return cloud
+
+
+def binary_pcd(path: Path) -> bool:
+    """
+    PCD のヘッダーの DATA の行が ascii でないかを返す関数
+
+    Parameters
+    ----------
+    path: Path
+        pcd のファイル
+
+    Returns
+    ----------
+    binary: bool
+        DATA の行があり, ascii でなければ True (読めないか, DATA の行が
+        先頭に無ければ False)
+    """
+    # 先頭だけを行に分け, DATA の行を探す
+    try:
+        with open(path, "rb") as file:
+            head = file.read(PCD_HEADER_BYTES)
+    except OSError:
+        return False
+    binary = False
+    for line in head.split(b"\n"):
+        parts = line.split()
+        if parts[:1] == [b"DATA"]:
+            binary = parts[1:2] != [b"ascii"]
+            break
+
+    return binary
 
 
 def parse_xyz(path: Path) -> dict:

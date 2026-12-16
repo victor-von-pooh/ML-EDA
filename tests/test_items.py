@@ -565,7 +565,7 @@ def test_mask_suffix(tmp_path: Path) -> None:
     made = write_image_masks(tmp_path / "raw", count=4)
     for mask in list(made["masks"].glob("*.png")):
         mask.rename(mask.with_name(f"{mask.stem}_mask.png"))
-    with pytest.raises(ValueError, match="組がありません"):
+    with pytest.raises(ValueError, match="「領域の名前の終わり」に _mask"):
         export_image_masks(made["images"], made["masks"], tmp_path / "x")
     info = export_image_masks(
         made["images"], made["masks"], tmp_path / "ds", mask_suffix="_mask",

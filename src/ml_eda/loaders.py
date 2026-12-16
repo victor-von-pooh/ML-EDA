@@ -23,6 +23,9 @@ JAPANESE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 # 中身の推定に読む先頭のバイト数
 SNIFF_BYTES = 64 * 1024
 
+# 表の上の題や空の行を探す, Excel のシートの先頭の行の数
+TITLE_ROWS = 20
+
 # 数の前に付けてよい通貨の記号と, 後に付けてよい単位 (これ以外の文字が
 # 付いた値は, 型番や ID かもしれないので数にしない)
 CURRENCIES = "¥$€£"
@@ -1559,6 +1562,8 @@ def read_shaped(
         raise ValueError(
             "データの始まる行は、列の名前の行より後にしてください。"
         )
+    if sep != " ":
+        check_quoted_breaks(path, encoding, sep, data_start)
     try:
         frame = pd.read_csv(
             path, sep=r"\s+" if sep == " " else sep, encoding=encoding,
@@ -1614,6 +1619,90 @@ def read_shaped(
     frame.columns = names
 
     return frame
+
+
+def quoted_break(
+    path: Path, encoding: str, sep: str, end: int
+) -> Optional[int]:
+    """
+    行の位置が end より前で始まる欄のうち, 引用符の中で改行する欄の行を
+    返す関数
+
+    pandas の skiprows は引用符の中の改行を行の区切りとしないので, この
+    欄があると, 改行で数えた行の位置と読む行がずれる
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+    encoding: str
+        文字コード
+    sep: str
+        区切り文字 (1 文字)
+    end: int
+        調べる行の終わり (この行より前で始まる欄を調べる)
+
+    Returns
+    ----------
+    start: Optional[int]
+        改行のある欄の始まる行 (先頭の行を 0 とし, 空行も数える). 無ければ
+        None
+    """
+    # csv.reader の line_num (読んだ行の数) で, 1 つの行が何行にまたがるか
+    # を見る. 閉じない引用符で大きくなりすぎた欄もエラーなので改行とみなす
+    with open(path, encoding=encoding, newline="") as file:
+        reader = csv.reader(file, delimiter=sep[:1] or ",")
+        while reader.line_num < end:
+            start = reader.line_num
+            try:
+                next(reader)
+            except StopIteration:
+                return None
+            except csv.Error:
+                return start
+            if reader.line_num - start > 1:
+                return start
+
+    return None
+
+
+def check_quoted_breaks(
+    path: Path, encoding: str, sep: str, data_start: int
+) -> None:
+    """
+    データの始まる行より前に, 引用符の中で改行する欄があればエラーにする
+    関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+    encoding: str
+        文字コード
+    sep: str
+        区切り文字 (1 文字)
+    data_start: int
+        データの始まる行 (先頭の行を 0 とし, 空行も数える)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        引用符の中で改行する欄がある場合
+    """
+    # 欄の始まる行を, 上から何行目かで書く
+    start = quoted_break(path, encoding, sep, data_start)
+    if start is None:
+        return
+    raise ValueError(
+        f"{path.name} の上から {start + 1} 行目に、引用符の中で改行している"
+        "欄があります。データの始まる行より前にこの欄があると、行の位置が"
+        "ずれるので読めません。Excel などでこの欄の改行を消して保存し、"
+        "読み方を決め直してください。"
+    )
 
 
 def number_value(value: Any) -> Optional[float]:
@@ -2086,10 +2175,134 @@ def load_excel(path: Path, **options: Any) -> Data:
         raise ImportError(
             "Excel を読むには openpyxl が必要です (pip install openpyxl)。"
         ) from error
+    header = [None if str(name).startswith("Unnamed: ") else name
+              for name in frame.columns]
+    if title_above([header] + frame.head(TITLE_ROWS - 1).values.tolist()):
+        raise ValueError(title_message(path.name, current))
     data = finish_table(frame, options)
     data.source = {**data.source, "sheets": names, "sheet": current}
 
     return data
+
+
+def blank_cell(value: Any) -> bool:
+    """
+    表のセルが空かを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        セルの値
+
+    Returns
+    ----------
+    blank: bool
+        None, NaN, 空白だけの文字列なら True
+    """
+    # 欠損と空白だけの文字
+    if value is None:
+        return True
+    if isinstance(value, float) and np.isnan(value):
+        return True
+    blank = isinstance(value, str) and not value.strip()
+
+    return blank
+
+
+def title_above(rows: list[list[Any]]) -> bool:
+    """
+    シートの先頭の行が, 表の上に置いた題か空の行かを返す関数
+
+    Parameters
+    ----------
+    rows: list[list[Any]]
+        シートの先頭の行 (セルの値の並び. 空のセルは None か NaN)
+
+    Returns
+    ----------
+    title: bool
+        先頭の行が空か, 左端のセルだけに値があり (題), その後に 2 つ以上の
+        セルに値のある行があって, その最初の行が数でないセルだけ (列の
+        名前の行) なら True
+    """
+    # 名前の無い列の見出しを題と取り違えないよう, 後の行が列の名前の行に
+    # 見えるときだけにする
+    if not rows:
+        return False
+    filled = [k for k, value in enumerate(rows[0]) if not blank_cell(value)]
+    if filled not in ([], [0]):
+        return False
+    for row in rows[1:]:
+        values = [value for value in row if not blank_cell(value)]
+        if len(values) >= 2:
+            title = all(isinstance(value, str) for value in values)
+            return title
+
+    return False
+
+
+def title_message(name: str, sheet: str) -> str:
+    """
+    表の上に題か空の行があるシートの, 理由と直し方の文を返す関数
+
+    Parameters
+    ----------
+    name: str
+        ファイルの名前
+    sheet: str
+        シートの名前
+
+    Returns
+    ----------
+    message: str
+        理由と直し方
+    """
+    # 何が起きたかと, Excel での直し方
+    message = (
+        f"{name} のシート「{sheet}」は、表の上に題か空の行があるので、列の"
+        "名前の行が分かりません。Excel で表より上の行を消し、1 行目を列の"
+        "名前の行にして保存し直してください。"
+    )
+
+    return message
+
+
+def excel_title_reason(path: Path) -> Optional[str]:
+    """
+    Excel の最初のシートの, 表の上に題か空の行があるときの理由を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        xlsx か xlsm のファイル
+
+    Returns
+    ----------
+    reason: Optional[str]
+        題か空の行があれば理由と直し方. 無いか, openpyxl が無いか,
+        読めなければ None (読み込みのエラーに任せる)
+    """
+    # 先頭の行だけを読み出し専用で読む
+    try:
+        import openpyxl
+    except ImportError:
+        return None
+    try:
+        book = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            sheet = book.worksheets[0]
+            rows = [list(row) for row in sheet.iter_rows(
+                max_row=TITLE_ROWS, values_only=True
+            )]
+            name = sheet.title
+        finally:
+            book.close()
+    except Exception as error:  # noqa: BLE001 (壊れたファイルは読み込みで)
+        LOGGER.warning("Excel の先頭を読めません: %s", error)
+        return None
+    reason = title_message(path.name, name) if title_above(rows) else None
+
+    return reason
 
 
 def sniff_npy(path: Path) -> float:
