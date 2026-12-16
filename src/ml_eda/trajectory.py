@@ -79,9 +79,9 @@ MAX_PARQUET_ROWS = 4_000_000
 
 # 表が大きさの上限を超えた場合の直し方 (画面の文)
 TABLE_FIX = (
-    "Parquet で保存し直すか、エピソードの番号で表を分けて、1 つを "
-    f"{MAX_TABLE_BYTES >> 20} MiB 以下にしてください (pandas なら、episode の"
-    "列で行を選んで書き出せます)。"
+    "Parquet で保存し直すか、エピソードの番号で表を分けて、どの表も "
+    f"{MAX_TABLE_BYTES >> 20} MiB 以下にしてから選び直してください (pandas "
+    "なら、episode の列で行を選んで書き出せます)。"
 )
 
 # 要約に並べるエピソードの数の上限
@@ -739,8 +739,8 @@ def parquet_table(raw: bytes) -> Any:
             raise ValueError(
                 f"Parquet の表の行の数 ({rows}) が上限 "
                 f"({MAX_PARQUET_ROWS}) を超えるので読みません。エピソードの"
-                f"番号で表を分けて、1 つを {MAX_PARQUET_ROWS} 行以下にして"
-                "ください。"
+                f"番号で表を分けて、どの表も {MAX_PARQUET_ROWS} 行以下にして"
+                "から選び直してください。"
             )
         table = pq.read_table(pa.BufferReader(raw))
     except (pa.ArrowException, OSError) as error:

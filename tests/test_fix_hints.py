@@ -97,15 +97,15 @@ def assert_unreadable(path: Path, words: str) -> str:
 @pytest.mark.parametrize(("name", "content", "words"), [
     ("voice.m4a", b"\0\0\0\x20ftypM4A ", "ffmpeg -i 入力.m4a 出力.wav"),
     ("clip.mp4", b"\0\0\0\x20ftypisom", "1 コマずつ画像に書き出し"),
-    ("scan.dcm", b"\0" * 128 + b"DICM", "pydicom"),
+    ("scan.dcm", b"\0" * 128 + b"DICM", "3D Slicer"),
     ("scan", b"\0" * 128 + b"DICM", "pydicom"),
-    ("brain.nii", b"\x5c\x01\0\0", "nibabel"),
+    ("brain.nii", b"\x5c\x01\0\0", "ITK-SNAP"),
     ("brain.nii.gz", gzip.compress(b"\x5c\x01\0\0"), "nibabel"),
     ("ground.las", b"LASF", "pdal translate 入力.las 出力.ply"),
-    ("ground.laz", b"LASF", "PLY に変換"),
-    ("data.h5", b"\x89HDF\r\n\x1a\n", "表は CSV か Parquet に"),
-    ("data.mat", b"\x89HDF\r\n\x1a\n", "配列は .npy に"),
-    ("shop.sqlite", b"SQLite format 3\0", "使う表を CSV に書き出して"),
+    ("ground.laz", b"LASF", "CloudCompare などで開いて PLY で保存"),
+    ("data.h5", b"\x89HDF\r\n\x1a\n", "HDFView"),
+    ("data.mat", b"\x89HDF\r\n\x1a\n", "h5py で .npy に"),
+    ("shop.sqlite", b"SQLite format 3\0", "DB Browser for SQLite"),
 ])
 def test_format_hints(
     tmp_path: Path, name: str, content: bytes, words: str
@@ -251,10 +251,10 @@ def test_binary_pcd(tmp_path: Path) -> None:
     header = ASCII_PCD.split("DATA")[0]
     path = tmp_path / "scan.pcd"
     path.write_bytes(header.encode() + b"DATA binary\n" + b"\0" * 36)
-    reason = assert_unreadable(path, "Open3D などで、PLY か ASCII の PCD")
+    reason = assert_unreadable(path, "CloudCompare などで開いて、PLY か ASCII の PCD")
     assert "バイナリの PCD" in reason
     errors = load_data(path).frame["error"].tolist()
-    assert "ASCII の PCD に書き出して" in errors[0]
+    assert "ASCII の PCD で保存してから選び直して" in errors[0]
 
     # フォルダの中の 1 件ずつの理由
     folder = tmp_path / "clouds"
@@ -262,7 +262,7 @@ def test_binary_pcd(tmp_path: Path) -> None:
     (folder / "a.pcd").write_bytes(path.read_bytes())
     (folder / "b.pcd").write_text(ASCII_PCD, encoding="utf-8")
     errors = load_data(folder).frame["error"].dropna().tolist()
-    assert len(errors) == 1 and "ASCII の PCD に書き出して" in errors[0]
+    assert len(errors) == 1 and "ASCII の PCD で保存してから選び直して" in errors[0]
 
     # ASCII に書き出したものは読める
     path.write_text(ASCII_PCD, encoding="utf-8")
@@ -306,6 +306,7 @@ def test_excel_title(tmp_path: Path, rows: list) -> None:
     assert result["readable"] is False
     assert "シート「売上」は、表の上に題か空の行がある" in result["reason"]
     assert "表より上の行を消し" in result["reason"]
+    assert "空になっている列の名前を入れて" in result["reason"]
     with pytest.raises(ValueError) as error:
         load_data(path)
     assert str(error.value) == result["reason"]
@@ -365,7 +366,7 @@ def test_quoted_break(tmp_path: Path) -> None:
         load_data(path, header_row=3, data_start=4)
     message = str(error.value)
     assert "上から 1 行目に、引用符の中で改行している欄" in message
-    assert "この欄の改行を消して保存し、読み方を決め直して" in message
+    assert "読み方を決め直してから選び直して" in message
 
     # 改行を消すと 1 行ずつ上がる
     path.write_text(
@@ -411,6 +412,7 @@ def test_mask_names(tmp_path: Path) -> None:
     assert "画像と領域の名前が対応しないので、組にできません" in message
     assert "mask_sample_000.png" in message
     assert "(sample_000.png) か" in message
+    assert message.endswith("そろえたら選び直してください。")
 
     # 画像と同じ名前にそろえる
     for mask in list(made["masks"].glob("*.png")):
@@ -447,7 +449,7 @@ def test_trajectory_size(
                         path.stat().st_size - 1)
     with pytest.raises(ValueError) as error:
         load_trajectory(path)
-    assert "エピソードの番号で表を分けて" in str(error.value)
+    assert "どの表も 64 MiB 以下にしてから選び直して" in str(error.value)
 
     # pandas で episode の列で行を選んで書き出す
     frame = pd.read_csv(path)
@@ -457,3 +459,41 @@ def test_trajectory_size(
         part.to_csv(piece, index=False)
         trajectory = load_trajectory(piece)
         assert len(trajectory.frame) == len(part)
+
+
+@pytest.mark.parametrize(("name", "content", "words"), [
+    ("0.dcm", b"\0" * 128 + b"DICM", "DICOM"),
+    ("0.nii.gz", gzip.compress(b"\x5c\x01\0\0"), "NIfTI"),
+    ("0.las", b"LASF", "LAS"),
+    ("0.h5", b"\x89HDF\r\n\x1a\n", "HDF5"),
+    ("0.sqlite", b"SQLite format 3\0", "SQLite"),
+])
+def test_folder_reason(
+    tmp_path: Path, name: str, content: bytes, words: str
+) -> None:
+    """
+    英字の形式の名前で始まる理由も, フォルダの文で「、」の後に空白を
+    入れずにつなぐことを確認する
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        中のファイルの名前
+    content: bytes
+        中身 (形式の目印)
+    words: str
+        形式の名前
+
+    Returns
+    ----------
+    None
+    """
+    # 同じ形式のファイル 1 つだけのフォルダ
+    folder = tmp_path / "many"
+    folder.mkdir()
+    (folder / name).write_bytes(content)
+    reason = check_place(folder)["reason"]
+    assert reason.startswith(f"many の中のファイルは、{words} ")
+    assert "、 " not in reason

@@ -555,14 +555,15 @@ def unpaired_message(
                          [path.stem for path in masks])
     if added and added != suffix:
         message = (f"{head}領域の名前は画像の名前の終わりに {added} を足した"
-                   f"形なので、「領域の名前の終わり」に {added} と書いて"
-                   "ください。")
+                   f"形なので、「領域の名前の終わり」に {added} と書いてから"
+                   "、もう一度書き出してください。")
         return message
     message = (
         f"{head}領域のファイルの名前を、画像と同じ名前 ({image.stem}"
         f"{mask.suffix}) か、画像の名前の終わりに同じ文字を足した名前 "
-        f"({image.stem}_mask{mask.suffix}) にそろえてください。後の形に"
-        "したときは、足した文字を「領域の名前の終わり」に書いてください。"
+        f"({image.stem}_mask{mask.suffix}) にそろえてください。名前の終わり"
+        "に文字を足す形にしたときは、足した文字を「領域の名前の終わり」に"
+        "書いてください。そろえたら選び直してください。"
     )
 
     return message

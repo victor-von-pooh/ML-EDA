@@ -26,7 +26,10 @@ IMAGE_EXTENSIONS = (
 POINT_EXTENSIONS = (".ply", ".pcd", ".xyz", ".pts", ".npy")
 
 # バイナリの PCD の直し方 (画面の文)
-BINARY_PCD_FIX = "Open3D などで、PLY か ASCII の PCD に書き出してください。"
+BINARY_PCD_FIX = (
+    "CloudCompare などで開いて、PLY か ASCII の PCD で保存してから選び直して"
+    "ください。"
+)
 
 # PCD のヘッダーを探す大きさ (DATA の行はこの中にある)
 PCD_HEADER_BYTES = 4096

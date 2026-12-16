@@ -43,11 +43,11 @@ OTHER_AUDIO_EXTENSIONS = (".m4a", ".aac", ".wma", ".amr", ".caf")
 VIDEO_EXTENSIONS = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".wmv",
                     ".mpg", ".mpeg", ".3gp")
 
-# 医用画像の拡張子 (DICOM と NIfTI. NIfTI は gzip で縮めたものも)
+# 医用画像の拡張子 (DICOM と NIfTI. NIfTI は gzip で圧縮したものも)
 DICOM_EXTENSIONS = (".dcm", ".dicom")
 NIFTI_EXTENSIONS = (".nii", ".nii.gz")
 
-# LAS の点群の拡張子 (LAZ は縮めたもの)
+# LAS の点群の拡張子 (LAZ は圧縮したもの)
 LAS_EXTENSIONS = (".las", ".laz")
 
 # HDF5 と SQLite の拡張子 (.db は他の形式にも使われるので, 中身の目印で
@@ -332,7 +332,7 @@ def unreadable_reason(
                       if name_suffix(file.path) == common)
         known = file_reason("", form_suffix(sample))
     if not known.startswith("の形式"):
-        reason = f"{name} の中のファイルは、{known.lstrip('は')}"
+        reason = f"{name} の中のファイルは、{known.lstrip('は').lstrip()}"
         return reason
     reason = f"{name} は読める形のデータではありません。{READABLE_FORMS}"
 
@@ -468,12 +468,13 @@ def file_reason(name: str, suffix: str) -> str:
         読めない理由と直し方 (拡張子から分からなければ「の形式」で始まる
         読める形の案内)
     """
-    # 形式ごとの理由. 縮めた NIfTI (.nii.gz) は圧縮ファイルより先に見る
+    # 形式ごとの理由. 圧縮した NIfTI (.nii.gz) は圧縮ファイルより先に見る.
+    # 直し方の道具は, コードを書かずに使えるものを先に挙げる
     head = f"{name} " if name else ""
     if suffix in NIFTI_EXTENSIONS:
-        reason = (f"{head}は NIfTI (医用画像) の形式なので読めません。nibabel "
-                  "などで断面を 1 枚ずつ png に書き出し、できたフォルダを"
-                  "選んでください。")
+        reason = (f"{head}は NIfTI (医用画像) の形式なので読めません。3D Slicer"
+                  " や ITK-SNAP などで断面を 1 枚ずつ png に書き出し (コード"
+                  "なら nibabel)、できたフォルダを選んでください。")
     elif suffix in ARCHIVE_EXTENSIONS:
         reason = (f"{head}は圧縮ファイルなので読めません。展開して、できた"
                   "フォルダを選んでください。")
@@ -493,27 +494,29 @@ def file_reason(name: str, suffix: str) -> str:
                   "変換してください。")
     elif suffix in OTHER_AUDIO_EXTENSIONS:
         reason = (f"{head}は読めない音声の形式 ({suffix}) です。ffmpeg などで"
-                  f" wav に変換してください (例: ffmpeg -i 入力{suffix} "
-                  "出力.wav)。")
+                  " wav に変換してから選び直してください (例: ffmpeg -i "
+                  f"入力{suffix} 出力.wav)。")
     elif suffix in VIDEO_EXTENSIONS:
         reason = (f"{head}は動画の形式 ({suffix}) なので読めません。ffmpeg "
                   "などで 1 コマずつ画像に書き出し、できたフォルダを選んで"
-                  f"ください (例: ffmpeg -i 入力{suffix} -vf fps=1 "
-                  "コマ/%05d.png で 1 秒に 1 枚)。")
+                  "ください (1 秒に 1 枚書き出す例: ffmpeg -i "
+                  f"入力{suffix} -vf fps=1 コマ/%05d.png)。")
     elif suffix in DICOM_EXTENSIONS:
-        reason = (f"{head}は DICOM (医用画像) の形式なので読めません。pydicom"
-                  " などで 1 枚ずつ png に書き出し、できたフォルダを選んで"
-                  "ください。")
+        reason = (f"{head}は DICOM (医用画像) の形式なので読めません。3D Slicer"
+                  " などで 1 枚ずつ png に書き出し (コードなら pydicom)、できた"
+                  "フォルダを選んでください。")
     elif suffix in LAS_EXTENSIONS:
-        reason = (f"{head}は LAS (点群) の形式なので読めません。"
-                  "PDAL などで PLY に変換してください (例: pdal translate "
-                  f"入力{suffix} 出力.ply)。")
+        reason = (f"{head}は LAS (点群) の形式なので読めません。CloudCompare "
+                  "などで開いて PLY で保存してから選び直してください "
+                  f"(コマンドなら pdal translate 入力{suffix} 出力.ply)。")
     elif suffix in HDF5_EXTENSIONS:
-        reason = (f"{head}は HDF5 の形式なので読めません。h5py や pandas などで"
-                  "、表は CSV か Parquet に、配列は .npy に書き出してください。")
+        reason = (f"{head}は HDF5 の形式なので読めません。HDFView などで中を"
+                  "見て、表を CSV に書き出してから選び直してください (配列は、"
+                  "コードなら h5py で .npy に書き出せます)。")
     elif suffix in SQLITE_EXTENSIONS:
-        reason = (f"{head}は SQLite のデータベースなので読めません。sqlite3 の"
-                  "コマンドや pandas などで、使う表を CSV に書き出してください。")
+        reason = (f"{head}は SQLite のデータベースなので読めません。DB Browser "
+                  "for SQLite などで、使う表を CSV に書き出してから選び直して"
+                  "ください。")
     else:
         label = f" ({suffix}) " if suffix else ""
         reason = f"{head}の形式{label}は読めません。{READABLE_FORMS}"
@@ -533,7 +536,7 @@ def name_suffix(path: Path) -> str:
     Returns
     ----------
     suffix: str
-        小文字の点付きの拡張子 (縮めた NIfTI は .nii.gz)
+        小文字の点付きの拡張子 (圧縮した NIfTI は .nii.gz)
     """
     # .nii.gz は 2 つの拡張子で 1 つの形式
     if path.name.lower().endswith(".nii.gz"):
