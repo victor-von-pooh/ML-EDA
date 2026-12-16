@@ -4,8 +4,9 @@ import re
 from pathlib import Path
 
 from ml_eda import (
-    END_NAMES, ENTRY_KIND_NAMES, GUARD_NAMES, ITEM_STEPS, KIND_NAMES, KINDS,
-    LOADER_NAMES, LOADERS, ORIGIN_NAMES, STEP_NAMES, STEPS, TYPE_NAMES
+    DATASET_FORM_NAMES, END_NAMES, ENTRY_KIND_NAMES, GUARD_NAMES, ITEM_STEPS,
+    KIND_NAMES, KINDS, LOADER_NAMES, LOADERS, ORIGIN_NAMES, STEP_NAMES, STEPS,
+    TYPE_NAMES
 )
 from ml_eda.groups import CATEGORY_KIND, NUMBER_KIND
 from ml_eda.items import ORIGIN_TYPES
@@ -281,3 +282,20 @@ def test_split_names() -> None:
     assert list(ANOMALY_ROW_NAMES) == [
         "normal", "presumed", "anomaly", "unlabeled"
     ]
+
+
+def test_dataset_form_names() -> None:
+    """
+    データセットの形 (表, ファイルの組, クラスタリングの表) の全てに名前が
+    あるかを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert list(DATASET_FORM_NAMES) == ["table", "items", "group"]
+    assert all(DATASET_FORM_NAMES.values())
