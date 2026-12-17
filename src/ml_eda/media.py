@@ -1,4 +1,6 @@
+import csv
 import hashlib
+import io
 import os
 import re
 import struct
@@ -37,6 +39,29 @@ PCD_HEADER_BYTES = 4096
 # 1 つのディレクトリから読むファイルの上限
 MAX_FILES = 100_000
 
+# 画像を探す深さ (選んだフォルダの直下が 1)
+IMAGE_LEVELS = 6
+
+# 中に入らないディレクトリ (隠しの名前は別に除く. 道具が作る大きな
+# ディレクトリで, データではないもの)
+SKIP_DIRS = ("node_modules", "__pycache__")
+
+# 分割の名前 (小文字にして比べる. 画像のクラスの段を決めるときに飛ばす)
+SPLIT_NAMES = ("train", "training", "val", "valid", "validation", "test",
+               "testing", "dev")
+
+# ラベルの表の拡張子 (選んだフォルダの直下に置いたものだけを使う)
+LABEL_TABLE_EXTENSIONS = (".csv", ".tsv")
+
+# ラベルの列の名前 (小文字にして比べる. 先にあるものを使う)
+LABEL_COLUMNS = ("label", "labels", "class", "category", "target", "tag")
+
+# 先頭の行を読む大きさ (ラベルの表の見出しを見るため)
+HEADER_BYTES = 1 << 16
+
+# 通知の文に挙げる例の数
+EXAMPLES = 3
+
 # 種類ごとの写真の数の下限 (索引と問いの両方に 1 枚ずつ配れる数)
 SPARSE_CLASS = 2
 
@@ -44,9 +69,12 @@ SPARSE_CLASS = 2
 MAX_TEXT_BYTES = 1 << 20
 
 
-def list_files(root: Path, extensions: tuple) -> list[Path]:
+def list_files(
+    root: Path, extensions: tuple, levels: int = 2
+) -> list[Path]:
     """
-    ディレクトリの下 (2 階層まで) の, 拡張子の合うファイルを並べる関数
+    ディレクトリの下 (既定は 2 階層まで) の, 拡張子の合うファイルを並べる
+    関数
 
     Parameters
     ----------
@@ -54,18 +82,20 @@ def list_files(root: Path, extensions: tuple) -> list[Path]:
         ディレクトリ
     extensions: tuple
         拡張子 (小文字, 点付き)
+    levels: int = 2
+        探す深さ (直下が 1. 画像は IMAGE_LEVELS)
 
     Returns
     ----------
     files: list[Path]
         名前の順のファイル (隠しファイルを除く, 上限まで)
     """
-    # 直下と, 1 つ下のディレクトリ (クラスごとのフォルダ) を探す. 隠しの
+    # 直下と, 下のディレクトリ (クラスごとのフォルダなど) を探す. 隠しの
     # 判定は root より下の名前だけで行う. 数十万のファイルでも速く並べる
     # ため, os.scandir の項目の種類 (リンクは指す先) で見分ける
     # 並びは Path の比べ方 (root からの名前の組の順) と同じにする
     found = []
-    for entry, parts in scan_two_levels(root):
+    for entry, parts in scan_levels(root, levels):
         if os.path.splitext(entry.name)[1].lower() in extensions and (
             entry_is_file(entry)
         ):
@@ -76,28 +106,36 @@ def list_files(root: Path, extensions: tuple) -> list[Path]:
     return files
 
 
-def scan_two_levels(
-    root: Path
+def scan_levels(
+    root: Path, levels: int
 ) -> Iterator[tuple[os.DirEntry, tuple[str, ...]]]:
     """
-    ディレクトリの直下と 1 つ下の, 隠しでない項目を返す関数
+    ディレクトリの下の, 決めた深さまでの隠しでない項目を返す関数
 
     Parameters
     ----------
     root: Path
         ディレクトリ
+    levels: int
+        返す深さ (直下が 1)
 
     Returns
     ----------
     entries: Iterator[tuple[os.DirEntry, tuple[str, ...]]]
-        項目と, root からの名前の組 (読めないディレクトリは飛ばす)
+        項目と, root からの名前の組 (読めないディレクトリと, 道具の
+        ディレクトリ (node_modules など) の中は飛ばす)
     """
-    # 直下を並べ, ディレクトリなら 1 つ下も並べる
-    for entry in scan_dir(str(root)):
-        yield entry, (entry.name,)
-        if entry_is_dir(entry):
-            for child in scan_dir(entry.path):
-                yield child, (entry.name, child.name)
+    # 深さの上限で, 自分を指すリンクの輪もいつかは止まる
+    pending: list[tuple[str, tuple[str, ...]]] = [(str(root), ())]
+    while pending:
+        folder, parents = pending.pop()
+        for entry in scan_dir(folder):
+            parts = parents + (entry.name,)
+            yield entry, parts
+            if len(parts) < levels and entry.name not in SKIP_DIRS and (
+                entry_is_dir(entry)
+            ):
+                pending.append((entry.path, parts))
 
 
 def scan_dir(path: str) -> list[os.DirEntry]:
@@ -197,9 +235,11 @@ def link_base(path: Path, options: dict) -> Optional[Path]:
     return base
 
 
-def labels_of(root: Path, files: list[Path]) -> Optional[list[str]]:
+def labels_of(
+    root: Path, files: list[Path], splits: bool = False
+) -> Optional[list[str]]:
     """
-    <クラス>/<ファイル> の形なら, フォルダの名前をラベルにする関数
+    クラスごとのフォルダの形なら, フォルダの名前をラベルにする関数
 
     Parameters
     ----------
@@ -207,22 +247,293 @@ def labels_of(root: Path, files: list[Path]) -> Optional[list[str]]:
         ディレクトリ
     files: list[Path]
         ファイル
+    splits: bool = False
+        分割の名前 (train, val など) だけが並ぶ段を飛ばすか (画像)
 
     Returns
     ----------
     labels: Optional[list[str]]
-        ファイルごとのラベル, 全てが 1 つ下のフォルダに無ければ None
+        ファイルごとのラベル, クラスのフォルダが決まらなければ None
     """
-    # 全てのファイルがクラスのフォルダの中にあり, クラスが 2 つ以上の場合
-    # だけラベル付き (images/ だけのフォルダはラベルにしない)
-    parents = [path.parent for path in files]
-    if not files or any(parent == root for parent in parents):
-        return None
-    labels = [parent.name for parent in parents]
-    if len(set(labels)) < 2:
-        return None
+    # クラスの段と, 飛ばした分割の名前
+    labels, _ = folder_classes(root, files, splits)
 
     return labels
+
+
+def folder_classes(
+    root: Path, files: list[Path], splits: bool = False
+) -> tuple[Optional[list[str]], list[str]]:
+    """
+    ファイルの場所から, クラスの名前にするフォルダの段を決める関数
+
+    全てのファイルに共通する上のフォルダを除き (splits なら, 分割の名前
+    だけが並ぶ段も除き), 残った最初の段のフォルダの名前をクラスにする.
+    その段にファイルがあるか, クラスが 1 つなら, クラスは無い
+
+    Parameters
+    ----------
+    root: Path
+        ディレクトリ
+    files: list[Path]
+        ファイル
+    splits: bool = False
+        分割の名前 (train, val など) だけが並ぶ段を飛ばすか
+
+    Returns
+    ----------
+    found: tuple[Optional[list[str]], list[str]]
+        ファイルごとのクラス (決まらなければ None) と, 飛ばした分割の
+        名前 (名前の順)
+    """
+    # 段を上から 1 つずつ見る (images/ だけのフォルダはクラスにしない)
+    folders = [path.relative_to(root).parts[:-1] for path in files]
+    skipped: set[str] = set()
+    level = 0
+    while folders:
+        if any(len(folder) <= level for folder in folders):
+            return None, sorted(skipped)
+        names = {folder[level] for folder in folders}
+        if len(names) == 1:
+            level += 1
+        elif splits and all(name.lower() in SPLIT_NAMES for name in names):
+            skipped |= names
+            level += 1
+        else:
+            labels = [folder[level] for folder in folders]
+            return labels, sorted(skipped)
+
+    return None, sorted(skipped)
+
+
+def table_header(table: Path) -> list[str]:
+    """
+    csv か tsv の表の, 列の名前の行を返す関数
+
+    Parameters
+    ----------
+    table: Path
+        表のファイル
+
+    Returns
+    ----------
+    header: list[str]
+        前後の空白を除いた列の名前 (読めなければ空)
+    """
+    # 先頭だけを読み, 文字コードは推定する
+    try:
+        head = read_head(table, HEADER_BYTES)
+    except OSError:
+        return []
+    text = head.decode(guess_encoding(head), errors="replace")
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return []
+    delimiter = "\t" if table.suffix.lower() == ".tsv" else ","
+    row = next(csv.reader(io.StringIO(lines[0]), delimiter=delimiter), [])
+    header = [name.strip().lstrip("\ufeff").strip() for name in row]
+
+    return header
+
+
+def label_column(header: list[str]) -> Optional[str]:
+    """
+    列の名前から, ラベルの列を返す関数
+
+    Parameters
+    ----------
+    header: list[str]
+        列の名前
+
+    Returns
+    ----------
+    column: Optional[str]
+        ラベルの列 (LABEL_COLUMNS の先にある名前を使う). 列が 2 つ未満か,
+        ラベルの列が無ければ None
+    """
+    # ファイルの列が要るので, 2 列以上
+    if len(header) < 2:
+        return None
+    lowered = [name.lower() for name in header]
+    for name in LABEL_COLUMNS:
+        if name in lowered:
+            column = header[lowered.index(name)]
+            return column
+
+    return None
+
+
+def label_tables(root: Path) -> list[tuple[Path, str]]:
+    """
+    選んだフォルダの直下にある, ラベルの表に見える csv と tsv を並べる関数
+
+    Parameters
+    ----------
+    root: Path
+        画像のディレクトリ
+
+    Returns
+    ----------
+    tables: list[tuple[Path, str]]
+        名前の順の, 表とラベルの列の組. 書き出したデータセット
+        (dataset.yaml がある) では空
+    """
+    # データセットは表を説明として持つので除く
+    if (root / "dataset.yaml").is_file():
+        return []
+    tables = []
+    for entry in sorted(scan_dir(str(root)), key=lambda item: item.name):
+        if os.path.splitext(entry.name)[1].lower() not in (
+            LABEL_TABLE_EXTENSIONS
+        ) or not entry_is_file(entry):
+            continue
+        column = label_column(table_header(Path(entry.path)))
+        if column is not None:
+            tables.append((Path(entry.path), column))
+
+    return tables
+
+
+def file_keys(root: Path, files: list[Path]) -> list[dict[str, int]]:
+    """
+    表のファイルの列の値から画像を引く辞書を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        画像のディレクトリ
+    files: list[Path]
+        画像
+
+    Returns
+    ----------
+    keys: list[dict[str, int]]
+        選んだフォルダからの場所, ファイルの名前, 拡張子を除いた名前の
+        順の辞書 (値は files の番号. 2 枚以上に当たる名前は -1)
+    """
+    # 名前と拡張子を除いた名前は, 別のフォルダに同じ名前があると決まらない
+    keys: list[dict[str, int]] = [{}, {}, {}]
+    for index, file in enumerate(files):
+        place = file.relative_to(root).as_posix()
+        for key, value in zip(keys, (place, file.name, file.stem)):
+            key[value] = -1 if value in key else index
+
+    return keys
+
+
+def find_file(keys: list[dict[str, int]], value: str) -> int:
+    """
+    表のファイルの列の 1 つの値に当たる画像の番号を返す関数
+
+    Parameters
+    ----------
+    keys: list[dict[str, int]]
+        file_keys の辞書
+    value: str
+        ファイルの列の値
+
+    Returns
+    ----------
+    index: int
+        files の番号 (当たらないか, 2 枚以上に当たれば -1)
+    """
+    # 区切りを / にそろえ, 先頭の ./ を除く. 場所, 名前の順に引く
+    value = value.strip().replace("\\", "/")
+    while value.startswith("./"):
+        value = value[2:]
+    for key in keys:
+        if value in key:
+            return key[value]
+
+    return -1
+
+
+def table_labels(
+    root: Path, files: list[Path], table: Path, column: str
+) -> tuple[list[Path], list[str], dict]:
+    """
+    ラベルの表で, 画像にラベルを付ける関数
+
+    Parameters
+    ----------
+    root: Path
+        画像のディレクトリ
+    files: list[Path]
+        画像
+    table: Path
+        ラベルの表
+    column: str
+        ラベルの列
+
+    Returns
+    ----------
+    labeled: tuple[list[Path], list[str], dict]
+        ラベルの付いた画像 (files の順), そのラベル, 表の記録 (table,
+        file_column, label_column, unlisted, missing, missing_examples)
+
+    Raises
+    ----------
+    ValueError
+        表を読めない場合, どの列も画像と合わない場合, 合った画像の
+        ラベルが全て空の場合
+    """
+    # 全ての値を文字で読む (0001 などの先頭の 0 を残す)
+    try:
+        encoding = guess_encoding(read_head(table, HEADER_BYTES))
+        sep = "\t" if table.suffix.lower() == ".tsv" else ","
+        frame = pd.read_csv(table, sep=sep, dtype=str, encoding=encoding,
+                            keep_default_na=False)
+    except Exception as error:
+        raise ValueError(
+            f"ラベルの表 {table.name} を読めません ({error_reason(error)})。"
+            "表を CSV で保存し直してから、選び直してください。"
+        ) from error
+    frame.columns = [str(name).strip().lstrip("\ufeff").strip()
+                     for name in frame.columns]
+
+    # ファイルの列は, ラベルの列の他で, 画像に最も多く当たる列
+    keys = file_keys(root, files)
+    found: dict[str, list[int]] = {}
+    for name in frame.columns:
+        if name != column:
+            found[name] = [find_file(keys, str(value))
+                           for value in frame[name]]
+    hits = {name: sum(index >= 0 for index in indexes)
+            for name, indexes in found.items()}
+    best = max(hits, key=lambda name: hits[name]) if hits else None
+    if best is None or hits[best] == 0:
+        raise ValueError(
+            f"ラベルの表 {table.name} のどの列も、画像のファイルの名前と"
+            "合いません。表の 1 つの列に、画像のファイルの名前 (0001.png "
+            "など) か、選んだフォルダからの場所 (images/0001.png など) を"
+            "書いてから、選び直してください。"
+        )
+
+    # 同じ画像の行は先の行を使う. ラベルが空の行は付けない
+    labels: dict[int, str] = {}
+    missing = []
+    values = frame[column].astype(str).str.strip().tolist()
+    for row, (value, index) in enumerate(zip(frame[best], found[best])):
+        if index < 0:
+            missing.append(str(value).strip())
+        elif index not in labels and values[row]:
+            labels[index] = values[row]
+    if not labels:
+        raise ValueError(
+            f"ラベルの表 {table.name} の列 {column} が、画像に当たる行で"
+            f"全て空です。列 {column} にラベルを書いてから、選び直して"
+            "ください。"
+        )
+    order = sorted(labels)
+    record = {
+        "table": table.name, "file_column": best, "label_column": column,
+        "unlisted": len(files) - len(order), "missing": len(missing),
+        "missing_examples": missing[:EXAMPLES],
+    }
+    labeled = ([files[index] for index in order],
+               [labels[index] for index in order], record)
+
+    return labeled
 
 
 def count_files(path: Path, limit: int = 2000) -> int:
@@ -270,7 +581,7 @@ def sniff_image(path: Path) -> float:
     # 1 枚の画像か, 画像が多いディレクトリ
     if path.is_file():
         return 0.7 if path.suffix.lower() in IMAGE_EXTENSIONS else 0.0
-    files = list_files(path, IMAGE_EXTENSIONS)
+    files = list_files(path, IMAGE_EXTENSIONS, IMAGE_LEVELS)
     every = count_files(path)
     if not files:
         return 0.0
@@ -405,18 +716,35 @@ def load_images(path: Path, **options: Any) -> Data:
     ----------
     data: Data
         1 行が 1 枚の画像のデータ (path, label, width, height, channels,
-        mode, format, bytes, digest). 画素は load_item で読む
+        mode, format, bytes, digest). 画素は load_item で読む. ラベルの表
+        を使った場合は, 表に無い画像を除き, source の label_table に表の
+        記録を残す
+
+    Raises
+    ----------
+    ValueError
+        画像が無い場合と, ラベルの表を使えない場合
     """
-    # ファイルの一覧とラベル (無い場合は置き方を案内). ルートは絶対パス
+    # ファイルの一覧 (無い場合は置き方を案内). ルートは絶対パス
     path = path.absolute()
     root = path if path.is_dir() else path.parent
-    files = list_files(path, IMAGE_EXTENSIONS) if path.is_dir() else [path]
-    labels = labels_of(root, files) if path.is_dir() else None
+    files = (list_files(path, IMAGE_EXTENSIONS, IMAGE_LEVELS)
+             if path.is_dir() else [path])
     if not files:
         raise ValueError(
-            f"{path.name} の直下か 1 つ下に画像がありません (train/cat/x.png "
-            "のような形なら、train のディレクトリを選んでください)。"
+            f"{path.name} の中 ({IMAGE_LEVELS} 段下のフォルダまで) に画像が"
+            "ありません。画像のあるフォルダを選び直してください。"
         )
+
+    # ラベルは, 直下のラベルの表が 1 つならその表, 無ければクラスの
+    # フォルダ. ファイル 1 枚 (推論の入力) には付けない
+    labels: Optional[list[str]] = None
+    record = None
+    tables = label_tables(path) if path.is_dir() else []
+    if len(tables) == 1:
+        files, labels, record = table_labels(root, files, *tables[0])
+    elif path.is_dir():
+        labels = labels_of(root, files, splits=True)
 
     # ヘッダーから大きさとモード (外を指すリンクは読まずに理由を残す)
     hashing = option_flag(options, "digest", True)
@@ -450,6 +778,8 @@ def load_images(path: Path, **options: Any) -> Data:
         ))
     )
     data.source = {"root": str(root)}
+    if record is not None:
+        data.source["label_table"] = record
 
     return data
 
@@ -1168,6 +1498,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                     ),
                     "columns": ["label"],
                 })
+        findings.extend(table_findings(data.source.get("label_table")))
         if len(result["modes"]) > 1:
             findings.append({
                 "severity": "info", "code": "mixed_modes",
@@ -1266,6 +1597,51 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
     return result
 
 
+def table_findings(record: Optional[dict]) -> list[dict]:
+    """
+    ラベルの表で読まなかった画像と, 画像の無い行の気付きを返す関数
+
+    Parameters
+    ----------
+    record: Optional[dict]
+        読み込みが source の label_table に残した表の記録 (無ければ None)
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付きの並び (unlisted_images, missing_images. 無ければ空)
+    """
+    # 表を使っていなければ無い
+    findings: list[dict] = []
+    if not record:
+        return findings
+    table = record["table"]
+    if record.get("unlisted"):
+        findings.append({
+            "severity": "warning", "code": "unlisted_images",
+            "message": (
+                f"ラベルの表 {table} に無いか、ラベルが空の画像が "
+                f"{record['unlisted']} 枚あり、読んでいません。使うなら、表に"
+                "その画像の行とラベルを足してから、選び直してください。"
+            ),
+            "columns": ["label"],
+        })
+    if record.get("missing"):
+        examples = "、".join(record.get("missing_examples") or [])
+        findings.append({
+            "severity": "warning", "code": "missing_images",
+            "message": (
+                f"ラベルの表 {table} に、画像の見つからない行が "
+                f"{record['missing']} 行あります (例: {examples})。列 "
+                f"{record['file_column']} のファイルの名前と、画像が選んだ"
+                "フォルダの中にあるかを確認してください。"
+            ),
+            "columns": ["label"],
+        })
+
+    return findings
+
+
 def register_collections() -> None:
     """
     画像, 文, 点群の読み込みを登録する関数
@@ -1285,7 +1661,8 @@ def register_collections() -> None:
                    "フォルダの全てのファイルを読む時間を省く。同じ画像の"
                    "気付きは出ない)",
          "follow_links": FOLLOW_LINKS_HELP},
-        "画像 (1 枚か、<クラス>/<画像> のディレクトリ。Pillow が必要)"
+        "画像 (1 枚か、<クラス>/<画像> のディレクトリか、ラベルの表を直下に"
+        "置いたディレクトリ。Pillow が必要)"
     ))
     register_loader(Loader(
         "text_lines", "text", (".txt",), sniff_text, load_text,

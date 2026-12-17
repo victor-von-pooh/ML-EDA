@@ -17,8 +17,9 @@ from typing import NamedTuple, Optional, Union
 from ml_eda.loaders import detect, excel_title_reason, place_name, read_head
 from ml_eda.pipeline import ITEMS_FORMAT_VERSIONS
 from ml_eda.media import (
-    BINARY_PCD_FIX, IMAGE_EXTENSIONS, MAX_FILES, binary_pcd, entry_is_dir,
-    entry_is_file, scan_dir
+    BINARY_PCD_FIX, IMAGE_EXTENSIONS, IMAGE_LEVELS, LABEL_COLUMNS, MAX_FILES,
+    SKIP_DIRS, binary_pcd, entry_is_dir, entry_is_file, folder_classes,
+    label_tables, scan_dir
 )
 
 # 圧縮ファイルの拡張子 (中は読まない)
@@ -74,20 +75,19 @@ LINE_TABLE_EXTENSIONS = (".csv", ".tsv")
 # それより多くは数えずにすぐ返す)
 SCAN_FILES = MAX_FILES + 1
 
-# 中に入らないディレクトリ (隠しの名前は別に除く. 道具が作る大きな
-# ディレクトリで, データではないもの)
-SKIP_DIRS = ("node_modules", "__pycache__")
-
 # OS が置く隠しのファイル (これだけのフォルダは空のフォルダとして扱う)
 SYSTEM_FILES = (".DS_Store", ".localized")
 
 # 先頭の行を読む大きさ (行の数え方と, ラベルの表の見出しを見るため)
 HEAD_BYTES = 1 << 16
 
-# ラベルの表に見える列の名前 (小文字にして比べる. ファイルの列とラベルの列)
+# ラベルの表に見えるファイルの列の名前 (小文字にして比べる. ラベルの列は
+# 読み込みと同じ LABEL_COLUMNS)
 FILE_COLUMNS = ("file", "filename", "file_name", "path", "image", "img",
                 "name", "id")
-LABEL_COLUMNS = ("label", "labels", "class", "category", "target", "tag")
+
+# 読み込みが直下と 1 つ下だけを探す種類の深さ (画像は IMAGE_LEVELS)
+FOLDER_LEVELS = 2
 
 # 読める形の案内 (読めない理由が分からないときに出す)
 READABLE_FORMS = (
@@ -160,7 +160,8 @@ def check_place(path: Union[str, Path]) -> dict:
     loader = candidates[0]["loader"] if candidates else None
     # 権限の無いファイルがあると, 読み込みは途中で止まるので先に断る
     reason = None
-    if loader is None or locked_files(files):
+    levels = IMAGE_LEVELS if loader == "image_folder" else FOLDER_LEVELS
+    if loader is None or locked_files(files, levels):
         reason = unreadable_reason(target, files)
     elif target.is_file() and target.suffix.lower() in LINE_TABLE_EXTENSIONS:
         reason = empty_table_reason(target)
@@ -311,11 +312,10 @@ def unreadable_reason(
     suffixes = [name_suffix(file.path) for file in found]
     images = [file for file in found
               if file.path.suffix.lower() in IMAGE_EXTENSIONS]
-    if images and all(file.depth > 2 for file in images):
-        reason = (f"{name} の画像は、選んだフォルダから 2 つ以上下のフォルダに"
-                  "あるので読めません。読めるのは選んだフォルダの直下か 1 つ下"
-                  "までなので、画像を直下か、クラスごとのフォルダ (cat、dog "
-                  "など) の中に置いてください。")
+    if images and all(file.depth > IMAGE_LEVELS for file in images):
+        reason = (f"{name} の画像は、選んだフォルダから {IMAGE_LEVELS} 段より"
+                  "深いフォルダにあるので読めません。画像に近い下のフォルダを"
+                  "選び直してください。")
         return reason
     tables = [suffix for suffix in suffixes if suffix in TABLE_EXTENSIONS]
     if len(tables) >= 2:
@@ -398,15 +398,18 @@ def hidden_only(target: Path) -> bool:
     return hidden
 
 
-def locked_files(files: list[Found]) -> list[Found]:
+def locked_files(
+    files: list[Found], levels: int = FOLDER_LEVELS
+) -> list[Found]:
     """
-    読み込みが読む深さ (直下と 1 つ下) の, 調べられなかったファイルを
-    返す関数
+    読み込みが読む深さの, 調べられなかったファイルを返す関数
 
     Parameters
     ----------
     files: list[Found]
         中のファイル (list_place の結果)
+    levels: int = FOLDER_LEVELS
+        読み込みが読む深さ (直下が 1. 画像は IMAGE_LEVELS)
 
     Returns
     ----------
@@ -414,7 +417,8 @@ def locked_files(files: list[Found]) -> list[Found]:
         調べられなかったファイル
     """
     # 深いファイルは読み込みが読まないので除く
-    locked = [file for file in files if not file.readable and file.depth <= 2]
+    locked = [file for file in files
+              if not file.readable and file.depth <= levels]
 
     return locked
 
@@ -676,7 +680,8 @@ def unused_notes(
     target: Path, files: list[Found], loader: str
 ) -> list[str]:
     """
-    読めても黙って使わないものについての通知の文を返す関数
+    読めても黙って使わないものと, ラベルの付け方についての通知の文を
+    返す関数
 
     Parameters
     ----------
@@ -692,19 +697,29 @@ def unused_notes(
     notes: list[str]
         通知の文の並び (無ければ空)
     """
-    # 画像のフォルダに置いた表と, 読む数の上限. データセット (dataset.yaml
-    # がある) は表を説明として持つので除く
+    # ラベルの付け方, 画像のフォルダに置いた表, 読む数の上限. データ
+    # セット (dataset.yaml がある) は表を説明として持つので除く
     notes: list[str] = []
     if loader != "image_folder" or not target.is_dir():
         return notes
+    images = [file for file in files if file.depth <= IMAGE_LEVELS
+              and file.path.suffix.lower() in IMAGE_EXTENSIONS]
     if not (target / "dataset.yaml").is_file():
-        tables = [file.path for file in files
-                  if file.path.suffix.lower() in TABLE_EXTENSIONS]
+        found = label_tables(target)
+        used = found[0] if len(found) == 1 else None
+        if used is not None:
+            notes.append(
+                f"画像のラベルは、表 {used[0].name} の列 {used[1]} から"
+                "付けます。表に無い画像と、ラベルが空の画像は読みません。"
+            )
+        else:
+            notes.extend(split_notes(target, images))
+        tables = sorted(file.path for file in files
+                        if file.path.suffix.lower() in TABLE_EXTENSIONS
+                        and (used is None or file.path != used[0]))
         if tables:
-            notes.append(table_note(tables))
-    images = sum(1 for file in files if file.depth <= 2
-                 and file.path.suffix.lower() in IMAGE_EXTENSIONS)
-    if images > MAX_FILES:
+            notes.append(table_note(tables, len(found) >= 2))
+    if len(images) > MAX_FILES:
         limit = count_text(MAX_FILES)
         notes.append(
             f"画像が {limit}枚を超えるので、名前の順で先頭の {limit}枚だけを"
@@ -715,18 +730,55 @@ def unused_notes(
     return notes
 
 
-def table_note(tables: list[Path]) -> str:
+def split_notes(target: Path, images: list[Found]) -> list[str]:
+    """
+    分割の名前のフォルダ (train, val など) をまとめて読むときの通知の文
+    を返す関数
+
+    Parameters
+    ----------
+    target: Path
+        画像のディレクトリ
+    images: list[Found]
+        中の画像 (読み込みが読む深さまで)
+
+    Returns
+    ----------
+    notes: list[str]
+        通知の文の並び (分割のフォルダを飛ばさなければ空)
+    """
+    # 読み込みと同じ決め方で, 飛ばした分割の名前を見る
+    labels, skipped = folder_classes(
+        target, [file.path for file in images], splits=True
+    )
+    if not skipped:
+        return []
+    names = "、".join(skipped)
+    if labels is None:
+        note = (f"{names} のフォルダの画像をまとめて読みます。クラスごとの"
+                "フォルダが無いので、ラベルは付きません。")
+    else:
+        note = (f"{names} のフォルダの画像をまとめて読み、その下のフォルダの"
+                "名前をクラスにします。学習用と検証用には、前処理で分け直し"
+                "ます。")
+
+    return [note]
+
+
+def table_note(tables: list[Path], several: bool = False) -> str:
     """
     画像のフォルダに置いた表を使わないことの通知の文を返す関数
 
-    ラベルの案内は, ラベルの表に見えるとき (名前に label を含むか, 見出し
-    にファイルの列とラベルの列がある) だけ足す (関係の無い表に出すと,
-    読む人が迷うため)
+    ラベルの付け方の案内は, ラベルの表に見えるとき (名前に label を
+    含むか, 見出しにファイルの列とラベルの列がある) だけ足す (関係の
+    無い表に出すと, 読む人が迷うため)
 
     Parameters
     ----------
     tables: list[Path]
         表のファイル
+    several: bool = False
+        直下にラベルの表が 2 つ以上あり, どれも使わないか
 
     Returns
     ----------
@@ -737,9 +789,13 @@ def table_note(tables: list[Path]) -> str:
     names = "、".join(table.name for table in tables[:3])
     more = " など" if len(tables) > 3 else ""
     note = f"表のファイル {len(tables)} 個 ({names}{more}) は使っていません。"
-    if any(looks_like_labels(table) for table in tables[:20]):
-        note += ("画像のラベルは、表のファイルではなく、クラスごとのフォルダ "
-                 "(cat、dog など) に分けて付けてください。")
+    if several:
+        note += ("ラベルの表は、選んだフォルダの直下に 1 つだけ置いてから、"
+                 "選び直してください。")
+    elif any(looks_like_labels(table) for table in tables[:20]):
+        note += ("画像のラベルは、クラスごとのフォルダ (cat、dog など) に"
+                 "分けるか、ファイルの列とラベルの列 (label、class など) を"
+                 "持つ CSV を選んだフォルダの直下に置いて付けてください。")
 
     return note
 
