@@ -9,6 +9,8 @@
 # op. normalize_text は両方にある)
 STEP_NAMES = {
     # 表の手順
+    "aggregate_rows": "行の集計",
+    "fill_dates": "記録の無い日の 0 埋め",
     "drop_columns": "列の削除",
     "drop_missing": "欠損のある行の削除",
     "drop_duplicates": "重複した行の削除",
@@ -158,6 +160,7 @@ PARAM_NAMES = {
     "freq": "ずらす間隔",
     "gap": "移動平均の始まり",
     "horizon": "何期先",
+    "how": "集計の仕方",
     "indicator": "欠損を示す列を加える",
     "lags": "ラグ幅",
     "windows": "移動平均の幅",
@@ -172,6 +175,7 @@ PARAM_NAMES = {
     "strategy": "埋め方",
     "time": "時刻の列",
     "to": "変換後の型",
+    "until": "埋める範囲の終わり",
     # 1 件ごとの前処理
     "width": "幅",
     "height": "高さ",
@@ -192,6 +196,10 @@ PARAM_NAMES = {
 # 条件で列を作るでは比べる値, 欠損の補完では埋める定数の値)
 STEP_PARAM_NAMES = {
     "impute": {"value": "定数の値"},
+    "aggregate_rows": {
+        "by": "まとめる列", "columns": "集計する列", "time": "日にそろえる列"
+    },
+    "fill_dates": {"columns": "0 で埋める列", "time": "日付の列"},
 }
 
 # 読み込みの設定の名前 (キーは読み込みに渡す options の名前)

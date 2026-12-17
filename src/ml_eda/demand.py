@@ -5,8 +5,10 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.data import Data
+from ml_eda.names import quoted_step
 from ml_eda.price import listed, numeric_values, product_values
 from ml_eda.profile import finding, to_json
+from ml_eda.tidy import date_values
 from ml_eda.uplift import column_of, uplift_table
 
 # 需要の記録の表として読む種類
@@ -29,51 +31,6 @@ PRODUCT_ROWS = 50
 
 # 曜日の数 (0 が月曜)
 WEEKDAYS = 7
-
-
-def date_values(values: pd.Series) -> tuple[pd.Series, np.ndarray]:
-    """
-    日付の列を日ごとの日時に読み, 読めない行と時刻のある行を見分ける関数
-
-    Parameters
-    ----------
-    values: pd.Series
-        日付の列の値
-
-    Returns
-    ----------
-    days: pd.Series
-        日ごとの日時 (読めない行と時刻のある行は NaT)
-    timed: np.ndarray
-        時刻 (0 時の他) のある行の目印
-
-    Raises
-    ----------
-    ValueError
-        数か真偽値の列の場合 (日付として読まない)
-    """
-    # 数は日付として読まない (整数を日時に読むと 1970 年からの数になる)
-    if pd.api.types.is_bool_dtype(values) or (
-        pd.api.types.is_numeric_dtype(values)
-    ):
-        raise ValueError(
-            f"日付の列 {values.name} が日付ではありません ({values.dtype})。"
-        )
-    parsed = values
-    if not pd.api.types.is_datetime64_any_dtype(values):
-        # 書き方の混ざる値も 1 つずつ読む (時差の違う値は UTC にそろえる)
-        parsed = pd.to_datetime(values, errors="coerce", format="mixed")
-        if not pd.api.types.is_datetime64_any_dtype(parsed):
-            parsed = pd.to_datetime(
-                values, errors="coerce", format="mixed", utc=True
-            )
-    if getattr(parsed.dt, "tz", None) is not None:
-        parsed = parsed.dt.tz_localize(None)
-    days = parsed.dt.normalize()
-    timed = (parsed.notna() & (parsed != days)).to_numpy()
-    days = days.where(~timed)
-
-    return days, timed
 
 
 def demand_dates(values: pd.Series, name: str) -> pd.Series:
@@ -109,7 +66,9 @@ def demand_dates(values: pd.Series, name: str) -> pd.Series:
         examples = values[timed].astype(str).unique().tolist()[:3]
         raise ValueError(
             f"日付の列 {name} に時刻のある行があります ({int(timed.sum())} "
-            f"行。例: {', '.join(examples)})。日ごとの日付にしてください。"
+            f"行。例: {', '.join(examples)})。日ごとの日付にしてください "
+            f"(手順の先頭に{quoted_step('aggregate_rows')}を足し、日にそろえる"
+            f"列に {name} を書くと、日ごとにまとめられます)。"
         )
 
     return days
@@ -491,11 +450,18 @@ def value_findings(
         ("stock_invalid", (missing["stock"] or 0) + (invalid["stock"] or 0),
          "stock", "在庫の数の列", "欠損したか、負か無限大の行"),
     ]
+    # 同じ商品の同じ日の行は, 行の集計の手順でもまとめられる
+    merge = (
+        "書き出しではエラーになるので、手順の先頭に"
+        f"{quoted_step('aggregate_rows')}を足して 1 日 1 行にまとめるか、"
+        "読み込む前の表で直してください。"
+    )
     for code, count, key, label, kind in checks:
         if count:
             findings.append(finding(
                 "warning", code,
-                f"{label} {names[key]} の{kind}が {count} 行あります。{fix}",
+                f"{label} {names[key]} の{kind}が {count} 行あります。"
+                f"{merge if code == 'duplicate_days' else fix}",
                 [names[key]]
             ))
 
@@ -542,7 +508,8 @@ def history_findings(
             f"あります ({listed(products['gapped'])}。欠損日は計 "
             f"{products['missing_days']} 日)。欠損日を含む予測期間と前の"
             "期間は合計を作れず、書き出しの行が減ります。売れなかった日なら"
-            "、読み込む前の表に販売数 0 の行を足してください。",
+            f"、手順の先頭に{quoted_step('fill_dates')}を足してください (記録"
+            "の漏れや休みの日なら、足さずにそのままにします)。",
             [names["product"], names["date"]]
         ))
 
@@ -792,8 +759,9 @@ def check_demand_values(
         ]
         raise ValueError(
             f"同じ商品の同じ日の行があります ({int(twins.sum())} 行。例: "
-            f"{', '.join(examples)})。読み込む前の表で 1 日 1 行に"
-            "まとめてください。"
+            f"{', '.join(examples)})。手順の先頭に"
+            f"{quoted_step('aggregate_rows')}を足すか、読み込む前の表で、"
+            "1 日 1 行にまとめてください。"
         )
     windows = demand_windows(
         products.reset_index(drop=True), days.reset_index(drop=True),
