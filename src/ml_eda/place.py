@@ -314,7 +314,7 @@ def unreadable_reason(
               if file.path.suffix.lower() in IMAGE_EXTENSIONS]
     if images and all(file.depth > IMAGE_LEVELS for file in images):
         reason = (f"{name} の画像は、選んだフォルダから {IMAGE_LEVELS} 段より"
-                  "深いフォルダにあるので読めません。画像に近い下のフォルダを"
+                  "深いフォルダにあるので読めません。画像のある下のフォルダを"
                   "選び直してください。")
         return reason
     tables = [suffix for suffix in suffixes if suffix in TABLE_EXTENSIONS]
@@ -705,20 +705,7 @@ def unused_notes(
     images = [file for file in files if file.depth <= IMAGE_LEVELS
               and file.path.suffix.lower() in IMAGE_EXTENSIONS]
     if not (target / "dataset.yaml").is_file():
-        found = label_tables(target)
-        used = found[0] if len(found) == 1 else None
-        if used is not None:
-            notes.append(
-                f"画像のラベルは、表 {used[0].name} の列 {used[1]} から"
-                "付けます。表に無い画像と、ラベルが空の画像は読みません。"
-            )
-        else:
-            notes.extend(split_notes(target, images))
-        tables = sorted(file.path for file in files
-                        if file.path.suffix.lower() in TABLE_EXTENSIONS
-                        and (used is None or file.path != used[0]))
-        if tables:
-            notes.append(table_note(tables, len(found) >= 2))
+        notes.extend(label_notes(target, files, images))
     if len(images) > MAX_FILES:
         limit = count_text(MAX_FILES)
         notes.append(
@@ -730,7 +717,88 @@ def unused_notes(
     return notes
 
 
-def split_notes(target: Path, images: list[Found]) -> list[str]:
+def label_notes(
+    target: Path, files: list[Found], images: list[Found]
+) -> list[str]:
+    """
+    画像のラベルの付け方と, 使わない表についての通知の文を返す関数
+
+    読み込みと同じ順で決める. クラスのフォルダでラベルが決まればフォルダ,
+    決まらず直下のラベルの表が 1 つならその表
+
+    Parameters
+    ----------
+    target: Path
+        画像のディレクトリ
+    files: list[Found]
+        中のファイル (調べた分)
+    images: list[Found]
+        中の画像 (読み込みが読む深さまで)
+
+    Returns
+    ----------
+    notes: list[str]
+        通知の文の並び (無ければ空)
+    """
+    # クラスのフォルダ, 次にラベルの表
+    notes: list[str] = []
+    paths = [file.path for file in images]
+    labels, skipped = folder_classes(target, paths, splits=True)
+    found = label_tables(target)
+    used = found[0] if labels is None and len(found) == 1 else None
+    if used is not None:
+        notes.append(
+            f"画像のラベルは、表 {used[0].name} の列 {used[1]} から"
+            "付けます。表に無い画像と、ラベルが空の画像は読みません。"
+        )
+    elif skipped:
+        notes.append(split_note(target, paths, labels, skipped))
+    ignored = [table for table, _ in found] if labels is not None else []
+    if ignored:
+        notes.append(ignored_note(ignored, labels or []))
+    tables = sorted(file.path for file in files
+                    if file.path.suffix.lower() in TABLE_EXTENSIONS
+                    and (used is None or file.path != used[0])
+                    and file.path not in ignored)
+    if tables:
+        notes.append(table_note(tables, labels is None and len(found) >= 2))
+
+    return notes
+
+
+def ignored_note(tables: list[Path], labels: list[str]) -> str:
+    """
+    クラスのフォルダでラベルが決まり, 直下のラベルの表を使わないことの
+    通知の文を返す関数
+
+    Parameters
+    ----------
+    tables: list[Path]
+        使わないラベルの表 (1 つ以上)
+    labels: list[str]
+        画像ごとのクラス
+
+    Returns
+    ----------
+    note: str
+        通知の文
+    """
+    # 表とクラスの名前は 3 つまで並べる
+    names = "、".join(table.name for table in tables[:3])
+    classes = sorted(set(labels))
+    shown = "、".join(classes[:3]) + (" など" if len(classes) > 3 else "")
+    note = (f"表 {names} にはラベルの列がありますが、使っていません。"
+            f"ラベルは、クラスごとのフォルダ ({shown}) の名前で付けます。"
+            "表のラベルを使うなら、画像をクラスごとのフォルダに分けずに"
+            "置いてから、選び直してください。")
+
+    return note
+
+
+def split_note(
+    target: Path, paths: list[Path], labels: Optional[list[str]],
+    skipped: list[str]
+) -> str:
     """
     分割の名前のフォルダ (train, val など) をまとめて読むときの通知の文
     を返す関数
@@ -739,30 +807,78 @@ def split_notes(target: Path, images: list[Found]) -> list[str]:
     ----------
     target: Path
         画像のディレクトリ
-    images: list[Found]
+    paths: list[Path]
         中の画像 (読み込みが読む深さまで)
+    labels: Optional[list[str]]
+        画像ごとのクラス (決まらなければ None)
+    skipped: list[str]
+        飛ばした分割の名前 (1 つ以上)
 
     Returns
     ----------
-    notes: list[str]
-        通知の文の並び (分割のフォルダを飛ばさなければ空)
+    note: str
+        通知の文
     """
-    # 読み込みと同じ決め方で, 飛ばした分割の名前を見る
-    labels, skipped = folder_classes(
-        target, [file.path for file in images], splits=True
-    )
-    if not skipped:
-        return []
+    # クラスが決まれば, まとめて読むこと
     names = "、".join(skipped)
-    if labels is None:
-        note = (f"{names} のフォルダの画像をまとめて読みます。クラスごとの"
-                "フォルダが無いので、ラベルは付きません。")
-    else:
+    if labels is not None:
         note = (f"{names} のフォルダの画像をまとめて読み、その下のフォルダの"
-                "名前をクラスにします。学習用と検証用には、前処理で分け直し"
-                "ます。")
+                "名前をクラスにします。学習用と検証用は、前処理で分け直して"
+                "ください。")
+        return note
 
-    return [note]
+    # 決まらなければ, 直接の画像がある分割と, クラスのフォルダがある分割
+    flat, classed = split_kinds(target, paths, skipped)
+    if flat and classed:
+        note = (f"{'、'.join(flat)} のフォルダには、クラスごとのフォルダに"
+                "分けていない画像があるので、ラベルを付けられません。"
+                f"{'、'.join(classed)} のフォルダを選ぶと、その下のフォルダの"
+                "名前をクラスにします。")
+    else:
+        note = (f"{names} のフォルダの画像をまとめて読みます。どのフォルダにも"
+                "クラスごとのフォルダが無いので、ラベルは付きません。")
+
+    return note
+
+
+def split_kinds(
+    target: Path, paths: list[Path], skipped: list[str]
+) -> tuple[list[str], list[str]]:
+    """
+    分割のフォルダを, 直接の画像があるものと, 下のクラスのフォルダが 2 つ
+    以上あるものに分ける関数
+
+    Parameters
+    ----------
+    target: Path
+        画像のディレクトリ
+    paths: list[Path]
+        中の画像
+    skipped: list[str]
+        分割の名前
+
+    Returns
+    ----------
+    kinds: tuple[list[str], list[str]]
+        直接の画像がある分割と, クラスのフォルダがある分割 (名前の順)
+    """
+    # 分割の名前の次の段を見る
+    flat: set[str] = set()
+    below: dict[str, set[str]] = {}
+    for path in paths:
+        folders = path.relative_to(target).parts[:-1]
+        for index, name in enumerate(folders):
+            if name in skipped:
+                if index + 1 == len(folders):
+                    flat.add(name)
+                else:
+                    below.setdefault(name, set()).add(folders[index + 1])
+                break
+    classed = sorted(name for name, inner in below.items()
+                     if name not in flat and len(inner) >= 2)
+    kinds = (sorted(flat), classed)
+
+    return kinds
 
 
 def table_note(tables: list[Path], several: bool = False) -> str:
@@ -794,8 +910,9 @@ def table_note(tables: list[Path], several: bool = False) -> str:
                  "選び直してください。")
     elif any(looks_like_labels(table) for table in tables[:20]):
         note += ("画像のラベルは、クラスごとのフォルダ (cat、dog など) に"
-                 "分けるか、ファイルの列とラベルの列 (label、class など) を"
-                 "持つ CSV を選んだフォルダの直下に置いて付けてください。")
+                 "分けると付きます。ファイルの列とラベルの列 (label、class "
+                 "など) を持つ CSV を、選んだフォルダの直下に置いても"
+                 "付きます。")
 
     return note
 

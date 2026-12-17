@@ -125,7 +125,9 @@ def scan_levels(
         項目と, root からの名前の組 (読めないディレクトリと, 道具の
         ディレクトリ (node_modules など) の中は飛ばす)
     """
-    # 深さの上限で, 自分を指すリンクの輪もいつかは止まる
+    # 入ったディレクトリは (st_dev, st_ino) で覚え, 二度入らない (リンクの
+    # 輪で同じ画像を何度も読まないため)
+    seen = {folder_key(str(root))}
     pending: list[tuple[str, tuple[str, ...]]] = [(str(root), ())]
     while pending:
         folder, parents = pending.pop()
@@ -135,7 +137,35 @@ def scan_levels(
             if len(parts) < levels and entry.name not in SKIP_DIRS and (
                 entry_is_dir(entry)
             ):
+                key = folder_key(entry.path)
+                if key is not None and key in seen:
+                    continue
+                seen.add(key)
                 pending.append((entry.path, parts))
+
+
+def folder_key(path: str) -> Optional[tuple[int, int]]:
+    """
+    ディレクトリ (リンクは指す先) を見分ける組を返す関数
+
+    Parameters
+    ----------
+    path: str
+        ディレクトリ
+
+    Returns
+    ----------
+    key: Optional[tuple[int, int]]
+        (st_dev, st_ino) (調べられなければ None)
+    """
+    # 権限の無いディレクトリなどは見分けない
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    key = (info.st_dev, info.st_ino)
+
+    return key
 
 
 def scan_dir(path: str) -> list[os.DirEntry]:
@@ -699,7 +729,9 @@ def read_image(path: Path) -> np.ndarray:
     return array
 
 
-def load_images(path: Path, **options: Any) -> Data:
+def load_images(
+    path: Path, label_table: bool = True, **options: Any
+) -> Data:
     """
     画像のディレクトリ (か 1 枚の画像) を読み込む関数
 
@@ -707,6 +739,10 @@ def load_images(path: Path, **options: Any) -> Data:
     ----------
     path: Path
         ディレクトリか画像のファイル
+    label_table: bool = True
+        クラスのフォルダでラベルが決まらないときに, 直下のラベルの表を
+        使うか (推論がディレクトリを読むときに False を渡す内側の引数.
+        読み込みの設定の一覧には出さない)
     **options: Any
         digest (既定 True. False なら中身の hash を求めない. 大きな
         フォルダで全てのファイルを読む時間を省くため), follow_links
@@ -736,15 +772,18 @@ def load_images(path: Path, **options: Any) -> Data:
             "ありません。画像のあるフォルダを選び直してください。"
         )
 
-    # ラベルは, 直下のラベルの表が 1 つならその表, 無ければクラスの
-    # フォルダ. ファイル 1 枚 (推論の入力) には付けない
+    # ラベルは, クラスのフォルダで決まればフォルダ (今まで読めた置き方の
+    # ラベルを変えないため), 決まらず直下のラベルの表が 1 つならその表.
+    # ファイル 1 枚 (推論の入力) には付けない
     labels: Optional[list[str]] = None
     record = None
-    tables = label_tables(path) if path.is_dir() else []
+    if path.is_dir():
+        labels = labels_of(root, files, splits=True)
+    tables = label_tables(path) if (
+        path.is_dir() and labels is None and label_table
+    ) else []
     if len(tables) == 1:
         files, labels, record = table_labels(root, files, *tables[0])
-    elif path.is_dir():
-        labels = labels_of(root, files, splits=True)
 
     # ヘッダーから大きさとモード (外を指すリンクは読まずに理由を残す)
     hashing = option_flag(options, "digest", True)
@@ -1620,9 +1659,10 @@ def table_findings(record: Optional[dict]) -> list[dict]:
         findings.append({
             "severity": "warning", "code": "unlisted_images",
             "message": (
-                f"ラベルの表 {table} に無いか、ラベルが空の画像が "
-                f"{record['unlisted']} 枚あり、読んでいません。使うなら、表に"
-                "その画像の行とラベルを足してから、選び直してください。"
+                f"ラベルの表 {table} に行が無い画像と、ラベルが空の画像が"
+                f"合わせて {record['unlisted']} 枚あり、読んでいません。"
+                "使うなら、表にその画像の行とラベルを足してから、選び直して"
+                "ください。"
             ),
             "columns": ["label"],
         })
@@ -1633,8 +1673,10 @@ def table_findings(record: Optional[dict]) -> list[dict]:
             "message": (
                 f"ラベルの表 {table} に、画像の見つからない行が "
                 f"{record['missing']} 行あります (例: {examples})。列 "
-                f"{record['file_column']} のファイルの名前と、画像が選んだ"
-                "フォルダの中にあるかを確認してください。"
+                f"{record['file_column']} の値が画像のファイルの名前と"
+                "合っているか、画像が選んだフォルダの中にあるかを確認して"
+                "ください。同じ名前の画像が 2 つ以上あるときは、選んだ"
+                "フォルダからの場所 (a/0001.png など) を書いてください。"
             ),
             "columns": ["label"],
         })

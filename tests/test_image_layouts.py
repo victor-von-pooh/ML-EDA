@@ -93,14 +93,16 @@ def test_label_table(tmp_path: Path) -> None:
     findings = {item["code"]: item["message"]
                 for item in profile(data, target="label")["findings"]}
     assert findings["unlisted_images"] == (
-        "ラベルの表 labels.csv に無いか、ラベルが空の画像が 2 枚あり、読んで"
-        "いません。使うなら、表にその画像の行とラベルを足してから、選び直して"
-        "ください。"
+        "ラベルの表 labels.csv に行が無い画像と、ラベルが空の画像が合わせて "
+        "2 枚あり、読んでいません。使うなら、表にその画像の行とラベルを足して"
+        "から、選び直してください。"
     )
     assert findings["missing_images"] == (
         "ラベルの表 labels.csv に、画像の見つからない行が 1 行あります "
-        "(例: 9999)。列 id のファイルの名前と、画像が選んだフォルダの中に"
-        "あるかを確認してください。"
+        "(例: 9999)。列 id の値が画像のファイルの名前と合っているか、画像が"
+        "選んだフォルダの中にあるかを確認してください。同じ名前の画像が 2 つ"
+        "以上あるときは、選んだフォルダからの場所 (a/0001.png など) を書いて"
+        "ください。"
     )
 
     # 推論の入力 (1 枚のファイル) には表を使わない
@@ -112,7 +114,7 @@ def test_label_table(tmp_path: Path) -> None:
 def test_label_table_columns(tmp_path: Path) -> None:
     """
     ファイルの列は画像に最も多く当たる列にし, 場所, 名前, 区切りの違う
-    値も当て, ラベルの表をクラスのフォルダより先に使うことを確認する
+    値も当て, 外を指す値は当てないことを確認する
 
     Parameters
     ----------
@@ -123,25 +125,33 @@ def test_label_table_columns(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 当たらない列 note, 場所の書き方が混ざった列 file, 名前の大小は問う
+    # クラスの決まらない置き方 (img の直下と, その下の b). 当たらない列
+    # note, 場所の書き方が混ざった列 file, 外を指す値
     root = tmp_path / "pets"
-    write_image(root / "a" / "x.png", 1)
-    write_image(root / "b" / "y.png", 2)
-    write_image(root / "b" / "z.png", 3)
+    write_image(root / "img" / "x.png", 1)
+    write_image(root / "img" / "b" / "y.png", 2)
+    write_image(root / "img" / "b" / "z.png", 3)
+    write_image(tmp_path / "outside.png", 5)
     (root / "train.tsv").write_text(
-        "note\tfile\tClass\nfoo\t./a/x.png\tcat\nbar\tb\\y.png\tdog\n"
-        "baz\tz.png\tdog\n", encoding="utf-8"
+        "note\tfile\tClass\nfoo\t./img/x.png\tcat\n"
+        "bar\timg\\b\\y.png\tdog\nbaz\tz.png\tdog\n"
+        "qux\t../outside.png\tcat\n", encoding="utf-8"
     )
     data = load_data(root)
-    assert data.frame["label"].tolist() == ["cat", "dog", "dog"]
+    assert data.frame["label"].tolist() == ["dog", "dog", "cat"]
     assert data.source["label_table"]["file_column"] == "file"
     assert data.source["label_table"]["label_column"] == "Class"
+    assert data.source["label_table"]["missing_examples"] == [
+        "../outside.png"
+    ]
 
     # 別のフォルダに同じ名前の画像があれば, 名前では当てない
-    write_image(root / "a" / "z.png", 4)
+    write_image(root / "img" / "c" / "z.png", 4)
     data = load_data(root)
-    assert data.frame["path"].tolist() == ["a/x.png", "b/y.png"]
-    assert data.source["label_table"]["missing_examples"] == ["z.png"]
+    assert data.frame["path"].tolist() == ["img/b/y.png", "img/x.png"]
+    assert data.source["label_table"]["missing_examples"] == [
+        "z.png", "../outside.png"
+    ]
 
 
 def test_label_table_errors(tmp_path: Path) -> None:
@@ -170,7 +180,7 @@ def test_label_table_errors(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="列 label が、画像に当たる行で"):
         load_data(root)
 
-    # ラベルの表が 2 つ. クラスのフォルダが無いのでラベルは無い
+    # ラベルの表が 2 つ. クラスのフォルダも無いのでラベルは無い
     (root / "labels.csv").write_text("file,label\n0000.png,cat\n",
                                      encoding="utf-8")
     (root / "more.csv").write_text("file,class\n0001.png,dog\n",
@@ -250,7 +260,7 @@ def test_deep_folders(tmp_path: Path) -> None:
     assert result["readable"] is True and result["loader"] == "image_folder"
     assert result["notes"] == [(
         "train、val のフォルダの画像をまとめて読み、その下のフォルダの名前を"
-        "クラスにします。学習用と検証用には、前処理で分け直します。"
+        "クラスにします。学習用と検証用は、前処理で分け直してください。"
     )]
     data = load_data(root)
     assert data.frame["label"].tolist() == ["cat", "dog", "cat", "dog"]
@@ -264,7 +274,7 @@ def test_deep_folders(tmp_path: Path) -> None:
     assert result["readable"] is False
     assert result["reason"] == (
         "deep の画像は、選んだフォルダから 6 段より深いフォルダにあるので"
-        "読めません。画像に近い下のフォルダを選び直してください。"
+        "読めません。画像のある下のフォルダを選び直してください。"
     )
 
 
@@ -298,3 +308,122 @@ def test_tabled_export(tmp_path: Path) -> None:
     assert info["source"]["label_table"]["table"] == "labels.csv"
     x, y = load_dataset(tmp_path / "ds").arrays("train")
     assert x.shape[1:] == (3, 8, 8) and set(y) == {0, 1}
+
+
+def test_folders_before_table(tmp_path: Path) -> None:
+    """
+    クラスのフォルダでラベルが決まれば, 直下のラベルの表を使わず, その
+    ことを通知することを確認する (今まで読めたラベルを変えない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # cat と dog のフォルダに, 撮った場所の表 (画像に当たる)
+    root = tmp_path / "pets"
+    for label in ("cat", "dog"):
+        for index in range(3):
+            write_image(root / label / f"{label}{index}.png",
+                        index * 40 + (label == "dog") * 5)
+    (root / "meta.csv").write_text(
+        "file,label\ncat0.png,indoor\ncat1.png,outdoor\ndog0.png,indoor\n",
+        encoding="utf-8"
+    )
+    data = load_data(root)
+    assert len(data.frame) == 6 and "label_table" not in data.source
+    assert data.frame["label"].tolist() == ["cat"] * 3 + ["dog"] * 3
+    assert check_place(root)["notes"] == [(
+        "表 meta.csv にはラベルの列がありますが、使っていません。ラベルは、"
+        "クラスごとのフォルダ (cat、dog) の名前で付けます。表のラベルを"
+        "使うなら、画像をクラスごとのフォルダに分けずに置いてから、選び"
+        "直してください。"
+    )]
+
+    # 画像に当たらない表でも止まらない
+    (root / "meta.csv").write_text("id,label\n1,a\n2,b\n",
+                                   encoding="utf-8")
+    data = load_data(root)
+    assert data.frame["label"].tolist() == ["cat"] * 3 + ["dog"] * 3
+
+
+def test_link_loop(tmp_path: Path) -> None:
+    """
+    親を指すリンクの輪があっても, 同じ画像を二度読まないことを確認する
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # cat/up は選んだフォルダを指す
+    root = tmp_path / "pets"
+    for label in ("cat", "dog"):
+        for index in range(2):
+            write_image(root / label / f"{index}.png",
+                        index * 50 + (label == "dog") * 7)
+    (root / "cat" / "up").symlink_to(root, target_is_directory=True)
+    data = load_data(root, follow_links=True)
+    assert data.frame["path"].tolist() == [
+        "cat/0.png", "cat/1.png", "dog/0.png", "dog/1.png"
+    ]
+
+
+def test_flat_split(tmp_path: Path) -> None:
+    """
+    train/<クラス> と, クラスに分けていない test が並ぶ置き方で, 通知が
+    train を選ぶよう案内することを確認する
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 配られたデータセットでよくある, test にラベルの無い形
+    root = tmp_path / "ds"
+    for index, label in enumerate(("cat", "dog")):
+        write_image(root / "train" / label / "0.png", index * 60)
+    write_image(root / "test" / "t0.png", 200)
+    assert check_place(root)["notes"] == [(
+        "test のフォルダには、クラスごとのフォルダに分けていない画像がある"
+        "ので、ラベルを付けられません。train のフォルダを選ぶと、その下の"
+        "フォルダの名前をクラスにします。"
+    )]
+    assert "label" not in load_data(root).frame.columns
+    data = load_data(root / "train")
+    assert data.frame["label"].tolist() == ["cat", "dog"]
+
+
+def test_inference_folder(tmp_path: Path) -> None:
+    """
+    内側の引数 label_table=False で, 直下の表を使わずに全ての画像を読む
+    ことを確認する (ディレクトリを渡す推論)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 画像に当たらない提出の見本
+    root = tmp_path / "new"
+    write_tabled(root, "id,label\n1,0\n2,0\n")
+    with pytest.raises(ValueError):
+        load_data(root, loader="image_folder")
+    data = load_data(root, loader="image_folder", label_table=False)
+    assert len(data.frame) == 6 and "label" not in data.frame.columns

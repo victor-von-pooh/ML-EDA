@@ -267,7 +267,7 @@ def test_unused_label_table(tmp_path: Path) -> None:
         "表のファイル 1 個 (labels.xlsx) は使っていません。"
     )
     assert "クラスごとのフォルダ" in result["notes"][0]
-    assert "直下に置いて" in result["notes"][0]
+    assert "直下に置いても" in result["notes"][0]
 
 
 @pytest.mark.parametrize("text", [
