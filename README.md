@@ -111,7 +111,7 @@ preview(data, "recipe.yaml", 4)      # 4 つ目の手順をかける前と後
 export_dataset(data, "recipe.yaml", "datasets/titanic")
 ```
 
-使える手順は `describe_steps()` で一覧にできる (列の削除, 行の絞り込み, 型の変換, 欠損の補完と欠損行の削除, 重複の削除, 外れ値の切り詰め, 対数変換, 標準化, 最小最大正規化, ワンホットエンコード, ラベルエンコード, 日時の分解, 時系列のラグと移動平均, 正解を先へずらす `lead`, 条件から列を作る `condition`). `columns: auto` は, 目的変数などを除いた列のうち, 手順に合う型 (数値かカテゴリ) の列を指す.
+使える手順は `describe_steps()` で一覧にできる (行の集計 `aggregate_rows`, 記録の無い日の 0 埋め `fill_dates`, 列の削除, 行の絞り込み, 型の変換, 欠損の補完と欠損行の削除, 重複の削除, 外れ値の切り詰め, 対数変換, 標準化, 最小最大正規化, ワンホットエンコード, ラベルエンコード, 日時の分解, 時系列のラグと移動平均, 正解を先へずらす `lead`, 条件から列を作る `condition`). `columns: auto` は, 目的変数などを除いた列のうち, 手順に合う型 (数値かカテゴリ) の列を指す. 行の集計と記録の無い日の 0 埋めは, 読み込んだ表の行の形を整える手順で, 手順の先頭に置く (同じ商品の同じ日の行を足し合わせる, 売れなかった日を販売数 0 の行で埋めるなど. 0 埋めは選んだときだけかける).
 
 時系列で何期先の値を当てる表は, `lead` で目的変数を先の値に置き換えて作る. 例えば「その日までの記録から, 3 日後に傘が要るか」は次のように書く. `lead` より前の `lag` は今の値から過去の値の列を作り, `lead` の後の `condition` は 3 日後の降水量から正解を作る. 推論のときは `lead` をかけない. 回帰と時系列の予測では, レシピの `targets` (列の名前の並び) か `lead` の `mode: range` で, 正解の列を複数にできる (`dataset.yaml` の `targets`, `arrays` の目的の値は (件数, 正解の列の数)). 決まりは [docs/DESIGN.md](docs/DESIGN.md) の 7 の節.
 
@@ -277,6 +277,7 @@ x_train, y_train = dataset.tensors("train")     # PyTorch のテンソル (array
 x_valid, y_valid = dataset.tensors("valid")
 dataset.info["classes"]                         # 分類のクラス (番号の順)
 dataset.transform(new_frame)                    # 新しいデータに同じ前処理をかける (推論時)
+dataset.shape(new_frame)                        # 先頭の行の集計と 0 埋めだけをかけた表 (transform の行と合う)
 ```
 
 ML-Found の学習スクリプトでは, `TensorDataset(*dataset.tensors("train"))` を `DataLoader` に渡す. 入力の次元数は `len(dataset.features)`, 分類のクラスの数は `len(dataset.info["classes"])`.

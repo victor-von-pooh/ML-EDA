@@ -10,6 +10,10 @@ import yaml
 
 from ml_eda.itemprep import ITEM_STEPS
 from ml_eda.names import quoted_step
+from ml_eda.tidy import (
+    AGGREGATE_HOWS, FILL_UNTILS, apply_aggregate_rows, apply_fill_dates,
+    check_shape_steps
+)
 
 # レシピの形式のバージョン
 FORMAT_VERSION = 1
@@ -1497,8 +1501,33 @@ def register_builtin_steps() -> None:
     ----------
     None
     """
-    # 列と行の手順
+    # 表を整える手順 (手順の先頭にだけ置ける)
     columns = "列の名前の並び (auto で型から選ぶ)"
+    register_step(Step(
+        "aggregate_rows", None, apply_aggregate_rows,
+        {"by": "まとめる列の並び (値が同じ行を 1 行にまとめる)",
+         "columns": "集計する列の名前の並び",
+         "how": f"{'、'.join(AGGREGATE_HOWS)} のどれか (合計、平均、最大、"
+                "最小、欠損でない値の数)。既定 sum",
+         "time": "時刻を切り捨てて日ごとにまとめる日時の列 (まとめる列の"
+                 "どれか。省略すると値のまま)"},
+        "まとめる列の値が同じ行を 1 行にまとめ、集計する列を集計する (同じ"
+        "商品の同じ日の行の販売数を足すなど)。手順の先頭に置く",
+        changes_rows=True
+    ))
+    register_step(Step(
+        "fill_dates", None, apply_fill_dates,
+        {"by": "系列を分ける列の並び (商品ごとなど。省略すると 1 つの系列)",
+         "time": "日付の列",
+         "columns": "0 で埋める数の列の名前の並び",
+         "until": f"{' か '.join(FILL_UNTILS)}。series (既定) は系列ごとの"
+                  "最後の日まで、all は全ての系列の最後の日まで埋める"},
+        "系列ごとに記録の無い日の行を足し、選んだ列を 0 にする (他の列は"
+        "前の日の値)。売れなかった日だと分かるときだけ使う。手順の先頭に"
+        "置く", changes_rows=True
+    ))
+
+    # 列と行の手順
     register_step(Step(
         "drop_columns", None, apply_drop_columns,
         {"columns": "削除する列の名前の並び"}, "列を削除する"
@@ -1797,6 +1826,7 @@ def check_recipe_steps(
                 f"{step.get('op') if isinstance(step, dict) else step}"
             )
         check_step_params(index, step, empty)
+    check_shape_steps(steps)
 
     # 中身の手順は引数 (知らない手順は種類の分かる prepare で)
     if not isinstance(item_steps, list):

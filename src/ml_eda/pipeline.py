@@ -2,7 +2,7 @@ import datetime as dt
 import os
 import re
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, Optional, Union
@@ -35,6 +35,7 @@ from ml_eda.recipe import (
     FIXED_ROLES, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS, WANT, category_key,
     check_recipe_steps, load_recipe, resolve_columns, to_plain
 )
+from ml_eda.tidy import SHAPE_STEPS, shape_count, shape_frame
 from ml_eda.uplift import (
     UPLIFT_KINDS, choose_outcome_kind, outcome_values, treatment_values
 )
@@ -2020,6 +2021,58 @@ def demand_summary(
     return summary
 
 
+def shape_data(
+    data: Data, recipe: dict, upto: Optional[int] = None
+) -> tuple[Data, list[str]]:
+    """
+    レシピの先頭の表を整える手順 (行の集計, 記録の無い日の 0 埋め) を
+    読み込んだ表にかけ, 整えた表を読み込んだ表とするデータを返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        読み込んだレシピ
+    upto: Optional[int] = None
+        この数の手順までを見る (None は全て)
+
+    Returns
+    ----------
+    shaped: Data
+        整えた表のデータ (表を整える手順が無ければ data のまま)
+    notes: list[str]
+        手順ごとの文 (まとめた行の数, 埋めた日数など)
+
+    Raises
+    ----------
+    ValueError
+        表と時系列でない種類に表を整える手順がある場合と, 手順が失敗した
+        場合
+    """
+    # 表を整える手順の無いレシピは, 読み込んだデータのまま
+    steps = recipe["steps"] if upto is None else recipe["steps"][:upto]
+    count = shape_count(steps)
+    if not count:
+        return data, []
+    if data.item_loader is not None or data.kind not in (
+        "table", "timeseries"
+    ):
+        names = "と".join(sorted({
+            quoted_step(spec["op"]) for spec in steps[:count]
+        }))
+        raise ValueError(
+            f"{names}は、表と時系列のデータだけで使えます。このデータの"
+            "種類では、手順から外してください。"
+        )
+    for spec in steps[:count]:
+        spec["state"] = {}
+    frame, notes = shape_frame(data.frame, steps[:count])
+    shaped = replace(data, frame=frame)
+
+    return shaped, notes
+
+
 def first_fit(steps: list) -> int:
     """
     値を学ぶ最初の手順の位置を返す関数
@@ -2495,6 +2548,11 @@ def run_step(
     ValueError
         手順が失敗した場合 (番号と手順の名前を添える)
     """
+    # 表を整える手順は, 先に shape_data で読み込んだ表にかけた
+    if spec["op"] in SHAPE_STEPS:
+        spec["state"] = {}
+        return frame
+
     # auto の列を役割を除いて 1 度だけ決め, 推論のときも同じ列を使う
     step = STEPS[spec["op"]]
     params = {k: v for k, v in spec.items() if k not in ("op", "state")}
@@ -2574,7 +2632,8 @@ def apply_recipe(
 
     値を学ぶ最初の手順より前の手順 (列や行を落とす, 過去の値の列など) は
     分割の前に全体にかける (分割をまたぐ重複も落とせる). それ以降は,
-    値を学ぶ手順を学習用の行だけで当てはめる
+    値を学ぶ手順を学習用の行だけで当てはめる. 表を整える手順はかけない
+    (先に shape_data で整えたデータを渡す)
 
     Parameters
     ----------
@@ -2803,7 +2862,7 @@ def unlabeled_split(
         }
     )
     try:
-        applied = reader.transform(source)
+        applied = reader.transform(source, shaped=True)
     except ValueError as error:
         raise ValueError(
             f"目的変数に欠損のある行 ({UNLABELED}) の前処理で失敗しました: "
@@ -2890,6 +2949,7 @@ def prepare(
         raise ValueError(
             f"需要の予測 (task: demand) は表と時系列だけです: {data.kind}"
         )
+    data, shaped = shape_data(data, recipe)
     result, roles = apply_recipe(data, recipe)
     target = roles.get("target")
     skipped = None
@@ -3058,6 +3118,7 @@ def prepare(
                 f"列 {name} の欠損が {UNLABELED} の分割にだけ残っています "
                 f"({quoted_step('impute')}で埋める)。"
             )
+    notes.extend(shaped)
     notes.extend(overlaps)
     if target and recipe["task"] == "none":
         notes.append(NO_TASK_NOTE)
@@ -3102,8 +3163,10 @@ def prepare(
         frames=frames, recipe=recipe, features=features, target=target,
         classes=classes, notes=notes, findings=findings, anomaly=summary,
         uplift=effects, price=prices, demand=demands, targets=targets,
-        # 需要の予測の位置は, 元の行でなく発注を決める日の窓の位置
-        positions={} if demanded else positions
+        # 需要の予測の位置は, 元の行でなく発注を決める日の窓の位置. 表を
+        # 整える手順があれば, 元の行と整えた行が 1 対 1 でない
+        positions={} if demanded or shape_count(recipe["steps"])
+        else positions
     )
 
     return prepared
@@ -3150,6 +3213,7 @@ def preview_items(
         raise ValueError("count は 0 以上、fit_limit は 1 以上にしてください。")
     loaded = load_recipe(recipe)
     check_item_steps(loaded["item_steps"], data.kind)
+    data, _ = shape_data(data, loaded)
     frame, roles = apply_recipe(data, loaded)
     target = roles.get("target")
     if target and target not in frame.columns:
@@ -3269,17 +3333,31 @@ def preview(
         raise ValueError(
             f"upto は 0 から {len(loaded['steps'])} の整数にしてください。"
         )
-    before, _ = apply_recipe(data, load_recipe(recipe), max(upto - 1, 0))
-    after, _ = apply_recipe(data, load_recipe(recipe), upto)
+    first = load_recipe(recipe)
+    second = load_recipe(recipe)
+    early, said = shape_data(data, first, max(upto - 1, 0))
+    late, notes = shape_data(data, second, upto)
+    if 0 < upto <= shape_count(loaded["steps"]):
+        # 表を整える手順の前と後は, 整えた表そのもの (役割の列の確認と
+        # 分割は, 整え終えた表にだけかける)
+        before = early.frame.copy()
+        after = late.frame.copy()
+    else:
+        before, _ = apply_recipe(early, first, max(upto - 1, 0))
+        after, _ = apply_recipe(late, second, upto)
+        before = before.drop(columns=[SPLIT_COLUMN, ROW_COLUMN])
+        after = after.drop(columns=[SPLIT_COLUMN, ROW_COLUMN])
 
     # 列の差と先頭の行
-    before = before.drop(columns=[SPLIT_COLUMN, ROW_COLUMN])
-    after = after.drop(columns=[SPLIT_COLUMN, ROW_COLUMN])
     result = {
         "before": frame_view(before, rows),
         "after": frame_view(after, rows),
         "added": [c for c in after.columns if c not in before.columns],
         "removed": [c for c in before.columns if c not in after.columns],
+        # 表を整える手順の文 (upto 番目の手順の分だけ)
+        "step_notes": notes[len(said):] if upto and (
+            loaded["steps"][upto - 1]["op"] in SHAPE_STEPS
+        ) else [],
     }
     result = to_json(result)
 
@@ -4024,9 +4102,10 @@ class Dataset:
 
         return x, y
 
-    def transform(self, frame: pd.DataFrame) -> pd.DataFrame:
+    def shape(self, frame: pd.DataFrame) -> pd.DataFrame:
         """
-        新しいデータ (推論のときなど) に, 当てはめた前処理をかける関数
+        新しいデータに, レシピの先頭の表を整える手順 (行の集計, 記録の
+        無い日の 0 埋め) をかける関数
 
         Parameters
         ----------
@@ -4035,9 +4114,46 @@ class Dataset:
 
         Returns
         ----------
+        shaped: pd.DataFrame
+            整えた表 (行の名前は 0 からの位置. 表を整える手順が無ければ
+            入力の表そのもの). transform の結果の行はこの表の行と合う.
+            目的変数の列が表に無ければ, その列は集計も 0 埋めもしない
+        """
+        # 表を整える手順の無いレシピは, コピーせずにそのまま
+        if not shape_count(self.recipe["steps"]):
+            return frame
+
+        # 表に無い目的変数は, 集計も 0 埋めもしない (他の手順と同じ. 需要の
+        # 予測の説明の target は期間の合計なので, レシピの target も見る)
+        names = [
+            *self.targets, self.recipe.get("target"),
+            *(self.recipe.get("targets") or [])
+        ]
+        targets = {str(name) for name in names if name}
+        shaped, _ = shape_frame(frame, self.recipe["steps"], targets)
+
+        return shaped
+
+    def transform(
+        self, frame: pd.DataFrame, shaped: bool = False
+    ) -> pd.DataFrame:
+        """
+        新しいデータ (推論のときなど) に, 当てはめた前処理をかける関数
+
+        Parameters
+        ----------
+        frame: pd.DataFrame
+            元のデータと同じ列を持つ表
+        shaped: bool = False
+            既に shape で表を整えた表か (True なら表を整える手順を
+            かけない)
+
+        Returns
+        ----------
         result: pd.DataFrame
             学習に使う列だけの表 (当てはめた値をそのまま使う). 行は入力と
-            同じ並び (行の名前は 0 からの位置) で, 行を落とす手順で落ちた
+            同じ並び (行の名前は 0 からの位置. 表を整える手順があれば,
+            shape で整えた後の表の並び) で, 行を落とす手順で落ちた
             行は欠損. 落ちた行と手順の名前は result.attrs["dropped"] (行の
             位置から手順の名前)
 
@@ -4057,6 +4173,10 @@ class Dataset:
         frame = frame.copy()
         frame.columns = names
         frame = frame.reset_index(drop=True)
+
+        # 表を整える手順 (行の形が変わるので, 結果の行は整えた表の並び)
+        if not shaped:
+            frame = self.shape(frame)
 
         # 過去の値の列が目的の列を読む場合, 学習のときは目的の列が分かる
         # 行だけで前後関係を作った. 分かる行は分かる行だけでかけ, 分からない
@@ -4126,6 +4246,9 @@ class Dataset:
             state = spec.get("state", {})
             columns = state.get("columns", [])
             reads_only = spec["op"] == "lag"
+            # 表を整える手順は transform の初めにかけた
+            if spec["op"] in SHAPE_STEPS:
+                continue
             # 正解を先へずらす手順は, 正解が分からない行を予測するので
             # かけない. 目的の列を書き換える condition は, 目的の列の過去
             # の値を読む lag のために目的の列を渡した場合だけかける
