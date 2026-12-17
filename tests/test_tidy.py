@@ -362,6 +362,15 @@ def test_place_at_head_only() -> None:
     assert str(error.value).startswith(
         "手順 1「行の集計」で失敗しました: まとめる列に、表に無い列"
     )
+    with pytest.raises(ValueError) as error:
+        prepare(table_data(pd.DataFrame({"x": [1], "d": ["あした"]})), {
+            "format_version": 1, "task": "none",
+            "steps": [{"op": "aggregate_rows", "by": ["d"],
+                       "columns": ["x"], "time": "d"}],
+        })
+    assert str(error.value).startswith(
+        "手順 1 で失敗しました: 「行の集計」で、列 d に"
+    )
 
     # 他の手順の後はエラー
     recipe["steps"] = [recipe["steps"][2], *recipe["steps"][:2]]

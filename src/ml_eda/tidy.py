@@ -651,7 +651,7 @@ def shape_frame(
             # 手順の名前は, 中の文に無いときだけ添える
             name = quoted_step(spec["op"])
             place = f"手順 {number}" + (
-                "" if name in str(error) else name
+                " " if name in str(error) else name
             )
             raise ValueError(f"{place}で失敗しました: {error}") from error
         notes.extend(said)
