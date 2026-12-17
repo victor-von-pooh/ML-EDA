@@ -398,8 +398,8 @@ def test_flat_split(tmp_path: Path) -> None:
     write_image(root / "test" / "t0.png", 200)
     assert check_place(root)["notes"] == [(
         "test のフォルダには、クラスごとのフォルダに分けていない画像がある"
-        "ので、ラベルを付けられません。train のフォルダを選ぶと、その下の"
-        "フォルダの名前をクラスにします。"
+        "ので、ラベルを付けられません。train のフォルダを選び直すと、その下"
+        "のフォルダの名前をクラスにします。"
     )]
     assert "label" not in load_data(root).frame.columns
     data = load_data(root / "train")
@@ -427,3 +427,40 @@ def test_inference_folder(tmp_path: Path) -> None:
         load_data(root, loader="image_folder")
     data = load_data(root, loader="image_folder", label_table=False)
     assert len(data.frame) == 6 and "label" not in data.frame.columns
+
+
+def test_flat_splits_notes(tmp_path: Path) -> None:
+    """
+    クラスのある分割が 2 つのときと, クラスにできるフォルダが無いときの
+    通知の文を確認する
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # train と val にクラス, test は平ら
+    root = tmp_path / "ds"
+    for index, split in enumerate(("train", "val")):
+        for offset, label in enumerate(("cat", "dog")):
+            write_image(root / split / label / "0.png", index * 60 + offset)
+    write_image(root / "test" / "t0.png", 200)
+    assert check_place(root)["notes"] == [(
+        "test のフォルダには、クラスごとのフォルダに分けていない画像がある"
+        "ので、ラベルを付けられません。train、val のどれか 1 つのフォルダを"
+        "選び直すと、その下のフォルダの名前をクラスにします。ほかのフォルダの"
+        "画像は読みません。"
+    )]
+
+    # どの分割も平ら
+    flat = tmp_path / "flat"
+    write_image(flat / "train" / "a.png", 1)
+    write_image(flat / "test" / "b.png", 2)
+    assert check_place(flat)["notes"] == [(
+        "test、train のフォルダの画像をまとめて読みます。クラスにできる"
+        "フォルダが無いので、ラベルは付きません。"
+    )]
