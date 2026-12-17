@@ -458,12 +458,12 @@ def column_type(column: pd.Series) -> Optional[str]:
     kind: Optional[str]
         number, bool, datetime, text のどれか (全てが欠損なら None)
     """
-    # 全てが欠損の列はどの型ともそろうとみなす
+    # 全てが欠損の列の扱い (どの型ともそろう)
     if column.isna().all():
         return None
     if pd.api.types.is_bool_dtype(column):
         return "bool"
-    # 欠損のある真偽値の列は pandas が object の型にする
+    # 欠損のある真偽値の列 (pandas が object の型にする)
     values = column.dropna()
     if pd.api.types.is_object_dtype(column) and values.map(
         lambda value: isinstance(value, (bool, np.bool_))
@@ -507,47 +507,55 @@ def columns_message(name: str, first: str, missing: list[str],
         listed = "、".join(f"「{column}」" for column in extra)
         sentences.append(f"{name} にだけある列は{listed}です。")
     sentences.append(
-        "つなげるのは同じ列を持つ表だけです。どちらの列が正しいかを確認し、"
-        "同じ項目を選んで落とした表を選び直してください。"
+        "つなげるのは同じ列を持つ表だけです。"
+        f"{first} と {name} のどちらが目的の列になっているかを確認し、"
+        "同じ項目を選んで落とし直した表に差し替えてください。"
     )
     message = "".join(sentences)
 
     return message
 
 
-def type_message(name: str, first: str, column: str, kind: str,
-                 first_kind: str) -> str:
+def type_message(name: str, owner: str, column: str, kind: str,
+                 owner_kind: str) -> str:
     """
-    先頭のファイルと列の型が違うときのエラーの文を作る関数
+    列の型が前のファイルと違うときのエラーの文を作る関数
 
     Parameters
     ----------
     name: str
         型の違うファイルの名前
-    first: str
-        先頭のファイルの名前
+    owner: str
+        その列の型を決めたファイルの名前 (先頭のファイルで全てが欠損の
+        列は, 値のある最初のファイル)
     column: str
         型の違う列
     kind: str
         違うファイルでの型の区分
-    first_kind: str
-        先頭のファイルでの型の区分
+    owner_kind: str
+        型を決めたファイルでの型の区分
 
     Returns
     ----------
     message: str
         画面に出す文
     """
-    # 両方の型を挙げ, 値の書き方をそろえることを案内
+    # 両方の型を挙げ, 数と文字の組なら文字の側での記号の確認を先に案内
     message = (
-        f"{name} の列「{column}」は{TYPE_LABELS[kind]}ですが、{first} では"
-        f"{TYPE_LABELS[first_kind]}です。値の種類が違う列はつなげません。"
-        f"{name} の「{column}」の値の書き方を {first} にそろえてから"
-        "選び直してください。"
+        f"{name} の列「{column}」は{TYPE_LABELS[kind]}ですが、{owner} では"
+        f"{TYPE_LABELS[owner_kind]}です。値の種類が違う列はつなげません。"
     )
-    if "number" in (kind, first_kind):
-        message += "数の列に「--」のような記号が混ざっていないかを見てください。"
-
+    if {kind, owner_kind} == {"number", "text"}:
+        text, other = (name, owner) if kind == "text" else (owner, name)
+        message += (
+            f"「--」のような記号が混ざっていないかを {text} で確認し、"
+            f"値の書き方を {other} にそろえた表を選び直してください。"
+        )
+    else:
+        message += (
+            f"{name} の「{column}」の値を {owner} と同じ書き方にそろえた"
+            "表を選び直してください。"
+        )
 
     return message
 
@@ -570,14 +578,17 @@ def check_same_columns(frames: list[pd.DataFrame], names: list[str]) -> None:
     Raises
     ----------
     ValueError
-        列の名前の集まりか, 列の型の区分が先頭の表と違う場合
+        列の名前の集まりが先頭の表と違う場合と, 列の型の区分が前の表と
+        違う場合
     """
-    # 名前の集まりを比べてから, 列ごとに型の区分を比べる
+    # 名前の集まりの比較と, 列ごとの型の区分の比較 (型を決めたファイルの
+    # 名前も列ごとに記録)
     first = frames[0]
     order = [str(column) for column in first.columns]
     kinds: dict[str, Optional[str]] = {
         column: column_type(first[column]) for column in order
     }
+    owners = {column: names[0] for column in order}
     for frame, name in zip(frames[1:], names[1:]):
         columns = [str(column) for column in frame.columns]
         missing = [column for column in order if column not in columns]
@@ -591,9 +602,10 @@ def check_same_columns(frames: list[pd.DataFrame], names: list[str]) -> None:
                 continue
             if known is None:
                 kinds[column] = kind
+                owners[column] = name
             elif kind != known:
                 raise ValueError(
-                    type_message(name, names[0], column, kind, known)
+                    type_message(name, owners[column], column, kind, known)
                 )
 
 
@@ -614,14 +626,15 @@ def drop_overlaps(frames: list[pd.DataFrame]) -> tuple[pd.DataFrame,
     dropped: list[int]
         表ごとの, 外した行の数
     """
-    # つないでから型をそろえた値で行の指紋を作り, 指紋が先に出た表より
-    # 後の表の行を外す (int と float の違いで同じ行を見逃さないため)
+    # つないで型をそろえた値での行のハッシュと, ハッシュが先に出た表より
+    # 後の表の行の除外 (int と float の違いで同じ行を見逃さないため)
     joined = pd.concat(frames, ignore_index=True)
     parts = np.repeat(np.arange(len(frames)), [len(f) for f in frames])
     try:
         hashed = pd.util.hash_pandas_object(joined, index=False)
     except TypeError:
-        # リストなど指紋を作れない値の列 (JSON の入れ子) は文字にして比べる
+        # リストなどハッシュを作れない値の列 (JSON の入れ子) の, 文字に
+        # しての比較
         hashed = pd.util.hash_pandas_object(joined.astype(str), index=False)
     keys = hashed.to_numpy()
     first = pd.Series(parts).groupby(keys).transform("min").to_numpy()
@@ -686,7 +699,7 @@ def load_tables(
     if loader is None:
         candidates = detect(targets[0], **options)
         if not candidates:
-            # 循環の import を避けるため, ここで読む
+            # 循環の import を避けるための, ここでの読み込み
             from ml_eda.place import unreadable_reason
             raise ValueError(unreadable_reason(targets[0]))
         loader = str(candidates[0]["loader"])
@@ -698,7 +711,7 @@ def load_tables(
             "ません。CSV や Excel など、表のファイルだけを選んでください。"
         )
 
-    # ファイルごとに表として読み (推定はつないだ後に 1 回), 列をそろえる
+    # ファイルごとの表の読み込み (推定はつないだ後に 1 回) と, 列のそろえ
     given = {
         key: value for key, value in options.items()
         if key not in WHOLE_OPTIONS

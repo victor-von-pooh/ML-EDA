@@ -47,7 +47,7 @@ def write_days(path: Path, start: str, days: int, rain: float = 0.0) -> Path:
 def test_joins_periods_and_drops_overlap(tmp_path: Path) -> None:
     """
     期間を分けた表をつなぎ, 端の重なる行を外して時刻の順に並べることを
-    確かめる関数
+    確認する関数
 
     Parameters
     ----------
@@ -87,7 +87,7 @@ def test_joins_periods_and_drops_overlap(tmp_path: Path) -> None:
 def test_options_are_kept_for_one_file(tmp_path: Path) -> None:
     """
     記録する設定につないだファイルが入らず, 同じ設定で 1 つのファイルを
-    読み直せることを確かめる関数
+    読み直せることを確認する関数
 
     Parameters
     ----------
@@ -117,7 +117,7 @@ def test_options_are_kept_for_one_file(tmp_path: Path) -> None:
 def test_time_is_found_after_joining(tmp_path: Path) -> None:
     """
     1 つでは短すぎて時系列と推定されない表も, つないだ後に推定することを
-    確かめる関数
+    確認する関数
 
     Parameters
     ----------
@@ -143,7 +143,7 @@ def test_keeps_rows_that_differ_or_repeat_in_one_file(
 ) -> None:
     """
     時刻が同じで値の違う行と, 1 つのファイルの中で並ぶ同じ行を残すことを
-    確かめる関数
+    確認する関数
 
     Parameters
     ----------
@@ -175,7 +175,7 @@ def test_keeps_rows_that_differ_or_repeat_in_one_file(
 def test_aligns_column_order(tmp_path: Path) -> None:
     """
     列の名前が同じで並びだけが違う表を, 先頭の表の並びにそろえてつなぐ
-    ことを確かめる関数
+    ことを確認する関数
 
     Parameters
     ----------
@@ -203,7 +203,7 @@ def test_aligns_column_order(tmp_path: Path) -> None:
 def test_different_columns_stop(tmp_path: Path) -> None:
     """
     列の名前が違う表を渡すと, 足りない列と余分な列を挙げて止まることを
-    確かめる関数
+    確認する関数
 
     Parameters
     ----------
@@ -223,15 +223,18 @@ def test_different_columns_stop(tmp_path: Path) -> None:
         load_tables([first, tmp_path / "2月.csv"])
     message = str(error.value)
     assert message.startswith("2月.csv の列が 1月.csv と違います。")
+    assert message.endswith(
+        "1月.csv と 2月.csv のどちらが目的の列になっているかを確認し、"
+        "同じ項目を選んで落とし直した表に差し替えてください。"
+    )
     assert "2月.csv に無い列は「降水量」です。" in message
     assert "2月.csv にだけある列は「日照時間」です。" in message
-    assert message.endswith("選び直してください。")
 
 
 def test_different_types_stop(tmp_path: Path) -> None:
     """
     同じ列の型が違う表を渡すと, 列と両方の型を挙げて止まることを
-    確かめる関数
+    確認する関数
 
     Parameters
     ----------
@@ -252,15 +255,18 @@ def test_different_types_stop(tmp_path: Path) -> None:
     with pytest.raises(ValueError) as error:
         load_tables([first, tmp_path / "2月.csv"])
     message = str(error.value)
-    assert "2月.csv の列「気温」は文字ですが、1月.csv では数です。" in message
-    assert "記号が混ざっていないか" in message
-    assert message.endswith("。")
+    assert message == (
+        "2月.csv の列「気温」は文字ですが、1月.csv では数です。値の種類が"
+        "違う列はつなげません。「--」のような記号が混ざっていないかを "
+        "2月.csv で確認し、値の書き方を 1月.csv にそろえた表を選び直して"
+        "ください。"
+    )
 
 
 def test_empty_column_matches_any_type(tmp_path: Path) -> None:
     """
     全てが欠損の列は, 他のファイルの型とそろうとみなしてつなぐことを
-    確かめる関数
+    確認する関数
 
     Parameters
     ----------
@@ -286,7 +292,7 @@ def test_empty_column_matches_any_type(tmp_path: Path) -> None:
 
 def test_text_column_is_applied_once(tmp_path: Path) -> None:
     """
-    文の列を指定すると, つないだ表を文のデータにすることを確かめる関数
+    文の列を指定すると, つないだ表を文のデータにすることを確認する関数
 
     Parameters
     ----------
@@ -315,7 +321,7 @@ def test_text_column_is_applied_once(tmp_path: Path) -> None:
 def test_bad_inputs_stop(tmp_path: Path) -> None:
     """
     空の並び, 同じファイルの 2 回, 表でない読み込みで止まることを
-    確かめる関数
+    確認する関数
 
     Parameters
     ----------
@@ -343,7 +349,7 @@ def test_bad_inputs_stop(tmp_path: Path) -> None:
 def test_one_file_matches_load_data(tmp_path: Path) -> None:
     """
     ファイルが 1 つだけなら, load_data と同じ表に parts を足して返す
-    ことを確かめる関数
+    ことを確認する関数
 
     Parameters
     ----------
@@ -371,7 +377,7 @@ def test_one_file_matches_load_data(tmp_path: Path) -> None:
 def test_shared_source_keeps_only_names(tmp_path: Path) -> None:
     """
     書き出しの source では, つないだファイルの場所を名前だけにすることを
-    確かめる関数
+    確認する関数
 
     Parameters
     ----------
@@ -396,7 +402,7 @@ def test_shared_source_keeps_only_names(tmp_path: Path) -> None:
 
 def test_nested_values_are_compared(tmp_path: Path) -> None:
     """
-    リストの値を持つ JSON の表も, 重なる行を外してつなぐことを確かめる
+    リストの値を持つ JSON の表も, 重なる行を外してつなぐことを確認する
     関数
 
     Parameters
@@ -424,7 +430,7 @@ def test_nested_values_are_compared(tmp_path: Path) -> None:
 def test_three_files_and_missing_bools(tmp_path: Path) -> None:
     """
     3 つの表で, 隣でない表との重なりと, 欠損のある真偽値の列と, 数の
-    int と float の違いを扱えることを確かめる関数
+    int と float の違いを扱えることを確認する関数
 
     Parameters
     ----------
@@ -452,3 +458,61 @@ def test_three_files_and_missing_bools(tmp_path: Path) -> None:
 
     assert data.frame["x"].tolist() == [1, 2, 3, 4, 5.5]
     assert [part["dropped"] for part in data.source["parts"]] == [0, 0, 1]
+
+
+def test_type_error_names_the_file_that_set_the_type(tmp_path: Path) -> None:
+    """
+    先頭のファイルで全てが欠損の列の型の違いでは, 型を決めたファイルの
+    名前を挙げることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # f.csv の k は全て空, g.csv の k は文字, h.csv の k は数
+    (tmp_path / "f.csv").write_text("k,v\n,1\n,2\n", encoding="utf-8")
+    (tmp_path / "g.csv").write_text("k,v\nx,3\n", encoding="utf-8")
+    (tmp_path / "h.csv").write_text("k,v\n5,4\n", encoding="utf-8")
+
+    with pytest.raises(ValueError) as error:
+        load_tables(
+            [tmp_path / "f.csv", tmp_path / "g.csv", tmp_path / "h.csv"]
+        )
+    message = str(error.value)
+    assert message.startswith(
+        "h.csv の列「k」は数ですが、g.csv では文字です。"
+    )
+    assert "記号が混ざっていないかを g.csv で確認し" in message
+    assert "f.csv" not in message
+
+
+def test_type_error_without_numbers(tmp_path: Path) -> None:
+    """
+    数の関わらない型の違いでは, 値の書き方をそろえることだけを案内する
+    ことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # a.csv の f は真偽値, b.csv の f は文字
+    (tmp_path / "a.csv").write_text("f\nTrue\nFalse\n", encoding="utf-8")
+    (tmp_path / "b.csv").write_text("f\nはい\n", encoding="utf-8")
+
+    with pytest.raises(ValueError) as error:
+        load_tables([tmp_path / "a.csv", tmp_path / "b.csv"])
+    assert str(error.value) == (
+        "b.csv の列「f」は文字ですが、a.csv では真偽値です。値の種類が違う"
+        "列はつなげません。b.csv の「f」の値を a.csv と同じ書き方にそろえた"
+        "表を選び直してください。"
+    )
