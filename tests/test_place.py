@@ -212,9 +212,9 @@ def test_unreadable_folders(tmp_path: Path) -> None:
     empty.mkdir()
     assert "空のフォルダ" in check_place(empty)["reason"]
 
-    # 2 段以上深い画像
-    write_images(tmp_path / "deep" / "a" / "b")
-    assert "1 つ下までなので" in check_place(tmp_path / "deep")["reason"]
+    # 6 段より深い画像
+    write_images(tmp_path / "deep" / "a" / "b" / "c" / "d" / "e" / "f")
+    assert "6 段より深い" in check_place(tmp_path / "deep")["reason"]
 
     # 表のファイルが 2 つ
     tables = tmp_path / "tables"
@@ -234,8 +234,8 @@ def test_unreadable_folders(tmp_path: Path) -> None:
 
 def test_unused_label_table(tmp_path: Path) -> None:
     """
-    画像のフォルダに置いた表は使わないことを, 読める場所の通知で必ず
-    言うことを確認する
+    画像のフォルダに置いた表は, ラベルに使うか使わないかを, 読める場所の
+    通知で必ず言うことを確認する
 
     Parameters
     ----------
@@ -246,18 +246,28 @@ def test_unused_label_table(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 画像と labels.csv
+    # 画像と直下の labels.csv はラベルに使う
     folder = tmp_path / "photos"
     write_images(folder)
     (folder / "labels.csv").write_text("file,label\n0.png,a\n",
                                        encoding="utf-8")
     result = check_place(folder)
     assert result["readable"] is True and result["loader"] == "image_folder"
+    assert result["notes"] == [(
+        "画像のラベルは、表 labels.csv の列 label から付けます。表に無い"
+        "画像と、ラベルが空の画像は読みません。"
+    )]
+
+    # ラベルの列の無い labels.xlsx は使わない
+    (folder / "labels.csv").unlink()
+    (folder / "labels.xlsx").write_bytes(b"PK")
+    result = check_place(folder)
     assert len(result["notes"]) == 1
     assert result["notes"][0].startswith(
-        "表のファイル 1 個 (labels.csv) は使っていません。"
+        "表のファイル 1 個 (labels.xlsx) は使っていません。"
     )
     assert "クラスごとのフォルダ" in result["notes"][0]
+    assert "直下に置いても" in result["notes"][0]
 
 
 @pytest.mark.parametrize("text", [
@@ -396,9 +406,10 @@ def test_unrelated_table(tmp_path: Path) -> None:
     assert notes == ["表のファイル 1 個 (meta.json) は使っていません。"]
 
     # 見出しがファイルとラベルの表は, 名前に label が無くても案内する
+    # (1 つ下のフォルダの表はラベルに使わない)
     (root / "cat" / "meta.json").unlink()
-    (root / "answers.csv").write_text("filename,class\n0.png,cat\n",
-                                      encoding="utf-8")
+    (root / "cat" / "answers.csv").write_text("filename,class\n0.png,cat\n",
+                                             encoding="utf-8")
     notes = check_place(root)["notes"]
     assert "クラスごとのフォルダ" in notes[0]
 
