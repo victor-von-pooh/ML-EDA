@@ -1700,7 +1700,8 @@ def read_row(path: Path, encoding: str, sep: str, index: int) -> list[str]:
     Raises
     ----------
     ValueError
-        ファイルにその行が無い場合と, その行までに読めない欄がある場合
+        ファイルにその行が無い場合と, その行までに閉じない引用符で大きく
+        なりすぎた欄がある場合
     """
     # 先頭から index 行目まで読む (大きなファイルでも後ろは読まない)
     with open(path, encoding=encoding, newline="") as file:
@@ -1716,16 +1717,82 @@ def read_row(path: Path, encoding: str, sep: str, index: int) -> list[str]:
                         return blank_as_empty(cells)
             except csv.Error as error:
                 raise ValueError(
-                    f"{path.name} の列の名前の行 (上から {index + 1} 行目) "
-                    "までに、引用符が閉じていない欄か読めない文字があるので"
-                    "読めません。"
-                    "Excel などで開いて保存し直し、読み方を決め直してから"
-                    "選び直してください。"
+                    unclosed_message(
+                        path.name,
+                        f"列の名前の行 (上から {index + 1} 行目) まで",
+                        index + 1,
+                    )
                 ) from error
     raise ValueError(
         f"{path.name} には、列の名前の行に選んだ行 (上から {index + 1} 行目) "
         "がありません。列の名前の行を選び直してください。"
     )
+
+
+def unclosed_before(path: Path, encoding: str, sep: str, end: int) -> bool:
+    """
+    行の位置が end より前で始まる欄に, 閉じない引用符があるかを返す関数
+
+    pandas と csv.reader (strict でない) は, 閉じない引用符の後を
+    ファイルの終わりまで 1 つの欄として読み, エラーにしない. 読めないと
+    決まった後に, エラーの文を選ぶためだけに使う
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+    encoding: str
+        文字コード
+    sep: str
+        区切り文字 (1 文字)
+    end: int
+        調べる行の終わり (先頭の行を 0 とし, 空行も数える)
+
+    Returns
+    ----------
+    unclosed: bool
+        引用符を厳しく見た csv.reader が, end 行目までにエラーになるか
+    """
+    # strict=True は, 閉じない引用符をファイルの終わりでエラーにする
+    with open(path, encoding=encoding, newline="") as file:
+        reader = csv.reader(file, delimiter=sep[:1] or ",", strict=True)
+        try:
+            for number, _ in enumerate(reader):
+                if number + 1 >= end:
+                    return False
+        except csv.Error:
+            return True
+
+    return False
+
+
+def unclosed_message(name: str, where: str, last: int) -> str:
+    """
+    閉じない引用符の欄があって読めないときの, エラーの文を返す関数
+
+    Parameters
+    ----------
+    name: str
+        ファイルの名前
+    where: str
+        閉じない引用符のある場所 (「列の名前の行 (上から 3 行目) まで」
+        など)
+    last: int
+        調べた最後の行 (上から何行目か. 1 から数える)
+
+    Returns
+    ----------
+    message: str
+        読めない理由と, 何を直すかの案内
+    """
+    # 何を直すかを, 上から何行目までかで書く
+    message = (
+        f"{name} の{where}に、引用符が閉じていない欄があるので読めません。"
+        f"テキストエディタで開き、上から {last} 行目までの欄で閉じていない"
+        "「\"」を直して保存し、読み方を決め直してから選び直してください。"
+    )
+
+    return message
 
 
 def split_rows(text: str, sep: str) -> list[list[str]]:
@@ -1765,7 +1832,11 @@ def split_rows(text: str, sep: str) -> list[list[str]]:
 
 def blank_as_empty(cells: list[str]) -> list[str]:
     """
-    空白だけの行を空のリストにする関数 (split_line と同じ扱い)
+    空白だけの行を空のリストにする関数
+
+    1 つのセルが空白だけの行は, split_line と同じく空行とする. 区切り
+    文字だけの行 (タブ区切りの「\\t\\t」など) は, 空のセルのリストの
+    ままにする
 
     Parameters
     ----------
@@ -1956,12 +2027,6 @@ def read_shaped(
         raise ValueError(
             "データの始まる行は、列の名前の行より後にしてください。"
         )
-    # 列の名前の行を先に読む (閉じない引用符の欄は, pandas がその後を全て
-    # 1 つの欄として読み, 行が無いという的外れなエラーになるため)
-    header = (
-        [] if header_row is None
-        else read_row(path, encoding, sep, header_row)
-    )
     try:
         frame = pd.read_csv(
             path, sep=r"\s+" if sep == " " else sep, encoding=encoding,
@@ -1970,6 +2035,16 @@ def read_shaped(
             **({} if sep == " " else {"low_memory": False})
         )
     except pd.errors.EmptyDataError as error:
+        # 閉じない引用符の欄があると, pandas はその後を全て 1 つの欄として
+        # 読み, 行が無いという的外れなエラーになる
+        if sep != " " and unclosed_before(path, encoding, sep, data_start):
+            raise ValueError(
+                unclosed_message(
+                    path.name,
+                    f"データの始まる行 (上から {data_start + 1} 行目) より前",
+                    data_start,
+                )
+            ) from error
         raise ValueError(
             f"{path.name} には、データの始まる行 (上から {data_start + 1} "
             "行目) より後に行がありません。データの始まる行を選び直して"
@@ -1991,6 +2066,10 @@ def read_shaped(
 
     # 列の名前の行が読み方を決めたときと同じかを確かめ, 名前を付ける
     # (無ければ列の名前の行の文字列, それも無ければ位置の番号)
+    header = (
+        [] if header_row is None
+        else read_row(path, encoding, sep, header_row)
+    )
     expected = to_names(options.get("headers"))
     if expected is not None and header_row is not None:
         check_headers(header, positions, expected)

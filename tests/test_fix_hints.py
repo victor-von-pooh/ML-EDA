@@ -345,8 +345,8 @@ def test_excel_unnamed_column(tmp_path: Path) -> None:
 def test_quoted_break(tmp_path: Path) -> None:
     """
     データの始まる行より前に引用符の中の改行がある CSV を, 改行を行の
-    区切りとしない数え方で読めることと, 引用符が閉じていない CSV は
-    理由と直し方を出すことを確認する
+    区切りとしない数え方で読めることと, データの始まる行までに引用符が
+    閉じていない CSV は理由と直し方を出すことを確認する
 
     Parameters
     ----------
@@ -374,16 +374,31 @@ def test_quoted_break(tmp_path: Path) -> None:
     frame = load_data(path, header_row=0, data_start=1).frame
     assert len(frame) == 2
 
-    # 列の名前の行までに閉じない引用符で大きくなりすぎた欄がある
+    # データの始まる行までに閉じない引用符がある小さい CSV (列の名前の行,
+    # その後の行)
+    for text, options, line in (
+        ('a,"b,c\n1,2,3\n4,5,6\n', {"header_row": 0}, 1),
+        ('a,b,c\n"note\n1,2,3\n4,5,6\n',
+         {"header_row": 0, "data_start": 2}, 2),
+    ):
+        path.write_text(text, encoding="utf-8")
+        with pytest.raises(ValueError) as error:
+            load_data(path, **options)
+        message = str(error.value)
+        assert f"データの始まる行 (上から {line + 1} 行目) より前に" in (
+            message
+        )
+        assert f"上から {line} 行目までの欄で閉じていない「\"」" in message
+        assert "読み方を決め直してから選び直して" in message
+
+    # 閉じない引用符で大きくなりすぎた欄がある
     path.write_text(
         '説明,"' + "あ" * 200_000 + "\n日付,気温\n2024-01-01,5.1\n",
         encoding="utf-8"
     )
     with pytest.raises(ValueError) as error:
         load_data(path, header_row=1, data_start=2)
-    message = str(error.value)
-    assert "引用符が閉じていない欄か読めない文字" in message
-    assert "読み方を決め直してから選び直して" in message
+    assert "閉じていない「\"」を直して" in str(error.value)
 
 
 def test_mask_names(tmp_path: Path) -> None:
