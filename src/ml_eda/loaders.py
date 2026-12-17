@@ -430,6 +430,314 @@ def load_data(
     return data
 
 
+# 表をつなぐときに, ファイルごとの読み込みから外す設定 (つないだ後の表で
+# 1 回だけ推定するため)
+WHOLE_OPTIONS = ("time_column", "text_column")
+
+# 表をつなぐときに, 列の型を比べる区分と画面に出す名前
+TYPE_LABELS = {
+    "number": "数", "bool": "真偽値", "datetime": "日時", "text": "文字"
+}
+
+# source の欄のうち, load_data が入れるもの (つないだ表では先頭の
+# ファイルの値を入れ直す)
+LOADED_KEYS = ("path", "loader", "options", "size", "modified")
+
+
+def column_type(column: pd.Series) -> Optional[str]:
+    """
+    表をつなぐときに比べる, 列の型の区分を返す関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        列
+
+    Returns
+    ----------
+    kind: Optional[str]
+        number, bool, datetime, text のどれか (全てが欠損なら None)
+    """
+    # 全てが欠損の列はどの型ともそろうとみなす
+    if column.isna().all():
+        return None
+    if pd.api.types.is_bool_dtype(column):
+        return "bool"
+    # 欠損のある真偽値の列は pandas が object の型にする
+    values = column.dropna()
+    if pd.api.types.is_object_dtype(column) and values.map(
+        lambda value: isinstance(value, (bool, np.bool_))
+    ).all():
+        return "bool"
+    if pd.api.types.is_numeric_dtype(column):
+        return "number"
+    if pd.api.types.is_datetime64_any_dtype(column):
+        return "datetime"
+
+    return "text"
+
+
+def columns_message(name: str, first: str, missing: list[str],
+                    extra: list[str]) -> str:
+    """
+    先頭のファイルと列の名前が違うときのエラーの文を作る関数
+
+    Parameters
+    ----------
+    name: str
+        列の違うファイルの名前
+    first: str
+        先頭のファイルの名前
+    missing: list[str]
+        先頭のファイルにあって, 違うファイルに無い列
+    extra: list[str]
+        違うファイルにだけある列
+
+    Returns
+    ----------
+    message: str
+        画面に出す文
+    """
+    # 足りない列と余分な列を挙げ, 選び直すことを案内
+    sentences = [f"{name} の列が {first} と違います。"]
+    if missing:
+        listed = "、".join(f"「{column}」" for column in missing)
+        sentences.append(f"{name} に無い列は{listed}です。")
+    if extra:
+        listed = "、".join(f"「{column}」" for column in extra)
+        sentences.append(f"{name} にだけある列は{listed}です。")
+    sentences.append(
+        "つなげるのは同じ列を持つ表だけです。どちらの列が正しいかを確認し、"
+        "同じ項目を選んで落とした表を選び直してください。"
+    )
+    message = "".join(sentences)
+
+    return message
+
+
+def type_message(name: str, first: str, column: str, kind: str,
+                 first_kind: str) -> str:
+    """
+    先頭のファイルと列の型が違うときのエラーの文を作る関数
+
+    Parameters
+    ----------
+    name: str
+        型の違うファイルの名前
+    first: str
+        先頭のファイルの名前
+    column: str
+        型の違う列
+    kind: str
+        違うファイルでの型の区分
+    first_kind: str
+        先頭のファイルでの型の区分
+
+    Returns
+    ----------
+    message: str
+        画面に出す文
+    """
+    # 両方の型を挙げ, 値の書き方をそろえることを案内
+    message = (
+        f"{name} の列「{column}」は{TYPE_LABELS[kind]}ですが、{first} では"
+        f"{TYPE_LABELS[first_kind]}です。値の種類が違う列はつなげません。"
+        f"{name} の「{column}」の値の書き方を {first} にそろえてから"
+        "選び直してください。"
+    )
+    if "number" in (kind, first_kind):
+        message += "数の列に「--」のような記号が混ざっていないかを見てください。"
+
+
+    return message
+
+
+def check_same_columns(frames: list[pd.DataFrame], names: list[str]) -> None:
+    """
+    つなぐ表の列の名前と型が, 先頭の表とそろっているかを確認する関数
+
+    Parameters
+    ----------
+    frames: list[pd.DataFrame]
+        ファイルごとの表 (列は先頭の表の並びにそろえる前)
+    names: list[str]
+        ファイルの名前 (frames と同じ順)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        列の名前の集まりか, 列の型の区分が先頭の表と違う場合
+    """
+    # 名前の集まりを比べてから, 列ごとに型の区分を比べる
+    first = frames[0]
+    order = [str(column) for column in first.columns]
+    kinds: dict[str, Optional[str]] = {
+        column: column_type(first[column]) for column in order
+    }
+    for frame, name in zip(frames[1:], names[1:]):
+        columns = [str(column) for column in frame.columns]
+        missing = [column for column in order if column not in columns]
+        extra = [column for column in columns if column not in order]
+        if missing or extra:
+            raise ValueError(columns_message(name, names[0], missing, extra))
+        for column in order:
+            kind = column_type(frame[column])
+            known = kinds[column]
+            if kind is None:
+                continue
+            if known is None:
+                kinds[column] = kind
+            elif kind != known:
+                raise ValueError(
+                    type_message(name, names[0], column, kind, known)
+                )
+
+
+def drop_overlaps(frames: list[pd.DataFrame]) -> tuple[pd.DataFrame,
+                                                       list[int]]:
+    """
+    表を縦につなぎ, 先に読んだ表と全ての列が同じ行を後の表から外す関数
+
+    Parameters
+    ----------
+    frames: list[pd.DataFrame]
+        列の名前と並びをそろえた表
+
+    Returns
+    ----------
+    joined: pd.DataFrame
+        つないだ表 (1 つの表の中で同じ行が並ぶ場合は残す)
+    dropped: list[int]
+        表ごとの, 外した行の数
+    """
+    # つないでから型をそろえた値で行の指紋を作り, 指紋が先に出た表より
+    # 後の表の行を外す (int と float の違いで同じ行を見逃さないため)
+    joined = pd.concat(frames, ignore_index=True)
+    parts = np.repeat(np.arange(len(frames)), [len(f) for f in frames])
+    try:
+        hashed = pd.util.hash_pandas_object(joined, index=False)
+    except TypeError:
+        # リストなど指紋を作れない値の列 (JSON の入れ子) は文字にして比べる
+        hashed = pd.util.hash_pandas_object(joined.astype(str), index=False)
+    keys = hashed.to_numpy()
+    first = pd.Series(parts).groupby(keys).transform("min").to_numpy()
+    overlap = parts > first
+    dropped = np.bincount(parts[overlap], minlength=len(frames)).tolist()
+    joined = joined[~overlap].reset_index(drop=True)
+
+    return joined, dropped
+
+
+def load_tables(
+    paths: list[Union[str, Path]], loader: Optional[str] = None,
+    **options: Any
+) -> Data:
+    """
+    同じ列を持つ表のファイルを読み, 縦につないで 1 つのデータにする関数
+
+    Parameters
+    ----------
+    paths: list[Union[str, Path]]
+        表のファイルの並び (期間を分けて落とした CSV など. つなぐ順)
+    loader: Optional[str] = None
+        読み込みの名前, None の場合は先頭のファイルで推定し全てに使う
+    **options: Any
+        読み込みの設定 (全てのファイルに同じものを使う)
+
+    Returns
+    ----------
+    data: Data
+        つないだ表か時系列か文のデータ (source の parts につないだ
+        ファイルを持つ)
+
+    Raises
+    ----------
+    ValueError
+        並びが空の場合, 同じファイルを 2 回渡した場合, 表の読み込みで
+        ない場合, 列の名前か型が先頭のファイルと違う場合
+    TypeError
+        並びでなく 1 つの場所を渡した場合
+    FileNotFoundError
+        無いファイルを渡した場合
+    """
+    # 場所の確認と, 全てに使う読み込みの決定
+    if isinstance(paths, (str, Path)):
+        raise TypeError(
+            "つなげる表のファイルは、ファイルの並びで渡してください。"
+        )
+    targets = [Path(path).expanduser() for path in paths]
+    if not targets:
+        raise ValueError("つなげる表のファイルを 1 つ以上選んでください。")
+    seen: set[Path] = set()
+    for target in targets:
+        if not target.exists():
+            raise FileNotFoundError(f"{place_name(target)} がありません。")
+        resolved = target.resolve()
+        if resolved in seen:
+            raise ValueError(
+                f"{target.name} が 2 回選ばれています。同じファイルは 1 回"
+                "だけ選んでください。"
+            )
+        seen.add(resolved)
+    if loader is None:
+        candidates = detect(targets[0], **options)
+        if not candidates:
+            # 循環の import を避けるため, ここで読む
+            from ml_eda.place import unreadable_reason
+            raise ValueError(unreadable_reason(targets[0]))
+        loader = str(candidates[0]["loader"])
+    if loader not in LOADERS:
+        raise ValueError(f"対応していない読み込みです: {loader}")
+    if LOADERS[loader].kind != "table":
+        raise ValueError(
+            f"{targets[0].name} は表のファイルとして読めないので、つなげ"
+            "ません。CSV や Excel など、表のファイルだけを選んでください。"
+        )
+
+    # ファイルごとに表として読み (推定はつないだ後に 1 回), 列をそろえる
+    given = {
+        key: value for key, value in options.items()
+        if key not in WHOLE_OPTIONS
+    }
+    loaded = [
+        load_data(target, loader=loader, **{**given, "kind": "table"})
+        for target in targets
+    ]
+    names = [target.name for target in targets]
+    frames = [data.frame for data in loaded]
+    check_same_columns(frames, names)
+    order = list(frames[0].columns)
+    frames = [frame[order] for frame in frames]
+    joined, dropped = drop_overlaps(frames)
+
+    # つないだ表で種類と役割を推定し, 先頭のファイルの値と全てのファイル
+    # を記録
+    data = finish_table(joined, dict(options))
+    head = loaded[0].source
+    extras = {
+        key: value for key, value in head.items() if key not in LOADED_KEYS
+    }
+    parts = [
+        {
+            "path": part.source["path"], "size": part.source["size"],
+            "modified": part.source["modified"],
+            "rows": len(part.frame), "dropped": count,
+        }
+        for part, count in zip(loaded, dropped)
+    ]
+    data.source = {
+        "path": head["path"], "loader": loader,
+        "options": dict(options), "size": head["size"],
+        "modified": head["modified"], **extras, "parts": parts,
+    }
+
+    return data
+
+
 def read_head(path: Path, size: int = SNIFF_BYTES) -> bytes:
     """
     ファイルの先頭を読む関数
