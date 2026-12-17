@@ -385,10 +385,10 @@ def test_quoted_break(tmp_path: Path) -> None:
         with pytest.raises(ValueError) as error:
             load_data(path, **options)
         message = str(error.value)
-        assert f"データの始まる行 (上から {line + 1} 行目) より前に" in (
+        assert f"上から {line} 行目までに、引用符「\"」が閉じていない" in (
             message
         )
-        assert f"上から {line} 行目までの欄で閉じていない「\"」" in message
+        assert "閉じていない「\"」を直して保存してください。" in message
         assert "読み方を決め直してから選び直して" in message
 
     # 閉じない引用符で大きくなりすぎた欄がある
@@ -398,7 +398,9 @@ def test_quoted_break(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError) as error:
         load_data(path, header_row=1, data_start=2)
-    assert "閉じていない「\"」を直して" in str(error.value)
+    assert "閉じていない「\"」を直して保存してください。" in str(
+        error.value
+    )
 
 
 def test_mask_names(tmp_path: Path) -> None:

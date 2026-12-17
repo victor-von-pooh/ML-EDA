@@ -1717,11 +1717,7 @@ def read_row(path: Path, encoding: str, sep: str, index: int) -> list[str]:
                         return blank_as_empty(cells)
             except csv.Error as error:
                 raise ValueError(
-                    unclosed_message(
-                        path.name,
-                        f"列の名前の行 (上から {index + 1} 行目) まで",
-                        index + 1,
-                    )
+                    unclosed_message(path.name, index + 1)
                 ) from error
     raise ValueError(
         f"{path.name} には、列の名前の行に選んだ行 (上から {index + 1} 行目) "
@@ -1766,7 +1762,7 @@ def unclosed_before(path: Path, encoding: str, sep: str, end: int) -> bool:
     return False
 
 
-def unclosed_message(name: str, where: str, last: int) -> str:
+def unclosed_message(name: str, last: int) -> str:
     """
     閉じない引用符の欄があって読めないときの, エラーの文を返す関数
 
@@ -1774,9 +1770,6 @@ def unclosed_message(name: str, where: str, last: int) -> str:
     ----------
     name: str
         ファイルの名前
-    where: str
-        閉じない引用符のある場所 (「列の名前の行 (上から 3 行目) まで」
-        など)
     last: int
         調べた最後の行 (上から何行目か. 1 から数える)
 
@@ -1785,11 +1778,12 @@ def unclosed_message(name: str, where: str, last: int) -> str:
     message: str
         読めない理由と, 何を直すかの案内
     """
-    # 何を直すかを, 上から何行目までかで書く
+    # 直す範囲を, 上から何行目までかで書く
     message = (
-        f"{name} の{where}に、引用符が閉じていない欄があるので読めません。"
-        f"テキストエディタで開き、上から {last} 行目までの欄で閉じていない"
-        "「\"」を直して保存し、読み方を決め直してから選び直してください。"
+        f"{name} の上から {last} 行目までに、引用符「\"」が閉じていない欄が"
+        "あるので読めません。テキストエディタで開き、閉じていない「\"」を"
+        "直して保存してください。その後、読み方を決め直してから選び直して"
+        "ください。"
     )
 
     return message
@@ -2039,11 +2033,7 @@ def read_shaped(
         # 読み, 行が無いという的外れなエラーになる
         if sep != " " and unclosed_before(path, encoding, sep, data_start):
             raise ValueError(
-                unclosed_message(
-                    path.name,
-                    f"データの始まる行 (上から {data_start + 1} 行目) より前",
-                    data_start,
-                )
+                unclosed_message(path.name, data_start)
             ) from error
         raise ValueError(
             f"{path.name} には、データの始まる行 (上から {data_start + 1} "
