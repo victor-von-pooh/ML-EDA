@@ -86,6 +86,15 @@ data = load_data("weather.csv", **shape["options"], derive=[
 ])
 ```
 
+期間を分けて落とした同じ列の表は, `load_tables` で縦につないで 1 つのデータとして読む. 全てのファイルを同じ読み込みと設定で読み, 列の名前か型が先頭のファイルと違えばエラーで止まる. 前のファイルと全ての列が同じ行 (期間の端の重なり) は外す.
+
+```python
+from ml_eda import load_tables
+
+data = load_tables(["weather_2023.csv", "weather_2024.csv"])
+data.source["parts"]   # つないだファイルごとの行の数と, 外した行の数
+```
+
 画像, 文, 点群, 撮影, 音声のディレクトリの中にある, 読み込んだディレクトリの外を指すシンボリックリンクは, 既定では読まない. 読まなかった理由は表の `error` に残す. 共有の保存先へのリンクを読むには `load_data(path, follow_links=True)` とする. バージョン 2 の書き出しと `normalize_capture` も, 既定ではディレクトリの外のファイルをコピーせず, 引数 `follow_links=True` を渡すとリンクをたどる.
 
 ### 前処理と書き出し

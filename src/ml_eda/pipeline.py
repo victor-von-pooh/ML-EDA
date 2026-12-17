@@ -3721,7 +3721,8 @@ def shared_source(data: Data) -> dict:
     ----------
     shared: dict
         path と root を除き, 場所があれば name, paths (name_only), note を,
-        表と時系列なら columns を添えたコピー
+        表と時系列なら columns を添えたコピー (つないだ表の parts の
+        path も name にする)
     """
     # 場所の名前は読み込んだ場所 (無ければ 1 件の場所の基) の最後の部分
     source = data.source
@@ -3737,6 +3738,18 @@ def shared_source(data: Data) -> dict:
             "name": source_name(place), **shared,
             "paths": "name_only", "note": SOURCE_NOTE,
         }
+
+    # つないだ表のファイルも, 場所を名前だけにする
+    parts = source.get("parts")
+    if isinstance(parts, list):
+        shared["parts"] = [
+            {
+                **{key: value for key, value in part.items()
+                   if key != "path"},
+                "name": source_name(part.get("path", "")),
+            } if isinstance(part, dict) else part
+            for part in parts
+        ]
 
     # 読む側が元のデータの列を知るための, 列の名前だけ (値は残さない)
     if data.kind in TABLE_KINDS:

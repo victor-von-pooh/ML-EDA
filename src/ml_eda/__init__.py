@@ -17,7 +17,7 @@ from ml_eda.items import (
     read_capture, transform_entry
 )
 from ml_eda.loaders import (
-    LOADERS, Loader, describe_loaders, detect, load_data,
+    LOADERS, Loader, describe_loaders, detect, load_data, load_tables,
     readable_as_datetime, register_loader
 )
 from ml_eda.media import read_cloud, read_image
@@ -71,6 +71,7 @@ __all__ = [
     "export_group_rows",
     "frame_view", "load_data",
     "load_dataset", "load_items", "load_reactions", "load_recipe",
+    "load_tables",
     "load_trajectory",
     "model_inputs", "normalize_capture",
     "prepare", "preview",
