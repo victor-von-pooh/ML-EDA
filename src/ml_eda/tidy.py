@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Collection
 
 import numpy as np
 import pandas as pd
@@ -17,6 +17,9 @@ FILL_UNTILS = ("series", "all")
 
 # 埋めた日数を文に挙げる系列の数の上限
 FILLED_EXAMPLES = 10
+
+# 系列を分ける列が無いときの系列の名前
+WHOLE = "全体"
 
 # 処理の間だけ使う列 (日と, 系列の番号)
 DAY_COLUMN = "__day__"
@@ -161,7 +164,10 @@ def check_names(
     # 無い列と重なり
     missing = [name for name in names if name not in frame.columns]
     if missing:
-        raise ValueError(f"{label}がありません: {', '.join(missing)}")
+        raise ValueError(
+            f"{label}に、表に無い列があります: {', '.join(missing)}。列の"
+            "名前を確認してください。"
+        )
     twins = sorted({name for name in names if names.count(name) > 1})
     if twins:
         raise ValueError(
@@ -220,16 +226,17 @@ def day_column(values: pd.Series, name: str, op: str) -> pd.Series:
     if unread:
         examples = values[days.isna() & values.notna()].astype(str)
         raise ValueError(
-            f"{quoted_step(op)}の日付の列 {name} に、日付として読めない値が"
-            f" {unread} 行あります (例: "
-            f"{', '.join(examples.unique().tolist()[:3])})。"
+            f"{quoted_step(op)}で、列 {name} に日付として読めない値が "
+            f"{unread} 行あります (例: "
+            f"{', '.join(examples.unique().tolist()[:3])})。日付の形 "
+            "(2024-01-31 など) にそろえてください。"
         )
 
     return days
 
 
 def aggregate_rows(
-    frame: pd.DataFrame, params: dict
+    frame: pd.DataFrame, params: dict, allow_empty: bool = False
 ) -> tuple[pd.DataFrame, list[str]]:
     """
     まとめる列の値が同じ行を 1 行にまとめ, 集計する列を集計する関数
@@ -241,6 +248,8 @@ def aggregate_rows(
     params: dict
         by (まとめる列), columns (集計する列), how (集計の仕方),
         time (時刻を切り捨てて日ごとにまとめる列. 任意)
+    allow_empty: bool = False
+        集計する列が空でもよいか (推論で, 表に無い目的変数を外した場合)
 
     Returns
     ----------
@@ -262,7 +271,7 @@ def aggregate_rows(
     time = params.get("time")
     if not by:
         raise ValueError("まとめる列 (by) を書いてください。")
-    if not columns:
+    if not columns and not allow_empty:
         raise ValueError("集計する列 (columns) を書いてください。")
     if how not in AGGREGATE_HOWS:
         raise ValueError(
@@ -295,7 +304,9 @@ def aggregate_rows(
     if time is not None:
         source[time] = day_column(source[time], time, op)
     groups = source.groupby(by, dropna=False, sort=True)
-    if how == "count":
+    if not columns:
+        counted = groups.size().to_frame()[[]]
+    elif how == "count":
         counted = groups[columns].count()
     else:
         counted = groups[columns].agg(how)
@@ -323,18 +334,23 @@ def aggregate_rows(
     if mixed:
         notes.append(
             f"{quoted_step(op)}でまとめた行の中に、値の違う列 "
-            f"{', '.join(mixed)} があります。まとまりの最初の値を使いました"
-            " (集計する列に足すか、手順の後で削除してください)。"
+            f"{', '.join(mixed)} があります。まとまりごとに、欠損でない最初"
+            "の値を使いました。この値を使いたくなければ、集計する列に足すか"
+            f"、{quoted_step('drop_columns')}で外してください。"
         )
 
     return result, notes
 
 
 def fill_dates(
-    frame: pd.DataFrame, params: dict
+    frame: pd.DataFrame, params: dict, allow_empty: bool = False
 ) -> tuple[pd.DataFrame, list[str]]:
     """
     系列ごとに記録の無い日の行を足し, 埋める列を 0 にする関数
+
+    足した行の他の列は前の日の値を引き継ぐので, 販売数に連動する列
+    (売上金額など) は 0 で埋める列にも入れる. 入れ忘れると, 販売数 0 の
+    日に前の日の値が入る
 
     Parameters
     ----------
@@ -343,6 +359,8 @@ def fill_dates(
     params: dict
         time (日付の列), columns (0 で埋める列), by (系列を分ける列.
         任意), until (series か all. 既定 series)
+    allow_empty: bool = False
+        0 で埋める列が空でもよいか (推論で, 表に無い目的変数を外した場合)
 
     Returns
     ----------
@@ -366,7 +384,7 @@ def fill_dates(
     until = params.get("until", "series")
     if not isinstance(time, str) or not time:
         raise ValueError("日付の列 (time) を書いてください。")
-    if not columns:
+    if not columns and not allow_empty:
         raise ValueError("0 で埋める列 (columns) を書いてください。")
     if until not in FILL_UNTILS:
         raise ValueError(
@@ -384,7 +402,8 @@ def fill_dates(
     texts = [name for name in columns if not is_number(frame[name])]
     if texts:
         raise ValueError(
-            f"0 で埋める列 {', '.join(texts)} が数ではありません。"
+            f"0 で埋める列 {', '.join(texts)} が数ではありません。0 で埋め"
+            "られるのは数の列だけなので、0 で埋める列から外してください。"
         )
 
     # 日付 (時刻のある値と, 同じ系列の同じ日の行はエラー)
@@ -472,7 +491,7 @@ def series_label(row: pd.Series, by: list[str]) -> str:
     """
     # 欠損は空の印
     if not by:
-        return "全体"
+        return WHOLE
     label = " / ".join(
         "(欠損)" if pd.isna(row[name]) else str(row[name]) for name in by
     )
@@ -499,19 +518,24 @@ def filled_note(counts: list[tuple[str, int]], columns: list[str]) -> str:
     # 埋めた日の無い場合
     op = quoted_step("fill_dates")
     if not counts:
-        return f"{op}で埋める日はありませんでした (記録の無い日がありません)。"
+        return f"記録の無い日が無かったので、{op}では行を足していません。"
 
     # 多い順に上限まで
     ordered = sorted(counts, key=lambda item: (-item[1], item[0]))
     total = sum(days for _, days in counts)
     listed = "、".join(
-        f"{name} に {days} 日" for name, days in ordered[:FILLED_EXAMPLES]
+        f"{name}{'' if name == WHOLE else ' '}に {days} 日"
+        for name, days in ordered[:FILLED_EXAMPLES]
     )
     if len(ordered) > FILLED_EXAMPLES:
         listed += f" ほか {len(ordered) - FILLED_EXAMPLES} 件"
+    filled = (
+        f"列 {', '.join(columns)} を 0 にしました" if columns
+        else "0 で埋める列はありません"
+    )
     note = (
-        f"{op}で、{len(counts)} 件の系列の記録の無い日 {total} 日に行を足し、"
-        f"列 {', '.join(columns)} を 0 にしました ({listed})。"
+        f"{op}で、記録の無い日 {total} 日分の行を足し、{filled} "
+        f"(系列 {len(counts)} 件で、{listed})。"
     )
 
     return note
@@ -570,7 +594,7 @@ def apply_fill_dates(
 
 
 def shape_frame(
-    frame: pd.DataFrame, steps: list
+    frame: pd.DataFrame, steps: list, optional: Collection[str] = ()
 ) -> tuple[pd.DataFrame, list[str]]:
     """
     手順の先頭の表を整える手順を, 表に順にかける関数
@@ -581,6 +605,9 @@ def shape_frame(
         表
     steps: list
         レシピの手順 (先頭の表を整える手順だけをかける)
+    optional: Collection[str] = ()
+        表に無ければ集計する列と 0 で埋める列から外す列 (推論のときの
+        目的変数)
 
     Returns
     ----------
@@ -604,11 +631,29 @@ def shape_frame(
             break
         params = {k: v for k, v in spec.items() if k not in ("op", "state")}
         try:
-            result, said = shapers[spec["op"]](result, params)
+            # 表に無い目的変数は, 集計も 0 埋めもしない (他の手順と同じ)
+            absent = [
+                name for name in name_list(
+                    params.get("columns"), "columns", spec["op"]
+                )
+                if name in optional and name not in result.columns
+            ]
+            if absent:
+                params["columns"] = [
+                    name for name in name_list(
+                        params["columns"], "columns", spec["op"]
+                    ) if name not in absent
+                ]
+            result, said = shapers[spec["op"]](
+                result, params, bool(absent)
+            )
         except (KeyError, ValueError, TypeError) as error:
-            raise ValueError(
-                f"手順 {number} ({spec['op']}) で失敗しました: {error}"
-            ) from error
+            # 手順の名前は, 中の文に無いときだけ添える
+            name = quoted_step(spec["op"])
+            place = f"手順 {number}" + (
+                "" if name in str(error) else name
+            )
+            raise ValueError(f"{place}で失敗しました: {error}") from error
         notes.extend(said)
     result = result.reset_index(drop=True)
 

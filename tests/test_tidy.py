@@ -142,7 +142,8 @@ def test_aggregate_sum_and_first() -> None:
     assert result["units"].iloc[1:].tolist() == [3.0, 5.0]
     assert result["note"].tolist()[1:] == ["x", "z"]
     assert "4 行を 3 行に" in notes[0]
-    assert "note" in notes[1]
+    assert "note" in notes[1] and "欠損でない最初の値" in notes[1]
+    assert "「列の削除」" in notes[1]
 
 
 @pytest.mark.parametrize(("how", "expected"), [
@@ -200,7 +201,7 @@ def test_aggregate_by_day() -> None:
     ({"columns": ["units"]}, "まとめる列"),
     ({"by": ["key"]}, "集計する列"),
     ({"by": ["key"], "columns": ["units"], "how": "median"}, "集計の仕方"),
-    ({"by": ["nothing"], "columns": ["units"]}, "まとめる列がありません"),
+    ({"by": ["nothing"], "columns": ["units"]}, "まとめる列に、表に無い列"),
     ({"by": ["key"], "columns": ["key"]}, "同じ列"),
     ({"by": ["key"], "columns": ["name"]}, "数ではありません"),
     ({"by": ["key"], "columns": ["units"], "time": "day"}, "by"),
@@ -261,7 +262,8 @@ def test_fill_dates_series_and_all() -> None:
     assert added["date"] == pd.Timestamp("2024-01-02")
     assert added["units"] == 0 and added["price"] == 10.0
     assert result["units"].dtype == frame["units"].dtype
-    assert "1 件の系列" in notes[0] and "a に 1 日" in notes[0]
+    assert "系列 1 件で、a に 1 日" in notes[0]
+    assert "記録の無い日 1 日分の行" in notes[0]
 
     # 全ての系列の最後の日まで
     result, notes = fill_dates(frame, {
@@ -294,7 +296,10 @@ def test_fill_dates_nothing_and_errors() -> None:
     })
     result, notes = fill_dates(frame, {"time": "date", "columns": "units"})
     assert len(result) == 3
-    assert "埋める日はありません" in notes[0]
+    assert notes[0] == (
+        "記録の無い日が無かったので、「記録の無い日の 0 埋め」では行を"
+        "足していません。"
+    )
 
     # 同じ日の行, 時刻のある行, 数でない列, 範囲の値
     twins = pd.concat([frame, frame.iloc[[0]]], ignore_index=True)
@@ -309,6 +314,28 @@ def test_fill_dates_nothing_and_errors() -> None:
     with pytest.raises(ValueError, match="until"):
         fill_dates(frame, {"time": "date", "columns": ["units"],
                            "until": "end"})
+
+
+def test_fill_dates_whole_series() -> None:
+    """
+    系列を分ける列が無いとき, 埋めた日数の文が「全体に」と続くことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 1/2 が抜けた 1 つの系列
+    frame = pd.DataFrame({
+        "date": ["2024-01-01", "2024-01-03"], "units": [1, 2],
+    })
+    _, notes = fill_dates(frame, {"time": "date", "columns": ["units"]})
+
+    assert "(系列 1 件で、全体に 1 日)。" in notes[0]
 
 
 def test_place_at_head_only() -> None:
@@ -326,6 +353,15 @@ def test_place_at_head_only() -> None:
     # 先頭に続けて置くのはよい
     recipe = receipt_recipe()
     load_recipe(recipe)
+
+    # 手順の失敗の文は, 名前が中の文に無いときだけ添える
+    data = table_data(pd.DataFrame({"x": [1]}))
+    with pytest.raises(ValueError) as error:
+        prepare(data, {"format_version": 1, "task": "none",
+                       "steps": recipe["steps"][:1]})
+    assert str(error.value).startswith(
+        "手順 1「行の集計」で失敗しました: まとめる列に、表に無い列"
+    )
 
     # 他の手順の後はエラー
     recipe["steps"] = [recipe["steps"][2], *recipe["steps"][:2]]
@@ -517,5 +553,59 @@ def test_shape_needs_table() -> None:
         "steps": [{"op": "aggregate_rows", "by": ["label"],
                    "columns": ["path"], "how": "count"}],
     }
-    with pytest.raises(ValueError, match="表と時系列だけ"):
+    with pytest.raises(ValueError, match="表と時系列のデータだけ"):
         prepare(data, recipe, read_items=False)
+
+
+def test_shape_without_target_in_inference(tmp_path: Path) -> None:
+    """
+    推論で目的変数の列が無い表を渡すと, その列は集計も 0 埋めもせずに
+    整え, 整える手順の無いレシピでは表をそのまま返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 店と日ごとに売上を足して当てる回帰 (気温は日ごとの特徴)
+    rows = []
+    for day in range(40):
+        for store in ("s0", "s1"):
+            for _ in range(1 + day % 2):
+                rows.append({
+                    "store": store, "day": f"2024-01-{day % 28 + 1:02d}",
+                    "temp": float(day % 7), "sales": float(day % 5),
+                })
+    frame = pd.DataFrame(rows).drop_duplicates(
+        ["store", "day"], keep="first"
+    )
+    frame = pd.concat([frame, frame.iloc[:5]], ignore_index=True)
+    recipe = {
+        "format_version": 1, "task": "regression", "target": "sales",
+        "steps": [
+            {"op": "aggregate_rows", "by": ["store", "day"],
+             "columns": ["sales"]},
+            {"op": "drop_columns", "columns": ["day"]},
+            {"op": "one_hot", "columns": ["store"]},
+        ],
+        "split": {"method": "random", "valid": 0.2, "test": 0.2},
+    }
+    export_dataset(table_data(frame), recipe, tmp_path / "ds")
+    dataset = load_dataset(tmp_path / "ds")
+    new = frame.drop(columns=["sales"]).iloc[:6]
+    shaped = dataset.shape(new)
+    applied = dataset.transform(new)
+
+    assert "sales" not in shaped.columns
+    assert len(shaped) == len(new.drop_duplicates(["store", "day"]))
+    assert len(applied) == len(shaped)
+
+    # 整える手順の無いレシピは, 入力の表をそのまま返す
+    plain = {**recipe, "steps": recipe["steps"][1:]}
+    export_dataset(table_data(frame), plain, tmp_path / "plain")
+    other = load_dataset(tmp_path / "plain")
+    assert other.shape(new) is new

@@ -509,7 +509,7 @@ def history_findings(
             f"{products['missing_days']} 日)。欠損日を含む予測期間と前の"
             "期間は合計を作れず、書き出しの行が減ります。売れなかった日なら"
             f"、手順の先頭に{quoted_step('fill_dates')}を足してください (記録"
-            "の漏れや休みの日なら、足さずにそのままにします)。",
+            "の漏れや休みの日なら、足さないでください)。",
             [names["product"], names["date"]]
         ))
 

@@ -2061,7 +2061,10 @@ def shape_data(
         names = "と".join(sorted({
             quoted_step(spec["op"]) for spec in steps[:count]
         }))
-        raise ValueError(f"{names}の手順は、表と時系列だけで使えます。")
+        raise ValueError(
+            f"{names}は、表と時系列のデータだけで使えます。このデータの"
+            "種類では、手順から外してください。"
+        )
     for spec in steps[:count]:
         spec["state"] = {}
     frame, notes = shape_frame(data.frame, steps[:count])
@@ -4113,10 +4116,21 @@ class Dataset:
         ----------
         shaped: pd.DataFrame
             整えた表 (行の名前は 0 からの位置. 表を整える手順が無ければ
-            入力の行のまま). transform の結果の行はこの表の行と合う
+            入力の表そのもの). transform の結果の行はこの表の行と合う.
+            目的変数の列が表に無ければ, その列は集計も 0 埋めもしない
         """
-        # 表を整える手順だけ
-        shaped, _ = shape_frame(frame, self.recipe["steps"])
+        # 表を整える手順の無いレシピは, コピーせずにそのまま
+        if not shape_count(self.recipe["steps"]):
+            return frame
+
+        # 表に無い目的変数は, 集計も 0 埋めもしない (他の手順と同じ. 需要の
+        # 予測の説明の target は期間の合計なので, レシピの target も見る)
+        names = [
+            *self.targets, self.recipe.get("target"),
+            *(self.recipe.get("targets") or [])
+        ]
+        targets = {str(name) for name in names if name}
+        shaped, _ = shape_frame(frame, self.recipe["steps"], targets)
 
         return shaped
 
