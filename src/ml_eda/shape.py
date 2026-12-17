@@ -5,7 +5,7 @@ from typing import Any, Optional, Union
 
 from ml_eda.loaders import (
     SNIFF_BYTES, guess_delimiter, guess_encoding, place_name, read_head,
-    split_line, split_lines, unique_names
+    split_rows, unique_names
 )
 
 # 推定に使う先頭の行の数
@@ -322,7 +322,8 @@ def suggest_shape(
         2 文字以上の区切り文字を渡した場合
     """
     # 先頭を文字コードを推定して読み, 行ごとにセルに分ける (途中で切れた
-    # 最後の行は除く. 行の数え方はファイルの行と同じ)
+    # 最後の行は除く. 行の数え方は pandas の skiprows と同じで, 引用符の
+    # 中の改行は行の区切りとしない)
     target = Path(path).expanduser()
     if not target.is_file():
         raise FileNotFoundError(f"{place_name(target)} がありません。")
@@ -344,10 +345,10 @@ def suggest_shape(
             f"区切り文字「{sep}」は使えません。"
             "区切り文字は 1 文字で選んでください。"
         )
-    raw = split_lines(text)
+    rows = split_rows(text, sep)
     if len(head) >= SNIFF_BYTES:
-        raw = raw[:-1]
-    rows = [split_line(line, sep) for line in raw[:SHAPE_LINES]]
+        rows = rows[:-1]
+    rows = rows[:SHAPE_LINES]
     if not any(rows):
         raise ValueError(f"{target.name} は空です。")
 

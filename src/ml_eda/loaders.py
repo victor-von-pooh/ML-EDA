@@ -1,4 +1,5 @@
 import csv
+import io
 import json
 import logging
 import os
@@ -1688,7 +1689,8 @@ def read_row(path: Path, encoding: str, sep: str, index: int) -> list[str]:
     sep: str
         区切り文字 (空白は連続した空白を 1 つとして分ける)
     index: int
-        行の位置 (先頭の行を 0 とし, 空行も数える)
+        行の位置 (先頭の行を 0 とし, 空行も数える. 引用符の中の改行は
+        行の区切りとしない)
 
     Returns
     ----------
@@ -1698,17 +1700,88 @@ def read_row(path: Path, encoding: str, sep: str, index: int) -> list[str]:
     Raises
     ----------
     ValueError
-        ファイルにその行が無い場合
+        ファイルにその行が無い場合と, その行までに読めない欄がある場合
     """
     # 先頭から index 行目まで読む (大きなファイルでも後ろは読まない)
     with open(path, encoding=encoding, newline="") as file:
-        for number, line in enumerate(file):
-            if number == index:
-                return split_line(line.rstrip("\r\n"), sep)
+        if sep == " ":
+            for number, line in enumerate(file):
+                if number == index:
+                    return split_line(line.rstrip("\r\n"), sep)
+        else:
+            reader = csv.reader(file, delimiter=sep[:1] or ",")
+            try:
+                for number, cells in enumerate(reader):
+                    if number == index:
+                        return blank_as_empty(cells)
+            except csv.Error as error:
+                raise ValueError(
+                    f"{path.name} の列の名前の行 (上から {index + 1} 行目) "
+                    "までに、引用符が閉じていない欄か読めない文字があるので"
+                    "読めません。"
+                    "Excel などで開いて保存し直し、読み方を決め直してから"
+                    "選び直してください。"
+                ) from error
     raise ValueError(
         f"{path.name} には、列の名前の行に選んだ行 (上から {index + 1} 行目) "
         "がありません。列の名前の行を選び直してください。"
     )
+
+
+def split_rows(text: str, sep: str) -> list[list[str]]:
+    """
+    文字列を行に分け, 行ごとにセルのリストにする関数
+
+    行の数え方は pandas の skiprows と同じで, 引用符の中の改行は行の
+    区切りとしない (列の名前に改行がある CSV でも, 行の位置を読み込みと
+    そろえるため). 空白の区切り文字は引用符を見ないので, 改行で分ける
+
+    Parameters
+    ----------
+    text: str
+        文字列
+    sep: str
+        区切り文字 (空白は連続した空白を 1 つとして分ける)
+
+    Returns
+    ----------
+    rows: list[list[str]]
+        行ごとのセルのリスト (空行は空のリスト. 末尾の改行の後の空の行は
+        除く)
+    """
+    # csv で読めない文字 (古い Python の NUL など) があれば改行で分ける
+    if sep != " ":
+        try:
+            reader = csv.reader(
+                io.StringIO(text, newline=""), delimiter=sep[:1] or ","
+            )
+            return [blank_as_empty(cells) for cells in reader]
+        except csv.Error:
+            pass
+    rows = [split_line(line, sep) for line in split_lines(text)]
+
+    return rows
+
+
+def blank_as_empty(cells: list[str]) -> list[str]:
+    """
+    空白だけの行を空のリストにする関数 (split_line と同じ扱い)
+
+    Parameters
+    ----------
+    cells: list[str]
+        csv.reader で分けた 1 行のセル
+
+    Returns
+    ----------
+    cells: list[str]
+        1 つのセルが空白だけなら空のリスト, それ以外はそのまま
+    """
+    # 空白だけの行は空行
+    if len(cells) == 1 and not cells[0].strip():
+        return []
+
+    return cells
 
 
 def split_line(line: str, sep: str) -> list[str]:
@@ -1883,8 +1956,12 @@ def read_shaped(
         raise ValueError(
             "データの始まる行は、列の名前の行より後にしてください。"
         )
-    if sep != " ":
-        check_quoted_breaks(path, encoding, sep, data_start)
+    # 列の名前の行を先に読む (閉じない引用符の欄は, pandas がその後を全て
+    # 1 つの欄として読み, 行が無いという的外れなエラーになるため)
+    header = (
+        [] if header_row is None
+        else read_row(path, encoding, sep, header_row)
+    )
     try:
         frame = pd.read_csv(
             path, sep=r"\s+" if sep == " " else sep, encoding=encoding,
@@ -1914,10 +1991,6 @@ def read_shaped(
 
     # 列の名前の行が読み方を決めたときと同じかを確かめ, 名前を付ける
     # (無ければ列の名前の行の文字列, それも無ければ位置の番号)
-    header = (
-        [] if header_row is None
-        else read_row(path, encoding, sep, header_row)
-    )
     expected = to_names(options.get("headers"))
     if expected is not None and header_row is not None:
         check_headers(header, positions, expected)
@@ -1940,90 +2013,6 @@ def read_shaped(
     frame.columns = names
 
     return frame
-
-
-def quoted_break(
-    path: Path, encoding: str, sep: str, end: int
-) -> Optional[int]:
-    """
-    行の位置が end より前で始まる欄のうち, 引用符の中で改行する欄の行を
-    返す関数
-
-    pandas の skiprows は引用符の中の改行を行の区切りとしないので, この
-    欄があると, 改行で数えた行の位置と読む行がずれる
-
-    Parameters
-    ----------
-    path: Path
-        ファイル
-    encoding: str
-        文字コード
-    sep: str
-        区切り文字 (1 文字)
-    end: int
-        調べる行の終わり (この行より前で始まる欄を調べる)
-
-    Returns
-    ----------
-    start: Optional[int]
-        改行のある欄の始まる行 (先頭の行を 0 とし, 空行も数える). 無ければ
-        None
-    """
-    # csv.reader の line_num (読んだ行の数) で, 1 つの行が何行にまたがるか
-    # を見る. 閉じない引用符で大きくなりすぎた欄もエラーなので改行とみなす
-    with open(path, encoding=encoding, newline="") as file:
-        reader = csv.reader(file, delimiter=sep[:1] or ",")
-        while reader.line_num < end:
-            start = reader.line_num
-            try:
-                next(reader)
-            except StopIteration:
-                return None
-            except csv.Error:
-                return start
-            if reader.line_num - start > 1:
-                return start
-
-    return None
-
-
-def check_quoted_breaks(
-    path: Path, encoding: str, sep: str, data_start: int
-) -> None:
-    """
-    データの始まる行より前に, 引用符の中で改行する欄があればエラーにする
-    関数
-
-    Parameters
-    ----------
-    path: Path
-        ファイル
-    encoding: str
-        文字コード
-    sep: str
-        区切り文字 (1 文字)
-    data_start: int
-        データの始まる行 (先頭の行を 0 とし, 空行も数える)
-
-    Returns
-    ----------
-    None
-
-    Raises
-    ----------
-    ValueError
-        引用符の中で改行する欄がある場合
-    """
-    # 欄の始まる行を, 上から何行目かで書く
-    start = quoted_break(path, encoding, sep, data_start)
-    if start is None:
-        return
-    raise ValueError(
-        f"{path.name} の上から {start + 1} 行目に、引用符の中で改行している"
-        "欄があります。データの始まる行より前にこの欄があると、行の位置が"
-        "ずれるので読めません。Excel などでこの欄の改行を消して保存し、"
-        "読み方を決め直してから選び直してください。"
-    )
 
 
 def number_value(value: Any) -> Optional[float]:
