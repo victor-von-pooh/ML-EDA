@@ -509,3 +509,83 @@ def test_suggest_shape_given_encoding_edges(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="文字コード「utf-8」では読めません"):
         load_data(tmp_path / "sjis.csv", encoding="utf-8")
+
+
+def test_suggest_shape_with_newline_in_header(tmp_path: Path) -> None:
+    """
+    列の名前に改行がある CSV で, 設定が要らないとする案を出し, 案の
+    とおりに読んでも設定なしと同じ表になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 引用符の中の改行は行の区切りとしない (\n と \r\n の両方)
+    for end in ("\n", "\r\n"):
+        path = tmp_path / "newline.csv"
+        path.write_bytes(
+            (
+                f'日付,"気温{end}(℃)",湿度{end}'
+                + "".join(
+                    f"2024/1/{day},{day}.5,{day * 10}{end}"
+                    for day in range(1, 9)
+                )
+            ).encode("utf-8")
+        )
+        name = f"気温{end}(℃)"
+        shape = suggest_shape(path)
+        assert shape["needed"] is False
+        assert shape["options"] == {
+            "header_row": 0, "data_start": 1, "columns": [0, 1, 2],
+            "names": ["日付", name, "湿度"],
+            "headers": ["日付", name, "湿度"],
+        }
+        assert shape["rows"][0] == ["日付", name, "湿度"]
+        assert shape["rows"][1] == ["2024/1/1", "1.5", "10"]
+        assert shape["columns"][1]["values"][:2] == ["1.5", "2.5"]
+
+        # 案のとおりに読んでも止まらず, 設定なしと同じ表になる
+        plain = load_data(path).frame
+        shaped = load_data(path, **shape["options"]).frame
+        assert list(shaped.columns) == list(plain.columns)
+        pd.testing.assert_frame_equal(shaped, plain)
+        assert len(shaped) == 8
+
+
+def test_suggest_shape_with_newline_before_header(tmp_path: Path) -> None:
+    """
+    説明の行の欄に改行がある CSV で, 案の行の位置が読み込みとそろい,
+    データの行を落とさずに読めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 説明の行, 空行, 列の名前の行, データの順
+    path = tmp_path / "weather.csv"
+    path.write_text(
+        '観測地点,"東京\n(都心)"\n\n日付,気温\n'
+        + "".join(f"2024-01-0{day},{day}.1\n" for day in range(1, 9)),
+        encoding="utf-8"
+    )
+    shape = suggest_shape(path)
+    assert shape["needed"] is True
+    assert shape["rows"][:3] == [
+        ["観測地点", "東京\n(都心)"], [], ["日付", "気温"]
+    ]
+    assert shape["options"]["header_row"] == 2
+    assert shape["options"]["data_start"] == 3
+    frame = load_data(path, **shape["options"]).frame
+    assert list(frame.columns) == ["日付", "気温"]
+    assert len(frame) == 8
+    assert frame["気温"].iloc[0] == pytest.approx(1.1)

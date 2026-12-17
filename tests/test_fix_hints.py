@@ -344,8 +344,9 @@ def test_excel_unnamed_column(tmp_path: Path) -> None:
 
 def test_quoted_break(tmp_path: Path) -> None:
     """
-    データの始まる行より前に引用符の中の改行がある CSV は, 読み方を
-    決めた読み込みで理由と直し方を出し, 改行を消すと読めることを確認する
+    データの始まる行より前に引用符の中の改行がある CSV を, 改行を行の
+    区切りとしない数え方で読めることと, データの始まる行までに引用符が
+    閉じていない CSV は理由と直し方を出すことを確認する
 
     Parameters
     ----------
@@ -356,21 +357,10 @@ def test_quoted_break(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 2 行目までが 1 つの説明の欄
+    # 1 行目の説明の欄に改行がある (行の位置は Excel の行の番号と同じ)
     path = tmp_path / "weather.csv"
     path.write_text(
         '観測地点,"東京\n(都心)"\n\n日付,気温\n2024-01-01,5.1\n'
-        "2024-01-02,6.3\n", encoding="utf-8"
-    )
-    with pytest.raises(ValueError) as error:
-        load_data(path, header_row=3, data_start=4)
-    message = str(error.value)
-    assert "上から 1 行目に、引用符の中で改行している欄" in message
-    assert "読み方を決め直してから選び直して" in message
-
-    # 改行を消すと 1 行ずつ上がる
-    path.write_text(
-        '観測地点,"東京(都心)"\n\n日付,気温\n2024-01-01,5.1\n'
         "2024-01-02,6.3\n", encoding="utf-8"
     )
     frame = load_data(path, header_row=2, data_start=3).frame
@@ -383,6 +373,34 @@ def test_quoted_break(tmp_path: Path) -> None:
     )
     frame = load_data(path, header_row=0, data_start=1).frame
     assert len(frame) == 2
+
+    # データの始まる行までに閉じない引用符がある小さい CSV (列の名前の行,
+    # その後の行)
+    for text, options, line in (
+        ('a,"b,c\n1,2,3\n4,5,6\n', {"header_row": 0}, 1),
+        ('a,b,c\n"note\n1,2,3\n4,5,6\n',
+         {"header_row": 0, "data_start": 2}, 2),
+    ):
+        path.write_text(text, encoding="utf-8")
+        with pytest.raises(ValueError) as error:
+            load_data(path, **options)
+        message = str(error.value)
+        assert f"上から {line} 行目までに、引用符「\"」が閉じていない" in (
+            message
+        )
+        assert "閉じていない「\"」を直して保存してください。" in message
+        assert "読み方を決め直してから選び直して" in message
+
+    # 閉じない引用符で大きくなりすぎた欄がある
+    path.write_text(
+        '説明,"' + "あ" * 200_000 + "\n日付,気温\n2024-01-01,5.1\n",
+        encoding="utf-8"
+    )
+    with pytest.raises(ValueError) as error:
+        load_data(path, header_row=1, data_start=2)
+    assert "閉じていない「\"」を直して保存してください。" in str(
+        error.value
+    )
 
 
 def test_mask_names(tmp_path: Path) -> None:
