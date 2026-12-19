@@ -428,7 +428,6 @@ describe_groups(dataset, k=3)         # 書き出したデータセットから�
 ## 文書
 
 - [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり. 他のリポジトリとの取り決め (レシピとデータセットの形式とバージョン, 読み込む軌跡と反応の表の形式, グループの要約の形式) も含む
-- [TODO.md](TODO.md): まだやっていないこと (優先度の順)
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針
 
