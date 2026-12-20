@@ -33,6 +33,10 @@ from ml_eda.pipeline import (
     export_dataset, frame_view, load_dataset, model_inputs, prepare, preview,
     preview_items
 )
+from ml_eda.points import (
+    describe_projection, describe_scatter, place_points, reduce_2d,
+    suggest_pair
+)
 from ml_eda.price import describe_price
 from ml_eda.profile import profile
 from ml_eda.reactions import Reactions, describe_reactions, load_reactions
@@ -65,6 +69,8 @@ __all__ = [
     "describe_item_steps", "describe_reactions", "export_capture_clouds",
     "export_image_masks",
     "describe_demand", "describe_loaders", "describe_price",
+    "describe_projection", "describe_scatter", "place_points", "reduce_2d",
+    "suggest_pair",
     "describe_steps", "describe_trajectory", "describe_uplift", "detect",
     "distinguishable",
     "export_dataset",
