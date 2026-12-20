@@ -25,7 +25,7 @@
 
 | アプリ | 使う機能 |
 | --- | --- |
-| ML-Fathom (データの分析) | 読み込み, 分析, 前処理のレシピ, 書き出し, 表の 1 ページ分の表示 (`frame_view`), 書き出したデータセットの一覧, `model_inputs`, グループの要約 (`describe_groups`), 介入の記録の要約 (`describe_uplift`), 値段を変えた記録の要約 (`describe_price`), 需要の記録の要約 (`describe_demand`) |
+| ML-Fathom (データの分析) | 読み込み, 分析, 前処理のレシピ, 書き出し, 表の 1 ページ分の表示 (`frame_view`), 書き出したデータセットの一覧, `model_inputs`, グループの要約 (`describe_groups`), 介入の記録の要約 (`describe_uplift`), 値段を変えた記録の要約 (`describe_price`), 需要の記録の要約 (`describe_demand`), 2 つの列の散布図と 2 次元の図の点 (`describe_scatter`, `describe_projection`, `suggest_pair`) |
 | ML-Quest (問題の設定) | データの読み込み設定 (`Data.source`), レシピの雛形と反映, ファイルの組を書き出すときの設定, 手元のデータから作る回答の候補 |
 | ML-CreateArchitecture (モデルの作成) | `model_inputs` を使い, モデル定義の入力と出力をデータセットに合わせる |
 | ML-Found | `task_from_dataset` が `dataset.yaml` を読む (`ml_eda` は使わない). 逆に, ML-Found が評価時に書く軌跡 (`trajectories/`) を ML-EDA が読む |
