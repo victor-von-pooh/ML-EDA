@@ -258,7 +258,7 @@ def place_points(
     if len(x) != len(y) or (color is not None and len(color) != len(x)):
         raise ValueError("横と縦の座標と色分けの値は、同じ長さにしてください。")
     if limit < 1:
-        raise ValueError(f"描く点の上限は 1 以上にしてください: {limit}")
+        raise ValueError(f"描く点の上限は 1 以上にしてください (今は {limit})。")
 
     # 描く行を先に決める
     positions = sample_positions(len(x), limit, seed)
@@ -768,7 +768,10 @@ def suggest_pair(result: dict) -> dict:
     # 目的変数が無いか足りない場合は, 相関の最も強い組 (分類だけ色分け)
     pairs = correlated_pairs(result, names)
     if not pairs:
-        return no_pair("数の列が 2 つ未満なので、散布図の組を選べません。")
+        return no_pair(
+            "相関から散布図の組を選べませんでした。数の列が 2 つ未満か、"
+            "相関を求められる組がありません。"
+        )
     left, right = pairs[0]
     reason = "相関の最も強い 2 つの数の列を軸にしました。"
     if regression:
