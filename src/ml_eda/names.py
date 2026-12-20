@@ -75,7 +75,7 @@ ENTRY_KIND_NAMES = {
     "mask": "領域",
     "point_cloud": "点群",
     "capture": "多視点の撮影",
-    "boxes": "物の箱",
+    "boxes": "バウンディングボックス",
     "vector": "ベクトル",
     "row": "表の 1 行",
     "text": "文",

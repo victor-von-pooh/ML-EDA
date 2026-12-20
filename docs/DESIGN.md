@@ -1282,7 +1282,7 @@ split:
 
 バージョン 2 が 2 つの例だけに合う形になっていないかの見本として, 次の 2 つの書き方を示す. どちらも書き出しと読み込みは無く, 足すときの形の見本.
 
-- **検出 (物の箱)**: 項目 `image` (`file`, 入力) と `boxes` (`kind: boxes`, 正解, `placement: file`, `items/{index:06d}/boxes.json` に `[{box: [x1, y1, x2, y2], class: 0}]` の並び, `formats: [json]`, `units: pixel`, `convention: {origin: top_left, axes: [x, y], box: xyxy, edges: pixel_corner}` (x が列で, 画像の `axes: [row, column]` と順が逆なので明示する), `classes`, `shape: [null, 4]` (箱の数は件ごとに違い, 物の無い画像は空の並び)). `role: predict`, `target.kind: boxes`. 今の欄だけで書ける. 今の読み込みは知らない `kind` の場所を返す
+- **検出 (バウンディングボックス)**: 項目 `image` (`file`, 入力) と `boxes` (`kind: boxes`, 正解, `placement: file`, `items/{index:06d}/boxes.json` に `[{box: [x1, y1, x2, y2], class: 0}]` の並び, `formats: [json]`, `units: pixel`, `convention: {origin: top_left, axes: [x, y], box: xyxy, edges: pixel_corner}` (x が列で, 画像の `axes: [row, column]` と順が逆なので明示する), `classes`, `shape: [null, 4]` (ボックスの数は件ごとに違い, 物の無い画像は空の並び)). `role: predict`, `target.kind: boxes`. 今の欄だけで書ける. 今の読み込みは知らない `kind` の場所を返す
 - **ランキング (利用者 × 品)**: 1 件 = 表示した 1 回. 項目 `user` と `item` (`kind: id`, `placement: column`), `clicked` (`kind: value`, 正解, `column`. クリックの 0 か 1 を関連度と見なす), 要求をまとめる列 `query` (`kind: id`, `column`. 要求ごとに並べて測るため). `role: rank`, `target.kind: relevance`. 同じ要求の件が複数の分割に分かれると要求ごとの順位を測れないので, `query` か利用者をグループにし, ランキングで `random` の分割はエラーにする. 利用者と品の特徴は件の表に並べず別の表を引く置き方 `lookup` (`table: users.parquet`, `key: user`) が必要. 分割は時刻で全体を切る (利用者ごとに最後を残すと他の人の未来が入る) か利用者で `group`. 今の読む側は知らない置き方 (`placement`) で止まるので, 黙って読み違えない
 
 ## 10. 安全

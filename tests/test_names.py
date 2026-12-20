@@ -86,6 +86,8 @@ def test_every_entry_kind_has_a_name() -> None:
     assert written <= designed
     assert designed == set(ENTRY_KIND_NAMES)
     assert ENTRY_KIND_NAMES["capture"] == KIND_NAMES["capture"]
+    # ML-Inference の出力の形の名前と同じにする. 文献で普通に使う言い方
+    assert ENTRY_KIND_NAMES["boxes"] == "バウンディングボックス"
     assert all(ENTRY_KIND_NAMES.values())
 
 
