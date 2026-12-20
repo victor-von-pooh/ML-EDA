@@ -8,7 +8,7 @@ from ml_eda import (
     Data, describe_projection, describe_scatter, place_points, profile,
     reduce_2d, suggest_pair
 )
-from ml_eda.points import OTHERS
+from ml_eda.points import MISSING, OTHERS
 
 
 def churn(rows: int = 300, seed: int = 0) -> Data:
@@ -351,3 +351,69 @@ def test_suggest_pair_without_target() -> None:
     assert pair["color"] is None
     assert none["x"] is None and none["y"] is None
     assert "2 つ未満" in none["reason"]
+
+
+def test_suggest_pair_for_regression_without_relations() -> None:
+    """
+    回帰の目的変数と関係を求められる列が無い場合は, 相関の最も強い組で
+    補い, 色分けしないかを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 目的変数の値が 2 つしか無く, どの列とも関係を求められない
+    rng = np.random.default_rng(0)
+    base = rng.normal(0, 1, 100)
+    frame = pd.DataFrame({
+        "a": rng.normal(0, 1, 100), "b": base, "c": base * 2 + 0.01 * (
+            rng.normal(0, 1, 100)
+        ),
+        "price": [1.5, 2.5] + [np.nan] * 98,
+    })
+    result = profile(Data(kind="table", frame=frame, source={}), "price")
+    pair = suggest_pair(result)
+
+    assert result["target"]["task"] == "regression"
+    assert result["target"]["associations"] == []
+    assert {pair["x"], pair["y"]} == {"b", "c"}
+    assert pair["color"] is None
+    assert "関係を求められる数の列が無い" in pair["reason"]
+
+
+def test_place_points_counts_all_rows_and_colors_shown_rows() -> None:
+    """
+    クラスの行の数を全ての行で数え, 描く点にだけ色の値を付けるかを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 1 と "1" は同じ文字のクラスにまとめる
+    labels = pd.Series(["a"] * 3000 + ["b"] * 1000 + [1, "1", None])
+    count = len(labels)
+    placed = place_points(
+        np.arange(float(count)), np.zeros(count), labels, limit=500
+    )
+    classes = {
+        item["value"]: item["count"] for item in placed["color"]["classes"]
+    }
+
+    assert classes == {"a": 3000, "b": 1000, "1": 2, MISSING: 1}
+    assert placed["shown"] == 500
+    assert len(placed["points"]) == 500
+    assert {point[2] for point in placed["points"]} <= set(classes)
+    # 点の色の値は, 抜き出した行の元の値と合う
+    for x, _, shade in placed["points"]:
+        assert shade == (MISSING if labels[int(x)] is None else str(
+            labels[int(x)]
+        ))

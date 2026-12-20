@@ -161,7 +161,7 @@ def color_scheme(values: pd.Series) -> dict:
             "min": float(present.min()) if present.size else None,
             "max": float(present.max()) if present.size else None,
         }
-    counts = class_values(values).value_counts()
+    counts = class_counts(values)
     kept = counts.iloc[:COLOR_CLASSES - 1] if (
         len(counts) > COLOR_CLASSES
     ) else counts
@@ -176,6 +176,31 @@ def color_scheme(values: pd.Series) -> dict:
     scheme = {"column": name, "kind": "category", "classes": classes}
 
     return scheme
+
+
+def class_counts(values: pd.Series) -> pd.Series:
+    """
+    クラスの色に使う値ごとの行の数を, 多い順に返す関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        色分けに使う列の, 使う行の値
+
+    Returns
+    ----------
+    counts: pd.Series
+        値の文字 (欠損は (欠損)) ごとの行の数 (多い順. 同じ数は先に出た順)
+    """
+    # 元の値で数えてから文字にまとめる (全ての行を文字にすると遅いため)
+    raw = values.value_counts(dropna=False, sort=False)
+    labels = [
+        MISSING if pd.isna(value) else str(value) for value in raw.index
+    ]
+    counts = raw.groupby(labels, sort=False).sum()
+    counts = counts.sort_values(ascending=False, kind="stable")
+
+    return counts
 
 
 def class_values(values: pd.Series) -> pd.Series:
@@ -235,27 +260,31 @@ def place_points(
     if limit < 1:
         raise ValueError(f"描く点の上限は 1 以上にしてください: {limit}")
 
-    # 色の決め方と, 点ごとの色の値
+    # 描く行を先に決める
+    positions = sample_positions(len(x), limit, seed)
+
+    # 色の決め方 (全ての行で数える) と, 描く行だけの色の値
     scheme = None
-    shades: list[Any] = [None] * len(x)
+    shades: list[Any] = [None] * len(positions)
     if color is not None:
         color = color.reset_index(drop=True)
         scheme = color_scheme(color)
+        chosen = color.iloc[positions]
         if scheme["kind"] == "number":
-            numbers = finite_values(color)
+            numbers = finite_values(chosen)
             shades = [None if np.isnan(v) else float(v) for v in numbers]
         else:
             names = {item["value"] for item in scheme["classes"]}
             shades = [
                 text if text in names else OTHERS
-                for text in class_values(color)
+                for text in class_values(chosen)
             ]
 
-    # 上限まで抜き出して並べる
-    positions = sample_positions(len(x), limit, seed)
+    # 描く点の並び
     placed = {
         "points": [
-            [float(x[i]), float(y[i]), shades[i]] for i in positions
+            [float(x[i]), float(y[i]), shade]
+            for i, shade in zip(positions, shades)
         ],
         "color": scheme,
         "shown": int(len(positions)),
@@ -392,7 +421,7 @@ def reduce_2d(
 def projection_columns(
     frame: pd.DataFrame, roles: dict, target: Optional[str],
     columns: Optional[Sequence[str]]
-) -> tuple[list[str], list[dict]]:
+) -> tuple[list[str], list[dict], np.ndarray]:
     """
     2 次元に縮める列と, 使わない列を決める関数
 
@@ -409,8 +438,9 @@ def projection_columns(
 
     Returns
     ----------
-    chosen: tuple[list[str], list[dict]]
-        使う列と, 使わない列の {column, reason} の並び
+    chosen: tuple[list[str], list[dict], np.ndarray]
+        使う列, 使わない列の {column, reason} の並び, 使う列の値の行列
+        (欠損と無限大は nan)
 
     Raises
     ----------
@@ -433,31 +463,35 @@ def projection_columns(
                     f"列 {name} は数の列ではないので、2 次元に縮められません。"
                 )
 
-    # 欠損の多い列を外し, 残りの列で欠けた行を除いてから値が 1 つの列を外す
-    dropped = []
-    kept = []
-    for name in names:
-        values = finite_values(frame[name])
-        if len(values) and np.isnan(values).mean() >= MISSING_LIMIT:
-            dropped.append({"column": name, "reason": "missing"})
-        else:
-            kept.append(name)
-    if kept:
-        block = np.column_stack([finite_values(frame[n]) for n in kept])
-        rows = block[~np.isnan(block).any(axis=1)]
-        flat = [
-            name for i, name in enumerate(kept)
-            if len(rows) and np.ptp(rows[:, i]) == 0
-        ]
-        dropped += [{"column": name, "reason": "constant"} for name in flat]
-        kept = [name for name in kept if name not in flat]
+    # 列ごとの値は 1 回だけ求める. 欠損の多い列を外し, 残りの列で欠けた
+    # 行を除いてから値が 1 つの列を外す
+    values = {name: finite_values(frame[name]) for name in names}
+    dropped = [
+        {"column": name, "reason": "missing"} for name in names
+        if len(values[name])
+        and np.isnan(values[name]).mean() >= MISSING_LIMIT
+    ]
+    kept = [
+        name for name in names
+        if name not in {item["column"] for item in dropped}
+    ]
+    block = np.column_stack([values[name] for name in kept]) if kept else (
+        np.empty((len(frame), 0))
+    )
+    rows = block[~np.isnan(block).any(axis=1)]
+    flat = [
+        i for i in range(len(kept)) if len(rows) and np.ptp(rows[:, i]) == 0
+    ]
+    dropped += [{"column": kept[i], "reason": "constant"} for i in flat]
+    kept = [name for i, name in enumerate(kept) if i not in flat]
+    block = np.delete(block, flat, axis=1)
     if len(kept) < 2:
         raise ValueError(
             "2 次元に縮めるには、使える数の列が 2 つ以上要ります"
             f" (使える列: {len(kept)} 個)。"
         )
 
-    return kept, dropped
+    return kept, dropped, block
 
 
 def standardized(block: np.ndarray) -> np.ndarray:
@@ -567,8 +601,9 @@ def describe_projection(
         raise ValueError(f"目的変数 {target} がありません。")
 
     # 1 件を数の並びにする (欠けた値のある行は除き, 列ごとに標準化)
-    used, dropped = projection_columns(frame, data.roles, target, columns)
-    block = np.column_stack([finite_values(frame[name]) for name in used])
+    used, dropped, block = projection_columns(
+        frame, data.roles, target, columns
+    )
     keep = ~np.isnan(block).any(axis=1)
     if keep.sum() < 3:
         raise ValueError(
@@ -691,13 +726,10 @@ def suggest_pair(result: dict) -> dict:
         if item["column"] in names
     ]
 
-    # 回帰は目的変数を縦軸に, 最も関係の強い列を横軸に
-    if target and target.get("task") == "regression":
-        if not ranked:
-            return no_pair(
-                f"目的変数 {column} と関係を求められる数の列が無いので、"
-                "組を選べません。"
-            )
+    # 回帰は目的変数を縦軸に, 最も関係の強い列を横軸に (関係を求められた
+    # 列が無ければ, 下の相関の最も強い組で補う)
+    regression = bool(target and target.get("task") == "regression")
+    if regression and ranked:
         return {
             "x": ranked[0], "y": column, "color": None,
             "reason": (
@@ -707,7 +739,8 @@ def suggest_pair(result: dict) -> dict:
         }
 
     # 分類は関係の強い 2 つの列を目的変数で色分け (足りなければ相関で補う)
-    if target:
+    classification = bool(target) and not regression
+    if classification:
         if len(ranked) >= 2:
             return {
                 "x": ranked[0], "y": ranked[1], "color": column,
@@ -732,16 +765,19 @@ def suggest_pair(result: dict) -> dict:
                 ),
             }
 
-    # 目的変数が無いか足りない場合は, 相関の最も強い組
+    # 目的変数が無いか足りない場合は, 相関の最も強い組 (分類だけ色分け)
     pairs = correlated_pairs(result, names)
     if not pairs:
         return no_pair("数の列が 2 つ未満なので、散布図の組を選べません。")
     left, right = pairs[0]
+    reason = "相関の最も強い 2 つの数の列を軸にしました。"
+    if regression:
+        reason = (
+            f"目的変数 {column} と関係を求められる数の列が無いので、" + reason
+        )
     pair = {
-        "x": left, "y": right, "color": column if target else None,
-        "reason": "相関の最も強い 2 つの数の列を軸にしました。" + (
-            "目的変数で色分けしました。" if target else ""
-        ),
+        "x": left, "y": right, "color": column if classification else None,
+        "reason": reason + ("目的変数で色分けしました。" if classification else ""),
     }
 
     return pair
