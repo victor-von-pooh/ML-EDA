@@ -10,6 +10,7 @@ from ml_eda import (
     export_capture_clouds, export_dataset, export_image_masks, load_data,
     load_dataset, model_inputs
 )
+from ml_eda import textunits
 from ml_eda.synthetic import write_image_masks, write_shape_captures
 
 
@@ -385,3 +386,98 @@ def test_model_inputs_subword(tmp_path: Path) -> None:
     assert size == tokenizer.get_vocab_size()
     x, _ = load_dataset(tmp_path / "sub").arrays("train")
     assert 0 <= int(x.min()) and int(x.max()) < size
+
+
+def test_model_inputs_pretrained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    既製のモデルの tokenizer で書き出した文で, input_ids と attention_mask
+    の 2 つの入力と, 使った tokenizer を返すことを確かめる関数 (tokenizer
+    は偽のものでネットワークを使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # 空白で区切って番号にする偽の tokenizer (埋め草は 0)
+    class Fake:
+        pad_token = "[PAD]"
+        model_max_length = 512
+
+        def __call__(
+            self, text: str, padding: str, truncation: bool,
+            max_length: int
+        ) -> dict:
+            """
+            文の語ごとに (語の長さ + 1) を番号にする関数
+
+            Parameters
+            ----------
+            text: str
+                文
+            padding: str
+                使わない (max_length として扱う)
+            truncation: bool
+                使わない (長い文は切る)
+            max_length: int
+                並びの長さ
+
+            Returns
+            ----------
+            encoded: dict
+                input_ids と attention_mask
+            """
+            # 長さで切り, 埋め草の 0 で埋める
+            ids = [len(word) + 1 for word in text.split()][:max_length]
+            rest = max_length - len(ids)
+            encoded = {
+                "input_ids": ids + [0] * rest,
+                "attention_mask": [1] * len(ids) + [0] * rest,
+            }
+            return encoded
+
+    monkeypatch.setattr(textunits, "has_pretrained", lambda: True)
+    monkeypatch.setattr(
+        textunits, "pretrained_tokenizer", lambda model, revision: Fake()
+    )
+    monkeypatch.setattr(
+        textunits, "pinned_revision", lambda model, revision: "b" * 40
+    )
+
+    # 長さ 6 で書き出す
+    for label, words in (("pos", "good great"), ("neg", "bad awful")):
+        (tmp_path / "reviews" / label).mkdir(parents=True)
+        for index in range(4):
+            (tmp_path / "reviews" / label / f"{index}.txt").write_text(
+                f"this is {words} {index}", encoding="utf-8"
+            )
+    recipe = {
+        "target": "label", "task": "classification",
+        "item_steps": [
+            {"op": "pretrained_tokenizer", "model": "org/bert", "length": 6}
+        ],
+        "split": {"method": "stratified", "valid": 0.25},
+    }
+    export_dataset(load_data(tmp_path / "reviews"), recipe, tmp_path / "ds")
+    result = model_inputs(tmp_path / "ds")
+    json.dumps(result)
+    assert result["inputs"] == [
+        {"name": "input_ids", "shape": [None, 6], "dtype": "int64",
+         "row": 0, "tokenizer": {"model": "org/bert", "revision": "b" * 40}},
+        {"name": "attention_mask", "shape": [None, 6], "dtype": "int64",
+         "row": 1},
+    ]
+    assert result["classes"] == ["neg", "pos"] and result["outputs"] == 2
+
+    # row が指す行が, それぞれ番号と attention_mask
+    x, _ = load_dataset(tmp_path / "ds").arrays("train")
+    assert x[:, 1].tolist() == [[1, 1, 1, 1, 1, 0]] * len(x)
+    assert x[:, 0, 0].tolist() == [5] * len(x)

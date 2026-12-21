@@ -4886,6 +4886,83 @@ def text_vocabulary(place: "DatasetPlace", info: dict) -> Optional[int]:
     return size
 
 
+def text_pretrained(place: "DatasetPlace", info: dict) -> Optional[dict]:
+    """
+    文のデータセットが既製のモデルの tokenizer で書き出したものなら, 当てはめた
+    モデルの名前と revision を返す関数
+
+    Parameters
+    ----------
+    place: DatasetPlace
+        データセットの場所 (読み方)
+    info: dict
+        説明 (dataset.yaml)
+
+    Returns
+    ----------
+    tokenizer: Optional[dict]
+        model と revision. 文でないか, 中身の手順の最後が
+        pretrained_tokenizer でない場合は None
+
+    Raises
+    ----------
+    ValueError
+        レシピの場所がデータセットの外を指す場合
+    FileNotFoundError
+        レシピが無い場合
+    """
+    # 当てはめたレシピの中身の手順の最後
+    tokenizer: Optional[dict] = None
+    if info.get("kind") != "text":
+        return tokenizer
+    recipe = yaml.safe_load(
+        place.read(info.get("recipe", "recipe.yaml")).decode("utf-8")
+    ) or {}
+    steps = [
+        step for step in recipe.get("item_steps") or []
+        if isinstance(step, dict)
+    ]
+    if not steps or steps[-1].get("op") != "pretrained_tokenizer":
+        return tokenizer
+    state = steps[-1].get("state") or {}
+    tokenizer = {
+        "model": state.get("model", steps[-1].get("model")),
+        "revision": state.get("revision", steps[-1].get("revision")),
+    }
+
+    return tokenizer
+
+
+def pretrained_inputs(single: dict, tokenizer: dict) -> list[dict]:
+    """
+    既製のモデルの tokenizer の中身の配列の入力を, input_ids と
+    attention_mask の 2 つの入力に分ける関数
+
+    Parameters
+    ----------
+    single: dict
+        中身の配列の入力 (形は (バッチ, 2, 並びの長さ))
+    tokenizer: dict
+        当てはめたモデルの名前と revision
+
+    Returns
+    ----------
+    inputs: list[dict]
+        {name, shape, dtype, row} の 2 つ. row は中身の配列の 2 番目の軸の
+        どの行か. input_ids は使った tokenizer も持つ
+    """
+    # 0 行目が番号, 1 行目が attention_mask (書き出しの決まり)
+    length = single["shape"][-1]
+    inputs = [
+        {"name": "input_ids", "shape": [None, length],
+         "dtype": single["dtype"], "row": 0, "tokenizer": dict(tokenizer)},
+        {"name": "attention_mask", "shape": [None, length],
+         "dtype": single["dtype"], "row": 1},
+    ]
+
+    return inputs
+
+
 def model_outputs(
     task: Optional[str], classes: list, width: int, targets: int = 1
 ) -> Optional[int]:
@@ -5188,8 +5265,10 @@ def model_inputs(
     ----------
     result: dict
         inputs ({name, shape, dtype} の並び. 文の語の番号の入力は語彙の
-        大きさ vocabulary も), task, target, classes, target_kind, outputs
-        の JSON にできる辞書
+        大きさ vocabulary も. 既製のモデルの tokenizer の文は input_ids と
+        attention_mask の 2 つで, 中身の配列の行 row と, input_ids は
+        tokenizer も), task, target, classes, target_kind, outputs の JSON
+        にできる辞書
 
     Raises
     ----------
@@ -5223,8 +5302,14 @@ def model_inputs(
 
     # 入力 (画像などは中身の配列, 表は学習に使う列を並べた 1 つ)
     single = item_input(place, info.get("splits") or {})
+    inputs = None
     if single is not None:
-        # 文の語の番号は, 埋め込みに要る語彙の大きさも (書き出したレシピから)
+        # 既製のモデルの tokenizer の文は input_ids と attention_mask の 2 つ.
+        # 自前の語彙の文は, 埋め込みに要る語彙の大きさも (書き出したレシピ
+        # から)
+        tokenizer = text_pretrained(place, info)
+        if tokenizer is not None:
+            inputs = pretrained_inputs(single, tokenizer)
         vocabulary = text_vocabulary(place, info)
         if vocabulary is not None:
             single["vocabulary"] = vocabulary
@@ -5240,7 +5325,7 @@ def model_inputs(
     task = None if task in (None, "none") else str(task)
     classes = list(info.get("classes") or [])
     result = {
-        "inputs": [single],
+        "inputs": inputs or [single],
         "task": task,
         "target": info.get("target"),
         "classes": classes if task == "classification" else None,
