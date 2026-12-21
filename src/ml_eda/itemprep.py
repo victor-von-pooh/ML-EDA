@@ -542,6 +542,101 @@ def encode_tokens(text: str, params: dict, state: dict) -> list[int]:
     return ids
 
 
+def fit_pretrained(items: list, params: dict) -> dict:
+    """
+    既製のモデルの tokenizer を読み込み, 使ったモデルと revision を返す関数
+
+    Parameters
+    ----------
+    items: list
+        学習用の文 (使わない. 語彙は既製のモデルのもの)
+    params: dict
+        model (モデルの名前), revision (省けば既定), length (トークン列の
+        長さ, 既定 128)
+
+    Returns
+    ----------
+    state: dict
+        model (モデルの名前) と revision (分かればコミットのハッシュに
+        固定したもの. 保存したディレクトリでは書かれた値)
+
+    Raises
+    ----------
+    ValueError
+        transformers が無い, tokenizer を読めない, パディングトークンが無い,
+        トークン列の長さがモデルの上限を超える場合
+    """
+    # 読み込み (配布元のコードは動かさない) と, 長さをそろえられるかの確認
+    from ml_eda.textunits import pinned_revision, pretrained_tokenizer
+
+    model = str(params["model"])
+    revision = params.get("revision")
+    revision = None if revision is None else str(revision)
+    tokenizer = pretrained_tokenizer(model, revision)
+    if tokenizer.pad_token is None:
+        raise ValueError(
+            "この tokenizer はパディングトークン (pad_token) を持たないので、"
+            "トークン列の長さをそろえられません。文の分類に向く既製のモデル"
+            " (BERT など) を選んでください。"
+        )
+    length = int(params.get("length", 128))
+    limit = getattr(tokenizer, "model_max_length", None)
+    if isinstance(limit, int) and 0 < limit < 10 ** 6 and length > limit:
+        raise ValueError(
+            f"トークン列の長さ {length} が、既製のモデルの上限 {limit} を"
+            "超えています。"
+            f"{quoted_step('pretrained_tokenizer')}の「並びの長さ」を {limit} 以下"
+            "にしてください。"
+        )
+
+    # 推論でも同じトークンの分け方で同じ番号になるよう, revision を
+    # ハッシュに固定して残す
+    state = {"model": model, "revision": pinned_revision(model, revision)}
+
+    return state
+
+
+def encode_pretrained(text: str, params: dict, state: dict) -> np.ndarray:
+    """
+    文を既製のモデルの tokenizer で, input_ids と attention_mask の決まった
+    長さの 2 行の配列にする関数
+
+    Parameters
+    ----------
+    text: str
+        文
+    params: dict
+        model, revision, length (トークン列の長さ, 既定 128)
+    state: dict
+        当てはめたモデルと revision (無ければ params のもの)
+
+    Returns
+    ----------
+    pair: np.ndarray
+        (2, length) の int64 の配列. 0 行目は input_ids (短い場合は
+        パディングの番号で埋め, 長い場合は切る), 1 行目は attention_mask
+        (パディングの位置が 0)
+    """
+    # 当てはめたモデルと revision の tokenizer で, 長さをそろえて番号に
+    from ml_eda.textunits import pretrained_tokenizer
+
+    source = state if "model" in state else params
+    model = str(source["model"])
+    revision = source.get("revision")
+    tokenizer = pretrained_tokenizer(
+        model, None if revision is None else str(revision)
+    )
+    length = int(params.get("length", 128))
+    encoded = tokenizer(
+        str(text), padding="max_length", truncation=True, max_length=length
+    )
+    pair = np.array(
+        [encoded["input_ids"], encoded["attention_mask"]], dtype=np.int64
+    )
+
+    return pair
+
+
 def sample_points(cloud: Any, params: dict, state: dict) -> dict:
     """
     点群の点の数をそろえる関数 (多い場合は間引き, 少ない場合は重ねる)
@@ -694,15 +789,41 @@ def check_item_steps(steps: Any, kind: str) -> None:
                         "(pip install tokenizers)。"
                     )
 
+        # 既製のモデルの tokenizer (当てはめにも, 当てはめた後に 1 件へ使う
+        # ときにも transformers が要る)
+        if op == "pretrained_tokenizer":
+            from ml_eda.textunits import PRETRAINED_INSTALL, has_pretrained
+
+            if not has_pretrained():
+                raise ValueError(
+                    f"{quoted_step('pretrained_tokenizer')}には transformers が"
+                    f"必要です ({PRETRAINED_INSTALL})。"
+                )
+
         # 音声の引数 (中身を読む前に止める)
         if kind == "audio":
             check_audio_params(op, spec)
 
-    # 文は語彙で番号にしないと学習に渡せない
-    if kind == "text" and not any(s["op"] == "vocabulary" for s in steps):
+    # 文は語彙か既製のモデルの tokenizer で番号にしないと学習に渡せない
+    ops = [s["op"] for s in steps]
+    if kind == "text" and not {"vocabulary", "pretrained_tokenizer"} & set(
+        ops
+    ):
         raise ValueError(
-            f"文は 1 件ごとの前処理の{quoted_step('vocabulary')}の手順で番号の"
-            "並びにしてください。"
+            f"文は 1 件ごとの前処理の{quoted_step('vocabulary')}か"
+            f"{quoted_step('pretrained_tokenizer')}の手順で番号にしてください。"
+        )
+
+    # 既製のモデルの tokenizer は文を読む最後の手順で, 自前の語彙とは
+    # 一緒に使わない (番号にしたトークン列は文として読めないため)
+    if "pretrained_tokenizer" in ops and (
+        ops[-1] != "pretrained_tokenizer" or "vocabulary" in ops
+        or ops.count("pretrained_tokenizer") > 1
+    ):
+        raise ValueError(
+            f"{quoted_step('pretrained_tokenizer')}は 1 件ごとの前処理の最後に"
+            f"1 つだけ置き、{quoted_step('vocabulary')}とは一緒に使わないで"
+            "ください。"
         )
 
 
@@ -1174,6 +1295,15 @@ def register_builtin_item_steps() -> None:
          "unit": "word (語), char (文字), subword (サブワード)"},
         "学習用の文で語彙を作り、語の番号の並び (決まった長さ) にする",
         fit_all=True
+    ))
+    register_item_step(ItemStep(
+        "pretrained_tokenizer", "text", fit_pretrained, encode_pretrained,
+        {"model": "既製のモデルの名前 (Hugging Face の名前)",
+         "revision": "revision (ブランチ、タグ、コミットのハッシュ。既定は main)",
+         "length": "トークン列の長さ (既定 128)"},
+        "既製のモデルの tokenizer で、input_ids と attention_mask を決まった"
+        "長さの 2 行の配列にする",
+        required=("model",)
     ))
 
     # 領域 (バージョン 2 の書き出しが画像の resize から決める)

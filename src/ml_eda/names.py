@@ -34,6 +34,7 @@ STEP_NAMES = {
     "rgb": "RGB への変換",
     "normalize": "画素の正規化",
     "vocabulary": "語彙の作成とトークン化",
+    "pretrained_tokenizer": "既製のモデルの tokenizer でトークン化",
     "resize_mask": "マスクのリサイズ",
     "sample_points": "点の数の統一",
     "normalize_cloud": "点群の正規化",
@@ -190,6 +191,8 @@ PARAM_NAMES = {
     "min_count": "最小の出現数",
     "length": "並びの長さ",
     "unit": "区切りの単位",
+    "model": "既製のモデルの名前",
+    "revision": "モデルの revision",
 }
 
 # 手順ごとに意味の違う引数の名前 (キーは手順の op. value は行の絞り込みと

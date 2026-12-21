@@ -274,6 +274,8 @@ split: {method: stratified, valid: 0.2}
 
 文の分割方法 (文字単位 `char`, 単語単位 `word`, サブワード単位 `subword`) は, 分析結果の `result["items"]["tokenizers"]` が勧める. 勧めるときは, 一部の文で語彙の大きさ, 1 文あたりのトークン数, 語彙に無いトークンの割合を比べる. `recommended` はそのまま `item_steps` に入れられる. サブワード単位には `tokenizers` が必要 (`[all]` か `[text]` で入る).
 
+既製のモデル (BERT など) の重みで学習する場合は, 自前の語彙の代わりに既製のモデルの tokenizer で番号にする (`{op: pretrained_tokenizer, model: bert-base-uncased, length: 128}`). 1 件は `input_ids` と `attention_mask` の 2 行の配列になり, 当てはめたレシピにモデルの名前と revision が残る. `transformers` が必要 (`[huggingface]` で入る. `[all]` には入らない). 初めて使うモデルは tokenizer を Hugging Face から取りに行く.
+
 `load_dataset(...).tensors("train")` は配列とラベルを返す. 配列の形状は, 画像なら (件数, チャンネル数, 高さ, 幅), 音声なら (件数, チャンネル数, サンプル数).
 
 ### 学習で使う

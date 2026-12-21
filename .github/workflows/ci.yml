@@ -43,11 +43,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 任意の依存を入れない場合と, 全て入れた場合
+          # 任意の依存を入れない場合と, 全て入れた場合 (all に無い
+          # huggingface も足す)
           - python-version: "3.10"
             extras: dev
           - python-version: "3.13"
-            extras: dev,all
+            extras: dev,all,huggingface
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
