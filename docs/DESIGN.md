@@ -880,7 +880,7 @@ split:
 
 | キー | 中身 |
 | --- | --- |
-| `inputs` | 入力の並び. 1 つは `{name, shape, dtype}`. バージョン 1 の入力は `tensors` の特徴量 1 つだけで, 名前は `x`. 形はバッチの次元を `null` にした形 (表と時系列は `[null, 学習に使う列の数]` で `float32`. 画像, 文, 点群, 音声は中身の配列の形と型. 例: 画像は `[null, 3, 64, 64]` の `float32`, 音声は `[null, チャンネル, サンプル数]` の `float32`, 文の語の番号は `[null, 128]` の `int64`). 文の語の番号の入力は, 書き出したレシピの最後の `vocabulary` の手順の語彙の大きさ (`<pad>` と `<unk>` を含む語彙の数. 語の番号の上限 + 1) を `vocabulary` に持つ (モデルの埋め込み (`nn.Embedding` の `num_embeddings`) にそのまま使えるように. 文のデータセットだけはレシピも読む) |
+| `inputs` | 入力の並び. 1 つは `{name, shape, dtype}`. バージョン 1 の入力は `tensors` の特徴量 1 つだけで, 名前は `x`. 形はバッチの次元を `null` にした形 (表と時系列は `[null, 学習に使う列の数]` で `float32`. 画像, 文, 点群, 音声は中身の配列の形と型. 例: 画像は `[null, 3, 64, 64]` の `float32`, 音声は `[null, チャンネル, サンプル数]` の `float32`, 文の語の番号は `[null, 128]` の `int64`). 文の語の番号の入力は, 書き出したレシピの最後の `vocabulary` の手順の語彙の大きさ (`<pad>` と `<unk>` を含む語彙の数. 語の番号の上限 + 1) を `vocabulary` に持つ (モデルの埋め込み (`nn.Embedding` の `num_embeddings`) にそのまま使えるように. 文のデータセットだけはレシピも読む). 書き出したレシピの 1 件ごとの前処理 (`item_steps`) の最後の手順が `pretrained_tokenizer` の文は, 入力を `input_ids` と `attention_mask` の 2 つにする (既製のモデルはこの 2 つを受けるため). どちらも形は `[null, トークン列の長さ]` の `int64` で, 中身の配列 `(件数, 2, トークン列の長さ)` の 2 番目の軸のどの行かを `row` に持つ (`input_ids` は 0, `attention_mask` は 1). `input_ids` は当てはめた tokenizer の `{model, revision}` を `tokenizer` に持つ (モデルの作成で, 既製の重みが同じ tokenizer のモデルのものかを照合できるように). 語彙の大きさ `vocabulary` は持たない (語彙は既製のモデルのもののため) |
 | `task` | タスク (`classification`, `regression`, `forecasting`, `anomaly`, `uplift`, `price`, `demand`). 決めていない (`none`) 場合は `null` |
 | `target` | 目的変数 (無ければ `null`) |
 | `classes` | 分類のクラス (番号の順. クラスが無ければ空の並び). 分類でなければ `null` |
