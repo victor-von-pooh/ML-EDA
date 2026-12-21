@@ -424,7 +424,7 @@ def test_model_inputs_pretrained(
             text: str
                 文
             padding: str
-                使わない (max_length として扱う)
+                max_length の長さにそろえる指定 (これだけを受ける)
             truncation: bool
                 使わない (長い文は切る)
             max_length: int

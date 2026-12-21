@@ -4901,8 +4901,8 @@ def text_pretrained(place: "DatasetPlace", info: dict) -> Optional[dict]:
     Returns
     ----------
     tokenizer: Optional[dict]
-        model と revision. 文でないか, 中身の手順の最後が
-        pretrained_tokenizer でない場合は None
+        model と revision. 文でないか, 1 件ごとの前処理 (item_steps) の
+        最後の手順が pretrained_tokenizer でない場合は None
 
     Raises
     ----------
@@ -4911,7 +4911,7 @@ def text_pretrained(place: "DatasetPlace", info: dict) -> Optional[dict]:
     FileNotFoundError
         レシピが無い場合
     """
-    # 当てはめたレシピの中身の手順の最後
+    # 当てはめたレシピの 1 件ごとの前処理の最後の手順
     tokenizer: Optional[dict] = None
     if info.get("kind") != "text":
         return tokenizer
@@ -4935,13 +4935,13 @@ def text_pretrained(place: "DatasetPlace", info: dict) -> Optional[dict]:
 
 def pretrained_inputs(single: dict, tokenizer: dict) -> list[dict]:
     """
-    既製のモデルの tokenizer の中身の配列の入力を, input_ids と
+    既製のモデルの tokenizer で書き出した配列 (1 つの入力) を, input_ids と
     attention_mask の 2 つの入力に分ける関数
 
     Parameters
     ----------
     single: dict
-        中身の配列の入力 (形は (バッチ, 2, トークン列の長さ))
+        書き出した配列の入力 (形は (バッチ, 2, トークン列の長さ))
     tokenizer: dict
         当てはめたモデルの名前と revision
 
