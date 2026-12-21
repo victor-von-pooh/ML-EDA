@@ -13,9 +13,9 @@ from ml_eda.itemprep import check_item_steps, encode_pretrained
 
 class FakeTokenizer:
     def __init__(self, pad: Optional[str] = "[PAD]", limit: int = 512):
-        # 語から番号 (0 は埋め草, 1 は語彙に無い語) を保存
+        # 語から番号 (0 はパディング, 1 は語彙に無い語) を保存
         self.vocab = {"[PAD]": 0, "[UNK]": 1, "this": 2, "is": 3}
-        # 埋め草のトークンと長さの上限を保存
+        # パディングトークンと長さの上限を保存
         self.pad_token = pad
         self.model_max_length = limit
 
@@ -35,14 +35,14 @@ class FakeTokenizer:
         truncation: bool
             True だけを受ける
         max_length: int
-            並びの長さ
+            トークン列の長さ
 
         Returns
         ----------
         encoded: dict
             input_ids と attention_mask
         """
-        # 空白で区切り, 知らない語は 1, 長さで切ってから埋め草で埋める
+        # 空白で区切り, 知らない語は 1, 長さで切ってからパディングで埋める
         assert padding == "max_length" and truncation
         ids = [self.vocab.get(word, 1) for word in text.split()][:max_length]
         mask = [1] * len(ids) + [0] * (max_length - len(ids))
@@ -115,9 +115,9 @@ def fake_hub(monkeypatch: pytest.MonkeyPatch) -> list:
 
 def test_pretrained_export(tmp_path: Path, fake_hub: list) -> None:
     """
-    既製のモデルの tokenizer で, 文が input_ids と attention_mask の並びで
+    既製のモデルの tokenizer で, 文が input_ids と attention_mask の配列で
     書き出され, モデルの名前と固定した revision がレシピに残ることを
-    確かめる関数 (ネットワークを使わない)
+    確認する関数 (ネットワークを使わない)
 
     Parameters
     ----------
@@ -155,7 +155,7 @@ def test_pretrained_export(tmp_path: Path, fake_hub: list) -> None:
         "org/bert", {"revision": None, "trust_remote_code": False}
     )
 
-    # 新しい 1 件にも当てはめた revision の tokenizer をかける
+    # 新しい 1 件にも当てはめた revision の tokenizer を使う
     one = dataset.transform_item("this is new")
     assert one.shape == (2, 6) and one[0, :3].tolist() == [2, 3, 1]
     assert fake_hub[-1][1]["revision"] == "a" * 40
@@ -163,8 +163,8 @@ def test_pretrained_export(tmp_path: Path, fake_hub: list) -> None:
 
 def test_pretrained_checks(tmp_path: Path, fake_hub: list) -> None:
     """
-    手順の置き方, 埋め草のトークン, 長さの上限, 読めない tokenizer の
-    エラーを確かめる関数
+    手順の置き方, パディングトークン, 長さの上限, 読めない tokenizer の
+    エラーを確認する関数
 
     Parameters
     ----------
@@ -190,11 +190,11 @@ def test_pretrained_checks(tmp_path: Path, fake_hub: list) -> None:
         check_item_steps([{"op": "pretrained_tokenizer"}], "text")
     check_item_steps([{"op": "normalize_text"}, step], "text")
 
-    # 埋め草のトークンが無い, 長さがモデルの上限を超える
+    # パディングトークンが無い, 長さがモデルの上限を超える
     from ml_eda.itemprep import fit_pretrained
 
     textunits.PRETRAINED_CACHE[("org/gpt", None)] = FakeTokenizer(pad=None)
-    with pytest.raises(ValueError, match="埋め草"):
+    with pytest.raises(ValueError, match="パディングトークン"):
         fit_pretrained([], {"model": "org/gpt"})
     textunits.PRETRAINED_CACHE[("org/short", None)] = FakeTokenizer(limit=8)
     with pytest.raises(ValueError, match="上限 8"):
@@ -215,8 +215,8 @@ def test_pretrained_without_transformers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    transformers が無い環境では, 中身を読む前に入れ方を添えて止まることを
-    確かめる関数
+    transformers が無い環境では, データを読む前に入れ方を添えて止まることを
+    確認する関数
 
     Parameters
     ----------
@@ -248,7 +248,7 @@ def test_pretrained_real_tokenizer(
 ) -> None:
     """
     手元に保存した本物の tokenizer で書き出し, tokenizer をそのまま呼んだ
-    番号と同じになることを確かめる関数 (transformers が無ければ飛ばす.
+    番号と同じになることを確認する関数 (transformers が無ければ飛ばす.
     ネットワークを使わない)
 
     Parameters

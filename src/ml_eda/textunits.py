@@ -444,8 +444,8 @@ def pretrained_tokenizer(model: str, revision: Optional[str]) -> Any:
         shown = local.name if local.is_absolute() or local.is_dir() else model
         raise ValueError(
             f"既製のモデル {shown} の tokenizer を読めませんでした。"
-            "モデルの名前と revision が Hugging Face にあるか、"
-            "ネットワークにつながるかを確認してください。配布元のコードを"
+            "モデルの名前と revision が正しいか (Hugging Face の名前の場合は、"
+            "ネットワークに接続できるかも) を確認してください。配布元のコードを"
             "動かす必要のある tokenizer は使えません。"
         ) from error
     if len(PRETRAINED_CACHE) >= 4:
@@ -479,7 +479,8 @@ def pinned_revision(model: str, revision: Optional[str]) -> Optional[str]:
     if Path(model).expanduser().is_dir():
         return pinned
 
-    # 読み込んだ後のキャッシュの場所 (snapshots/<ハッシュ>/...) から
+    # 読み込み後のキャッシュのパス (snapshots/<ハッシュ>/...) からハッシュを
+    # 取る
     try:
         from huggingface_hub import try_to_load_from_cache
 
