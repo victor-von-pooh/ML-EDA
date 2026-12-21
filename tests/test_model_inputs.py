@@ -393,7 +393,7 @@ def test_model_inputs_pretrained(
 ) -> None:
     """
     既製のモデルの tokenizer で書き出した文で, input_ids と attention_mask
-    の 2 つの入力と, 使った tokenizer を返すことを確かめる関数 (tokenizer
+    の 2 つの入力と, 使った tokenizer を返すことを確認する関数 (tokenizer
     は偽のものでネットワークを使わない)
 
     Parameters
@@ -407,7 +407,7 @@ def test_model_inputs_pretrained(
     ----------
     None
     """
-    # 空白で区切って番号にする偽の tokenizer (埋め草は 0)
+    # 空白で区切って番号にする偽の tokenizer (パディングは 0)
     class Fake:
         pad_token = "[PAD]"
         model_max_length = 512
@@ -428,14 +428,14 @@ def test_model_inputs_pretrained(
             truncation: bool
                 使わない (長い文は切る)
             max_length: int
-                並びの長さ
+                トークン列の長さ
 
             Returns
             ----------
             encoded: dict
                 input_ids と attention_mask
             """
-            # 長さで切り, 埋め草の 0 で埋める
+            # 長さで切り, パディングの 0 で埋める
             ids = [len(word) + 1 for word in text.split()][:max_length]
             rest = max_length - len(ids)
             encoded = {

@@ -4941,7 +4941,7 @@ def pretrained_inputs(single: dict, tokenizer: dict) -> list[dict]:
     Parameters
     ----------
     single: dict
-        中身の配列の入力 (形は (バッチ, 2, 並びの長さ))
+        中身の配列の入力 (形は (バッチ, 2, トークン列の長さ))
     tokenizer: dict
         当てはめたモデルの名前と revision
 
