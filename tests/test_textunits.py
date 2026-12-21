@@ -152,7 +152,10 @@ def test_compare_word_for_english(monkeypatch: pytest.MonkeyPatch) -> None:
         check_item_steps([{"op": "vocabulary", "unit": "byte"}], "text")
 
     # 語彙の手順が無い文は, 画面と同じ手順の名前で足すよう勧める
-    with pytest.raises(ValueError, match="「語彙の作成とトークン化」の手順で"):
+    with pytest.raises(
+        ValueError,
+        match="「語彙の作成とトークン化」か「既製のモデルの tokenizer でトークン化」の"
+    ):
         check_item_steps([], "text")
 
 

@@ -1,5 +1,8 @@
+import logging
 import math
-from typing import Any
+import re
+from pathlib import Path
+from typing import Any, Optional
 
 import numpy as np
 
@@ -20,6 +23,18 @@ SHORTER = 0.2
 
 # 当てはめた部分語の区切り (同じ語彙は 1 度だけ作る)
 SUBWORD_CACHE: dict[str, Any] = {}
+
+# 読み込んだ既製のモデルの tokenizer (モデルの名前と revision ごとに 1 度だけ)
+PRETRAINED_CACHE: dict[tuple[str, Optional[str]], Any] = {}
+
+# 既製のモデルの tokenizer を入れる extra の入れ方
+PRETRAINED_INSTALL = 'pip install "ml-eda[huggingface]"'
+
+# コミットのハッシュ (revision を固定した値)
+COMMIT = re.compile(r"[0-9a-f]{40}")
+
+# 開発者向けのログ (読めなかった元の例外を残す)
+LOGGER = logging.getLogger(__name__)
 
 
 def has_subword() -> bool:
@@ -359,3 +374,122 @@ def compare_tokenizers(
     }
 
     return result
+
+
+def has_pretrained() -> bool:
+    """
+    既製のモデルの tokenizer に使うライブラリ (transformers) があるかを返す
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    available: bool
+        transformers を読み込めるか
+    """
+    # 読み込みは重いので, 有無だけの確認
+    import importlib.util
+
+    available = importlib.util.find_spec("transformers") is not None
+
+    return available
+
+
+def pretrained_tokenizer(model: str, revision: Optional[str]) -> Any:
+    """
+    既製のモデルの tokenizer を読み込む関数 (配布元のコードは動かさない)
+
+    Parameters
+    ----------
+    model: str
+        モデルの名前 (Hugging Face の名前か, 保存したディレクトリ)
+    revision: Optional[str]
+        revision (ブランチ, タグ, コミットのハッシュ. None なら既定)
+
+    Returns
+    ----------
+    tokenizer: Any
+        transformers の tokenizer
+
+    Raises
+    ----------
+    ValueError
+        transformers が無い場合と, tokenizer を読めない場合
+    """
+    # 同じモデルと revision は読み直さない (4 つまで保持)
+    key = (model, revision)
+    tokenizer = PRETRAINED_CACHE.get(key)
+    if tokenizer is not None:
+        return tokenizer
+    if not has_pretrained():
+        raise ValueError(
+            "既製のモデルの tokenizer には transformers が必要です "
+            f"({PRETRAINED_INSTALL})。"
+        )
+    from transformers import AutoTokenizer
+
+    # 配布元のコード (trust_remote_code) を動かす tokenizer は読まない
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(
+            model, revision=revision, trust_remote_code=False
+        )
+    except Exception as error:
+        LOGGER.warning(
+            "tokenizer を読めません: %s: %s", type(error).__name__, error
+        )
+        local = Path(model).expanduser()
+        shown = local.name if local.is_absolute() or local.is_dir() else model
+        raise ValueError(
+            f"既製のモデル {shown} の tokenizer を読めませんでした。"
+            "モデルの名前と revision が Hugging Face にあるか、"
+            "ネットワークにつながるかを確認してください。配布元のコードを"
+            "動かす必要のある tokenizer は使えません。"
+        ) from error
+    if len(PRETRAINED_CACHE) >= 4:
+        PRETRAINED_CACHE.pop(next(iter(PRETRAINED_CACHE)))
+    PRETRAINED_CACHE[key] = tokenizer
+
+    return tokenizer
+
+
+def pinned_revision(model: str, revision: Optional[str]) -> Optional[str]:
+    """
+    読み込んだ tokenizer の revision を, コミットのハッシュに固定する関数
+
+    Parameters
+    ----------
+    model: str
+        モデルの名前
+    revision: Optional[str]
+        書かれた revision (None なら既定)
+
+    Returns
+    ----------
+    pinned: Optional[str]
+        手元のキャッシュから分かるコミットのハッシュ. 分からない場合 (保存
+        したディレクトリなど) は書かれた revision
+    """
+    # ハッシュならそのまま. 保存したディレクトリは revision を持たない
+    pinned = revision
+    if revision is not None and COMMIT.fullmatch(revision):
+        return pinned
+    if Path(model).expanduser().is_dir():
+        return pinned
+
+    # 読み込んだ後のキャッシュの場所 (snapshots/<ハッシュ>/...) から
+    try:
+        from huggingface_hub import try_to_load_from_cache
+
+        cached = try_to_load_from_cache(
+            model, "tokenizer_config.json", revision=revision
+        )
+    except Exception as error:
+        LOGGER.warning("revision を固定できません: %s", error)
+        return pinned
+    if isinstance(cached, str) and COMMIT.fullmatch(Path(cached).parent.name):
+        pinned = Path(cached).parent.name
+
+    return pinned
