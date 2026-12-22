@@ -301,3 +301,25 @@ def test_dataset_form_names() -> None:
     """
     assert list(DATASET_FORM_NAMES) == ["table", "items", "group"]
     assert all(DATASET_FORM_NAMES.values())
+
+
+def test_revision_is_named_in_japanese() -> None:
+    """
+    既製のモデルを使う手順で, revision の名前と説明が他の段階の画面と
+    同じ「リビジョン」になっているかを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    steps = {step["op"]: step for step in describe_item_steps()}
+
+    assert param_name("revision") == "モデルのリビジョン"
+    for op in ("pretrained_tokenizer", "pretrained_feature_extractor"):
+        explain = steps[op]["params"]["revision"]
+        assert explain.startswith("リビジョン (")
+        assert "revision" not in explain

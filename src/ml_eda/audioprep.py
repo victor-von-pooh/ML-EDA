@@ -476,7 +476,7 @@ def pretrained_extractor(model: str, revision: Optional[str]) -> Any:
         shown = local.name if local.is_absolute() or local.is_dir() else model
         raise ValueError(
             f"既製のモデル {shown} の feature extractor を読めませんでした。"
-            "モデルの名前と revision が正しいか (Hugging Face の名前の場合は、"
+            "モデルの名前とリビジョンが正しいか (Hugging Face の名前の場合は、"
             "ネットワークに接続できるかも) を確認してください。配布元のコードを"
             "動かす必要のあるモデルは使えません。"
         ) from error
