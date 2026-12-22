@@ -7,8 +7,8 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.audioprep import (
-    ALIGNS, RESAMPLE_METHODS, audio_array, fix_length, mix_channels,
-    positive_number, resample, whole_number
+    ALIGNS, RESAMPLE_METHODS, apply_extractor, audio_array, fit_extractor,
+    fix_length, mix_channels, positive_number, resample, whole_number
 )
 from ml_eda.names import quoted_step
 
@@ -47,6 +47,9 @@ ENTRY_STEPS = {
     "mask": ("resize_mask",),
     "point_cloud": ("sample_points",),
 }
+
+# 既製のモデルを読む手順 (transformers が要る)
+PRETRAINED_STEPS = ("pretrained_tokenizer", "pretrained_feature_extractor")
 
 # 整数にそろえる引数 (seed は 0 以上, 他は 1 以上)
 COUNT_PARAMS = ("width", "height", "points", "seed")
@@ -724,6 +727,9 @@ def to_array(item: Any, kind: str) -> np.ndarray:
     if kind == "pointcloud" and isinstance(item, dict):
         return np.asarray(item["points"], dtype=np.float32)
     if kind == "audio":
+        # 既製のモデルの特徴の抽出の後は, 既に学習に渡す配列
+        if isinstance(item, np.ndarray):
+            return item
         return audio_array(item)
     if kind == "image":
         image = np.asarray(item)
@@ -789,15 +795,15 @@ def check_item_steps(steps: Any, kind: str) -> None:
                         "(pip install tokenizers)。"
                     )
 
-        # 既製のモデルの tokenizer (当てはめにも, 当てはめた後に 1 件へ使う
-        # ときにも transformers が要る)
-        if op == "pretrained_tokenizer":
+        # 既製のモデルの tokenizer と feature extractor (当てはめにも,
+        # 当てはめた後に 1 件へ使うときにも transformers が要る)
+        if op in PRETRAINED_STEPS:
             from ml_eda.textunits import PRETRAINED_INSTALL, has_pretrained
 
             if not has_pretrained():
                 raise ValueError(
-                    f"{quoted_step('pretrained_tokenizer')}には transformers が"
-                    f"必要です ({PRETRAINED_INSTALL})。"
+                    f"{quoted_step(op)}には transformers が必要です "
+                    f"({PRETRAINED_INSTALL})。"
                 )
 
         # 音声の引数 (中身を読む前に止める)
@@ -824,6 +830,18 @@ def check_item_steps(steps: Any, kind: str) -> None:
             f"{quoted_step('pretrained_tokenizer')}は 1 件ごとの前処理の最後に"
             f"1 つだけ置き、{quoted_step('vocabulary')}とは一緒に使わないで"
             "ください。"
+        )
+
+    # 既製のモデルの特徴の抽出は最後に 1 つだけで, 前に周波数をそろえる
+    # (推論で渡す音声の周波数を学習とそろえるため)
+    step = "pretrained_feature_extractor"
+    if step in ops and (
+        ops[-1] != step or ops.count(step) > 1
+        or "resample" not in ops[:-1]
+    ):
+        raise ValueError(
+            f"{quoted_step(step)}は 1 件ごとの前処理の最後に 1 つだけ置き、"
+            f"その前に{quoted_step('resample')}を置いてください。"
         )
 
 
@@ -853,6 +871,10 @@ def check_audio_params(op: str, spec: dict) -> None:
         whole_number(op, counts[op], spec.get(counts[op]))
     if op == "fix_length":
         positive_number(op, "seconds", spec.get("seconds"))
+    if op == "pretrained_feature_extractor" and spec.get(
+        "seconds"
+    ) is not None:
+        positive_number(op, "seconds", spec["seconds"])
 
     # 選び方の引数
     choices = {"resample": ("method", RESAMPLE_METHODS),
@@ -951,7 +973,8 @@ def audio_notes(frame: pd.DataFrame, ops: set) -> list[str]:
         注意
     """
     # 周波数, チャンネル, 長さのうち, そろえる手順の無いもの (周波数を
-    # そろえる場合, 長さは秒での比べ)
+    # そろえる場合, 長さは秒での比べ. 既製のモデルの特徴の抽出も長さを
+    # そろえる)
     length = "duration" if "resample" in ops else "frames"
     checks = (
         ("sample_rate", "resample", "標本化の周波数"),
@@ -961,6 +984,8 @@ def audio_notes(frame: pd.DataFrame, ops: set) -> list[str]:
     notes = []
     for column, op, label in checks:
         if op in ops or column not in frame.columns:
+            continue
+        if op == "fix_length" and "pretrained_feature_extractor" in ops:
             continue
         values = frame[column].dropna()
         if column == "duration":
@@ -1343,6 +1368,16 @@ def register_builtin_item_steps() -> None:
         {"seconds": "そろえる長さ (秒)",
          "align": "start (先頭を残す。既定) か center (真ん中を残す)"},
         "決まった長さに切るか、0 (無音) で埋める", required=("seconds",)
+    ))
+    register_item_step(ItemStep(
+        "pretrained_feature_extractor", "audio", fit_extractor,
+        apply_extractor,
+        {"model": "既製のモデルの名前 (Hugging Face の名前)",
+         "revision": "revision (ブランチ、タグ、コミットのハッシュ。既定は main)",
+         "seconds": "そろえる長さ (秒)。波形をそのまま受けるモデルだけ"},
+        "既製のモデルの feature extractor で、そのモデルが学習したときと同じ"
+        "特徴を取り出す (最後に置き、前に周波数をそろえる)",
+        required=("model",)
     ))
 
 

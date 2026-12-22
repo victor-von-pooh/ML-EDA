@@ -112,6 +112,12 @@ SPLITS = ("train", "valid", "test")
 # モデルの入力の名前 (バージョン 1 の入力は tensors の特徴量 1 つ)
 MODEL_INPUT = "x"
 
+# 種類ごとの, 既製のモデルを読む 1 件ごとの前処理 (最後に置く手順で,
+# モデルの入力の名前と使ったモデルを決める)
+PRETRAINED_LAST = {
+    "text": "pretrained_tokenizer", "audio": "pretrained_feature_extractor"
+}
+
 # ファイルの組の点群のモデルの入力と出す点の数の既定 (点の数がそろわない
 # 項目の場合. ML-Quest の骨組みの config の data.input_points と
 # data.target_points の既定と同じ. 学習で各件から選ぶ点の数)
@@ -4886,10 +4892,10 @@ def text_vocabulary(place: "DatasetPlace", info: dict) -> Optional[int]:
     return size
 
 
-def text_pretrained(place: "DatasetPlace", info: dict) -> Optional[dict]:
+def pretrained_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
     """
-    文のデータセットが既製のモデルの tokenizer で書き出したものなら, 当てはめた
-    モデルの名前と revision を返す関数
+    文か音声のデータセットが既製のモデルの手順で書き出したものなら, その
+    手順を返す関数
 
     Parameters
     ----------
@@ -4900,9 +4906,10 @@ def text_pretrained(place: "DatasetPlace", info: dict) -> Optional[dict]:
 
     Returns
     ----------
-    tokenizer: Optional[dict]
-        model と revision. 文でないか, 1 件ごとの前処理 (item_steps) の
-        最後の手順が pretrained_tokenizer でない場合は None
+    step: Optional[dict]
+        書き出したレシピの 1 件ごとの前処理 (item_steps) の最後の手順. 文の
+        pretrained_tokenizer か, 音声の pretrained_feature_extractor で
+        なければ None
 
     Raises
     ----------
@@ -4912,25 +4919,45 @@ def text_pretrained(place: "DatasetPlace", info: dict) -> Optional[dict]:
         レシピが無い場合
     """
     # 当てはめたレシピの 1 件ごとの前処理の最後の手順
-    tokenizer: Optional[dict] = None
-    if info.get("kind") != "text":
-        return tokenizer
+    step: Optional[dict] = None
+    last = PRETRAINED_LAST.get(info.get("kind"))
+    if last is None:
+        return step
     recipe = yaml.safe_load(
         place.read(info.get("recipe", "recipe.yaml")).decode("utf-8")
     ) or {}
     steps = [
-        step for step in recipe.get("item_steps") or []
-        if isinstance(step, dict)
+        listed for listed in recipe.get("item_steps") or []
+        if isinstance(listed, dict)
     ]
-    if not steps or steps[-1].get("op") != "pretrained_tokenizer":
-        return tokenizer
-    state = steps[-1].get("state") or {}
-    tokenizer = {
-        "model": state.get("model", steps[-1].get("model")),
-        "revision": state.get("revision", steps[-1].get("revision")),
+    if steps and steps[-1].get("op") == last:
+        step = steps[-1]
+
+    return step
+
+
+def pretrained_source(step: dict) -> dict:
+    """
+    既製のモデルの手順から, 当てはめたモデルの名前と revision を返す関数
+
+    Parameters
+    ----------
+    step: dict
+        当てはめた手順 (state を持つ)
+
+    Returns
+    ----------
+    source: dict
+        model と revision (当てはめていなければ手順の引数)
+    """
+    # 当てはめた値を先に
+    state = step.get("state") or {}
+    source = {
+        "model": state.get("model", step.get("model")),
+        "revision": state.get("revision", step.get("revision")),
     }
 
-    return tokenizer
+    return source
 
 
 def pretrained_inputs(single: dict, tokenizer: dict) -> list[dict]:
@@ -4959,6 +4986,48 @@ def pretrained_inputs(single: dict, tokenizer: dict) -> list[dict]:
         {"name": "attention_mask", "shape": [None, length],
          "dtype": single["dtype"], "row": 1},
     ]
+
+    return inputs
+
+
+def extractor_inputs(single: dict, step: dict) -> list[dict]:
+    """
+    既製のモデルの feature extractor で書き出した配列 (1 つの入力) を,
+    モデルの入力の並びにする関数
+
+    Parameters
+    ----------
+    single: dict
+        書き出した配列の入力
+    step: dict
+        当てはめた pretrained_feature_extractor の手順
+
+    Returns
+    ----------
+    inputs: list[dict]
+        {name, shape, dtype} の並び. 最初の入力は使った feature extractor の
+        {model, revision} を feature_extractor に持つ. 注意のマスクを書いた
+        場合は input_values と attention_mask の 2 つで, 中身の配列の 2 番目の
+        軸のどの行かを row に持つ
+    """
+    # マスクを書いた波形は 0 行目が input_values, 1 行目が attention_mask
+    # (書き出しの決まり). 他は配列のままの 1 つ
+    state = step.get("state") or {}
+    source = pretrained_source(step)
+    if state.get("attention_mask"):
+        length = single["shape"][-1]
+        inputs = [
+            {"name": "input_values", "shape": [None, length],
+             "dtype": single["dtype"], "row": 0,
+             "feature_extractor": source},
+            {"name": "attention_mask", "shape": [None, length],
+             "dtype": single["dtype"], "row": 1},
+        ]
+        return inputs
+    inputs = [{
+        **single, "name": str(state.get("input", single["name"])),
+        "feature_extractor": source,
+    }]
 
     return inputs
 
@@ -5267,8 +5336,10 @@ def model_inputs(
         inputs ({name, shape, dtype} の並び. 文の語の番号の入力は語彙の
         大きさ vocabulary も. 既製のモデルの tokenizer の文は input_ids と
         attention_mask の 2 つで, 中身の配列の行 row と, input_ids は
-        tokenizer も), task, target, classes, target_kind, outputs の JSON
-        にできる辞書
+        tokenizer も. 既製のモデルの特徴の抽出の音声は feature extractor の
+        入力の名前で, 最初の入力は feature_extractor も. マスクを書いた音声は
+        input_values と attention_mask の 2 つで row も), task, target,
+        classes, target_kind, outputs の JSON にできる辞書
 
     Raises
     ----------
@@ -5277,8 +5348,8 @@ def model_inputs(
         正解の種類の組を知らない場合, 読む場所がデータセットの外 (絶対
         パスや .., リンクの先) を指す場合
     FileNotFoundError
-        dataset.yaml が無い場合と, 中身の配列か文のデータセットで書き出した
-        レシピが無い場合
+        dataset.yaml が無い場合と, 中身の配列か, 文と音声のデータセットで
+        書き出したレシピが無い場合
     """
     # 説明とバージョンの確認 (分割のデータは読まない. ファイルの組は説明だけ).
     # 読む場所はデータセットの中に限る
@@ -5305,11 +5376,14 @@ def model_inputs(
     inputs = None
     if single is not None:
         # 既製のモデルの tokenizer の文は input_ids と attention_mask の 2 つ.
+        # 既製のモデルの特徴の抽出の音声は feature extractor の入力の名前.
         # 自前の語彙の文は, 埋め込みに要る語彙の大きさも (書き出したレシピ
         # から)
-        tokenizer = text_pretrained(place, info)
-        if tokenizer is not None:
-            inputs = pretrained_inputs(single, tokenizer)
+        step = pretrained_step(place, info)
+        if step is not None and step["op"] == "pretrained_tokenizer":
+            inputs = pretrained_inputs(single, pretrained_source(step))
+        elif step is not None:
+            inputs = extractor_inputs(single, step)
         vocabulary = text_vocabulary(place, info)
         if vocabulary is not None:
             single["vocabulary"] = vocabulary
