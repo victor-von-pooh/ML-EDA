@@ -9,11 +9,13 @@ import numpy as np
 import pytest
 
 from ml_eda import (
-    export_dataset, load_data, load_dataset, model_inputs, prepare
+    export_dataset, load_data, load_dataset, model_inputs, prepare,
+    preview_items, read_audio
 )
 from ml_eda import audioprep, textunits
 from ml_eda.audioprep import apply_extractor, fit_extractor
-from ml_eda.itemprep import check_item_steps
+from ml_eda.audioprep import mix_channels, resample
+from ml_eda.itemprep import check_item_steps, fit_item_steps
 
 
 class FakeExtractor:
@@ -34,12 +36,12 @@ class FakeExtractor:
     ) -> dict:
         """
         音声を 2 倍にして決まった長さに埋めるか切る関数 (transformers の
-        呼び方をまねる. 特徴の並びの名前では (4, 10) の 1 を返す)
+        呼び方をまねる. input_features では (4, 10) の 1 を返す)
 
         Parameters
         ----------
         samples: np.ndarray
-            (標本の数,) の標本
+            (サンプル数,) のサンプル
         sampling_rate: int
             標本化の周波数
         return_tensors: str
@@ -47,7 +49,7 @@ class FakeExtractor:
         padding: Optional[str] = None
             max_length か None
         max_length: Optional[int] = None
-            埋めるか切る標本の数
+            埋めるか切るサンプル数
         truncation: Optional[bool] = None
             長い音声を切るか
         return_attention_mask: Optional[bool] = None
@@ -199,7 +201,7 @@ def test_extractor_export(tmp_path: Path, fake_hub: dict) -> None:
     ----------
     None
     """
-    # 8 kHz の音声を 16 kHz にそろえ, 0.5 秒 (8000 標本) で書き出す
+    # 8 kHz の音声を 16 kHz にそろえ, 0.5 秒 (8000 サンプル) で書き出す
     write_sounds(tmp_path / "sounds")
     step = {"op": "pretrained_feature_extractor", "model": "org/wav2vec2",
             "seconds": 0.5}
@@ -207,7 +209,7 @@ def test_extractor_export(tmp_path: Path, fake_hub: dict) -> None:
         load_data(tmp_path / "sounds"), sound_recipe(step), tmp_path / "ds"
     )
 
-    # 1 件は (2, 標本の数) の float32. 0 行目は値, 1 行目は注意のマスク
+    # 1 件は (2, サンプル数) の float32. 0 行目は値, 1 行目は注意のマスク
     dataset = load_dataset(tmp_path / "ds")
     x, _ = dataset.arrays("train")
     assert x.dtype == np.float32 and x.shape[1:] == (2, 8000)
@@ -249,7 +251,7 @@ def test_extractor_export(tmp_path: Path, fake_hub: dict) -> None:
 
 def test_extractor_shapes(tmp_path: Path, fake_hub: dict) -> None:
     """
-    マスクを使わない波形のモデルと特徴の並びのモデルで, 1 件の形と
+    マスクを使わない波形のモデルと特徴のモデルで, 1 件の形と
     model_inputs の入力の名前を確認する関数
 
     Parameters
@@ -263,7 +265,7 @@ def test_extractor_shapes(tmp_path: Path, fake_hub: dict) -> None:
     ----------
     None
     """
-    # マスクを使わない波形: (標本の数,) で input_values だけ
+    # マスクを使わない波形: (サンプル数,) で input_values だけ
     write_sounds(tmp_path / "sounds")
     data = load_data(tmp_path / "sounds")
     fake_hub["extractor"] = FakeExtractor(mask=False)
@@ -277,7 +279,7 @@ def test_extractor_shapes(tmp_path: Path, fake_hub: dict) -> None:
          "feature_extractor": {"model": "org/base", "revision": "c" * 40}},
     ]
 
-    # 特徴の並び: feature extractor の返す形のまま, 秒数は書かない
+    # 特徴: feature extractor の返す形のまま, 秒数は書かない
     fake_hub["extractor"] = FakeExtractor("input_features", mask=False)
     step = {"op": "pretrained_feature_extractor", "model": "org/whisper"}
     export_dataset(data, sound_recipe(step), tmp_path / "mel")
@@ -327,6 +329,16 @@ def test_extractor_checks(tmp_path: Path, fake_hub: dict) -> None:
         check_item_steps([step], "text")
     check_item_steps([resample, step], "audio")
 
+    # 波形のモデル (seconds を書いたもの) の前の長さの統一は止め, 特徴の
+    # モデル (seconds を書かないもの) の前には置ける
+    fixed = [resample, {"op": "fix_length", "seconds": 1}]
+    with pytest.raises(ValueError, match="置かないでください"):
+        check_item_steps([*fixed, step], "audio")
+    check_item_steps(
+        [*fixed, {"op": "pretrained_feature_extractor", "model": "org/s2t"}],
+        "audio"
+    )
+
     # 周波数がモデルと違う (直し方として resample の周波数を出す)
     sound = {"samples": np.zeros((800, 1), np.float32), "sample_rate": 8000}
     params = {"model": "org/wav2vec2", "seconds": 0.1}
@@ -344,10 +356,10 @@ def test_extractor_checks(tmp_path: Path, fake_hub: dict) -> None:
     with pytest.raises(ValueError, match="当てはめて"):
         apply_extractor(stereo, params, {})
 
-    # 波形で秒数が無い, 特徴の並びで秒数がある, 扱えない入力の名前,
-    # 特徴の並びで注意のマスクを使う (読み込みはモデルの名前ごとに保持
+    # 波形で秒数が無い, 特徴のモデルで秒数がある, 扱えない入力の名前,
+    # 特徴のモデルが注意のマスクを使う (読み込みはモデルの名前ごとに保持
     # されるので, 偽の feature extractor ごとに名前を変える)
-    with pytest.raises(ValueError, match="長さの秒数」を決めて"):
+    with pytest.raises(ValueError, match=r"そろえる長さ \(秒\)」を"):
         fit_extractor([], {"model": "org/wav2vec2"})
     fake_hub["extractor"] = FakeExtractor("input_features", mask=False)
     with pytest.raises(ValueError, match="書かないで"):
@@ -447,9 +459,6 @@ def test_extractor_real(
     assert x.shape[1:] == (2, 8000)
     frame = dataset.frames["train"]
     first = tmp_path / "sounds" / frame["path"].iloc[0]
-    from ml_eda import read_audio
-    from ml_eda.audioprep import mix_channels, resample
-
     sound = mix_channels(
         resample(read_audio(first), {"rate": 16000}, {}),
         {"channels": 1}, {}
@@ -467,9 +476,124 @@ def test_extractor_real(
     step = {"op": "pretrained_feature_extractor",
             "model": str(tmp_path / "whisper")}
     export_dataset(data, sound_recipe(step), tmp_path / "mel")
+    mel = load_dataset(tmp_path / "mel")
+    x, _ = mel.arrays("train")
+    first = tmp_path / "sounds" / mel.frames["train"]["path"].iloc[0]
+    sound = mix_channels(
+        resample(read_audio(first), {"rate": 16000}, {}),
+        {"channels": 1}, {}
+    )
+    whisper = transformers.AutoFeatureExtractor.from_pretrained(
+        str(tmp_path / "whisper")
+    )
+    expected = whisper(
+        sound["samples"][:, 0], sampling_rate=16000, return_tensors="np"
+    )
+    assert np.allclose(x[0], expected["input_features"][0])
     result = model_inputs(tmp_path / "mel")
     assert result["inputs"] == [
         {"name": "input_features", "shape": [None, 80, 3000],
          "dtype": "float32", "feature_extractor": {
              "model": str(tmp_path / "whisper"), "revision": None}},
     ]
+
+
+def test_extractor_real_without_mask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    注意のマスクを使わない本物の wav2vec2 の設定で, 音の部分だけで正規化
+    してから 0 でパディングした値になる (パディングの 0 を正規化に
+    含めない) ことを確認する関数 (transformers が無ければ飛ばす.
+    ネットワークを使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # wav2vec2-base と同じ既定の設定 (マスクを使わず, 正規化する) で保存
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    transformers = pytest.importorskip("transformers")
+    monkeypatch.setattr(audioprep, "EXTRACTOR_CACHE", {})
+    transformers.Wav2Vec2FeatureExtractor(
+        return_attention_mask=False, do_normalize=True
+    ).save_pretrained(tmp_path / "base")
+
+    # 0.25 秒から 0.45 秒の音を 1 秒にそろえて書き出す
+    write_sounds(tmp_path / "sounds")
+    step = {"op": "pretrained_feature_extractor",
+            "model": str(tmp_path / "base"), "seconds": 1.0}
+    export_dataset(
+        load_data(tmp_path / "sounds"), sound_recipe(step), tmp_path / "ds"
+    )
+    dataset = load_dataset(tmp_path / "ds")
+    assert dataset.recipe["item_steps"][-1]["state"]["attention_mask"] is (
+        False
+    )
+    x, _ = dataset.arrays("train")
+    assert x.shape[1:] == (16000,)
+
+    # パディングせずに正規化してから 0 でパディングした値との比べ
+    frame = dataset.frames["train"]
+    for number in range(len(x)):
+        path = tmp_path / "sounds" / frame["path"].iloc[number]
+        sound = mix_channels(
+            resample(read_audio(path), {"rate": 16000}, {}),
+            {"channels": 1}, {}
+        )["samples"][:, 0]
+        normalized = (sound - sound.mean()) / np.sqrt(sound.var() + 1e-7)
+        expected = np.zeros(16000, dtype=np.float32)
+        expected[:len(sound)] = normalized
+        assert np.allclose(x[number], expected, atol=1e-4)
+        assert abs(float(x[number, :len(sound)].std()) - 1.0) < 1e-3
+
+
+def test_extractor_preview_and_fit(tmp_path: Path, fake_hub: dict) -> None:
+    """
+    preview_items が抽出の後の配列を返すことと, 当てはめで読む音声が
+    先頭の 1 件だけであることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    fake_hub: dict
+        偽の読み込みの記録と feature extractor
+
+    Returns
+    ----------
+    None
+    """
+    # 前と後: 前は音声の辞書, 後は (2, サンプル数) の配列
+    write_sounds(tmp_path / "sounds")
+    step = {"op": "pretrained_feature_extractor", "model": "org/wav2vec2",
+            "seconds": 0.5}
+    result = preview_items(
+        load_data(tmp_path / "sounds"), sound_recipe(step), count=3
+    )
+    assert len(result["items"]) == 3
+    for item in result["items"]:
+        assert item["before"]["sample_rate"] == 8000
+        assert item["after"].shape == (2, 8000)
+        assert item["after"].dtype == np.float32
+    assert result["steps"][-1]["state"]["input"] == "input_values"
+
+    # 当てはめでの読み込みは 1 件だけ
+    read: list = []
+
+    def load(index: int) -> dict:
+        read.append(index)
+        sound = {"samples": np.zeros((1600, 1), np.float32),
+                 "sample_rate": 16000}
+        return sound
+
+    steps = [{"op": "resample", "rate": 16000}, dict(step)]
+    fit_item_steps(load, list(range(20)), steps)
+    assert len(read) == 1 and steps[-1]["state"]["sampling_rate"] == 16000

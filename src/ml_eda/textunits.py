@@ -378,8 +378,8 @@ def compare_tokenizers(
 
 def has_pretrained() -> bool:
     """
-    既製のモデルの tokenizer に使うライブラリ (transformers) があるかを返す
-    関数
+    既製のモデルの tokenizer と feature extractor に使うライブラリ
+    (transformers) があるかを返す関数
 
     Parameters
     ----------

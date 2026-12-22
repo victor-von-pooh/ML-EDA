@@ -32,6 +32,9 @@ class ItemStep:
     description: str = ""
     # 当てはめに全ての学習用の件を使うか (語を数えるだけの軽いもの)
     fit_all: bool = False
+    # 当てはめに読む件の数の上限 (None なら見本の全て. 中身から学ばず,
+    # 形だけを見る手順の読み込みを減らすため)
+    fit_count: Optional[int] = None
     # 省けない引数
     required: tuple = ()
 
@@ -721,7 +724,8 @@ def to_array(item: Any, kind: str) -> np.ndarray:
     array: np.ndarray
         画像は (チャンネル, 高さ, 幅) の float32 (0 から 1, 正規化した
         場合はその値), 点群は (点の数, 3) の float32, 文は番号の並び,
-        音声は (チャンネル, 標本の数) の float32
+        音声は (チャンネル, サンプル数) の float32 (既製のモデルの特徴の
+        抽出の後は feature extractor の入力の配列のまま)
     """
     # 種類ごとの形にそろえる
     if kind == "pointcloud" and isinstance(item, dict):
@@ -832,8 +836,8 @@ def check_item_steps(steps: Any, kind: str) -> None:
             "ください。"
         )
 
-    # 既製のモデルの特徴の抽出は最後に 1 つだけで, 前に周波数をそろえる
-    # (推論で渡す音声の周波数を学習とそろえるため)
+    # 既製のモデルの特徴の抽出の置き方 (最後に 1 つだけ. 推論で渡す音声の
+    # 周波数を学習とそろえるため, 前に周波数をそろえる手順)
     step = "pretrained_feature_extractor"
     if step in ops and (
         ops[-1] != step or ops.count(step) > 1
@@ -842,6 +846,18 @@ def check_item_steps(steps: Any, kind: str) -> None:
         raise ValueError(
             f"{quoted_step(step)}は 1 件ごとの前処理の最後に 1 つだけ置き、"
             f"その前に{quoted_step('resample')}を置いてください。"
+        )
+
+    # 波形のモデル (seconds を書いたもの) の前の長さの統一の禁止 (0 で
+    # 埋めた所までマスクが 1 になり, 正規化にも入るため)
+    if step in ops and steps[-1].get("seconds") is not None and (
+        "fix_length" in ops
+    ):
+        raise ValueError(
+            f"{quoted_step(step)}で長さをそろえる場合は、前に"
+            f"{quoted_step('fix_length')}を置かないでください。"
+            f"{quoted_step('fix_length')}で埋めた無音まで音声として扱われ、"
+            "予測が悪くなります。"
         )
 
 
@@ -1041,6 +1057,8 @@ def fit_item_steps(
         if step.fit is None:
             continue
         chosen = every if step.fit_all else sample
+        if step.fit_count is not None:
+            chosen = chosen[:step.fit_count]
         items = (apply_steps(load(i), steps[:number]) for i in chosen)
         params = {k: v for k, v in spec.items() if k not in ("op", "state")}
         spec["state"] = step.fit(list(items), params)
@@ -1377,7 +1395,7 @@ def register_builtin_item_steps() -> None:
          "seconds": "そろえる長さ (秒)。波形をそのまま受けるモデルだけ"},
         "既製のモデルの feature extractor で、そのモデルが学習したときと同じ"
         "特徴を取り出す (最後に置き、前に周波数をそろえる)",
-        required=("model",)
+        required=("model",), fit_count=1
     ))
 
 

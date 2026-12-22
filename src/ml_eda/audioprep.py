@@ -25,7 +25,8 @@ ALIGNS = ("start", "center")
 # 1 度だけ. tokenizer とは別)
 EXTRACTOR_CACHE: dict[tuple[str, Optional[str]], Any] = {}
 
-# feature extractor の入力の名前のうち, 扱えるもの (波形と特徴の並び)
+# feature extractor の入力の名前のうち, 扱えるもの (波形とメルスペクトログラム
+# などの特徴)
 EXTRACTOR_INPUTS = ("input_values", "input_features")
 
 # 開発者向けのログ (読めなかった元の例外を残す)
@@ -449,7 +450,7 @@ def pretrained_extractor(model: str, revision: Optional[str]) -> Any:
     ValueError
         transformers が無い場合と, feature extractor を読めない場合
     """
-    # 同じモデルと revision は読み直さない (4 つまで保持)
+    # 同じモデルと revision の読み直しの省略 (4 つまで保持)
     key = (model, revision)
     extractor = EXTRACTOR_CACHE.get(key)
     if extractor is not None:
@@ -461,7 +462,7 @@ def pretrained_extractor(model: str, revision: Optional[str]) -> Any:
         )
     from transformers import AutoFeatureExtractor
 
-    # 配布元のコード (trust_remote_code) を動かす feature extractor は読まない
+    # 配布元のコード (trust_remote_code) を動かさない読み込み
     try:
         extractor = AutoFeatureExtractor.from_pretrained(
             model, revision=revision, trust_remote_code=False
@@ -501,20 +502,20 @@ def mono_samples(audio: Any, rate: int) -> np.ndarray:
     Returns
     ----------
     samples: np.ndarray
-        (標本の数,) の float32
+        (サンプル数,) の float32
 
     Raises
     ----------
     ValueError
         周波数がモデルと違う場合と, 2 チャンネル以上の場合
     """
-    # 周波数が違う音声は形が合ってしまうので, ここで止める
+    # 形の合ってしまう, 周波数の違う音声の停止
     op = "pretrained_feature_extractor"
     values, source = audio_parts(audio, op)
     if source != rate:
         raise ValueError(
             f"音声の標本化の周波数 {source} Hz が、既製のモデルの周波数 "
-            f"{rate} Hz と違います。周波数が違うとエラーにならずに結果だけが"
+            f"{rate} Hz と違います。周波数が違うまま学習すると予測だけが"
             f"悪くなるので、前の{quoted_step('resample')}の「標本化の周波数」"
             f"を {rate} にしてください。"
         )
@@ -531,36 +532,37 @@ def mono_samples(audio: Any, rate: int) -> np.ndarray:
 
 
 def extract(
-    extractor: Any, samples: np.ndarray, rate: int, length: Optional[int],
-    mask: bool
+    extractor: Any, samples: np.ndarray, rate: int, length: Optional[int]
 ) -> dict:
     """
-    feature extractor を 1 件の標本にかける関数
+    feature extractor を 1 件のサンプルにかける関数
 
     Parameters
     ----------
     extractor: Any
         transformers の feature extractor
     samples: np.ndarray
-        (標本の数,) の float32
+        (サンプル数,) の float32
     rate: int
         標本化の周波数
     length: Optional[int]
-        詰め物で埋めるか切る標本の数. None ならモデルの決める長さ
-    mask: bool
-        注意のマスクも返させるか
+        パディングで埋めるか切るサンプル数. None ならモデルの決める長さ
 
     Returns
     ----------
     encoded: dict
-        入力の名前から, 件数の軸を除いた配列
+        入力の名前から, 件数の軸を除いた配列. 波形を埋めた場合は
+        attention_mask も
     """
-    # 波形は決まった長さに埋めるか切り, 特徴の並びはモデルの既定の長さ
+    # 波形は決まった長さへのパディングか切り詰め, 特徴はモデルの既定の
+    # 長さ. 波形はマスクを使わないモデルでも常にマスクを返させる指定
+    # (返させないと Wav2Vec2FeatureExtractor が平均と分散をパディングの 0
+    # まで含めて求めるため. 使わないモデルではマスクの行を後で破棄)
     options: dict = {"sampling_rate": rate, "return_tensors": "np"}
     if length is not None:
         options.update(
             padding="max_length", max_length=length, truncation=True,
-            return_attention_mask=mask
+            return_attention_mask=True
         )
     output = extractor(samples, **options)
     encoded = {name: np.asarray(value)[0] for name, value in output.items()}
@@ -576,7 +578,8 @@ def fit_extractor(items: list, params: dict) -> dict:
     Parameters
     ----------
     items: list
-        学習用の音声 (周波数とチャンネルの確認に使う)
+        学習用の音声 (周波数とチャンネルの確認に使う. 登録簿の fit_count
+        で先頭の 1 件だけ. 推論でも 1 件ごとに確かめる)
     params: dict
         model (モデルの名前), revision (省けば既定), seconds (波形の
         モデルで長さをそろえる秒数)
@@ -610,9 +613,8 @@ def fit_extractor(items: list, params: dict) -> dict:
             f"{' か '.join(EXTRACTOR_INPUTS)} のモデルを選んでください。"
         )
 
-    # 1 秒の無音で, 1 件が波形 (1 次元) か特徴の並びかを見る
-    probe = extract(extractor, np.zeros(rate, dtype=np.float32), rate, None,
-                    False)
+    # 1 秒の無音での, 1 件が波形 (1 次元) か特徴 (2 次元以上) かの判定
+    probe = extract(extractor, np.zeros(rate, dtype=np.float32), rate, None)
     wave = probe[name].ndim == 1
     mask = bool(getattr(extractor, "return_attention_mask", False))
     seconds = params.get("seconds")
@@ -620,28 +622,30 @@ def fit_extractor(items: list, params: dict) -> dict:
     if wave and seconds is None:
         raise ValueError(
             f"既製のモデル {model} は波形をそのまま受けるので、長さを"
-            f"そろえる秒数が要ります。{step}の「長さの秒数」を決めてください。"
+            f"そろえる秒数が要ります。{step}の「そろえる長さ (秒)」を"
+            "決めてください。"
         )
     if not wave and seconds is not None:
         raise ValueError(
             f"既製のモデル {model} は長さをモデルが決めるので、{step}の"
-            "「長さの秒数」は書かないでください。長さの決まらないモデルは、"
+            "「そろえる長さ (秒)」は書かないでください。長さの決まらないモデルは、"
             f"前に{quoted_step('fix_length')}を置いてそろえてください。"
         )
     if not wave and mask:
         raise ValueError(
-            f"既製のモデル {model} は特徴の並びと注意のマスクの両方を受けるので、"
-            "まだ扱えません。"
+            f"既製のモデル {model} はメルスペクトログラムなどの特徴と注意の"
+            "マスクの両方を受けるので、まだ扱えません。"
         )
     if seconds is not None:
         positive_number("pretrained_feature_extractor", "seconds", seconds)
 
-    # 学習用の音声の周波数とチャンネル (推論でも 1 件ごとに確かめる)
-    for audio in items:
+    # 学習用の音声の周波数とチャンネル (先頭の 1 件だけ. 推論でも 1 件
+    # ごとに確認)
+    for audio in items[:1]:
         mono_samples(audio, rate)
 
-    # 推論でも同じ特徴になるよう, revision をハッシュに固定し, 当てはめた
-    # ときの transformers のバージョンも残す
+    # 推論でも同じ特徴になるための, revision のハッシュへの固定と, 当てはめた
+    # ときの transformers のバージョンの記録
     state = {
         "model": model,
         "revision": textunits.pinned_revision(
@@ -672,9 +676,9 @@ def apply_extractor(audio: Any, params: dict, state: dict) -> np.ndarray:
     Returns
     ----------
     array: np.ndarray
-        float32 の配列. 波形でマスクを書く場合は (2, 標本の数) で, 0 行目が
+        float32 の配列. 波形でマスクを書く場合は (2, サンプル数) で, 0 行目が
         input_values, 1 行目が attention_mask. 波形でマスクを書かない場合は
-        (標本の数,). 特徴の並びは feature extractor の返す形
+        (サンプル数,). 特徴は feature extractor の返す形
 
     Raises
     ----------
@@ -698,7 +702,7 @@ def apply_extractor(audio: Any, params: dict, state: dict) -> np.ndarray:
         int(math.floor(float(seconds) * rate + 0.5)), 1
     )
     mask = bool(state.get("attention_mask"))
-    encoded = extract(extractor, samples, rate, length, mask)
+    encoded = extract(extractor, samples, rate, length)
     values = encoded[state["input"]].astype(np.float32)
     if mask:
         values = np.stack(
