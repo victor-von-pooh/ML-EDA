@@ -378,8 +378,8 @@ def compare_tokenizers(
 
 def has_pretrained() -> bool:
     """
-    既製のモデルの tokenizer に使うライブラリ (transformers) があるかを返す
-    関数
+    既製のモデルの tokenizer と feature extractor に使うライブラリ
+    (transformers) があるかを返す関数
 
     Parameters
     ----------
@@ -455,9 +455,13 @@ def pretrained_tokenizer(model: str, revision: Optional[str]) -> Any:
     return tokenizer
 
 
-def pinned_revision(model: str, revision: Optional[str]) -> Optional[str]:
+def pinned_revision(
+    model: str, revision: Optional[str],
+    filename: str = "tokenizer_config.json"
+) -> Optional[str]:
     """
-    読み込んだ tokenizer の revision を, コミットのハッシュに固定する関数
+    読み込んだ tokenizer か feature extractor の revision を, コミットの
+    ハッシュに固定する関数
 
     Parameters
     ----------
@@ -465,6 +469,9 @@ def pinned_revision(model: str, revision: Optional[str]) -> Optional[str]:
         モデルの名前
     revision: Optional[str]
         書かれた revision (None なら既定)
+    filename: str = "tokenizer_config.json"
+        読み込みで手元のキャッシュに入る設定のファイルの名前 (feature
+        extractor は preprocessor_config.json)
 
     Returns
     ----------
@@ -484,9 +491,7 @@ def pinned_revision(model: str, revision: Optional[str]) -> Optional[str]:
     try:
         from huggingface_hub import try_to_load_from_cache
 
-        cached = try_to_load_from_cache(
-            model, "tokenizer_config.json", revision=revision
-        )
+        cached = try_to_load_from_cache(model, filename, revision=revision)
     except Exception as error:
         LOGGER.warning("revision を固定できません: %s", error)
         return pinned
