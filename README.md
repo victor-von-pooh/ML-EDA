@@ -274,9 +274,9 @@ split: {method: stratified, valid: 0.2}
 
 文の分割方法 (文字単位 `char`, 単語単位 `word`, サブワード単位 `subword`) は, 分析結果の `result["items"]["tokenizers"]` が勧める. 勧めるときは, 一部の文で語彙の大きさ, 1 文あたりのトークン数, 語彙に無いトークンの割合を比べる. `recommended` はそのまま `item_steps` に入れられる. サブワード単位には `tokenizers` が必要 (`[all]` か `[text]` で入る).
 
-既製のモデル (BERT など) の重みで学習する場合は, 自前の語彙の代わりに既製のモデルの tokenizer で番号にする (`{op: pretrained_tokenizer, model: bert-base-uncased, length: 128}`). 1 件は `input_ids` と `attention_mask` の 2 行の配列になり, 当てはめたレシピにモデルの名前と revision が残る. `transformers` が必要 (`[huggingface]` で入る. `[all]` には入らない). 初めて使うモデルは tokenizer を Hugging Face から取りに行く.
+既製のモデル (BERT など) の重みで学習する場合は, 自前の語彙の代わりに既製のモデルの tokenizer で番号にする (`{op: pretrained_tokenizer, model: bert-base-uncased, length: 128}`). 1 件は `input_ids` と `attention_mask` の 2 行の配列になり, 当てはめたレシピにモデルの名前とリビジョンが残る. `transformers` が必要 (`[huggingface]` で入る. `[all]` には入らない). 初めて使うモデルは tokenizer を Hugging Face から取りに行く.
 
-既製の音声のモデル (wav2vec2 や Whisper など) の重みで学習する場合は, 1 件ごとの前処理の最後に, そのモデルが学習したときと同じ特徴の抽出をかける (`{op: pretrained_feature_extractor, model: facebook/wav2vec2-base, seconds: 1.0}`). 前に `resample` でモデルの標本化の周波数にそろえ, `mix_channels` で 1 チャンネルにする. 長さはこの手順の `seconds` でそろえ, `fix_length` は前に置かない. 周波数がモデルと違えば止まる. 1 件は feature extractor が返す入力の配列になり (wav2vec2 系は波形を `seconds` の長さにパディングするか切ったもの, Whisper は 30 秒分の対数メル), 当てはめたレシピにモデルの名前, revision, transformers のバージョンが残る. 依存は文と同じ `[huggingface]`.
+既製の音声のモデル (wav2vec2 や Whisper など) の重みで学習する場合は, 1 件ごとの前処理の最後に, そのモデルが学習したときと同じ特徴の抽出をかける (`{op: pretrained_feature_extractor, model: facebook/wav2vec2-base, seconds: 1.0}`). 前に `resample` でモデルの標本化の周波数にそろえ, `mix_channels` で 1 チャンネルにする. 長さはこの手順の `seconds` でそろえ, `fix_length` は前に置かない. 周波数がモデルと違えば止まる. 1 件は feature extractor が返す入力の配列になり (wav2vec2 系は波形を `seconds` の長さにパディングするか切ったもの, Whisper は 30 秒分の対数メル), 当てはめたレシピにモデルの名前, リビジョン, transformers のバージョンが残る. 依存は文と同じ `[huggingface]`.
 
 `load_dataset(...).tensors("train")` は配列とラベルを返す. 配列の形状は, 画像なら (件数, チャンネル数, 高さ, 幅), 音声なら (件数, チャンネル数, サンプル数). ただし既製の音声のモデルの特徴を取り出した場合は, feature extractor が返す形になる (上を参照).
 
