@@ -193,7 +193,7 @@ PARAM_NAMES = {
     "length": "並びの長さ",
     "unit": "区切りの単位",
     "model": "既製のモデルの名前",
-    "revision": "モデルの revision",
+    "revision": "モデルのリビジョン",
 }
 
 # 手順ごとに意味の違う引数の名前 (キーは手順の op. value は行の絞り込みと

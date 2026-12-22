@@ -1342,7 +1342,7 @@ def register_builtin_item_steps() -> None:
     register_item_step(ItemStep(
         "pretrained_tokenizer", "text", fit_pretrained, encode_pretrained,
         {"model": "既製のモデルの名前 (Hugging Face の名前)",
-         "revision": "revision (ブランチ、タグ、コミットのハッシュ。既定は main)",
+         "revision": "リビジョン (ブランチ、タグ、コミットのハッシュ。既定は main)",
          "length": "トークン列の長さ (既定 128)"},
         "既製のモデルの tokenizer で、input_ids と attention_mask を決まった"
         "長さの 2 行の配列にする",
@@ -1391,7 +1391,7 @@ def register_builtin_item_steps() -> None:
         "pretrained_feature_extractor", "audio", fit_extractor,
         apply_extractor,
         {"model": "既製のモデルの名前 (Hugging Face の名前)",
-         "revision": "revision (ブランチ、タグ、コミットのハッシュ。既定は main)",
+         "revision": "リビジョン (ブランチ、タグ、コミットのハッシュ。既定は main)",
          "seconds": "そろえる長さ (秒)。波形をそのまま受けるモデルだけ"},
         "既製のモデルの feature extractor で、そのモデルが学習したときと同じ"
         "特徴を取り出す (最後に置き、前に周波数をそろえる)",
