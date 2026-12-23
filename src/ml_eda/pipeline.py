@@ -3104,9 +3104,11 @@ def prepare(
         # 正解の文は既製のモデルの tokenizer で番号の並びに (正解の無い
         # unlabeled にはかけない. 長さを超える文で止まるとき, 重い中身の
         # 手順の前に止めるため先に)
-        target_arrays = run_target_steps(
+        target_arrays, found = run_target_steps(
             frames, str(target), target_steps, item_dir
         )
+        findings.extend(found)
+        notes.extend(item["message"] for item in found)
         arrays = run_item_steps(
             item_reader(data), positions.get("train", []), positions,
             recipe["item_steps"], data.kind, item_dir,

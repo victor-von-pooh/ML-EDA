@@ -84,12 +84,9 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
             "以下にしてください。"
         )
 
-    # 学習用の全ての件の先頭に共通する特別な番号 (生成の始まりに使う) と,
-    # 当てはめたときの transformers の版
-    special = {int(number) for number in tokenizer.all_special_ids}
-    prefix = common_prefix(
-        [token_ids(tokenizer, text) for text in texts], special
-    )
+    # 全ての件の先頭に付く特別な番号 (生成の始まりに使う) と, 当てはめた
+    # ときの transformers の版
+    prefix = target_prefix(tokenizer, texts)
     eos = tokenizer.eos_token_id
     state = {
         "model": model, "revision": pinned_revision(model, revision),
@@ -98,9 +95,162 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
         "pad": int(tokenizer.pad_token_id),
         "eos": None if eos is None else int(eos),
         "prefix": prefix, "vocabulary": int(len(tokenizer)),
+        "language": params.get("language"), "task": params.get("task"),
     }
 
     return state
+
+
+def target_prefix(tokenizer: Any, texts: list) -> list[int]:
+    """
+    全ての件の先頭に付く特別な番号の並びを決める関数
+
+    Parameters
+    ----------
+    tokenizer: Any
+        transformers の tokenizer
+    texts: list
+        学習用の正解の文
+
+    Returns
+    ----------
+    prefix: list[int]
+        tokenizer が prefix_tokens を持てばその並び, 持たなければ空の文と
+        学習用の文の共通の先頭の特別な番号. どちらも終わりの番号 (eos と
+        sep) の前まで
+    """
+    # 先頭の番号を tokenizer が決めるもの (Whisper) はそのまま使う. 持たない
+    # ものは空の文も比べる. 件が少なくても, 文に書いた特別な番号を先頭と
+    # 取り違えないため
+    if hasattr(tokenizer, "prefix_tokens"):
+        prefix = [int(number) for number in tokenizer.prefix_tokens]
+    else:
+        special = {int(number) for number in tokenizer.all_special_ids}
+        prefix = common_prefix(
+            [token_ids(tokenizer, text) for text in ["", *texts]], special
+        )
+
+    # 終わりの番号は先頭に入れない (全て空の文の場合など)
+    ends = [getattr(tokenizer, name, None)
+            for name in ("eos_token_id", "sep_token_id")]
+    for end in (int(number) for number in ends if number is not None):
+        if end in prefix:
+            prefix = prefix[:prefix.index(end)]
+
+    return prefix
+
+
+def target_suffix(tokenizer: Any, prefix: list[int]) -> list[int]:
+    """
+    tokenizer が文の後ろに付ける特別な番号の並びを返す関数
+
+    Parameters
+    ----------
+    tokenizer: Any
+        transformers の tokenizer
+    prefix: list[int]
+        先頭の番号
+
+    Returns
+    ----------
+    suffix: list[int]
+        空の文を番号にした並びから先頭を除いた残り (Whisper は終わりの番号,
+        BERT は [SEP]). 先頭が空か合わなければ, 空の文の並びの最後の 1 つ
+    """
+    # 空の文は先頭と後ろの番号だけになる
+    empty = token_ids(tokenizer, "")
+    if prefix and empty[:len(prefix)] == prefix:
+        suffix = empty[len(prefix):]
+    else:
+        suffix = empty[-1:]
+
+    return suffix
+
+
+def without_suffix(ids: list[int], suffix: list[int]) -> list[int]:
+    """
+    番号の並びの後ろの決まった番号を除く関数
+
+    Parameters
+    ----------
+    ids: list[int]
+        番号の並び
+    suffix: list[int]
+        後ろの決まった番号
+
+    Returns
+    ----------
+    body: list[int]
+        後ろが suffix なら除いた並び, 違えばそのまま
+    """
+    # 後ろが合うときだけ
+    body = ids[:len(ids) - len(suffix)] if suffix and (
+        ids[len(ids) - len(suffix):] == suffix
+    ) else ids
+
+    return body
+
+
+def misplaced(
+    tokenizer: Any, found: dict, prefix: list[int]
+) -> Optional[str]:
+    """
+    先頭が当てはめたときと違う文と, 文の途中に特別な番号が入った文があれば,
+    直し方の文を返す関数
+
+    Parameters
+    ----------
+    tokenizer: Any
+        transformers の tokenizer
+    found: dict
+        分割の名前から, その分割の番号の並びの並び
+    prefix: list[int]
+        当てはめた先頭の番号
+
+    Returns
+    ----------
+    message: Optional[str]
+        件数と例と直し方の文 (どちらも無ければ None)
+    """
+    # 先頭と後ろの決まった番号を除いた所に, 特別な番号があるか (知らない
+    # 語の番号は, 文に書いた特別な番号の文字ではなく語彙に無い文字から
+    # できるので除く)
+    special = {int(number) for number in tokenizer.all_special_ids}
+    special.discard(getattr(tokenizer, "unk_token_id", None))
+    suffix = target_suffix(tokenizer, prefix)
+    shifted = 0
+    tokens: list[int] = []
+    count = 0
+    for ids in (ids for sequences in found.values() for ids in sequences):
+        if ids[:len(prefix)] != prefix:
+            shifted += 1
+            continue
+        inside = [n for n in without_suffix(ids[len(prefix):], suffix)
+                  if n in special]
+        count += bool(inside)
+        tokens.extend(n for n in inside if n not in tokens)
+    if shifted:
+        message = (
+            f"正解の文のうち {shifted} 件で、番号の先頭が当てはめたときの先頭"
+            "と違います。tokenizer のリビジョンか、言語と課題が当てはめた"
+            "ときと同じかを確認してください。"
+        )
+        return message
+    if not count:
+        return None
+    convert = getattr(tokenizer, "convert_ids_to_tokens", None)
+    names = [
+        str(convert(number)) if convert is not None else str(number)
+        for number in tokens[:3]
+    ]
+    message = (
+        f"正解の文のうち {count} 件に、tokenizer の特別な番号になる文字 "
+        f"(例: {'、'.join(names)}) が入っています。文の途中に特別な番号が"
+        "入ると、正しい文として学習できません。正解の表のその文から、その"
+        "文字を取り除いてください。"
+    )
+
+    return message
 
 
 def target_tokenizer(
@@ -199,7 +349,8 @@ def target_limit(
     # など) は tokenizer の上限
     key = (model, revision)
     if key not in LIMIT_CACHE:
-        found = None
+        found: Optional[int] = None
+        readable = True
         try:
             from transformers import AutoConfig
 
@@ -211,12 +362,37 @@ def target_limit(
                 found = value
         except Exception as error:
             LOGGER.info("モデルの設定を読めません: %s", error)
-        LIMIT_CACHE[key] = found
-    limit = LIMIT_CACHE[key]
+            readable = False
+        LIMIT_CACHE[key] = (found, readable)
+    limit = LIMIT_CACHE[key][0]
     if limit is None:
         limit = model_limit(tokenizer)
 
     return limit
+
+
+def config_unreadable(model: str, revision: Optional[str]) -> bool:
+    """
+    正解の並びの長さの上限を決めるときに, モデルの設定を読めなかったかを
+    返す関数
+
+    Parameters
+    ----------
+    model: str
+        モデルの名前
+    revision: Optional[str]
+        版
+
+    Returns
+    ----------
+    unreadable: bool
+        target_limit が設定を読めずに tokenizer の上限に落ちたか (まだ
+        読んでいなければ False)
+    """
+    # target_limit が控えた読めたかの印
+    unreadable = not LIMIT_CACHE.get((model, revision), (None, True))[1]
+
+    return unreadable
 
 
 def model_limit(tokenizer: Any) -> Optional[int]:
@@ -334,7 +510,8 @@ def encode_target(text: Any, params: dict, state: dict) -> np.ndarray:
     params: dict
         手順の引数 (language と task を使う)
     state: dict
-        当てはめた値 (model, revision, length, pad)
+        当てはめた値 (model, revision, length, pad, prefix, language, task.
+        言語と課題が無い古い値は params のもの)
 
     Returns
     ----------
@@ -344,15 +521,22 @@ def encode_target(text: Any, params: dict, state: dict) -> np.ndarray:
     Raises
     ----------
     ValueError
-        並びの長さを超える文の場合
+        先頭が当てはめたときと違う文, 途中に特別な番号が入る文, 並びの長さを
+        超える文の場合
     """
     # 当てはめたモデルと版の tokenizer で, 切らずに番号に
     model = str(state["model"])
     revision = state.get("revision")
     revision = None if revision is None else str(revision)
-    tokenizer = target_tokenizer(model, revision, params)
+    chosen = {
+        name: state[name] if name in state else params.get(name)
+        for name in ("language", "task")
+    }
+    tokenizer = target_tokenizer(model, revision, chosen)
     ids = token_ids(tokenizer, text)
-    message = over_length(
+    message = misplaced(
+        tokenizer, {"one": [ids]}, list(state.get("prefix") or [])
+    ) or over_length(
         {"one": [ids]}, int(state["length"]),
         target_limit(tokenizer, model, revision)
     )
@@ -445,7 +629,7 @@ def over_length(
 
 def run_target_steps(
     frames: dict, target: str, steps: list, out_dir: Optional[Any] = None
-) -> dict:
+) -> tuple[dict, list]:
     """
     正解の文の手順を学習用の文で当てはめ, 分割ごとの正解の配列を作る関数
 
@@ -465,16 +649,21 @@ def run_target_steps(
     arrays: dict
         分割の名前から (件数, 2, 並びの長さ) の int64 の配列 (手順が無ければ
         空)
+    findings: list
+        言語と課題の番号を付けないことと, 上限をモデルの設定から読めなかった
+        ことの気付き
 
     Raises
     ----------
     ValueError
-        tokenizer を読めない場合と, 並びの長さを超える正解の文がある場合
+        tokenizer を読めない場合と, 途中に特別な番号が入る文か並びの長さを
+        超える文がある場合
     """
     # 手順が無ければ何もしない
     arrays: dict = {}
+    findings: list = []
     if not steps:
-        return arrays
+        return arrays, findings
 
     # 学習用の全ての文で当てはめ
     step = steps[-1]
@@ -489,9 +678,9 @@ def run_target_steps(
         name: [token_ids(tokenizer, text) for text in frames[name][target]]
         for name in TARGET_SPLITS if name in frames
     }
-    message = over_length(
-        found, state["length"],
-        target_limit(tokenizer, state["model"], state["revision"])
+    limit = target_limit(tokenizer, state["model"], state["revision"])
+    message = misplaced(tokenizer, found, state["prefix"]) or over_length(
+        found, state["length"], limit
     )
     if message is not None:
         raise ValueError(message)
@@ -500,8 +689,64 @@ def run_target_steps(
             (padded_pair(ids, state) for ids in sequences), len(sequences),
             out_dir, TARGET_FILE.format(split=name)
         )
+    findings = target_findings(tokenizer, state, target, limit)
 
-    return arrays
+    return arrays, findings
+
+
+def target_findings(
+    tokenizer: Any, state: dict, target: str, limit: Optional[int]
+) -> list:
+    """
+    正解の文の手順の気付きを作る関数
+
+    Parameters
+    ----------
+    tokenizer: Any
+        transformers の tokenizer
+    state: dict
+        当てはめた値
+    target: str
+        目的変数の列
+    limit: Optional[int]
+        並びの長さの上限
+
+    Returns
+    ----------
+    findings: list
+        言語と課題の番号を付けられる tokenizer でどちらも省いたときと,
+        上限をモデルの設定から読めず tokenizer の値を使ったときの気付き
+    """
+    # 言語と課題の番号の無い形で微調整することになる (profile は読み込みの
+    # 登録から targetprep を読むので, ここで読む)
+    from ml_eda.profile import finding
+
+    findings = []
+    if hasattr(tokenizer, "set_prefix_tokens") and (
+        state.get("language") is None and state.get("task") is None
+    ):
+        findings.append(finding(
+            "warning", "no_language_prefix",
+            f"モデル {state['model']} は言語と課題の番号を先頭に付けられ"
+            "ますが、どちらも指定していないため付けずに番号にしました。"
+            "そのまま微調整すると、推論で言語と課題を指定したときと形が"
+            "合いません。正解の文の手順に language と task を書いてくだ"
+            "さい。", [target]
+        ))
+
+    # 上限は tokenizer の値で確かめたので, モデルの本当の上限より長いかも
+    if config_unreadable(state["model"], state["revision"]):
+        known = "の上限は分かりません" if limit is None else (
+            f"は tokenizer の上限 ({limit} トークン) で確かめました"
+        )
+        findings.append(finding(
+            "info", "target_limit_unknown",
+            f"モデル {state['model']} の設定を読めなかったので、正解の並び"
+            f"の長さ{known}。モデルが受け付ける長さと合っているかを確かめ"
+            "てください。", [target]
+        ))
+
+    return findings
 
 
 # 正解の文の手順の登録簿 (引数は 1 件ごとの前処理の pretrained_tokenizer と

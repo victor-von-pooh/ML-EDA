@@ -38,7 +38,27 @@ class FakeTokenizer:
         self.pad_token_id = pad
         self.eos_token_id = eos
         self.all_special_ids = [0, 1, 2, 3, 4]
+        self.unk_token_id = 4
         self.model_max_length = limit
+
+    def convert_ids_to_tokens(self, number: int) -> str:
+        """
+        番号を語に戻す関数
+
+        Parameters
+        ----------
+        number: int
+            番号
+
+        Returns
+        ----------
+        word: str
+            語
+        """
+        # 語の表を逆に引く
+        word = {value: key for key, value in self.vocab.items()}[number]
+
+        return word
 
     def __len__(self) -> int:
         """
@@ -81,6 +101,25 @@ class FakeTokenizer:
 
 
 class PrefixTokenizer(FakeTokenizer):
+    @property
+    def prefix_tokens(self) -> list[int]:
+        """
+        先頭に付ける番号を返す関数 (Whisper の tokenizer をまねる)
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        prefix: list[int]
+            始まりの番号 1 と, 言語と課題の番号
+        """
+        # set_prefix_tokens で決めた番号
+        prefix = [1, *getattr(self, "extra", [])]
+
+        return prefix
+
     def set_prefix_tokens(
         self, language: Optional[str] = None, task: Optional[str] = None
     ) -> None:
@@ -264,17 +303,17 @@ def test_metadata_table(tmp_path: Path) -> None:
     None
     """
     # 下のフォルダの音声, ./ と \ の書き方, 表に無い音声, 音声の無い行,
-    # 空の文と NA の文
+    # 空白だけの文と NA の文, 行末の余分なカンマでできる名前の無い空の列
     root = tmp_path / "speech"
     for name in ("a/0.wav", "a/1.wav", "2.wav", "3.wav", "4.wav"):
         write_wave(root / name)
     (root / "metadata.csv").write_text(
-        "file_name,text,speaker\n"
-        "./a/0.wav,hello world,07\n"
-        "a\\1.wav,NA,8\n"
-        "2.wav,,9\n"
-        "ghost.wav,nobody,1\n"
-        "A/0.wav,upper case,2\n",
+        "file_name,text,speaker,\n"
+        "./a/0.wav,hello world,07,\n"
+        "a\\1.wav,NA,8,\n"
+        "2.wav,  ,9,\n"
+        "ghost.wav,nobody,1,\n"
+        "A/0.wav,upper case,2,\n",
         encoding="utf-8"
     )
     data = load_data(root)
@@ -483,7 +522,8 @@ def test_target_export(tmp_path: Path, fake_hub: list) -> None:
     assert state == {
         "model": "org/whisper", "revision": "a" * 40,
         "transformers": "9.9.9", "length": 6, "pad": 0, "eos": 3,
-        "prefix": [1, 2], "vocabulary": 20,
+        "prefix": [1, 2], "vocabulary": 20, "language": None,
+        "task": None,
     }
     assert fake_hub[0] == (
         "org/whisper", {"revision": None, "trust_remote_code": False}
@@ -650,6 +690,136 @@ def test_target_language(tmp_path: Path, fake_hub: list) -> None:
         prepare(data, transcript_recipe(length=8, task="transcribe"))
 
 
+def test_target_special_text(tmp_path: Path, fake_hub: list) -> None:
+    """
+    正解の文に特別な番号の文字があると件数と例を添えて止まり, 知らない語は
+    止まらないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    fake_hub: list
+        偽の読み込みの呼び出しの記録
+
+    Returns
+    ----------
+    None
+    """
+    # 2 件の文の途中に <ja> と </s> を書く
+    root = tmp_path / "speech"
+    write_transcripts(root)
+    table = root / "metadata.csv"
+    lines = table.read_text(encoding="utf-8").splitlines()
+    lines[1] = "0.wav,hello <ja> 0"
+    lines[2] = "1.wav,hello </s> 1"
+    table.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="2 件.*<ja>、</s>"):
+        prepare(load_data(root), transcript_recipe(length=6))
+
+    # 推論で番号にする 1 件も同じ. 語彙に無い語 (知らない語の番号) は通す
+    state = {"model": "org/whisper", "revision": "a" * 40, "length": 6,
+             "pad": 0, "prefix": [1, 2]}
+    with pytest.raises(ValueError, match="1 件.*<s>"):
+        encode_target("hello <s>", {}, state)
+    assert encode_target("hello unknown", {}, state)[0].tolist() == [
+        1, 2, 5, 4, 3, 0
+    ]
+
+
+def test_target_prefix(tmp_path: Path, fake_hub: list) -> None:
+    """
+    先頭の番号が件の少なさに左右されず, 終わりの番号を含まず, tokenizer の
+    prefix_tokens があればそれを使い, 推論の先頭が違えば止まることを確認
+    する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    fake_hub: list
+        偽の読み込みの呼び出しの記録
+
+    Returns
+    ----------
+    None
+    """
+    # 1 件だけの特別な番号で始まる文と, 全て空の文
+    from ml_eda.targetprep import fit_target_tokenizer
+
+    params = {"model": "org/whisper", "length": 6}
+    assert fit_target_tokenizer(["<ja> hello"], params)["prefix"] == [1, 2]
+    assert fit_target_tokenizer(["", ""], params)["prefix"] == [1, 2]
+    textunits.PRETRAINED_CACHE.clear()
+    textunits.PRETRAINED_CACHE[("org/whisper", "a" * 40)] = FakeTokenizer(
+        eos=None
+    )
+    assert fit_target_tokenizer([""], params)["prefix"] == [1, 2]
+
+    # prefix_tokens を持つ tokenizer はその値. 言語と課題は state にも残す
+    for revision in (None, "a" * 40):
+        textunits.PRETRAINED_CACHE[("org/prefix", revision)] = (
+            PrefixTokenizer()
+        )
+    params = {"model": "org/prefix", "length": 8, "language": "japanese",
+              "task": "transcribe"}
+    state = fit_target_tokenizer(["", ""], params)
+    assert state["prefix"] == [1, 8, 9]
+    assert (state["language"], state["task"]) == ("japanese", "transcribe")
+
+    # 推論では state の言語と課題を使う. 先頭が違えば止まる
+    pair = encode_target("hello", {"model": "org/prefix"}, state)
+    assert pair[0, :4].tolist() == [1, 8, 9, 5]
+    with pytest.raises(ValueError, match="先頭が当てはめたときの先頭と違い"):
+        encode_target("hello", {}, {**state, "prefix": [1, 9]})
+
+
+def test_target_findings(tmp_path: Path, fake_hub: list) -> None:
+    """
+    言語と課題の番号を付けられる tokenizer でどちらも省いたときと, 上限を
+    モデルの設定から読めなかったときに気付きが出ることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    fake_hub: list
+        偽の読み込みの呼び出しの記録
+
+    Returns
+    ----------
+    None
+    """
+    # 偽の transformers は AutoConfig を持たないので設定を読めない
+    root = tmp_path / "speech"
+    write_transcripts(root)
+    data = load_data(root)
+    for revision in (None, "a" * 40):
+        textunits.PRETRAINED_CACHE[("org/prefix", revision)] = (
+            PrefixTokenizer()
+        )
+    prepared = prepare(data, transcript_recipe(model="org/prefix", length=8))
+    found = {item["code"]: item for item in prepared.findings}
+    assert found["no_language_prefix"]["severity"] == "warning"
+    assert found["target_limit_unknown"]["severity"] == "info"
+    assert "512 トークン" in found["target_limit_unknown"]["message"]
+    assert found["no_language_prefix"]["message"] in prepared.notes
+
+    # 言語か課題を渡せば言語の気付きは出ない. 設定を読めれば上限の気付きも
+    # 出ない
+    sys.modules["transformers"].AutoConfig = types.SimpleNamespace(
+        from_pretrained=lambda model, **kwargs: types.SimpleNamespace(
+            max_target_positions=448
+        )
+    )
+    targetprep.LIMIT_CACHE.clear()
+    prepared = prepare(data, transcript_recipe(
+        model="org/prefix", length=8, task="transcribe"
+    ))
+    codes = {item["code"] for item in prepared.findings}
+    assert not codes & {"no_language_prefix", "target_limit_unknown"}
+
+
 def test_metadata_modified(tmp_path: Path) -> None:
     """
     正解の表だけを書き直したときも, 元のデータの更新時刻が新しくなることを
@@ -752,6 +922,7 @@ def test_target_real_tokenizer(
         "model": model, "revision": None,
         "transformers": transformers.__version__, "length": 8,
         "pad": 0, "eos": 4, "prefix": [2, 3], "vocabulary": len(tokenizer),
+        "language": None, "task": None,
     }
     _, y = dataset.arrays("train")
     for row, text in zip(y, dataset.frames["train"]["text"]):
@@ -804,6 +975,9 @@ def test_target_whisper(monkeypatch: pytest.MonkeyPatch) -> None:
     expected = tokenizer("hello world")["input_ids"]
     assert pair[0, :len(expected)].tolist() == expected
     assert int(pair[1].sum()) == len(expected)
+    assert state["prefix"] == [50258, 50363]
+    with pytest.raises(ValueError, match="<\\|en\\|>"):
+        encode_target("hello <|en|> world", {}, state)
 
     # 言語と課題を渡すと, 始まりの後に日本語と書き起こしの番号が付く.
     # 上限はモデルの設定の max_target_positions (448)

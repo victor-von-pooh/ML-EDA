@@ -538,7 +538,8 @@ def read_metadata(table: Path) -> pd.DataFrame:
     Returns
     ----------
     frame: pd.DataFrame
-        正解の表 (全ての列は文字. 空の値は欠損)
+        正解の表 (全ての列は文字. 空か空白だけの値は欠損. 名前の無い空の列は
+        除く)
 
     Raises
     ----------
@@ -562,6 +563,15 @@ def read_metadata(table: Path) -> pd.DataFrame:
         ) from error
     frame.columns = [str(name).strip().lstrip("\ufeff").strip()
                      for name in frame.columns]
+
+    # 空白だけの値は欠損にする. 行末の余分なカンマでできた名前の無い空の
+    # 列は捨てる
+    frame = frame.apply(
+        lambda column: column.mask(column.str.strip() == "")
+    )
+    empty = [name for name in frame.columns
+             if name.startswith("Unnamed: ") and frame[name].isna().all()]
+    frame = frame.drop(columns=empty)
     if METADATA_FILE not in frame.columns:
         raise ValueError(
             f"正解の表 {METADATA_TABLE} に列 {METADATA_FILE} がありません。"
