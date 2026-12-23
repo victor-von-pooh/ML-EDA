@@ -10,6 +10,7 @@ import yaml
 
 from ml_eda.itemprep import ITEM_STEPS
 from ml_eda.names import quoted_step
+from ml_eda.targetprep import TARGET_STEPS
 from ml_eda.tidy import (
     AGGREGATE_HOWS, FILL_UNTILS, apply_aggregate_rows, apply_fill_dates,
     check_shape_steps
@@ -1794,10 +1795,11 @@ def check_item_step_params(
 
 
 def check_recipe_steps(
-    steps: Any, item_steps: Any, empty: bool = True
+    steps: Any, item_steps: Any, empty: bool = True, target_steps: Any = None
 ) -> None:
     """
-    レシピの表の手順と中身の手順の, 手順の名前と引数を確かめる関数
+    レシピの表の手順, 中身の手順, 正解の文の手順の, 手順の名前と引数を
+    確かめる関数
 
     Parameters
     ----------
@@ -1807,6 +1809,8 @@ def check_recipe_steps(
         中身の手順の並び
     empty: bool = True
         空 (None) の引数も確かめるか
+    target_steps: Any = None
+        正解の文の手順の並び (None なら無い)
 
     Returns
     ----------
@@ -1815,8 +1819,9 @@ def check_recipe_steps(
     Raises
     ----------
     ValueError
-        表の手順の知らない手順, 手順と中身の手順の知らない引数, empty の
-        場合に空 (None) の引数がある場合と, item_steps が並びでない場合
+        表の手順と正解の文の手順の知らない手順, 3 つの手順の知らない引数,
+        empty の場合に空 (None) の引数がある場合と, item_steps か
+        target_steps が並びでない場合
     """
     # 表の手順は名前と引数
     for index, step in enumerate(steps):
@@ -1833,6 +1838,110 @@ def check_recipe_steps(
         raise ValueError("item_steps は手順の並び (リスト) にしてください。")
     for index, step in enumerate(item_steps):
         check_item_step_params(index, step, empty)
+    check_target_step_params(target_steps, empty)
+
+
+def check_target_step_params(steps: Any, empty: bool = True) -> None:
+    """
+    正解の文の手順の, 手順の名前, 数, 引数を確かめる関数
+
+    Parameters
+    ----------
+    steps: Any
+        正解の文の手順の並び (None なら無い)
+    empty: bool = True
+        空 (None) の引数と, 省けない引数も確かめるか
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        並びでない, 知らない手順, 2 つ以上の手順, 知らない引数, empty の
+        場合に空 (None) の引数か省けない引数の無い場合
+    """
+    # 書いていなければ何もしない. 書けるのは pretrained_tokenizer を 1 つ
+    if steps is None:
+        return
+    if not isinstance(steps, list):
+        raise ValueError(
+            "target_steps は手順の並び (リスト) にしてください。"
+        )
+    for index, step in enumerate(steps):
+        if not isinstance(step, dict):
+            raise ValueError(
+                f"正解の文の手順 {index + 1} は、op と引数の辞書で書いて"
+                f"ください: {step}"
+            )
+        op = step.get("op")
+        if not isinstance(op, str) or op not in TARGET_STEPS:
+            raise ValueError(
+                f"正解の文の手順 {index + 1} の op に対応していません: {op} "
+                f"(使えるもの: {', '.join(TARGET_STEPS)})"
+            )
+        params = TARGET_STEPS[op].params
+        unknown = sorted(
+            str(key) for key in step if key not in set(params) | STEP_KEYS
+        )
+        if unknown:
+            raise ValueError(
+                f"正解の文の手順 {index + 1} ({op}) に対応していない引数が"
+                f"あります: {', '.join(unknown)} (このバージョンの ML-EDA が"
+                f"対応する引数は {', '.join(sorted(params))}。新しいバージョン"
+                "の ML-EDA で書いたレシピなら、ML-EDA を更新してください)。"
+            )
+        if not empty:
+            continue
+        check_empty_params(f"正解の文の手順 {index + 1} ({op})", step)
+        missing = [
+            name for name in TARGET_STEPS[op].required if name not in step
+        ]
+        if missing:
+            raise ValueError(
+                f"{op} の引数 {', '.join(missing)} を決めてください。"
+            )
+    if len(steps) > 1:
+        raise ValueError(
+            "target_steps に書ける手順は pretrained_tokenizer の 1 つだけです。"
+        )
+
+
+def check_target_recipe(loaded: dict, task: str) -> None:
+    """
+    正解の文の手順を書いたレシピの, 目的変数とタスクを確かめる関数
+
+    Parameters
+    ----------
+    loaded: dict
+        読み込んだレシピ
+    task: str
+        タスク
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        正解の文の手順があるのに, 目的変数が無い場合とタスクが none でない
+        場合
+    """
+    # 手順の無いレシピは何もしない
+    if not loaded.get("target_steps"):
+        return
+    if not loaded.get("target"):
+        raise ValueError(
+            "正解の文の手順 (target_steps) には目的変数が必要です (正解の文の"
+            "列をレシピの target に書いてください)。"
+        )
+    if task != "none":
+        raise ValueError(
+            "正解の文の手順 (target_steps) は、タスクを決めない (task: none) "
+            f"レシピだけで使えます (今は {task})。"
+        )
 
 
 def check_anomaly_recipe(
@@ -2284,7 +2393,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
         新しいバージョン, 知らない手順, 手順と中身の手順の知らない引数と空 (None)
         の引数, 形のエラーの場合と, 目的の列の無いレシピで split.unlabeled
         が keep の場合, 異常の検知, 効果を見積もる, 価格の最適化,
-        需要の予測の決まりに合わない場合
+        需要の予測, 正解の文の手順の決まりに合わない場合
     """
     # ファイルなら読み込み
     if isinstance(recipe, (str, Path)):
@@ -2313,7 +2422,10 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     task = loaded.setdefault("task", "none")
     if task not in TASKS:
         raise ValueError(f"対応していないタスクです: {task}")
-    check_recipe_steps(loaded["steps"], loaded["item_steps"])
+    check_recipe_steps(
+        loaded["steps"], loaded["item_steps"],
+        target_steps=loaded.get("target_steps")
+    )
     method = loaded["split"].get("method", "random")
     if method not in SPLIT_METHODS:
         raise ValueError(f"対応していない分割の方法です: {method}")
@@ -2334,6 +2446,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     check_demand_recipe(loaded, task, method)
 
     check_targets(loaded, task, unlabeled)
+    check_target_recipe(loaded, task)
 
     # keep は目的の列を書いたレシピだけ (読み込んだ時点で分かるように.
     # 書かないと前と後の様子と書き出しの全てでエラーになるため)

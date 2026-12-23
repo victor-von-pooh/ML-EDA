@@ -1,5 +1,6 @@
 import logging
 import struct
+import unicodedata
 from pathlib import Path
 from typing import Any, Optional, Union
 
@@ -8,10 +9,12 @@ import pandas as pd
 
 from ml_eda.data import Data
 from ml_eda.loaders import (
-    FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, register_loader
+    FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, guess_encoding,
+    read_head, register_loader
 )
 from ml_eda.media import (
-    MAX_FILES, count_files, labels_of, link_base, list_files
+    EXAMPLES, HEADER_BYTES, MAX_FILES, count_files, labels_of, link_base,
+    list_files
 )
 
 # 開発者向けのログ (読めなかった元の例外を残す)
@@ -49,6 +52,13 @@ CLIPPED_SHARE = 0.01
 
 # 長さのばらつきを気付きにする, 最も長いものと最も短いものの比
 LENGTH_RATIO = 2.0
+
+# 正解の表の名前 (読むディレクトリの直下に置く. Hugging Face の
+# audiofolder と同じ置き方)
+METADATA_TABLE = "metadata.csv"
+
+# 正解の表の, 読むディレクトリからの音声の場所の列
+METADATA_FILE = "file_name"
 
 # 分析で 1 つの音声から読む長さ (秒. 先頭から. 長い録音で記憶を使い
 # すぎないように)
@@ -482,6 +492,13 @@ def load_audio(path: Path, **options: Any) -> Data:
     for name in ("sample_rate", "duration", "error"):
         if name not in frame.columns:
             frame[name] = None
+
+    # 直下の正解の表の列 (文字起こしの文など) を音声の行に足す
+    record = None
+    table = root / METADATA_TABLE
+    if path.is_dir() and table.is_file():
+        check_inside(base, table, METADATA_TABLE)
+        frame, record = attach_metadata(frame, read_metadata(table))
     roles = {"path": "path"}
     if labels:
         roles["label"] = "label"
@@ -498,8 +515,146 @@ def load_audio(path: Path, **options: Any) -> Data:
         "root": str(root), "capped": len(files) >= MAX_FILES,
         "missing_reader": missing,
     }
+    if record is not None:
+        data.source["metadata"] = record
 
     return data
+
+
+def read_metadata(table: Path) -> pd.DataFrame:
+    """
+    正解の表 (metadata.csv) を読む関数
+
+    Parameters
+    ----------
+    table: Path
+        正解の表のファイル
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        正解の表 (全ての列は文字. 空の値は欠損)
+
+    Raises
+    ----------
+    ValueError
+        表を読めない場合と, file_name の列が無い場合
+    """
+    # 文字コードは推定し, 全ての列を文字で読む (数字だけの正解の文の
+    # 007 を 7.0 に変えないため). 空の値だけを欠損にする (NA などの文字の
+    # 正解を欠損と取り違えないため)
+    try:
+        encoding = guess_encoding(read_head(table, HEADER_BYTES))
+        frame = pd.read_csv(
+            table, encoding=encoding, dtype=str, keep_default_na=False,
+            na_values=[""]
+        )
+    except Exception as error:
+        LOGGER.warning("正解の表を読めません: %s", error)
+        raise ValueError(
+            f"正解の表 {METADATA_TABLE} を読めません ({error_reason(error)})。"
+            "表を CSV で保存し直してから、選び直してください。"
+        ) from error
+    frame.columns = [str(name).strip().lstrip("\ufeff").strip()
+                     for name in frame.columns]
+    if METADATA_FILE not in frame.columns:
+        raise ValueError(
+            f"正解の表 {METADATA_TABLE} に列 {METADATA_FILE} がありません。"
+            f"列 {METADATA_FILE} に、選んだフォルダからの音声の場所 (0001.wav "
+            "や a/0001.wav など) を書いてから、選び直してください。"
+        )
+
+    return frame
+
+
+def metadata_key(value: Any) -> str:
+    """
+    正解の表の file_name の値を, 音声の行の path と比べる形にする関数
+
+    Parameters
+    ----------
+    value: Any
+        file_name の値
+
+    Returns
+    ----------
+    key: str
+        区切りを / にそろえ, 前後の空白と先頭の ./ を除き, Unicode の NFC に
+        そろえた場所 (欠損は空の文字)
+    """
+    # 欠損は当たらない空の文字. 日本語の名前は NFC にそろえる (ディスクの
+    # 名前が NFD で表が NFC のときも当てるため)
+    if not isinstance(value, str):
+        return ""
+    key = unicodedata.normalize("NFC", value.strip().replace("\\", "/"))
+    while key.startswith("./"):
+        key = key[2:]
+
+    return key
+
+
+def attach_metadata(
+    frame: pd.DataFrame, table: pd.DataFrame
+) -> tuple[pd.DataFrame, dict]:
+    """
+    正解の表の列を, 同じ場所の音声の行に足す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        音声の行 (path を持つ)
+    table: pd.DataFrame
+        正解の表 (file_name を持つ)
+
+    Returns
+    ----------
+    attached: tuple[pd.DataFrame, dict]
+        列を足した音声の行 (表に行が無い音声は欠損) と, 表の記録 (columns,
+        unlisted, missing, missing_examples)
+
+    Raises
+    ----------
+    ValueError
+        同じ音声に当たる行が 2 つ以上ある場合と, 足す列の名前が読み込みの
+        列と重なる場合
+    """
+    # 足す列は file_name の他 (読み込みの列と重なれば止める)
+    columns = [name for name in table.columns if name != METADATA_FILE]
+    clashes = [name for name in columns if name in frame.columns]
+    if clashes:
+        raise ValueError(
+            f"正解の表 {METADATA_TABLE} の列 {', '.join(clashes)} は、"
+            "読み込みが作る列と名前が重なります。表の列の名前を変えてから、"
+            "選び直してください。"
+        )
+
+    # 1 つの音声に 1 行だけ (2 つの正解のどちらを使うかを決められないため)
+    keys = table[METADATA_FILE].map(metadata_key)
+    doubled = keys[(keys != "") & keys.duplicated()].unique().tolist()
+    if doubled:
+        raise ValueError(
+            f"正解の表 {METADATA_TABLE} に、同じ音声の行が 2 つ以上あります "
+            f"(例: {'、'.join(doubled[:EXAMPLES])})。1 つの音声に 1 行だけを"
+            "書いてから、選び直してください。"
+        )
+
+    # 場所の同じ行の列を並べる. 表に行が無い音声は欠損
+    paths = frame["path"].map(metadata_key)
+    found = keys.isin(set(paths))
+    indexed = table.loc[found, columns].set_axis(keys[found])
+    added = indexed.reindex(paths).reset_index(drop=True)
+    attached = pd.concat([frame, added], axis=1)
+    missing = table.loc[~found, METADATA_FILE].fillna("").astype(str)
+    record = {
+        "columns": columns,
+        "unlisted": int((~paths.isin(set(keys[found]))).sum()),
+        "missing": int(len(missing)),
+        "missing_examples": [
+            value.strip() for value in missing.tolist() if value.strip()
+        ][:EXAMPLES],
+    }
+
+    return attached, record
 
 
 def clip_level(bits: Optional[int], form: str) -> np.float32:
@@ -650,7 +805,8 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
     ----------
     findings: list[dict]
         too_many_files, unreadable_items, missing_reader, mixed_sizes,
-        mixed_lengths, silent_items, clipped_items の気付き
+        mixed_lengths, silent_items, clipped_items, unlisted_audio,
+        missing_audio の気付き
     """
     # ファイルの上限と読めないファイル (soundfile が無くて読めない件は別)
     findings = []
@@ -734,6 +890,53 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
             ),
             "columns": [],
         })
+    findings.extend(metadata_findings(data.source.get("metadata")))
+
+    return findings
+
+
+def metadata_findings(record: Optional[dict]) -> list[dict]:
+    """
+    正解の表に行の無い音声と, 音声の無い行の気付きを返す関数
+
+    Parameters
+    ----------
+    record: Optional[dict]
+        読み込みが source の metadata に残した表の記録 (無ければ None)
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付きの並び (unlisted_audio, missing_audio. 無ければ空)
+    """
+    # 表を使っていなければ無い
+    findings: list[dict] = []
+    if not record:
+        return findings
+    if record.get("unlisted"):
+        findings.append({
+            "severity": "warning", "code": "unlisted_audio",
+            "message": (
+                f"正解の表 {METADATA_TABLE} に行が無い音声が "
+                f"{record['unlisted']} 件あります。その件では表の列が欠損に"
+                "なり、表の列を目的変数にすると正解の無い件として扱います。"
+                "使うなら、表にその音声の行を足してから、選び直してください。"
+            ),
+            "columns": list(record.get("columns") or []),
+        })
+    if record.get("missing"):
+        examples = "、".join(record.get("missing_examples") or [])
+        findings.append({
+            "severity": "warning", "code": "missing_audio",
+            "message": (
+                f"正解の表 {METADATA_TABLE} に、音声の見つからない行が "
+                f"{record['missing']} 行あります"
+                + (f" (例: {examples})" if examples else "")
+                + f"。列 {METADATA_FILE} の値が、選んだフォルダからの音声の"
+                "場所 (a/0001.wav など) と合っているかを確認してください。"
+            ),
+            "columns": ["path"],
+        })
 
     return findings
 
@@ -756,7 +959,7 @@ def register_audio() -> None:
         {"follow_links": FOLLOW_LINKS_HELP},
         "音声 (.wav の PCM と 32 bit の浮動小数。.flac, .mp3, .ogg, .opus, "
         ".aif, .aiff は soundfile が必要。1 つか、<クラス>/<音声> の"
-        "ディレクトリ)"
+        "ディレクトリ。直下に metadata.csv があれば、その列も音声ごとに読む)"
     ))
 
 

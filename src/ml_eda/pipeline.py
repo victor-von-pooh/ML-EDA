@@ -35,6 +35,7 @@ from ml_eda.recipe import (
     FIXED_ROLES, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS, WANT, category_key,
     check_recipe_steps, load_recipe, resolve_columns, to_plain
 )
+from ml_eda.targetprep import check_target_steps, run_target_steps
 from ml_eda.tidy import SHAPE_STEPS, shape_count, shape_frame
 from ml_eda.uplift import (
     UPLIFT_KINDS, choose_outcome_kind, outcome_values, treatment_values
@@ -179,6 +180,8 @@ class Prepared:
     # 分割の名前から, その分割に入った元の行の位置 (表と時系列の書き出しが
     # 学習に使った行の指紋を作るため. 需要の予測と画像などは空)
     positions: dict = field(default_factory=dict)
+    # 正解の文の手順で番号にした, 分割ごとの正解の配列 (手順が無ければ空)
+    target_arrays: dict = field(default_factory=dict)
 
 
 def split_counts(count: int, valid: float, test: float) -> tuple[int, int]:
@@ -2933,8 +2936,11 @@ def prepare(
             "は、多視点の学習の正解の形が決まってから)。"
         )
 
-    # 分割と手順 (異常の検知は表と時系列だけ)
+    # 分割と手順 (異常の検知は表と時系列だけ. 正解の文の手順は中身のある
+    # 種類だけ)
     recipe = load_recipe(recipe)
+    target_steps = recipe.get("target_steps") or []
+    check_target_steps(target_steps, data.kind)
     anomaly = recipe["task"] == "anomaly"
     uplift = recipe["task"] == "uplift"
     priced = recipe["task"] == "price"
@@ -3088,13 +3094,19 @@ def prepare(
         rows = data.frame.iloc[result[ROW_COLUMN].tolist()]
         notes = item_notes(rows, recipe["item_steps"], data.kind)
         notes.extend(overlaps)
-        if target and recipe["task"] == "none":
+        if target and recipe["task"] == "none" and not target_steps:
             notes.append(NO_TASK_NOTE)
         if not read_items:
             return Prepared(
                 frames=frames, recipe=recipe, features=[], target=target,
                 classes=classes, notes=notes, findings=findings
             )
+        # 正解の文は既製のモデルの tokenizer で番号の並びに (正解の無い
+        # unlabeled にはかけない. 長さを超える文で止まるとき, 重い中身の
+        # 手順の前に止めるため先に)
+        target_arrays = run_target_steps(
+            frames, str(target), target_steps, item_dir
+        )
         arrays = run_item_steps(
             item_reader(data), positions.get("train", []), positions,
             recipe["item_steps"], data.kind, item_dir,
@@ -3102,7 +3114,8 @@ def prepare(
         )
         prepared = Prepared(
             frames=frames, recipe=recipe, features=[], target=target,
-            classes=classes, notes=notes, arrays=arrays, findings=findings
+            classes=classes, notes=notes, arrays=arrays, findings=findings,
+            target_arrays=target_arrays
         )
         return prepared
 
@@ -3842,6 +3855,11 @@ def export_dataset(
             if split in prepared.arrays:
                 splits[split]["items"] = f"{split}_items.npy"
                 splits[split]["shape"] = list(prepared.arrays[split].shape)
+            if split in prepared.target_arrays:
+                splits[split]["target_items"] = f"{split}_target_items.npy"
+                splits[split]["target_shape"] = list(
+                    prepared.target_arrays[split].shape
+                )
         (target / "recipe.yaml").write_text(
             yaml.safe_dump(to_plain(prepared.recipe), allow_unicode=True,
                            sort_keys=False),
@@ -4084,8 +4102,9 @@ class Dataset:
         y: Optional[np.ndarray]
             目的の値 (分類, 異常の検知, 結果が binary の効果を見積もるは
             int64, 他は float32. 正解の列が複数なら (件数, 正解の列の数) の
-            float32). 目的の列が無い場合と, 目的の値が全て欠けた分割
-            (unlabeled) は None
+            float32. 正解の文の手順の正解の配列があれば, その (件数, 2,
+            並びの長さ) の int64). 目的の列が無い場合と, 目的の値が全て
+            欠けた分割 (unlabeled) は None
         """
         # 特徴量 (画像などは中身の配列) と目的の値を取り出す
         frame = self.frames[split]
@@ -4095,6 +4114,12 @@ class Dataset:
             if items
             else frame[self.features].to_numpy(dtype=np.float32, copy=True)
         )
+        # 正解の文の手順で番号にした正解は, 書き出した配列 (書き込める
+        # 配列にする)
+        target_items = self.info["splits"][split].get("target_items")
+        if target_items:
+            y = np.load(self.path / target_items, allow_pickle=False)
+            return x, y
         y = None
         labeled = (
             bool(self.target) and self.target in frame.columns
@@ -4790,6 +4815,8 @@ def load_dataset(
         )
         if item.get("items"):
             place(item["items"])
+        if item.get("target_items"):
+            place(item["target_items"])
     recipe = yaml.safe_load(
         place(info.get("recipe", "recipe.yaml")).read_text(encoding="utf-8")
     )
@@ -4801,7 +4828,8 @@ def load_dataset(
             "データセットのレシピが辞書 (YAML のマップ) ではありません。"
         )
     check_recipe_steps(
-        recipe.get("steps") or [], recipe.get("item_steps") or [], False
+        recipe.get("steps") or [], recipe.get("item_steps") or [], False,
+        recipe.get("target_steps")
     )
     dataset = Dataset(path=root, info=info, frames=frames, recipe=recipe)
 
@@ -4931,6 +4959,52 @@ def pretrained_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
         if isinstance(listed, dict)
     ]
     if steps and steps[-1].get("op") == last:
+        step = steps[-1]
+
+    return step
+
+
+def target_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
+    """
+    正解の配列のあるデータセットなら, 書き出したレシピの正解の文の手順を
+    返す関数
+
+    Parameters
+    ----------
+    place: DatasetPlace
+        データセットの場所 (読み方)
+    info: dict
+        説明 (dataset.yaml)
+
+    Returns
+    ----------
+    step: Optional[dict]
+        正解の文の手順の最後の pretrained_tokenizer (正解の配列が無いか,
+        手順が無ければ None)
+
+    Raises
+    ----------
+    ValueError
+        レシピの場所がデータセットの外を指す場合
+    FileNotFoundError
+        レシピが無い場合
+    """
+    # 正解の配列のある分割が無ければレシピを読まない
+    step: Optional[dict] = None
+    splits = info.get("splits") or {}
+    if not any(
+        isinstance(item, dict) and item.get("target_items")
+        for item in splits.values()
+    ):
+        return step
+    recipe = yaml.safe_load(
+        place.read(info.get("recipe", "recipe.yaml")).decode("utf-8")
+    ) or {}
+    steps = [
+        listed for listed in recipe.get("target_steps") or []
+        if isinstance(listed, dict)
+    ]
+    if steps and steps[-1].get("op") == "pretrained_tokenizer":
         step = steps[-1]
 
     return step
@@ -5177,7 +5251,7 @@ def items_model_inputs(info: dict) -> dict:
     ----------
     result: dict
         inputs, task (None), target (正解の項目の名前), classes (領域の
-        クラスの名前), target_kind, outputs の辞書
+        クラスの名前), target_kind, target_tokenizer (None), outputs の辞書
 
     Raises
     ----------
@@ -5201,7 +5275,8 @@ def items_model_inputs(info: dict) -> dict:
         result = {
             "inputs": [image_input(inputs[0], entries[inputs[0]])],
             "task": None, "target": targets[0], "classes": names,
-            "target_kind": "mask", "outputs": len(names) or None,
+            "target_kind": "mask", "target_tokenizer": None,
+            "outputs": len(names) or None,
         }
         return result
 
@@ -5215,7 +5290,7 @@ def items_model_inputs(info: dict) -> dict:
             "inputs": [{"name": inputs[0], "shape": [None, points, 3],
                         "dtype": "float32"}],
             "task": None, "target": targets[0], "classes": None,
-            "target_kind": "point_cloud",
+            "target_kind": "point_cloud", "target_tokenizer": None,
             "outputs": cloud_count(entries[targets[0]], ITEM_TARGET_POINTS),
         }
         return result
@@ -5339,7 +5414,10 @@ def model_inputs(
         tokenizer も. 既製のモデルの特徴の抽出の音声は feature extractor の
         入力の名前で, 最初の入力は feature_extractor も. マスクを書いた音声は
         input_values と attention_mask の 2 つで row も), task, target,
-        classes, target_kind, outputs の JSON にできる辞書
+        classes, target_kind (正解の文の手順で書き出したものは text),
+        target_tokenizer (正解の文を番号にした tokenizer の model と
+        revision. 無ければ None), outputs (正解の文の手順で書き出したものは
+        語彙の数) の JSON にできる辞書
 
     Raises
     ----------
@@ -5404,10 +5482,20 @@ def model_inputs(
         "target": info.get("target"),
         "classes": classes if task == "classification" else None,
         "target_kind": None,
+        "target_tokenizer": None,
         "outputs": model_outputs(
             task, classes, len(info.get("features") or []),
             len(info.get("targets") or []) or 1
         ),
     }
+
+    # 正解の文の手順で番号にした正解は, 文の正解と tokenizer と語彙の数
+    step = target_step(place, info)
+    if step is not None:
+        vocabulary = (step.get("state") or {}).get("vocabulary")
+        result.update(
+            target_kind="text", target_tokenizer=pretrained_source(step),
+            outputs=None if vocabulary is None else int(vocabulary)
+        )
 
     return result

@@ -75,7 +75,8 @@ def test_model_inputs_table(tmp_path: Path) -> None:
             {"name": "x", "shape": [None, len(features)], "dtype": "float32"}
         ],
         "task": "classification", "target": "label",
-        "classes": ["x", "y", "z"], "target_kind": None, "outputs": 3,
+        "classes": ["x", "y", "z"], "target_kind": None,
+        "target_tokenizer": None, "outputs": 3,
     }
     x, _ = load_dataset(tmp_path / "cls").arrays("train")
     assert x.dtype == np.float32 and x.shape[1] == len(features)
