@@ -155,11 +155,12 @@ def target_suffix(tokenizer: Any, prefix: list[int]) -> list[int]:
     ----------
     suffix: list[int]
         空の文を番号にした並びから先頭を除いた残り (Whisper は終わりの番号,
-        BERT は [SEP]). 先頭が空か合わなければ, 空の文の並びの最後の 1 つ
+        BERT は [SEP]). 先頭が空なら空の文の並びの全て (後ろに 2 つ以上の
+        番号を付ける tokenizer のため), 先頭が合わなければ最後の 1 つ
     """
     # 空の文は先頭と後ろの番号だけになる
     empty = token_ids(tokenizer, "")
-    if prefix and empty[:len(prefix)] == prefix:
+    if empty[:len(prefix)] == prefix:
         suffix = empty[len(prefix):]
     else:
         suffix = empty[-1:]
@@ -214,9 +215,17 @@ def misplaced(
     """
     # 先頭と後ろの決まった番号を除いた所に, 特別な番号があるか (知らない
     # 語の番号は, 文に書いた特別な番号の文字ではなく語彙に無い文字から
-    # できるので除く)
+    # できるので除く. ただし Whisper のように知らない語と終わりが同じ番号
+    # なら, 終わりの番号を見逃さないよう除かない)
     special = {int(number) for number in tokenizer.all_special_ids}
-    special.discard(getattr(tokenizer, "unk_token_id", None))
+    unknown = getattr(tokenizer, "unk_token_id", None)
+    others = {
+        getattr(tokenizer, name, None)
+        for name in ("eos_token_id", "pad_token_id", "bos_token_id",
+                     "sep_token_id", "cls_token_id")
+    }
+    if unknown is not None and unknown not in others:
+        special.discard(unknown)
     suffix = target_suffix(tokenizer, prefix)
     shifted = 0
     tokens: list[int] = []
@@ -345,10 +354,12 @@ def target_limit(
     limit: Optional[int]
         上限 (分からなければ None)
     """
-    # 設定は 1 度だけ読む. 読めない設定 (tokenizer だけを保存したディレクトリ
-    # など) は tokenizer の上限
+    # 読めた設定は 1 度だけ読む. 読めない設定 (tokenizer だけを保存した
+    # ディレクトリや, ネットワークの一時的な失敗など) は tokenizer の上限
+    # にし, 次に呼ぶときに読み直す (長く動くプロセスで, 一度の失敗を
+    # 持ち越さないため)
     key = (model, revision)
-    if key not in LIMIT_CACHE:
+    if key not in LIMIT_CACHE or not LIMIT_CACHE[key][1]:
         found: Optional[int] = None
         readable = True
         try:

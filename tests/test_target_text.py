@@ -978,6 +978,10 @@ def test_target_whisper(monkeypatch: pytest.MonkeyPatch) -> None:
     assert state["prefix"] == [50258, 50363]
     with pytest.raises(ValueError, match="<\\|en\\|>"):
         encode_target("hello <|en|> world", {}, state)
+    # 知らない語と終わりが同じ番号でも, 文の途中の終わりの番号で止まる
+    for text in ("途中に<|endoftext|>がある", "末尾<|endoftext|>"):
+        with pytest.raises(ValueError, match="endoftext"):
+            encode_target(text, {}, state)
 
     # 言語と課題を渡すと, 始まりの後に日本語と書き起こしの番号が付く.
     # 上限はモデルの設定の max_target_positions (448)
