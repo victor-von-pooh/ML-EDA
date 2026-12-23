@@ -834,8 +834,8 @@ def suggest_target_length(texts: list, params: dict) -> dict:
     Raises
     ----------
     ValueError
-        transformers が無い, tokenizer を読めない, 言語か課題を受け付けない
-        場合
+        モデルの名前が無い, transformers が無い, tokenizer を読めない, 言語
+        か課題を受け付けない場合
     """
     # 書き出しと同じ読み込み (配布元のコードは動かさない)
     from ml_eda.textunits import PRETRAINED_INSTALL, has_pretrained
@@ -844,6 +844,11 @@ def suggest_target_length(texts: list, params: dict) -> dict:
         raise ValueError(
             f"正解の文の{quoted_step('pretrained_tokenizer')}には transformers "
             f"が必要です ({PRETRAINED_INSTALL})。"
+        )
+    if not params.get("model"):
+        raise ValueError(
+            f"正解の文の{quoted_step('pretrained_tokenizer')}の「既製のモデル"
+            "の名前」を入れてください。"
         )
     model = str(params["model"])
     revision = params.get("revision")

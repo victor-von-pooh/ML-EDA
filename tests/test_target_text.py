@@ -1069,6 +1069,8 @@ def test_suggest_target_length(fake_hub: list) -> None:
     with pytest.raises(ValueError, match="付けられません"):
         suggest_target_length(["hello"], {"model": "org/fake",
                                           "language": "japanese"})
+    with pytest.raises(ValueError, match="既製のモデルの名前"):
+        suggest_target_length(["hello"], {})
 
 
 def test_suggest_target_length_without_transformers(
