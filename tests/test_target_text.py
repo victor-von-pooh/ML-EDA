@@ -536,6 +536,9 @@ def test_target_export(tmp_path: Path, fake_hub: list) -> None:
     assert result["target_tokenizer"] == {
         "model": "org/whisper", "revision": "a" * 40
     }
+    assert result["target_sequence"] == {
+        "length": 6, "prefix": [1, 2], "language": None, "task": None
+    }
     assert result["task"] is None and result["classes"] is None
     assert result["inputs"] == [
         {"name": "x", "shape": [None, 1, 1600], "dtype": "float32"}
