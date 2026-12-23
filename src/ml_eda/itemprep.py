@@ -10,6 +10,7 @@ from ml_eda.audioprep import (
     ALIGNS, RESAMPLE_METHODS, apply_extractor, audio_array, fit_extractor,
     fix_length, mix_channels, positive_number, resample, whole_number
 )
+from ml_eda.imageprep import apply_image_processor, fit_image_processor
 from ml_eda.names import quoted_step
 
 # 当てはめに使う学習用の件数の上限 (画像の平均など)
@@ -52,7 +53,10 @@ ENTRY_STEPS = {
 }
 
 # 既製のモデルを読む手順 (transformers が要る)
-PRETRAINED_STEPS = ("pretrained_tokenizer", "pretrained_feature_extractor")
+PRETRAINED_STEPS = (
+    "pretrained_tokenizer", "pretrained_feature_extractor",
+    "pretrained_image_processor"
+)
 
 # 整数にそろえる引数 (seed は 0 以上, 他は 1 以上)
 COUNT_PARAMS = ("width", "height", "points", "seed")
@@ -723,9 +727,10 @@ def to_array(item: Any, kind: str) -> np.ndarray:
     ----------
     array: np.ndarray
         画像は (チャンネル, 高さ, 幅) の float32 (0 から 1, 正規化した
-        場合はその値), 点群は (点の数, 3) の float32, 文は番号の並び,
-        音声は (チャンネル, サンプル数) の float32 (既製のモデルの特徴の
-        抽出の後は feature extractor の入力の配列のまま)
+        場合と既製のモデルの画像の前処理の後はその値), 点群は (点の数, 3)
+        の float32, 文は番号の並び, 音声は (チャンネル, サンプル数) の
+        float32 (既製のモデルの特徴の抽出の後は feature extractor の入力の
+        配列のまま)
     """
     # 種類ごとの形にそろえる
     if kind == "pointcloud" and isinstance(item, dict):
@@ -800,8 +805,9 @@ def check_item_steps(steps: Any, kind: str) -> None:
                         "(pip install tokenizers)。"
                     )
 
-        # 既製のモデルの tokenizer と feature extractor (当てはめにも,
-        # 当てはめた後に 1 件へ使うときにも transformers が要る)
+        # 既製のモデルの tokenizer, feature extractor, 画像の前処理器
+        # (当てはめにも, 当てはめた後に 1 件へ使うときにも transformers が
+        # 要る)
         if op in PRETRAINED_STEPS:
             from ml_eda.textunits import PRETRAINED_INSTALL, has_pretrained
 
@@ -853,6 +859,19 @@ def check_item_steps(steps: Any, kind: str) -> None:
         raise ValueError(
             f"{quoted_step(step)}は 1 件ごとの前処理の最後に 1 つだけ置き、"
             f"その前に{quoted_step('resample')}を置いてください。"
+        )
+
+    # 既製のモデルの画像の前処理の置き方 (最後に 1 つだけ. 学習用の平均と
+    # 標準偏差の正規化とは一緒に使わない. 前処理器がモデルの学んだ値で
+    # 正規化するため)
+    image = "pretrained_image_processor"
+    if image in ops and (
+        ops[-1] != image or ops.count(image) > 1 or "normalize" in ops
+    ):
+        raise ValueError(
+            f"{quoted_step(image)}は 1 件ごとの前処理の最後に 1 つだけ置き、"
+            f"{quoted_step('normalize')}とは一緒に使わないでください。"
+            "既製のモデルが学習したときの値で正規化するためです。"
         )
 
     # 波形のモデル (seconds を書いたもの) の前の長さの統一の禁止 (0 で
@@ -952,15 +971,17 @@ def item_notes(frame: pd.DataFrame, steps: list, kind: str) -> list[str]:
     readable = frame.dropna(subset=["width"]) if (
         kind == "image" and "width" in frame.columns
     ) else frame
-    if kind == "image" and "resize" not in ops and len(
+    processed = "pretrained_image_processor" in ops
+    if kind == "image" and not processed and "resize" not in ops and len(
         readable.groupby(["width", "height"])
     ) > 1:
         notes.append(
             f"画像の大きさがそろっていません。{quoted_step('resize')}を足して"
             "ください。"
         )
-    if kind == "image" and not ops & {"rgb", "grayscale"} and (
-        "channels" in readable.columns and readable["channels"].nunique() > 1
+    if kind == "image" and not processed and (
+        not ops & {"rgb", "grayscale"} and "channels" in readable.columns
+        and readable["channels"].nunique() > 1
     ):
         notes.append(
             f"灰色とカラーの画像が混ざっています。{quoted_step('rgb')}か"
@@ -1402,6 +1423,17 @@ def register_builtin_item_steps() -> None:
          "seconds": "そろえる長さ (秒)。波形をそのまま受けるモデルだけ"},
         "既製のモデルの feature extractor で、そのモデルが学習したときと同じ"
         "特徴を取り出す (最後に置き、前に周波数をそろえる)",
+        required=("model",), fit_count=1
+    ))
+
+    # 既製のモデルの画像の前処理 (画像の最後に置く)
+    register_item_step(ItemStep(
+        "pretrained_image_processor", "image", fit_image_processor,
+        apply_image_processor,
+        {"model": "既製のモデルの名前 (Hugging Face の名前)",
+         "revision": "リビジョン (ブランチ、タグ、コミットのハッシュ。既定は main)"},
+        "既製のモデルの画像の前処理器で、そのモデルが学習したときと同じ大きさと"
+        "正規化の pixel_values にする (最後に置く)",
         required=("model",), fit_count=1
     ))
 

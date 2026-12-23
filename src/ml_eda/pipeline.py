@@ -116,7 +116,8 @@ MODEL_INPUT = "x"
 # 種類ごとの, 既製のモデルを読む 1 件ごとの前処理 (最後に置く手順で,
 # モデルの入力の名前と使ったモデルを決める)
 PRETRAINED_LAST = {
-    "text": "pretrained_tokenizer", "audio": "pretrained_feature_extractor"
+    "text": "pretrained_tokenizer", "audio": "pretrained_feature_extractor",
+    "image": "pretrained_image_processor",
 }
 
 # ファイルの組の点群のモデルの入力と出す点の数の既定 (点の数がそろわない
@@ -4924,8 +4925,8 @@ def text_vocabulary(place: "DatasetPlace", info: dict) -> Optional[int]:
 
 def pretrained_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
     """
-    文か音声のデータセットが既製のモデルの手順で書き出したものなら, その
-    手順を返す関数
+    文, 音声, 画像のデータセットが既製のモデルの手順で書き出したものなら,
+    その手順を返す関数
 
     Parameters
     ----------
@@ -4938,8 +4939,8 @@ def pretrained_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
     ----------
     step: Optional[dict]
         書き出したレシピの 1 件ごとの前処理 (item_steps) の最後の手順. 文の
-        pretrained_tokenizer か, 音声の pretrained_feature_extractor で
-        なければ None
+        pretrained_tokenizer, 音声の pretrained_feature_extractor, 画像の
+        pretrained_image_processor でなければ None
 
     Raises
     ----------
@@ -5133,6 +5134,36 @@ def extractor_inputs(single: dict, step: dict) -> list[dict]:
     inputs = [{
         **single, "name": str(state.get("input", single["name"])),
         "feature_extractor": source,
+    }]
+
+    return inputs
+
+
+def processor_inputs(single: dict, step: dict) -> list[dict]:
+    """
+    既製のモデルの画像の前処理器で書き出した配列を, モデルの入力の並びに
+    する関数
+
+    Parameters
+    ----------
+    single: dict
+        書き出した配列の入力
+    step: dict
+        当てはめた pretrained_image_processor の手順
+
+    Returns
+    ----------
+    inputs: list[dict]
+        {name, shape, dtype} の入力 1 つ. 名前は前処理器の入力の名前
+        (pixel_values) で, 使った前処理器の {model, revision} を
+        image_processor に持つ
+    """
+    # 配列のままの 1 つ. 鍵の名前で画像と分かるよう, 音声の
+    # feature_extractor とは分ける
+    state = step.get("state") or {}
+    inputs = [{
+        **single, "name": str(state.get("input", single["name"])),
+        "image_processor": pretrained_source(step),
     }]
 
     return inputs
@@ -5448,7 +5479,8 @@ def model_inputs(
         attention_mask の 2 つで, 中身の配列の行 row と, input_ids は
         tokenizer も. 既製のモデルの特徴の抽出の音声は feature extractor の
         入力の名前で, 最初の入力は feature_extractor も. マスクを書いた音声は
-        input_values と attention_mask の 2 つで row も), task, target,
+        input_values と attention_mask の 2 つで row も. 既製のモデルの画像
+        の前処理の画像は pixel_values で, image_processor も), task, target,
         classes, target_kind (正解の文の手順で書き出したものは text),
         target_tokenizer (正解の文を番号にした tokenizer の model と
         revision. 無ければ None), target_sequence (正解の番号の並びの
@@ -5462,8 +5494,8 @@ def model_inputs(
         正解の種類の組を知らない場合, 読む場所がデータセットの外 (絶対
         パスや .., リンクの先) を指す場合
     FileNotFoundError
-        dataset.yaml が無い場合と, 中身の配列か, 文と音声のデータセットで
-        書き出したレシピが無い場合
+        dataset.yaml が無い場合と, 中身の配列か, 文, 音声, 画像のデータ
+        セットで書き出したレシピが無い場合
     """
     # 説明とバージョンの確認 (分割のデータは読まない. ファイルの組は説明だけ).
     # 読む場所はデータセットの中に限る
@@ -5491,11 +5523,14 @@ def model_inputs(
     if single is not None:
         # 既製のモデルの tokenizer の文は input_ids と attention_mask の 2 つ.
         # 既製のモデルの特徴の抽出の音声は feature extractor の入力の名前.
+        # 既製のモデルの画像の前処理の画像は pixel_values.
         # 自前の語彙の文は, 埋め込みに要る語彙の大きさも (書き出したレシピ
         # から)
         step = pretrained_step(place, info)
         if step is not None and step["op"] == "pretrained_tokenizer":
             inputs = pretrained_inputs(single, pretrained_source(step))
+        elif step is not None and step["op"] == "pretrained_image_processor":
+            inputs = processor_inputs(single, step)
         elif step is not None:
             inputs = extractor_inputs(single, step)
         vocabulary = text_vocabulary(place, info)

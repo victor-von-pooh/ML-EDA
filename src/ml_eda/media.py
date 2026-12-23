@@ -90,6 +90,12 @@ METADATA_KINDS = {
         "made": ("text", "file", "error", "length", "words"),
         "unlisted": "unlisted_texts", "missing": "missing_texts",
     },
+    "image": {
+        "noun": "画像", "example": "0001.png", "column": "path",
+        "made": ("path", "width", "height", "channels", "mode", "format",
+                 "bytes", "digest", "error"),
+        "unlisted": "unlisted_images", "missing": "missing_images",
+    },
 }
 
 # 種類ごとの写真の数の下限 (索引と問いの両方に 1 枚ずつ配れる数)
@@ -454,6 +460,40 @@ def label_tables(root: Path) -> list[tuple[Path, str]]:
     return tables
 
 
+def image_metadata(root: Path) -> Optional[Path]:
+    """
+    画像のフォルダの直下の metadata.csv を, 正解の表として読むかを決める
+    関数
+
+    Parameters
+    ----------
+    root: Path
+        画像のディレクトリ
+
+    Returns
+    ----------
+    table: Optional[Path]
+        正解の表として読むなら metadata.csv の場所. 表が無い, 列
+        file_name が無い, ラベルの列 (LABEL_COLUMNS) がある, 読み込みが
+        作る列と名前の重なる列がある, 書き出したデータセット (dataset.yaml
+        がある) の場合は None
+    """
+    # ラベルの列がある表はラベルの表として, 読み込みの列と重なる表は使わ
+    # ない表として, 今までどおり扱う (今まで読めたフォルダを止めないため).
+    # 見出しの行だけで決める (読む前の確認でも同じ判定をするため)
+    table = root / METADATA_TABLE
+    if (root / "dataset.yaml").is_file() or not table.is_file():
+        return None
+    header = table_header(table)
+    made = set(METADATA_KINDS["image"]["made"])
+    if METADATA_FILE not in header or label_column(header) is not None or (
+        made & set(header)
+    ):
+        return None
+
+    return table
+
+
 def file_keys(root: Path, files: list[Path]) -> list[dict[str, int]]:
     """
     表のファイルの列の値から画像を引く辞書を作る関数
@@ -784,12 +824,14 @@ def load_images(
         1 行が 1 枚の画像のデータ (path, label, width, height, channels,
         mode, format, bytes, digest). 画素は load_item で読む. ラベルの表
         を使った場合は, 表に無い画像を除き, source の label_table に表の
-        記録を残す
+        記録を残す. 直下の metadata.csv を正解の表として読んだ場合は
+        (image_metadata), その列も足し, source の metadata に表の記録を
+        残す
 
     Raises
     ----------
     ValueError
-        画像が無い場合と, ラベルの表を使えない場合
+        画像が無い場合と, ラベルの表か正解の表を使えない場合
     """
     # ファイルの一覧 (無い場合は置き方を案内). ルートは絶対パス
     path = path.absolute()
@@ -812,6 +854,8 @@ def load_images(
     tables = label_tables(path) if (
         path.is_dir() and labels is None and label_table
     ) else []
+    every = {metadata_key(file.relative_to(root).as_posix())
+             for file in files}
     if len(tables) == 1:
         files, labels, record = table_labels(root, files, *tables[0])
 
@@ -837,6 +881,16 @@ def load_images(
             row["digest"] = file_digest(file)
         rows.append(row)
     frame = pd.DataFrame(rows)
+
+    # 直下の正解の表の列 (画像の説明文など) の, 画像の行への追加. ラベル
+    # の表で除いた画像の行は, 画像の無い行に数えない
+    metadata = None
+    table = image_metadata(path) if path.is_dir() else None
+    if table is not None:
+        check_inside(base, table, METADATA_TABLE)
+        frame, metadata = attach_metadata(
+            frame, read_metadata(table, "image"), "image", every
+        )
     roles = {"path": "path"}
     if labels:
         roles["label"] = "label"
@@ -849,6 +903,13 @@ def load_images(
     data.source = {"root": str(root)}
     if record is not None:
         data.source["label_table"] = record
+    if table is not None:
+        # 表だけを書き直してもディレクトリの更新時刻は変わらないので, 新しい
+        # 方の時刻を残す (取り込んだ後の変化に気付けるように)
+        data.source["metadata"] = metadata
+        data.source["modified"] = max(
+            path.stat().st_mtime, table.stat().st_mtime
+        )
 
     return data
 
@@ -1028,7 +1089,8 @@ def metadata_key(value: Any) -> str:
 
 
 def attach_metadata(
-    frame: pd.DataFrame, table: pd.DataFrame, kind: str
+    frame: pd.DataFrame, table: pd.DataFrame, kind: str,
+    present: Optional[set] = None
 ) -> tuple[pd.DataFrame, dict]:
     """
     正解の表の列を, 同じ場所のファイルの行に足す関数
@@ -1041,6 +1103,9 @@ def attach_metadata(
         正解の表 (file_name を持つ)
     kind: str
         読むデータの種類 (METADATA_KINDS のキー)
+    present: Optional[set] = None
+        読み込みの行の他に, ファイルがあるとみなす場所 (画像のラベルの表で
+        除いた画像. 表の行をファイルの無い行に数えないため)
 
     Returns
     ----------
@@ -1088,7 +1153,8 @@ def attach_metadata(
     indexed = table.loc[found, columns].set_axis(keys[found])
     added = indexed.reindex(paths).reset_index(drop=True)
     attached = pd.concat([frame.reset_index(drop=True), added], axis=1)
-    missing = table.loc[~found, METADATA_FILE].fillna("").astype(str)
+    known = found | keys.isin(present or set())
+    missing = table.loc[~known, METADATA_FILE].fillna("").astype(str)
     record = {
         "columns": columns,
         "unlisted": int((~paths.isin(set(keys[found]))).sum()),
@@ -1116,7 +1182,8 @@ def metadata_findings(record: Optional[dict], kind: str) -> list[dict]:
     ----------
     findings: list[dict]
         気付きの並び (音声は unlisted_audio と missing_audio, 文は
-        unlisted_texts と missing_texts. 無ければ空)
+        unlisted_texts と missing_texts, 画像は unlisted_images と
+        missing_images. 無ければ空)
     """
     # 表を使っていなければ無い
     findings: list[dict] = []
@@ -1806,6 +1873,9 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                     "columns": ["label"],
                 })
         findings.extend(table_findings(data.source.get("label_table")))
+        findings.extend(
+            metadata_findings(data.source.get("metadata"), "image")
+        )
         if len(result["modes"]) > 1:
             findings.append({
                 "severity": "info", "code": "mixed_modes",
@@ -1977,7 +2047,8 @@ def register_collections() -> None:
                    "気付きは出ない)",
          "follow_links": FOLLOW_LINKS_HELP},
         "画像 (1 枚か、<クラス>/<画像> のディレクトリか、ラベルの表を直下に"
-        "置いたディレクトリ。Pillow が必要)"
+        "置いたディレクトリ。直下に列 file_name を持ち、ラベルの列を持たない"
+        " metadata.csv があれば、その列も画像ごとに読む。Pillow が必要)"
     ))
     register_loader(Loader(
         "text_lines", "text", (".txt",), sniff_text, load_text,

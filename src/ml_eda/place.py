@@ -19,7 +19,7 @@ from ml_eda.pipeline import ITEMS_FORMAT_VERSIONS
 from ml_eda.media import (
     BINARY_PCD_FIX, IMAGE_EXTENSIONS, IMAGE_LEVELS, LABEL_COLUMNS, MAX_FILES,
     SKIP_DIRS, binary_pcd, entry_is_dir, entry_is_file, folder_classes,
-    label_tables, scan_dir
+    image_metadata, label_tables, scan_dir
 )
 
 # 圧縮ファイルの拡張子 (中は読まない)
@@ -724,7 +724,8 @@ def label_notes(
     画像のラベルの付け方と, 使わない表についての通知の文を返す関数
 
     読み込みと同じ順で決める. クラスのフォルダでラベルが決まればフォルダ,
-    決まらず直下のラベルの表が 1 つならその表
+    決まらず直下のラベルの表が 1 つならその表. 直下の正解の表
+    (image_metadata) は, 使っていない表に入れず, 列を足すことを通知する
 
     Parameters
     ----------
@@ -756,10 +757,19 @@ def label_notes(
     ignored = [table for table, _ in found] if labels is not None else []
     if ignored:
         notes.append(ignored_note(ignored, labels or []))
+
+    # 正解の表 (image_metadata) の列の, 画像ごとの行への追加の通知
+    metadata = image_metadata(target)
+    if metadata is not None:
+        notes.append(
+            f"表 {metadata.name} の列を、画像ごとの行に足して読みます。"
+            "列 file_name に書いた場所の画像と結び付けます。"
+        )
     tables = sorted(file.path for file in files
                     if file.path.suffix.lower() in TABLE_EXTENSIONS
                     and (used is None or file.path != used[0])
-                    and file.path not in ignored)
+                    and file.path not in ignored
+                    and file.path != metadata)
     if tables:
         notes.append(table_note(tables, labels is None and len(found) >= 2))
 
