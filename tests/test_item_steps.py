@@ -284,7 +284,8 @@ def test_step_errors(tmp_path: Path) -> None:
     assert ITEM_STEPS["resize_mask"].kind == "mask"
     assert {s["op"] for s in describe_item_steps()
             if s["kind"] == "image"} == {
-        "resize", "grayscale", "rgb", "normalize"
+        "resize", "grayscale", "rgb", "normalize",
+        "pretrained_image_processor"
     }
 
 

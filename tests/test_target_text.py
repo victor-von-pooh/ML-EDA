@@ -533,8 +533,8 @@ def test_target_export(tmp_path: Path, fake_hub: list) -> None:
     assert state == {
         "model": "org/whisper", "revision": "a" * 40,
         "transformers": "9.9.9", "length": 6, "pad": 0, "eos": 3,
-        "start": None, "prefix": [1, 2], "vocabulary": 20, "language": None,
-        "task": None,
+        "end": None, "start": None, "prefix": [1, 2], "vocabulary": 20,
+        "language": None, "task": None,
     }
     assert fake_hub[0] == (
         "org/whisper", {"revision": None, "trust_remote_code": False}
@@ -935,7 +935,7 @@ def test_target_real_tokenizer(
     assert state == {
         "model": model, "revision": None,
         "transformers": transformers.__version__, "length": 8,
-        "pad": 0, "eos": 4, "start": None, "prefix": [2, 3],
+        "pad": 0, "eos": 4, "end": None, "start": None, "prefix": [2, 3],
         "vocabulary": len(tokenizer),
         "language": None, "task": None,
     }

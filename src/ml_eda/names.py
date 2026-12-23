@@ -42,6 +42,7 @@ STEP_NAMES = {
     "mix_channels": "チャンネル数の統一",
     "fix_length": "長さの統一",
     "pretrained_feature_extractor": "既製のモデルの特徴の抽出",
+    "pretrained_image_processor": "既製のモデルの画像の前処理",
 }
 
 # 列の型の名前 (キーは分析の結果の列ごとの type)

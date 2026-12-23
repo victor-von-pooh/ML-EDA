@@ -25,8 +25,8 @@ LOGGER = logging.getLogger(__name__)
 # 言語と課題の番号を付けた tokenizer (モデル, 版, 言語, 課題ごと. 4 つまで)
 PREFIXED_CACHE: dict = {}
 
-# モデルの設定から読んだ値 (モデルと版ごと. 正解の並びの長さの上限と
-# 始まりの番号)
+# モデルの設定から読んだ値 (モデルと版ごと. 正解の並びの長さの上限,
+# 始まりの番号, 終わりの番号)
 CONFIG_CACHE: dict = {}
 
 # 正解の配列の, 分割ごとのファイルの名前の頭 (stack_items が _items.npy を
@@ -53,9 +53,11 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
     state: dict
         model, revision (分かればコミットのハッシュに固定したもの),
         transformers (当てはめたときの版), length, pad (詰め物の番号), eos
-        (終わりの番号. 無ければ None), start (モデルの設定から並びの頭に
-        足す始まりの番号. tokenizer が先頭の番号を付けるなら None), prefix
-        (全ての件の先頭に共通する特別な番号の並び), vocabulary (語彙の数)
+        (終わりの番号. 無ければ None), end (並びの後ろに足す終わりの番号.
+        tokenizer が終わりの番号を付けるか, 終わりの番号が無ければ None),
+        start (モデルの設定から並びの頭に足す始まりの番号. tokenizer が
+        先頭の番号を付けるなら None), prefix (全ての件の先頭に共通する特別な
+        番号の並び), vocabulary (語彙の数)
 
     Raises
     ----------
@@ -86,17 +88,17 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
             "以下にしてください。"
         )
 
-    # 全ての件の先頭に付く特別な番号 (生成の始まりに使う) と, 当てはめた
-    # ときの transformers の版
+    # 全ての件の先頭に付く特別な番号 (生成の始まりに使う), 終わりの番号
+    # (生成を止める), 当てはめたときの transformers の版
     start = target_start(tokenizer, model, revision)
     prefix = target_prefix(tokenizer, texts, start)
-    eos = tokenizer.eos_token_id
+    eos, end = target_end(tokenizer, model, revision)
     state = {
         "model": model, "revision": pinned_revision(model, revision),
         "transformers": str(import_module("transformers").__version__),
         "length": length,
         "pad": int(tokenizer.pad_token_id),
-        "eos": None if eos is None else int(eos),
+        "eos": eos, "end": end,
         "start": start, "prefix": prefix,
         "vocabulary": int(len(tokenizer)),
         "language": params.get("language"), "task": params.get("task"),
@@ -185,8 +187,56 @@ def target_start(
     return start
 
 
+def target_end(
+    tokenizer: Any, model: str, revision: Optional[str]
+) -> tuple[Optional[int], Optional[int]]:
+    """
+    終わりの番号と, tokenizer が文の後ろに終わりの番号を付けないときに
+    並びの後ろへ足す番号を返す関数 (GPT-2 や BERT の形の文を出す側のため)
+
+    Parameters
+    ----------
+    tokenizer: Any
+        transformers の tokenizer (言語と課題を付けたものを含む)
+    model: str
+        モデルの名前
+    revision: Optional[str]
+        版
+
+    Returns
+    ----------
+    ends: tuple[Optional[int], Optional[int]]
+        終わりの番号 (eos) と, 並びの後ろに足す番号 (end). 候補は
+        tokenizer の eos_token_id, sep_token_id, モデルの設定の
+        eos_token_id の順. tokenizer が文の後ろに候補のどれかを付けるなら,
+        付けた番号を eos にし, end は None. 付けないなら, 先の候補を eos
+        にし, end も同じ番号. 候補が無ければどちらも None
+    """
+    # 候補 (BERT は eos_token_id を持たず [SEP] で終わる. GPT-2 の
+    # tokenizer は終わりの番号を付けない)
+    candidates = [
+        int(number) for number in (
+            getattr(tokenizer, "eos_token_id", None),
+            getattr(tokenizer, "sep_token_id", None),
+            model_config(model, revision)[0].get("eos"),
+        ) if number is not None
+    ]
+    if not candidates:
+        return None, None
+
+    # 1 文字の文で, tokenizer が後ろに付ける番号を見る (付け方は文に
+    # よらないため)
+    probe = token_ids(tokenizer, "a")
+    if probe and probe[-1] in candidates:
+        return probe[-1], None
+    ends = (candidates[0], candidates[0])
+
+    return ends
+
+
 def target_suffix(
-    tokenizer: Any, prefix: list[int], start: Optional[int] = None
+    tokenizer: Any, prefix: list[int], start: Optional[int] = None,
+    end: Optional[int] = None
 ) -> list[int]:
     """
     tokenizer が文の後ろに付ける特別な番号の並びを返す関数
@@ -199,6 +249,8 @@ def target_suffix(
         先頭の番号
     start: Optional[int] = None
         並びの頭に足す始まりの番号
+    end: Optional[int] = None
+        並びの後ろに足す終わりの番号
 
     Returns
     ----------
@@ -208,7 +260,7 @@ def target_suffix(
         番号を付ける tokenizer のため), 先頭が合わなければ最後の 1 つ
     """
     # 空の文は先頭と後ろの番号だけになる
-    empty = token_ids(tokenizer, "", start)
+    empty = token_ids(tokenizer, "", start, end)
     if empty[:len(prefix)] == prefix:
         suffix = empty[len(prefix):]
     else:
@@ -243,7 +295,7 @@ def without_suffix(ids: list[int], suffix: list[int]) -> list[int]:
 
 def misplaced(
     tokenizer: Any, found: dict, prefix: list[int],
-    start: Optional[int] = None
+    start: Optional[int] = None, end: Optional[int] = None
 ) -> Optional[str]:
     """
     先頭が当てはめたときと違う文と, 文の途中に特別な番号が入った文があれば,
@@ -259,6 +311,8 @@ def misplaced(
         当てはめた先頭の番号
     start: Optional[int] = None
         並びの頭に足した始まりの番号
+    end: Optional[int] = None
+        並びの後ろに足した終わりの番号
 
     Returns
     ----------
@@ -278,7 +332,7 @@ def misplaced(
     }
     if unknown is not None and unknown not in others:
         special.discard(unknown)
-    suffix = target_suffix(tokenizer, prefix, start)
+    suffix = target_suffix(tokenizer, prefix, start, end)
     shifted = 0
     tokens: list[int] = []
     count = 0
@@ -430,8 +484,9 @@ def model_config(
     Returns
     ----------
     config: tuple[dict, bool]
-        limit (max_target_positions. 無ければ None) と start
-        (decoder_start_token_id. 無ければ None) の辞書と, 設定を読めたか
+        limit (max_target_positions. 無ければ None), start
+        (decoder_start_token_id. 無ければ None), eos (eos_token_id.
+        無ければ None) の辞書と, 設定を読めたか
     """
     # 読めた設定は 1 度だけ読む. 読めない設定 (tokenizer だけを保存した
     # ディレクトリや, ネットワークの一時的な失敗など) は値を None にし,
@@ -439,7 +494,7 @@ def model_config(
     # ため)
     key = (model, revision)
     if key not in CONFIG_CACHE or not CONFIG_CACHE[key][1]:
-        values: dict = {"limit": None, "start": None}
+        values: dict = {"limit": None, "start": None, "eos": None}
         readable = True
         try:
             from transformers import AutoConfig
@@ -453,6 +508,7 @@ def model_config(
             start = getattr(config, "decoder_start_token_id", None)
             if isinstance(start, int) and start >= 0:
                 values["start"] = start
+            values["eos"] = config_eos(config)
         except Exception as error:
             LOGGER.info("モデルの設定を読めません: %s", error)
             readable = False
@@ -460,6 +516,31 @@ def model_config(
     config = CONFIG_CACHE[key]
 
     return config
+
+
+def config_eos(config: Any) -> Optional[int]:
+    """
+    モデルの設定から終わりの番号を返す関数
+
+    Parameters
+    ----------
+    config: Any
+        transformers のモデルの設定
+
+    Returns
+    ----------
+    eos: Optional[int]
+        設定の eos_token_id. 無ければ, 文を出す側の設定 (decoder) の
+        eos_token_id (VisionEncoderDecoder のように 2 つのモデルを組んだ
+        設定のため). どちらも無ければ None
+    """
+    # 組んだ設定は上の階に値が無いことがある
+    for part in (config, getattr(config, "decoder", None)):
+        eos = getattr(part, "eos_token_id", None)
+        if isinstance(eos, int) and not isinstance(eos, bool) and eos >= 0:
+            return eos
+
+    return None
 
 
 def config_unreadable(model: str, revision: Optional[str]) -> bool:
@@ -508,7 +589,8 @@ def model_limit(tokenizer: Any) -> Optional[int]:
 
 
 def token_ids(
-    tokenizer: Any, text: Any, start: Optional[int] = None
+    tokenizer: Any, text: Any, start: Optional[int] = None,
+    end: Optional[int] = None
 ) -> list[int]:
     """
     正解の文 1 つを, tokenizer が付ける特別な番号を含めた番号の並びにする
@@ -522,12 +604,14 @@ def token_ids(
         正解の文
     start: Optional[int] = None
         並びの頭に足す始まりの番号 (target_start の値)
+    end: Optional[int] = None
+        並びの後ろに足す終わりの番号 (target_end の値)
 
     Returns
     ----------
     ids: list[int]
         tokenizer が正解の文として返したままの番号の並び. start があれば
-        その頭に start を足したもの
+        その頭に start を, end があれば後ろに end を足したもの
     """
     # 特別な番号 (先頭の言語と課題, 最後の終わりなど) は tokenizer に任せる.
     # 正解の側の語彙を使うよう text_target で渡す (Marian は元と先で語彙が
@@ -536,6 +620,8 @@ def token_ids(
            for number in tokenizer(text_target=str(text))["input_ids"]]
     if start is not None:
         ids = [int(start), *ids]
+    if end is not None:
+        ids = [*ids, int(end)]
 
     return ids
 
@@ -611,9 +697,9 @@ def encode_target(text: Any, params: dict, state: dict) -> np.ndarray:
     params: dict
         手順の引数 (language と task を使う)
     state: dict
-        当てはめた値 (model, revision, length, pad, start, prefix, language,
-        task. 言語と課題が無い古い値は params のもの. start が無い古い値は
-        始まりの番号を足さない)
+        当てはめた値 (model, revision, length, pad, start, end, prefix,
+        language, task. 言語と課題が無い古い値は params のもの. start と
+        end が無い古い値は始まりと終わりの番号を足さない)
 
     Returns
     ----------
@@ -635,10 +721,11 @@ def encode_target(text: Any, params: dict, state: dict) -> np.ndarray:
         for name in ("language", "task")
     }
     tokenizer = target_tokenizer(model, revision, chosen)
-    start = state.get("start")
-    ids = token_ids(tokenizer, text, start)
+    start, end = state.get("start"), state.get("end")
+    ids = token_ids(tokenizer, text, start, end)
     message = misplaced(
-        tokenizer, {"one": [ids]}, list(state.get("prefix") or []), start
+        tokenizer, {"one": [ids]}, list(state.get("prefix") or []), start,
+        end
     ) or over_length(
         {"one": [ids]}, int(state["length"]),
         target_limit(tokenizer, model, revision)
@@ -777,15 +864,15 @@ def run_target_steps(
 
     # 全ての分割を番号にしてから, 長さを超える文が無いことを確かめて積む
     tokenizer = target_tokenizer(state["model"], state["revision"], params)
-    start = state["start"]
+    start, end = state["start"], state["end"]
     found = {
-        name: [token_ids(tokenizer, text, start)
+        name: [token_ids(tokenizer, text, start, end)
                for text in frames[name][target]]
         for name in TARGET_SPLITS if name in frames
     }
     limit = target_limit(tokenizer, state["model"], state["revision"])
     message = misplaced(
-        tokenizer, found, state["prefix"], start
+        tokenizer, found, state["prefix"], start, end
     ) or over_length(found, state["length"], limit)
     if message is not None:
         raise ValueError(message)
@@ -908,7 +995,8 @@ def suggest_target_length(texts: list, params: dict) -> dict:
 
     長さを超える文は書き出しで止まるので, 最も長い文が収まる長さを勧める.
     数え方は書き出しと同じ (特別な番号を含め, 言語と課題の番号と, モデルの
-    設定から足す始まりの番号も付ける)
+    設定から足す始まりの番号と, tokenizer が付けないときに足す終わりの
+    番号も付ける)
 
     Parameters
     ----------
@@ -951,9 +1039,10 @@ def suggest_target_length(texts: list, params: dict) -> dict:
     tokenizer = target_tokenizer(model, revision, params)
     limit = target_limit(tokenizer, model, revision)
     start = target_start(tokenizer, model, revision)
+    end = target_end(tokenizer, model, revision)[1]
 
     # 欠損 (正解の無い件) は書き出しで番号にしないので数えない
-    sizes = [len(token_ids(tokenizer, text, start)) for text in texts
+    sizes = [len(token_ids(tokenizer, text, start, end)) for text in texts
              if not pd.isna(text)]
     longest = max(sizes, default=0)
     over = sum(1 for size in sizes if limit is not None and size > limit)
