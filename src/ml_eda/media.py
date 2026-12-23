@@ -1,9 +1,11 @@
 import csv
 import hashlib
 import io
+import logging
 import os
 import re
 import struct
+import unicodedata
 from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
@@ -18,6 +20,9 @@ from ml_eda.loaders import (
     option_flag, outside_message, points_outside, read_head, register_loader
 )
 from ml_eda.names import quoted_step
+
+# 開発者向けのログ (読めなかった元の例外を残す)
+LOGGER = logging.getLogger(__name__)
 
 # 画像の拡張子
 IMAGE_EXTENSIONS = (
@@ -61,6 +66,31 @@ HEADER_BYTES = 1 << 16
 
 # 通知の文に挙げる例の数
 EXAMPLES = 3
+
+# 正解の表の名前 (読むディレクトリの直下に置く. Hugging Face の
+# audiofolder と同じ置き方)
+METADATA_TABLE = "metadata.csv"
+
+# 正解の表の, 読むディレクトリからのファイルの場所の列
+METADATA_FILE = "file_name"
+
+# 正解の表を読む種類ごとの, 文に書く件の呼び方, 場所の例, 場所の列,
+# 読み込みが作る列 (表の列と重なれば止める. label はクラスのフォルダで
+# 作ったときだけ重なりとし, 平らなフォルダでは表の label をラベルに使う),
+# 気付きのコード
+METADATA_KINDS = {
+    "audio": {
+        "noun": "音声", "example": "0001.wav", "column": "path",
+        "made": ("path", "sample_rate", "channels", "bits", "format",
+                 "frames", "duration", "bytes", "error"),
+        "unlisted": "unlisted_audio", "missing": "missing_audio",
+    },
+    "text": {
+        "noun": "ファイル", "example": "0001.txt", "column": "file",
+        "made": ("text", "file", "error", "length", "words"),
+        "unlisted": "unlisted_texts", "missing": "missing_texts",
+    },
+}
 
 # 種類ごとの写真の数の下限 (索引と問いの両方に 1 枚ずつ配れる数)
 SPARSE_CLASS = 2
@@ -910,9 +940,223 @@ def text_item(frame: pd.DataFrame, index: int) -> str:
     return text
 
 
+def read_metadata(table: Path, kind: str) -> pd.DataFrame:
+    """
+    正解の表 (metadata.csv) を読む関数
+
+    Parameters
+    ----------
+    table: Path
+        正解の表のファイル
+    kind: str
+        読むデータの種類 (METADATA_KINDS のキー. エラーの文に使う)
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        正解の表 (全ての列は文字. 空か空白だけの値は欠損. 名前の無い空の列は
+        除く)
+
+    Raises
+    ----------
+    ValueError
+        表を読めない場合と, file_name の列が無い場合
+    """
+    # 文字コードは推定し, 全ての列を文字で読む (数字だけの正解の文の
+    # 007 を 7.0 に変えないため). 空の値だけを欠損にする (NA などの文字の
+    # 正解を欠損と取り違えないため)
+    try:
+        encoding = guess_encoding(read_head(table, HEADER_BYTES))
+        frame = pd.read_csv(
+            table, encoding=encoding, dtype=str, keep_default_na=False,
+            na_values=[""]
+        )
+    except Exception as error:
+        LOGGER.warning("正解の表を読めません: %s", error)
+        raise ValueError(
+            f"正解の表 {METADATA_TABLE} を読めません ({error_reason(error)})。"
+            "表を CSV で保存し直してから、選び直してください。"
+        ) from error
+    frame.columns = [str(name).strip().lstrip("\ufeff").strip()
+                     for name in frame.columns]
+
+    # 空白だけの値は欠損にする. 行末の余分なカンマでできた名前の無い空の
+    # 列は捨てる
+    frame = frame.apply(
+        lambda column: column.mask(column.str.strip() == "")
+    )
+    empty = [name for name in frame.columns
+             if name.startswith("Unnamed: ") and frame[name].isna().all()]
+    frame = frame.drop(columns=empty)
+    if METADATA_FILE not in frame.columns:
+        noun = METADATA_KINDS[kind]["noun"]
+        example = METADATA_KINDS[kind]["example"]
+        raise ValueError(
+            f"正解の表 {METADATA_TABLE} に列 {METADATA_FILE} がありません。"
+            f"列 {METADATA_FILE} に、選んだフォルダからの{noun}の場所 "
+            f"({example} や a/{example} など) を書いてから、選び直して"
+            "ください。"
+        )
+
+    return frame
+
+
+def metadata_key(value: Any) -> str:
+    """
+    正解の表の file_name の値を, 読み込みの行の場所と比べる形にする関数
+
+    Parameters
+    ----------
+    value: Any
+        file_name の値
+
+    Returns
+    ----------
+    key: str
+        区切りを / にそろえ, 前後の空白と先頭の ./ を除き, Unicode の NFC に
+        そろえた場所 (欠損は空の文字)
+    """
+    # 欠損は当たらない空の文字. 日本語の名前は NFC にそろえる (ディスクの
+    # 名前が NFD で表が NFC のときも当てるため)
+    if not isinstance(value, str):
+        return ""
+    key = unicodedata.normalize("NFC", value.strip().replace("\\", "/"))
+    while key.startswith("./"):
+        key = key[2:]
+
+    return key
+
+
+def attach_metadata(
+    frame: pd.DataFrame, table: pd.DataFrame, kind: str
+) -> tuple[pd.DataFrame, dict]:
+    """
+    正解の表の列を, 同じ場所のファイルの行に足す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        読み込みの行 (METADATA_KINDS の場所の列を持つ)
+    table: pd.DataFrame
+        正解の表 (file_name を持つ)
+    kind: str
+        読むデータの種類 (METADATA_KINDS のキー)
+
+    Returns
+    ----------
+    attached: tuple[pd.DataFrame, dict]
+        列を足した行 (表に行が無いファイルは欠損) と, 表の記録 (columns,
+        unlisted, missing, missing_examples)
+
+    Raises
+    ----------
+    ValueError
+        同じファイルに当たる行が 2 つ以上ある場合と, 足す列の名前が読み込み
+        の列と重なる場合
+    """
+    # 足す列は file_name の他. 読み込みの列 (作りうる列と, クラスのフォルダ
+    # の label) と重なれば, 作る列を挙げて止める (黙って名前を替えると,
+    # 目的変数に選ぶ列を取り違えるため)
+    noun = METADATA_KINDS[kind]["noun"]
+    made = [*METADATA_KINDS[kind]["made"],
+            *(["label"] if "label" in frame.columns else [])]
+    columns = [name for name in table.columns if name != METADATA_FILE]
+    clashes = [name for name in columns
+               if name in frame.columns or name in made]
+    if clashes:
+        raise ValueError(
+            f"正解の表 {METADATA_TABLE} の列 {'、'.join(clashes)} は、"
+            "読み込みが作る列と名前が重なります。表の列の名前を、読み込みが"
+            f"作る列 ({'、'.join(made)}) と重ならない名前に変えてから、"
+            "選び直してください。"
+        )
+
+    # 1 つのファイルに 1 行だけ (2 つの正解のどちらを使うかを決められない
+    # ため)
+    keys = table[METADATA_FILE].map(metadata_key)
+    doubled = keys[(keys != "") & keys.duplicated()].unique().tolist()
+    if doubled:
+        raise ValueError(
+            f"正解の表 {METADATA_TABLE} に、同じ{noun}の行が 2 つ以上あります "
+            f"(例: {'、'.join(doubled[:EXAMPLES])})。1 つの{noun}に 1 行だけを"
+            "書いてから、選び直してください。"
+        )
+
+    # 場所の同じ行の列を並べる. 表に行が無いファイルは欠損
+    paths = frame[METADATA_KINDS[kind]["column"]].map(metadata_key)
+    found = keys.isin(set(paths))
+    indexed = table.loc[found, columns].set_axis(keys[found])
+    added = indexed.reindex(paths).reset_index(drop=True)
+    attached = pd.concat([frame.reset_index(drop=True), added], axis=1)
+    missing = table.loc[~found, METADATA_FILE].fillna("").astype(str)
+    record = {
+        "columns": columns,
+        "unlisted": int((~paths.isin(set(keys[found]))).sum()),
+        "missing": int(len(missing)),
+        "missing_examples": [
+            value.strip() for value in missing.tolist() if value.strip()
+        ][:EXAMPLES],
+    }
+
+    return attached, record
+
+
+def metadata_findings(record: Optional[dict], kind: str) -> list[dict]:
+    """
+    正解の表に行の無いファイルと, ファイルの無い行の気付きを返す関数
+
+    Parameters
+    ----------
+    record: Optional[dict]
+        読み込みが source の metadata に残した表の記録 (無ければ None)
+    kind: str
+        読んだデータの種類 (METADATA_KINDS のキー)
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付きの並び (音声は unlisted_audio と missing_audio, 文は
+        unlisted_texts と missing_texts. 無ければ空)
+    """
+    # 表を使っていなければ無い
+    findings: list[dict] = []
+    if not record:
+        return findings
+    names = METADATA_KINDS[kind]
+    noun, example = names["noun"], names["example"]
+    if record.get("unlisted"):
+        findings.append({
+            "severity": "warning", "code": names["unlisted"],
+            "message": (
+                f"正解の表 {METADATA_TABLE} に行が無い{noun}が "
+                f"{record['unlisted']} 件あります。その件では表の列が欠損に"
+                "なり、表の列を目的変数にすると正解の無い件として扱います。"
+                f"使うなら、表にその{noun}の行を足してから、選び直して"
+                "ください。"
+            ),
+            "columns": list(record.get("columns") or []),
+        })
+    if record.get("missing"):
+        examples = "、".join(record.get("missing_examples") or [])
+        findings.append({
+            "severity": "warning", "code": names["missing"],
+            "message": (
+                f"正解の表 {METADATA_TABLE} に、{noun}の見つからない行が "
+                f"{record['missing']} 行あります"
+                + (f" (例: {examples})" if examples else "")
+                + f"。列 {METADATA_FILE} の値が、選んだフォルダからの{noun}の"
+                f"場所 (a/{example} など) と合っているかを確認してください。"
+            ),
+            "columns": [names["column"]],
+        })
+
+    return findings
+
+
 def load_text(path: Path, **options: Any) -> Data:
     """
-    文を読み込む関数 (1 行 1 文のファイルか, <クラス>/<文>.txt)
+    文を読み込む関数 (1 行 1 文のファイルか, 1 ファイル 1 文の <文>.txt か
+    <クラス>/<文>.txt のディレクトリ)
 
     Parameters
     ----------
@@ -925,12 +1169,20 @@ def load_text(path: Path, **options: Any) -> Data:
     Returns
     ----------
     data: Data
-        1 行が 1 つの文のデータ (text, label, length, words. 外を指す
-        リンクの件は文が欠損で, error に理由)
+        1 行が 1 つの文のデータ (text, file, label, length, words. 外を指す
+        リンクの件は文が欠損で, error に理由). ディレクトリの直下に
+        metadata.csv があれば, その列も足し, source の metadata に表の記録を
+        残す
+
+    Raises
+    ----------
+    ValueError
+        文が無い場合と, 正解の表を使えない場合 (読めない, file_name が無い,
+        同じファイルの行が 2 つ以上, 列の名前が読み込みの列と重なる)
     """
-    # ディレクトリはファイルごとに 1 つの文, ファイルは 1 行ごとに 1 つの文.
-    # 文字コードは指定が無ければファイルごとに推定. 外を指すリンクは読まずに
-    # 理由を残す
+    # ディレクトリはファイルごとに 1 つの文 (末尾の改行は文に含めない),
+    # ファイルは 1 行ごとに 1 つの文. 文字コードは指定が無ければファイル
+    # ごとに推定. 外を指すリンクは読まずに理由を残す
     encoding = options.get("encoding")
     base = link_base(path.absolute(), options)
     rows = []
@@ -950,7 +1202,7 @@ def load_text(path: Path, **options: Any) -> Data:
             text = raw.decode(
                 encoding or guess_encoding(raw), errors="replace"
             )
-            row = {"text": text, "file": name}
+            row = {"text": text.rstrip("\r\n"), "file": name}
             if labels:
                 row["label"] = labels[index]
             rows.append(row)
@@ -971,6 +1223,15 @@ def load_text(path: Path, **options: Any) -> Data:
     frame["words"] = frame["text"].str.split().map(
         lambda words: len(words) if isinstance(words, list) else None
     )
+
+    # 直下の正解の表の列 (翻訳の正解の文など) を文の行に足す
+    record = None
+    table = path / METADATA_TABLE
+    if path.is_dir() and table.is_file():
+        check_inside(base, table, METADATA_TABLE)
+        frame, record = attach_metadata(
+            frame, read_metadata(table, "text"), "text"
+        )
     roles = {"text": "text"}
     if "label" in frame.columns:
         roles["label"] = "label"
@@ -978,6 +1239,13 @@ def load_text(path: Path, **options: Any) -> Data:
         kind="text", frame=frame, roles=roles,
         item_loader=partial(text_item, frame)
     )
+    if record is not None:
+        # 表だけを書き直してもディレクトリの更新時刻は変わらないので, 新しい
+        # 方の時刻を残す (取り込んだ後の変化に気付けるように)
+        data.source = {
+            "metadata": record,
+            "modified": max(path.stat().st_mtime, table.stat().st_mtime),
+        }
 
     return data
 
@@ -1631,6 +1899,11 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 ),
                 "columns": [text],
             })
+
+        # 正解の表に行の無いファイルと, ファイルの無い行
+        findings.extend(
+            metadata_findings(data.source.get("metadata"), "text")
+        )
     result["findings"] = findings
 
     return result
@@ -1710,7 +1983,9 @@ def register_collections() -> None:
         "text_lines", "text", (".txt",), sniff_text, load_text,
         {"encoding": "文字コード (既定 utf-8)",
          "follow_links": FOLLOW_LINKS_HELP},
-        "文 (1 行 1 文の .txt か、<クラス>/<文>.txt のディレクトリ)"
+        "文 (1 行 1 文の .txt か、1 ファイル 1 文の .txt のディレクトリ。"
+        "<クラス>/<文>.txt ならラベル付き。直下に metadata.csv があれば、"
+        "その列も文ごとに読む)"
     ))
     register_loader(Loader(
         "pointcloud", "pointcloud", POINT_EXTENSIONS, sniff_points,

@@ -34,9 +34,12 @@ audio = [
     "soundfile>=0.12"
 ]
 # 文を既製のモデルの tokenizer で番号にする場合 (PyTorch は要らない).
-# all には入れない (all を使う他のリポジトリの lock に transformers が入るため)
+# all には入れない (all を使う他のリポジトリの lock に transformers が入るため).
+# sentencepiece は, sentencepiece の形でしか配られない tokenizer (Marian など)
+# を読むため
 huggingface = [
-    "transformers>=4.40"
+    "transformers>=4.40",
+    "sentencepiece>=0.2"
 ]
 all = [
     "ml-eda[parquet,excel,image,text,audio]"
