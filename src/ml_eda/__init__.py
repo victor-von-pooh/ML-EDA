@@ -44,7 +44,9 @@ from ml_eda.recipe import (
     STEPS, Step, describe_steps, load_recipe, register_step
 )
 from ml_eda.shape import suggest_shape
-from ml_eda.targetprep import describe_target_steps, suggest_target_length
+from ml_eda.targetprep import (
+    describe_target_steps, suggest_target_length, target_tokenizer
+)
 from ml_eda.textunits import compare_tokenizers
 from ml_eda.trajectory import (
     TRAJECTORY_FORMAT_VERSION, Trajectory, describe_trajectory,
@@ -87,7 +89,7 @@ __all__ = [
     "read_image",
     "profile", "readable_as_datetime",
     "register_loader", "register_step", "row_digests", "suggest_shape",
-    "suggest_target_length",
+    "suggest_target_length", "target_tokenizer",
     "transform_entry",
     "__version__",
 ]
