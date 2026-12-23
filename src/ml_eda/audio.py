@@ -516,7 +516,12 @@ def load_audio(path: Path, **options: Any) -> Data:
         "missing_reader": missing,
     }
     if record is not None:
+        # 正解の表だけを書き直してもディレクトリの更新時刻は変わらないので,
+        # 新しい方の時刻を残す (取り込んだ後の変化に気付けるように)
         data.source["metadata"] = record
+        data.source["modified"] = max(
+            path.stat().st_mtime, table.stat().st_mtime
+        )
 
     return data
 

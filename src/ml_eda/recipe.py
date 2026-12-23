@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from ml_eda.audioprep import whole_number
 from ml_eda.itemprep import ITEM_STEPS
 from ml_eda.names import quoted_step
 from ml_eda.targetprep import TARGET_STEPS
@@ -1902,6 +1903,16 @@ def check_target_step_params(steps: Any, empty: bool = True) -> None:
             raise ValueError(
                 f"{op} の引数 {', '.join(missing)} を決めてください。"
             )
+        if "length" in step:
+            whole_number(op, "length", step["length"])
+        for name in ("language", "task"):
+            if name in step and not (
+                isinstance(step[name], str) and step[name].strip()
+            ):
+                raise ValueError(
+                    f"{op} の {name} は空でない文字にしてください "
+                    f"(今は {step[name]})。"
+                )
     if len(steps) > 1:
         raise ValueError(
             "target_steps に書ける手順は pretrained_tokenizer の 1 つだけです。"

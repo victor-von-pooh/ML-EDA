@@ -18,6 +18,7 @@ from ml_eda.names import (
 )
 from ml_eda.recipe import SPLIT_METHODS, UNLABELED_MODES, describe_steps
 from ml_eda.profile import infer_type
+from ml_eda.targetprep import TARGET_STEPS
 
 # このライブラリのコードの場所
 SOURCE = Path(__file__).parents[1] / "src" / "ml_eda"
@@ -222,7 +223,8 @@ def test_no_step_name_copied_into_messages() -> None:
 
 def test_every_param_has_a_name() -> None:
     """
-    表の手順と 1 件ごとの前処理の全ての引数に名前があるかを確かめる関数
+    表の手順, 1 件ごとの前処理, 正解の文の手順の全ての引数に名前があるかを
+    確かめる関数
 
     Parameters
     ----------
@@ -235,7 +237,7 @@ def test_every_param_has_a_name() -> None:
     params = {
         name for step in describe_steps() + describe_item_steps()
         for name in step["params"]
-    }
+    } | {name for step in TARGET_STEPS.values() for name in step.params}
 
     assert params - set(PARAM_NAMES) == set()
     assert set(PARAM_NAMES) - params == set()

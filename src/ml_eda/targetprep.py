@@ -2,6 +2,8 @@
 正解の文の手順 (レシピの target_steps). 目的変数の列の文を, 既製のモデルの
 tokenizer で番号の並びにする (文を出すモデルの学習の正解にするため)
 """
+import copy
+import logging
 from importlib import import_module
 from typing import Any, Optional
 
@@ -16,6 +18,15 @@ TARGET_KINDS = ("image", "text", "pointcloud", "audio")
 
 # 正解の配列を書く分割 (正解の無い unlabeled にはかけない)
 TARGET_SPLITS = ("train", "valid", "test")
+
+# 開発者向けのログ (読めなかった元の例外を残す)
+LOGGER = logging.getLogger(__name__)
+
+# 言語と課題の番号を付けた tokenizer (モデル, 版, 言語, 課題ごと. 4 つまで)
+PREFIXED_CACHE: dict = {}
+
+# モデルの設定から読んだ正解の並びの長さの上限 (モデルと版ごと)
+LIMIT_CACHE: dict = {}
 
 # 正解の配列の, 分割ごとのファイルの名前の頭 (stack_items が _items.npy を
 # 足す)
@@ -33,7 +44,8 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
         学習用の正解の文
     params: dict
         model (モデルの名前), revision (省けば既定), length (並びの長さ,
-        既定 128)
+        既定 128), language と task (先頭に付ける言語と課題の番号. 省けば
+        tokenizer の既定)
 
     Returns
     ----------
@@ -46,16 +58,16 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
     Raises
     ----------
     ValueError
-        transformers が無い, tokenizer を読めない, 詰め物の番号が無い,
-        並びの長さがモデルの上限を超える場合
+        transformers が無い, tokenizer を読めない, 言語か課題を受け付けない,
+        詰め物の番号が無い, 並びの長さがモデルの上限を超える場合
     """
     # 読み込み (配布元のコードは動かさない) と, 長さをそろえられるかの確認
-    from ml_eda.textunits import pinned_revision, pretrained_tokenizer
+    from ml_eda.textunits import pinned_revision
 
     model = str(params["model"])
     revision = params.get("revision")
     revision = None if revision is None else str(revision)
-    tokenizer = pretrained_tokenizer(model, revision)
+    tokenizer = target_tokenizer(model, revision, params)
     if tokenizer.pad_token_id is None:
         raise ValueError(
             "この tokenizer はパディングトークン (pad_token) を持たないので、"
@@ -63,7 +75,7 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
             "モデルを選んでください。"
         )
     length = int(params.get("length", 128))
-    limit = model_limit(tokenizer)
+    limit = target_limit(tokenizer, model, revision)
     if limit is not None and length > limit:
         raise ValueError(
             f"正解の文のトークン列の長さ {length} が、既製のモデルの上限 "
@@ -89,6 +101,122 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
     }
 
     return state
+
+
+def target_tokenizer(
+    model: str, revision: Optional[str], params: dict
+) -> Any:
+    """
+    正解の文に使う tokenizer を読み込み, 言語と課題を渡されれば先頭の番号を
+    付ける関数
+
+    Parameters
+    ----------
+    model: str
+        モデルの名前
+    revision: Optional[str]
+        版 (None なら既定)
+    params: dict
+        手順の引数 (language と task を使う)
+
+    Returns
+    ----------
+    tokenizer: Any
+        transformers の tokenizer (言語と課題を付けたものは写し)
+
+    Raises
+    ----------
+    ValueError
+        tokenizer を読めない場合と, 言語か課題を受け付けない場合
+    """
+    # 言語と課題の無いときは, 入力の手順と同じ読み込みのまま
+    from ml_eda.textunits import pretrained_tokenizer
+
+    base = pretrained_tokenizer(model, revision)
+    language, task = params.get("language"), params.get("task")
+    if language is None and task is None:
+        return base
+    key = (model, revision, language, task)
+    tokenizer = PREFIXED_CACHE.get(key)
+    if tokenizer is not None:
+        return tokenizer
+
+    # 先頭の番号を付けられる tokenizer (Whisper) だけ. 読み込みのキャッシュ
+    # を書き換えないよう写しに付け, 1 度番号にして受け付けるかを見る
+    asked = "、".join(
+        f"{label} {value}" for label, value in (("言語", language),
+                                               ("課題", task))
+        if value is not None
+    )
+    if not hasattr(base, "set_prefix_tokens"):
+        raise ValueError(
+            f"既製のモデルの tokenizer は、言語と課題の番号を付けられません "
+            f"({asked})。正解の文の{quoted_step('pretrained_tokenizer')}の"
+            "言語と課題を消すか、Whisper のように言語と課題を受け付けるモデルを"
+            "選んでください。"
+        )
+    tokenizer = copy.deepcopy(base)
+    try:
+        tokenizer.set_prefix_tokens(language=language, task=task)
+        tokenizer("")
+    except Exception as error:
+        LOGGER.warning("言語と課題を付けられません: %s", error)
+        raise ValueError(
+            f"既製のモデルの tokenizer が、{asked} を受け付けませんでした。"
+            "言語は japanese や english のような英語の名前、課題は "
+            "transcribe (書き起こし) か translate (英語への翻訳) にして"
+            "ください。"
+        ) from error
+    if len(PREFIXED_CACHE) >= 4:
+        PREFIXED_CACHE.pop(next(iter(PREFIXED_CACHE)))
+    PREFIXED_CACHE[key] = tokenizer
+
+    return tokenizer
+
+
+def target_limit(
+    tokenizer: Any, model: str, revision: Optional[str]
+) -> Optional[int]:
+    """
+    正解の並びの長さの上限を返す関数 (モデルの設定に max_target_positions
+    があればその値, 無ければ tokenizer の上限)
+
+    Parameters
+    ----------
+    tokenizer: Any
+        transformers の tokenizer
+    model: str
+        モデルの名前
+    revision: Optional[str]
+        版
+
+    Returns
+    ----------
+    limit: Optional[int]
+        上限 (分からなければ None)
+    """
+    # 設定は 1 度だけ読む. 読めない設定 (tokenizer だけを保存したディレクトリ
+    # など) は tokenizer の上限
+    key = (model, revision)
+    if key not in LIMIT_CACHE:
+        found = None
+        try:
+            from transformers import AutoConfig
+
+            config = AutoConfig.from_pretrained(
+                model, revision=revision, trust_remote_code=False
+            )
+            value = getattr(config, "max_target_positions", None)
+            if isinstance(value, int) and value > 0:
+                found = value
+        except Exception as error:
+            LOGGER.info("モデルの設定を読めません: %s", error)
+        LIMIT_CACHE[key] = found
+    limit = LIMIT_CACHE[key]
+    if limit is None:
+        limit = model_limit(tokenizer)
+
+    return limit
 
 
 def model_limit(tokenizer: Any) -> Optional[int]:
@@ -204,7 +332,7 @@ def encode_target(text: Any, params: dict, state: dict) -> np.ndarray:
     text: Any
         正解の文
     params: dict
-        使わない (当てはめた値を使う)
+        手順の引数 (language と task を使う)
     state: dict
         当てはめた値 (model, revision, length, pad)
 
@@ -219,15 +347,14 @@ def encode_target(text: Any, params: dict, state: dict) -> np.ndarray:
         並びの長さを超える文の場合
     """
     # 当てはめたモデルと版の tokenizer で, 切らずに番号に
-    from ml_eda.textunits import pretrained_tokenizer
-
+    model = str(state["model"])
     revision = state.get("revision")
-    tokenizer = pretrained_tokenizer(
-        str(state["model"]), None if revision is None else str(revision)
-    )
+    revision = None if revision is None else str(revision)
+    tokenizer = target_tokenizer(model, revision, params)
     ids = token_ids(tokenizer, text)
     message = over_length(
-        {"one": [ids]}, int(state["length"]), model_limit(tokenizer)
+        {"one": [ids]}, int(state["length"]),
+        target_limit(tokenizer, model, revision)
     )
     if message is not None:
         raise ValueError(message)
@@ -350,8 +477,6 @@ def run_target_steps(
         return arrays
 
     # 学習用の全ての文で当てはめ
-    from ml_eda.textunits import pretrained_tokenizer
-
     step = steps[-1]
     params = {k: v for k, v in step.items() if k not in ("op", "state")}
     texts = frames["train"][target].tolist() if "train" in frames else []
@@ -359,12 +484,15 @@ def run_target_steps(
     step["state"] = state
 
     # 全ての分割を番号にしてから, 長さを超える文が無いことを確かめて積む
-    tokenizer = pretrained_tokenizer(state["model"], state["revision"])
+    tokenizer = target_tokenizer(state["model"], state["revision"], params)
     found = {
         name: [token_ids(tokenizer, text) for text in frames[name][target]]
         for name in TARGET_SPLITS if name in frames
     }
-    message = over_length(found, state["length"], model_limit(tokenizer))
+    message = over_length(
+        found, state["length"],
+        target_limit(tokenizer, state["model"], state["revision"])
+    )
     if message is not None:
         raise ValueError(message)
     for name, sequences in found.items():
@@ -384,7 +512,11 @@ TARGET_STEPS: dict[str, ItemStep] = {
         encode_target,
         {"model": "既製のモデルの名前 (Hugging Face の名前)",
          "revision": "リビジョン (ブランチ、タグ、コミットのハッシュ。既定は main)",
-         "length": "トークン列の長さ (既定 128)"},
+         "length": "トークン列の長さ (既定 128)",
+         "language": "先頭に付ける言語 (Whisper の japanese など。既定は"
+                     "付けない)",
+         "task": "先頭に付ける課題 (Whisper の transcribe か translate。"
+                 "既定は付けない)"},
         "既製のモデルの tokenizer で、正解の文を番号の並びと注意のマスクの 2 行"
         "の配列にする (特別な番号を含め、長い文は切らない)",
         fit_all=True, required=("model",)

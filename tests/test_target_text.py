@@ -3,6 +3,7 @@
 のテスト
 """
 import json
+import os
 import sys
 import types
 import unicodedata
@@ -19,6 +20,8 @@ from ml_eda import (
     prepare, profile
 )
 from ml_eda import textunits
+from ml_eda import targetprep
+from ml_eda.itemprep import check_item_steps
 from ml_eda.targetprep import common_prefix, encode_target
 
 
@@ -77,6 +80,55 @@ class FakeTokenizer:
         return encoded
 
 
+class PrefixTokenizer(FakeTokenizer):
+    def set_prefix_tokens(
+        self, language: Optional[str] = None, task: Optional[str] = None
+    ) -> None:
+        """
+        先頭の番号を言語と課題の番号にする関数 (Whisper の tokenizer の
+        呼び方をまねる)
+
+        Parameters
+        ----------
+        language: Optional[str] = None
+            言語 (japanese だけを受ける)
+        task: Optional[str] = None
+            課題 (transcribe だけを受ける)
+
+        Returns
+        ----------
+        None
+        """
+        # 知らない言語と課題はエラー. 番号は 8 (日本語) と 9 (書き起こし)
+        if language not in (None, "japanese") or task not in (
+            None, "transcribe"
+        ):
+            raise ValueError(f"Unsupported: {language} {task}")
+        self.extra = [number for number, value in ((8, language),
+                                                    (9, task)) if value]
+        self.all_special_ids = [*self.all_special_ids, 8, 9]
+
+    def __call__(self, text: str) -> dict:
+        """
+        文を, 始まり, 言語と課題, 文, 終わりの番号の並びにする関数
+
+        Parameters
+        ----------
+        text: str
+            文
+
+        Returns
+        ----------
+        encoded: dict
+            input_ids
+        """
+        # 始まりの番号 1 の後に言語と課題の番号
+        ids = super(PrefixTokenizer, self).__call__(text)["input_ids"]
+        encoded = {"input_ids": [1, *getattr(self, "extra", []), *ids[2:]]}
+
+        return encoded
+
+
 @pytest.fixture
 def fake_hub(monkeypatch: pytest.MonkeyPatch) -> list:
     """
@@ -107,6 +159,8 @@ def fake_hub(monkeypatch: pytest.MonkeyPatch) -> list:
     )
     monkeypatch.setitem(sys.modules, "transformers", module)
     monkeypatch.setattr(textunits, "has_pretrained", lambda: True)
+    monkeypatch.setattr(targetprep, "PREFIXED_CACHE", {})
+    monkeypatch.setattr(targetprep, "LIMIT_CACHE", {})
     monkeypatch.setattr(textunits, "PRETRAINED_CACHE", {})
     monkeypatch.setattr(
         textunits, "pinned_revision", lambda model, revision: "a" * 40
@@ -338,10 +392,23 @@ def test_target_recipe_checks(
         ({"target_steps": [step, step]}, "1 つだけ"),
         ({"target": None, "target_steps": [step]}, "目的変数"),
         ({"task": "classification", "target_steps": [step]}, "task: none"),
+        ({"target_steps": [{**step, "length": "abc"}]}, "1 以上の整数"),
+        ({"target_steps": [{**step, "length": True}]}, "1 以上の整数"),
+        ({"target_steps": [{**step, "length": 0}]}, "1 以上の整数"),
+        ({"target_steps": [{**step, "language": ""}]}, "空でない文字"),
+        ({"target_steps": [{**step, "task": 3}]}, "空でない文字"),
     )
     for extra, message in cases:
         with pytest.raises(ValueError, match=message):
             load_recipe({**base, **extra})
+
+    # 入力の文の手順の並びの長さも 1 以上の整数
+    for length in ("abc", True, 0, 1.5):
+        with pytest.raises(ValueError, match="1 以上の整数"):
+            check_item_steps(
+                [{"op": "pretrained_tokenizer", "model": "org/bert",
+                  "length": length}], "text"
+            )
 
     # 書かないレシピと空の並びは今までどおり (レシピに欄を足さない)
     assert "target_steps" not in load_recipe(base)
@@ -535,6 +602,80 @@ def test_target_outside(tmp_path: Path, fake_hub: list) -> None:
         load_dataset(tmp_path / "ds")
 
 
+def test_target_language(tmp_path: Path, fake_hub: list) -> None:
+    """
+    言語と課題を渡すと先頭に番号が付き, 受け付けない tokenizer と知らない
+    言語はエラーになることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    fake_hub: list
+        偽の読み込みの呼び出しの記録
+
+    Returns
+    ----------
+    None
+    """
+    # 言語と課題を受け付ける tokenizer
+    root = tmp_path / "speech"
+    write_transcripts(root)
+    data = load_data(root)
+    for revision in (None, "a" * 40):
+        textunits.PRETRAINED_CACHE[("org/prefix", revision)] = (
+            PrefixTokenizer()
+        )
+    recipe = transcript_recipe(
+        model="org/prefix", length=8, language="japanese", task="transcribe"
+    )
+    prepared = prepare(data, recipe)
+    state = prepared.recipe["target_steps"][0]["state"]
+    assert state["prefix"] == [1, 8, 9]
+    assert prepared.target_arrays["train"][0, 0, :3].tolist() == [1, 8, 9]
+
+    # 読み込みのキャッシュの tokenizer は書き換えない. 渡さなければ今まで
+    # どおり
+    assert textunits.PRETRAINED_CACHE[("org/prefix", None)]("hi")[
+        "input_ids"
+    ][:2] == [1, 4]
+    plain = prepare(data, transcript_recipe(model="org/prefix", length=8))
+    assert plain.recipe["target_steps"][0]["state"]["prefix"] == [1]
+
+    # 知らない言語と, 言語を受け付けない tokenizer
+    with pytest.raises(ValueError, match="受け付けませんでした"):
+        prepare(data, transcript_recipe(model="org/prefix", length=8,
+                                        language="klingon"))
+    with pytest.raises(ValueError, match="付けられません"):
+        prepare(data, transcript_recipe(length=8, task="transcribe"))
+
+
+def test_metadata_modified(tmp_path: Path) -> None:
+    """
+    正解の表だけを書き直したときも, 元のデータの更新時刻が新しくなることを
+    確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # ディレクトリより後に表を書き直す
+    root = tmp_path / "speech"
+    write_transcripts(root)
+    os.utime(root, (1_000_000, 1_000_000))
+    table = root / "metadata.csv"
+    os.utime(table, (2_000_000, 2_000_000))
+    assert load_data(root).source["modified"] == 2_000_000
+    os.utime(table, (3_000_000, 3_000_000))
+    os.utime(root, (1_000_000, 1_000_000))
+    assert load_data(root).source["modified"] == 3_000_000
+
+
 def test_common_prefix() -> None:
     """
     全ての並びに共通する先頭の特別な番号の求め方を確認する関数
@@ -663,3 +804,23 @@ def test_target_whisper(monkeypatch: pytest.MonkeyPatch) -> None:
     expected = tokenizer("hello world")["input_ids"]
     assert pair[0, :len(expected)].tolist() == expected
     assert int(pair[1].sum()) == len(expected)
+
+    # 言語と課題を渡すと, 始まりの後に日本語と書き起こしの番号が付く.
+    # 上限はモデルの設定の max_target_positions (448)
+    monkeypatch.setattr(targetprep, "PREFIXED_CACHE", {})
+    monkeypatch.setattr(targetprep, "LIMIT_CACHE", {})
+    params = {"model": "openai/whisper-tiny", "length": 16,
+              "language": "japanese", "task": "transcribe"}
+    state = fit_target_tokenizer(texts, params)
+    assert state["prefix"] == [50258, 50266, 50359, 50363]
+    pair = encode_target("hello world", params, state)
+    assert pair[0, :4].tolist() == [50258, 50266, 50359, 50363]
+    whisper = textunits.pretrained_tokenizer("openai/whisper-tiny", None)
+    assert targetprep.target_limit(
+        whisper, "openai/whisper-tiny", None
+    ) == 448
+    assert whisper("hi")["input_ids"][:2] == [50258, 50363]
+    with pytest.raises(ValueError, match="上限 448"):
+        fit_target_tokenizer(texts, {**params, "length": 500})
+    with pytest.raises(ValueError, match="受け付けませんでした"):
+        fit_target_tokenizer(texts, {**params, "language": "klingon"})

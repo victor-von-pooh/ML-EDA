@@ -766,7 +766,8 @@ def check_item_steps(steps: Any, kind: str) -> None:
     ----------
     ValueError
         並びでない, 知らない手順, 種類に合わない手順, 引数が足りない,
-        文に vocabulary が無い場合
+        文に vocabulary が無い場合, 既製のモデルの tokenizer の並びの長さが
+        1 以上の整数でない場合
     """
     # 1 つずつ, 名前と種類と省けない引数を確かめる
     if not isinstance(steps, list):
@@ -809,6 +810,12 @@ def check_item_steps(steps: Any, kind: str) -> None:
                     f"{quoted_step(op)}には transformers が必要です "
                     f"({PRETRAINED_INSTALL})。"
                 )
+
+        # 既製のモデルの tokenizer の並びの長さ (1 以上の整数)
+        if op == "pretrained_tokenizer" and isinstance(spec, dict) and (
+            "length" in spec
+        ):
+            whole_number(op, "length", spec["length"])
 
         # 音声の引数 (中身を読む前に止める)
         if kind == "audio":

@@ -278,7 +278,7 @@ split: {method: stratified, valid: 0.2}
 
 既製の音声のモデル (wav2vec2 や Whisper など) の重みで学習する場合は, 1 件ごとの前処理の最後に, そのモデルが学習したときと同じ特徴の抽出をかける (`{op: pretrained_feature_extractor, model: facebook/wav2vec2-base, seconds: 1.0}`). 前に `resample` でモデルの標本化の周波数にそろえ, `mix_channels` で 1 チャンネルにする. 長さはこの手順の `seconds` でそろえ, `fix_length` は前に置かない. 周波数がモデルと違えば止まる. 1 件は feature extractor が返す入力の配列になり (wav2vec2 系は波形を `seconds` の長さにパディングするか切ったもの, Whisper は 30 秒分の対数メル), 当てはめたレシピにモデルの名前, リビジョン, transformers のバージョンが残る. 依存は文と同じ `[huggingface]`.
 
-文字起こしのように文を出すモデルを学習する場合は, 正解の文の列を `target` にし, タスクは書かずに, 正解の文の手順で既製のモデルの tokenizer にかける (`target_steps: [{op: pretrained_tokenizer, model: openai/whisper-tiny, length: 128}]`). 正解は分割ごとに番号の並びと注意のマスクの 2 行の配列 (`train_target_items.npy`) になり, `arrays` と `tensors` の目的の値として返る. 番号は tokenizer が付ける特別な番号を含めたままで, 長さを超える文は切らずに止まる. 推論の `transform_item` にはこの手順をかけない.
+文字起こしのように文を出すモデルを学習する場合は, 正解の文の列を `target` にし, タスクは書かずに, 正解の文の手順で既製のモデルの tokenizer にかける (`target_steps: [{op: pretrained_tokenizer, model: openai/whisper-tiny, length: 128, language: japanese, task: transcribe}]`). `language` と `task` は Whisper のように先頭に言語と課題の番号を付ける tokenizer で使い, 付けられない tokenizer では止まる. 長さの上限は, モデルの設定に `max_target_positions` があればその値 (Whisper は 448). 正解は分割ごとに番号の並びと注意のマスクの 2 行の配列 (`train_target_items.npy`) になり, `arrays` と `tensors` の目的の値として返る. 番号は tokenizer が付ける特別な番号を含めたままで, 長さを超える文は切らずに止まる. 推論の `transform_item` にはこの手順をかけない.
 
 `load_dataset(...).tensors("train")` は配列とラベルを返す. 配列の形状は, 画像なら (件数, チャンネル数, 高さ, 幅), 音声なら (件数, チャンネル数, サンプル数). ただし既製の音声のモデルの特徴を取り出した場合は, feature extractor が返す形になる (上を参照).
 
