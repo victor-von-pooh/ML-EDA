@@ -16,8 +16,8 @@ import pytest
 import yaml
 
 from ml_eda import (
-    export_dataset, load_data, load_dataset, load_recipe, model_inputs,
-    prepare, profile
+    describe_target_steps, export_dataset, load_data, load_dataset,
+    load_recipe, model_inputs, prepare, profile, suggest_target_length
 )
 from ml_eda import textunits
 from ml_eda import targetprep
@@ -1002,3 +1002,91 @@ def test_target_whisper(monkeypatch: pytest.MonkeyPatch) -> None:
         fit_target_tokenizer(texts, {**params, "length": 500})
     with pytest.raises(ValueError, match="受け付けませんでした"):
         fit_target_tokenizer(texts, {**params, "language": "klingon"})
+
+
+def test_describe_target_steps() -> None:
+    """
+    正解の文の手順の一覧が, 書ける種類, 引数, 省けない引数を返すことを
+    確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 手順は pretrained_tokenizer の 1 つだけで, 中身のある種類に書ける
+    steps = describe_target_steps()
+    assert [step["op"] for step in steps] == ["pretrained_tokenizer"]
+    step = steps[0]
+    assert step["kinds"] == ["image", "text", "pointcloud", "audio"]
+    assert list(step["params"]) == [
+        "model", "revision", "length", "language", "task"
+    ]
+    assert step["required"] == ["model"]
+    assert step["description"]
+    json.dumps(steps)
+
+
+def test_suggest_target_length(fake_hub: list) -> None:
+    """
+    正解の文の並びの長さの勧めが, 書き出しと同じ数え方で最も長い文を
+    8 の倍数に切り上げ, 上限までに収めることを確認する関数
+
+    Parameters
+    ----------
+    fake_hub: list
+        偽の読み込みの呼び出しの記録
+
+    Returns
+    ----------
+    None
+    """
+    # 先頭の 2 つと終わりの番号を含めて数え, 欠損は数えない. 最も長い文は
+    # 4 語なので 7 トークン, 8 に切り上げる
+    texts = ["hello", "hello world number 1", float("nan"), None, ""]
+    suggested = suggest_target_length(texts, {"model": "org/fake"})
+    assert suggested == {"count": 3, "longest": 7, "limit": 512, "over": 0,
+                         "length": 8}
+
+    # 上限を超える文は数え, 勧める長さは上限まで. 文が無ければ 1
+    textunits.PRETRAINED_CACHE[("org/short", None)] = FakeTokenizer(limit=5)
+    short = suggest_target_length(texts, {"model": "org/short"})
+    assert short["limit"] == 5 and short["over"] == 1
+    assert short["length"] == 5
+    empty = suggest_target_length([None], {"model": "org/fake"})
+    assert empty["count"] == 0 and empty["longest"] == 0
+    assert empty["length"] == 1
+
+    # 言語と課題の番号も数える (始まり, 言語, 課題, 語, 終わり)
+    textunits.PRETRAINED_CACHE[("org/prefix", None)] = PrefixTokenizer()
+    prefixed = suggest_target_length(["hello"], {
+        "model": "org/prefix", "language": "japanese", "task": "transcribe"
+    })
+    assert prefixed["longest"] == 5
+    with pytest.raises(ValueError, match="付けられません"):
+        suggest_target_length(["hello"], {"model": "org/fake",
+                                          "language": "japanese"})
+
+
+def test_suggest_target_length_without_transformers(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    transformers が無い環境では, 入れ方を添えて止まることを確認する関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # 読み込む前に止まる
+    monkeypatch.setattr(textunits, "has_pretrained", lambda: False)
+    with pytest.raises(ValueError, match="huggingface"):
+        suggest_target_length(["hello"], {"model": "org/fake"})
