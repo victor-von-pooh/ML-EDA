@@ -78,15 +78,19 @@ class FakeTokenizer:
 
         return size
 
-    def __call__(self, text: str) -> dict:
+    def __call__(
+        self, text: Optional[str] = None, text_target: Optional[str] = None
+    ) -> dict:
         """
         文を, 先頭の 2 つの特別な番号と終わりの番号を付けた番号の並びに
         する関数 (切らず, 詰め物も入れない)
 
         Parameters
         ----------
-        text: str
+        text: Optional[str] = None
             文
+        text_target: Optional[str] = None
+            正解の側の文 (text の代わりに渡す. 番号の付け方は同じ)
 
         Returns
         ----------
@@ -94,7 +98,8 @@ class FakeTokenizer:
             input_ids
         """
         # 空白で区切り, 知らない語は 4
-        ids = [self.vocab.get(word, 4) for word in text.split()]
+        text = text_target if text is None else text
+        ids = [self.vocab.get(word, 4) for word in str(text).split()]
         encoded = {"input_ids": [1, 2, *ids, 3]}
 
         return encoded
@@ -147,14 +152,18 @@ class PrefixTokenizer(FakeTokenizer):
                                                     (9, task)) if value]
         self.all_special_ids = [*self.all_special_ids, 8, 9]
 
-    def __call__(self, text: str) -> dict:
+    def __call__(
+        self, text: Optional[str] = None, text_target: Optional[str] = None
+    ) -> dict:
         """
         文を, 始まり, 言語と課題, 文, 終わりの番号の並びにする関数
 
         Parameters
         ----------
-        text: str
+        text: Optional[str] = None
             文
+        text_target: Optional[str] = None
+            正解の側の文 (text の代わりに渡す)
 
         Returns
         ----------
@@ -162,7 +171,9 @@ class PrefixTokenizer(FakeTokenizer):
             input_ids
         """
         # 始まりの番号 1 の後に言語と課題の番号
-        ids = super(PrefixTokenizer, self).__call__(text)["input_ids"]
+        ids = super(PrefixTokenizer, self).__call__(
+            text, text_target
+        )["input_ids"]
         encoded = {"input_ids": [1, *getattr(self, "extra", []), *ids[2:]]}
 
         return encoded
@@ -199,7 +210,7 @@ def fake_hub(monkeypatch: pytest.MonkeyPatch) -> list:
     monkeypatch.setitem(sys.modules, "transformers", module)
     monkeypatch.setattr(textunits, "has_pretrained", lambda: True)
     monkeypatch.setattr(targetprep, "PREFIXED_CACHE", {})
-    monkeypatch.setattr(targetprep, "LIMIT_CACHE", {})
+    monkeypatch.setattr(targetprep, "CONFIG_CACHE", {})
     monkeypatch.setattr(textunits, "PRETRAINED_CACHE", {})
     monkeypatch.setattr(
         textunits, "pinned_revision", lambda model, revision: "a" * 40
@@ -522,7 +533,7 @@ def test_target_export(tmp_path: Path, fake_hub: list) -> None:
     assert state == {
         "model": "org/whisper", "revision": "a" * 40,
         "transformers": "9.9.9", "length": 6, "pad": 0, "eos": 3,
-        "prefix": [1, 2], "vocabulary": 20, "language": None,
+        "start": None, "prefix": [1, 2], "vocabulary": 20, "language": None,
         "task": None,
     }
     assert fake_hub[0] == (
@@ -815,7 +826,7 @@ def test_target_findings(tmp_path: Path, fake_hub: list) -> None:
             max_target_positions=448
         )
     )
-    targetprep.LIMIT_CACHE.clear()
+    targetprep.CONFIG_CACHE.clear()
     prepared = prepare(data, transcript_recipe(
         model="org/prefix", length=8, task="transcribe"
     ))
@@ -924,7 +935,8 @@ def test_target_real_tokenizer(
     assert state == {
         "model": model, "revision": None,
         "transformers": transformers.__version__, "length": 8,
-        "pad": 0, "eos": 4, "prefix": [2, 3], "vocabulary": len(tokenizer),
+        "pad": 0, "eos": 4, "start": None, "prefix": [2, 3],
+        "vocabulary": len(tokenizer),
         "language": None, "task": None,
     }
     _, y = dataset.arrays("train")
@@ -989,7 +1001,7 @@ def test_target_whisper(monkeypatch: pytest.MonkeyPatch) -> None:
     # 言語と課題を渡すと, 始まりの後に日本語と書き起こしの番号が付く.
     # 上限はモデルの設定の max_target_positions (448)
     monkeypatch.setattr(targetprep, "PREFIXED_CACHE", {})
-    monkeypatch.setattr(targetprep, "LIMIT_CACHE", {})
+    monkeypatch.setattr(targetprep, "CONFIG_CACHE", {})
     params = {"model": "openai/whisper-tiny", "length": 16,
               "language": "japanese", "task": "transcribe"}
     state = fit_target_tokenizer(texts, params)
