@@ -5452,8 +5452,8 @@ def model_inputs(
         classes, target_kind (正解の文の手順で書き出したものは text),
         target_tokenizer (正解の文を番号にした tokenizer の model と
         revision. 無ければ None), target_sequence (正解の番号の並びの
-        length, prefix, language, task. 無ければ None), outputs (正解の文の手順で書き出したものは
-        語彙の数) の JSON にできる辞書
+        length, prefix, language, task. 無ければ None), outputs (正解の
+        文の手順で書き出したものは語彙の数) の JSON にできる辞書
 
     Raises
     ----------

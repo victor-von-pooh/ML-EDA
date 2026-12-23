@@ -267,6 +267,7 @@ def test_model_inputs_image_masks(tmp_path: Path) -> None:
     ]
     assert result["task"] is None and result["target"] == "mask"
     assert result["target_kind"] == "mask"
+    assert result["target_sequence"] is None
 
     # 名前の無い値 0 は背景として数える (ML-Quest の骨組みと同じ)
     assert result["classes"] == ["background", "circle", "square"]
@@ -339,6 +340,7 @@ def test_model_inputs_capture_clouds(tmp_path: Path) -> None:
     ]
     assert result["target"] == "cloud" and result["classes"] is None
     assert result["target_kind"] == "point_cloud"
+    assert result["target_sequence"] is None
     assert result["outputs"] == 1024
 
     # 正解の点の数をそろえた書き出し (バージョン 3) はその数
