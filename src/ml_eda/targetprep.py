@@ -52,7 +52,8 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
     ----------
     state: dict
         model, revision (分かればコミットのハッシュに固定したもの),
-        transformers (当てはめたときの版), length, pad (詰め物の番号), eos
+        transformers (当てはめたときの版), length, pad (詰め物の番号.
+        tokenizer が持たなければ終わりの番号), eos
         (終わりの番号. 無ければ None), end (並びの後ろに足す終わりの番号.
         tokenizer が終わりの番号を付けるか, 終わりの番号が無ければ None),
         start (モデルの設定から並びの頭に足す始まりの番号. tokenizer が
@@ -63,7 +64,8 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
     ----------
     ValueError
         transformers が無い, tokenizer を読めない, 言語か課題を受け付けない,
-        詰め物の番号が無い, 並びの長さがモデルの上限を超える場合
+        詰め物の番号も終わりの番号も無い, 並びの長さがモデルの上限を超える
+        場合
     """
     # 読み込み (配布元のコードは動かさない) と, 長さをそろえられるかの確認
     from ml_eda.textunits import pinned_revision
@@ -72,11 +74,17 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
     revision = params.get("revision")
     revision = None if revision is None else str(revision)
     tokenizer = target_tokenizer(model, revision, params)
-    if tokenizer.pad_token_id is None:
+
+    # 詰め物の番号. 持たない tokenizer (GPT-2) は終わりの番号で代える
+    # (詰め物と終わりはマスクで見分けるため)
+    eos, end = target_end(tokenizer, model, revision)
+    pad = tokenizer.pad_token_id
+    pad = eos if pad is None else int(pad)
+    if pad is None:
         raise ValueError(
-            "この tokenizer はパディングトークン (pad_token) を持たないので、"
-            "正解の文の長さをそろえられません。パディングトークンを持つ既製の"
-            "モデルを選んでください。"
+            "この tokenizer はパディングトークン (pad_token) も終わりの番号も"
+            "持たないので、正解の文の長さをそろえられません。パディング"
+            "トークンを持つ既製のモデルを選んでください。"
         )
     length = int(params.get("length", 128))
     limit = target_limit(tokenizer, model, revision)
@@ -88,17 +96,15 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
             "以下にしてください。"
         )
 
-    # 全ての件の先頭に付く特別な番号 (生成の始まりに使う), 終わりの番号
-    # (生成を止める), 当てはめたときの transformers の版
+    # 全ての件の先頭に付く特別な番号 (生成の始まりに使う) と, 当てはめた
+    # ときの transformers の版
     start = target_start(tokenizer, model, revision)
     prefix = target_prefix(tokenizer, texts, start)
-    eos, end = target_end(tokenizer, model, revision)
     state = {
         "model": model, "revision": pinned_revision(model, revision),
         "transformers": str(import_module("transformers").__version__),
         "length": length,
-        "pad": int(tokenizer.pad_token_id),
-        "eos": eos, "end": end,
+        "pad": pad, "eos": eos, "end": end,
         "start": start, "prefix": prefix,
         "vocabulary": int(len(tokenizer)),
         "language": params.get("language"), "task": params.get("task"),
@@ -224,10 +230,17 @@ def target_end(
     if not candidates:
         return None, None
 
-    # 1 文字の文で, tokenizer が後ろに付ける番号を見る (付け方は文に
-    # よらないため)
+    # 1 文字の文の, 特別な番号を付けた並びと付けない並びの比べ (付け方は
+    # 文によらないため. 知らない語の番号が終わりと同じ tokenizer で,
+    # 文の最後の番号を後ろに付けた番号と取り違えないため)
     probe = token_ids(tokenizer, "a")
-    if probe and probe[-1] in candidates:
+    plain = [int(number) for number in tokenizer(
+        text_target="a", add_special_tokens=False
+    )["input_ids"]]
+    body = probe[:-1]
+    if probe and probe[-1] in candidates and (
+        not plain or body[len(body) - len(plain):] == plain
+    ):
         return probe[-1], None
     ends = (candidates[0], candidates[0])
 
@@ -534,7 +547,7 @@ def config_eos(config: Any) -> Optional[int]:
         eos_token_id (VisionEncoderDecoder のように 2 つのモデルを組んだ
         設定のため). どちらも無ければ None
     """
-    # 組んだ設定は上の階に値が無いことがある
+    # 組んだ設定の外側に値が無い場合の, 文を出す側の設定の値
     for part in (config, getattr(config, "decoder", None)):
         eos = getattr(part, "eos_token_id", None)
         if isinstance(eos, int) and not isinstance(eos, bool) and eos >= 0:

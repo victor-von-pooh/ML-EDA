@@ -727,9 +727,10 @@ def to_array(item: Any, kind: str) -> np.ndarray:
     ----------
     array: np.ndarray
         画像は (チャンネル, 高さ, 幅) の float32 (0 から 1, 正規化した
-        場合と既製のモデルの画像の前処理の後はその値), 点群は (点の数, 3) の float32, 文は番号の並び,
-        音声は (チャンネル, サンプル数) の float32 (既製のモデルの特徴の
-        抽出の後は feature extractor の入力の配列のまま)
+        場合と既製のモデルの画像の前処理の後はその値), 点群は (点の数, 3)
+        の float32, 文は番号の並び, 音声は (チャンネル, サンプル数) の
+        float32 (既製のモデルの特徴の抽出の後は feature extractor の入力の
+        配列のまま)
     """
     # 種類ごとの形にそろえる
     if kind == "pointcloud" and isinstance(item, dict):

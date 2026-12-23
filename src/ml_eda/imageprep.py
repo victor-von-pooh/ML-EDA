@@ -93,7 +93,7 @@ def rgb_image(image: Any) -> Any:
     picture: Any
         RGB の Pillow の画像 (灰色は 3 チャンネルに広げ, 透明度は捨てる)
     """
-    # uint8 にそろえてから (前の resize, grayscale, rgb は uint8 を返す)
+    # uint8 へのそろえ (前の resize, grayscale, rgb は uint8 を返す)
     from PIL import Image
 
     array = np.asarray(image)
@@ -187,7 +187,7 @@ def apply_image_processor(
     ValueError
         当てはめていない場合
     """
-    # 当てはめたモデルと revision で, RGB にしてからかける
+    # 当てはめたモデルと revision の前処理器への, RGB にした画像の受け渡し
     if "input" not in state:
         raise ValueError(
             f"{quoted_step('pretrained_image_processor')}を当てはめてから"

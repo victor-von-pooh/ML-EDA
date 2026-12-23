@@ -79,7 +79,8 @@ class FakeTokenizer:
         return size
 
     def __call__(
-        self, text: Optional[str] = None, text_target: Optional[str] = None
+        self, text: Optional[str] = None, text_target: Optional[str] = None,
+        add_special_tokens: bool = True
     ) -> dict:
         """
         文を, 先頭の 2 つの特別な番号と終わりの番号を付けた番号の並びに
@@ -91,6 +92,8 @@ class FakeTokenizer:
             文
         text_target: Optional[str] = None
             正解の側の文 (text の代わりに渡す. 番号の付け方は同じ)
+        add_special_tokens: bool = True
+            特別な番号を付けるか
 
         Returns
         ----------
@@ -100,7 +103,8 @@ class FakeTokenizer:
         # 空白で区切り, 知らない語は 4
         text = text_target if text is None else text
         ids = [self.vocab.get(word, 4) for word in str(text).split()]
-        encoded = {"input_ids": [1, 2, *ids, 3]}
+        encoded = {"input_ids": [1, 2, *ids, 3] if add_special_tokens
+                   else ids}
 
         return encoded
 
@@ -153,7 +157,8 @@ class PrefixTokenizer(FakeTokenizer):
         self.all_special_ids = [*self.all_special_ids, 8, 9]
 
     def __call__(
-        self, text: Optional[str] = None, text_target: Optional[str] = None
+        self, text: Optional[str] = None, text_target: Optional[str] = None,
+        add_special_tokens: bool = True
     ) -> dict:
         """
         文を, 始まり, 言語と課題, 文, 終わりの番号の並びにする関数
@@ -164,6 +169,8 @@ class PrefixTokenizer(FakeTokenizer):
             文
         text_target: Optional[str] = None
             正解の側の文 (text の代わりに渡す)
+        add_special_tokens: bool = True
+            特別な番号を付けるか
 
         Returns
         ----------
@@ -171,6 +178,10 @@ class PrefixTokenizer(FakeTokenizer):
             input_ids
         """
         # 始まりの番号 1 の後に言語と課題の番号
+        if not add_special_tokens:
+            return super(PrefixTokenizer, self).__call__(
+                text, text_target, False
+            )
         ids = super(PrefixTokenizer, self).__call__(
             text, text_target
         )["input_ids"]
@@ -608,10 +619,16 @@ def test_target_keep_and_length(tmp_path: Path, fake_hub: list) -> None:
         prepare(load_data(root),
                 transcript_recipe(model="org/short", length=5))
 
-    # 詰め物の番号の無い tokenizer と, 上限を超える長さ
+    # 詰め物の番号の無い tokenizer は終わりの番号を詰め物に使う. 終わりの
+    # 番号も無ければ止める. 上限を超える長さも止める
     textunits.PRETRAINED_CACHE[("org/nopad", None)] = FakeTokenizer(pad=None)
+    state = targetprep.fit_target_tokenizer([], {"model": "org/nopad"})
+    assert (state["pad"], state["eos"], state["end"]) == (3, 3, None)
+    textunits.PRETRAINED_CACHE[("org/noend", None)] = FakeTokenizer(
+        pad=None, eos=None
+    )
     with pytest.raises(ValueError, match="パディングトークン"):
-        prepare(load_data(root), transcript_recipe(model="org/nopad"))
+        prepare(load_data(root), transcript_recipe(model="org/noend"))
     with pytest.raises(ValueError, match="上限 5"):
         prepare(load_data(root),
                 transcript_recipe(model="org/short", length=8))

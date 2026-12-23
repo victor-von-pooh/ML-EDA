@@ -5523,6 +5523,7 @@ def model_inputs(
     if single is not None:
         # 既製のモデルの tokenizer の文は input_ids と attention_mask の 2 つ.
         # 既製のモデルの特徴の抽出の音声は feature extractor の入力の名前.
+        # 既製のモデルの画像の前処理の画像は pixel_values.
         # 自前の語彙の文は, 埋め込みに要る語彙の大きさも (書き出したレシピ
         # から)
         step = pretrained_step(place, info)

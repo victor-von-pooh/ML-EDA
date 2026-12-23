@@ -758,13 +758,12 @@ def label_notes(
     if ignored:
         notes.append(ignored_note(ignored, labels or []))
 
-    # 正解の表 (列 file_name があり, ラベルの列が無い metadata.csv) は,
-    # 列を画像ごとの行に足す
+    # 正解の表 (image_metadata) の列の, 画像ごとの行への追加の通知
     metadata = image_metadata(target)
     if metadata is not None:
         notes.append(
             f"表 {metadata.name} の列を、画像ごとの行に足して読みます。"
-            "列 file_name の値で、同じ場所の画像に当てます。"
+            "列 file_name に書いた場所の画像と結び付けます。"
         )
     tables = sorted(file.path for file in files
                     if file.path.suffix.lower() in TABLE_EXTENSIONS

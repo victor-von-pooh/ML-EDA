@@ -116,7 +116,7 @@ def encoder_decoder(decoder: Any, **values: Any) -> Any:
     return config
 
 
-def save_vit_gpt2(place: Path) -> Any:
+def save_vit_gpt2(place: Path, pad: bool = True) -> Any:
     """
     ViT と GPT-2 の形のモデルの前処理器, tokenizer, 設定を保存する関数
     (GPT-2 の tokenizer は終わりの番号を付けない)
@@ -125,6 +125,9 @@ def save_vit_gpt2(place: Path) -> Any:
     ----------
     place: Path
         保存するディレクトリ
+    pad: bool = True
+        詰め物の番号を終わりの番号と同じにして保存するか (False なら
+        GPT-2 の配布のまま詰め物の番号を持たない)
 
     Returns
     ----------
@@ -146,7 +149,8 @@ def save_vit_gpt2(place: Path) -> Any:
         tokenizer_object=core, bos_token="<|endoftext|>",
         eos_token="<|endoftext|>", unk_token="<|endoftext|>"
     )
-    tokenizer.pad_token = tokenizer.eos_token
+    if pad:
+        tokenizer.pad_token = tokenizer.eos_token
     tokenizer.save_pretrained(place)
     image_processor().save_pretrained(place)
     decoder = transformers.GPT2Config(
@@ -337,7 +341,7 @@ def test_image_metadata_table(tmp_path: Path) -> None:
     assert result["readable"] is True
     assert result["notes"] == [
         "表 metadata.csv の列を、画像ごとの行に足して読みます。列 file_name "
-        "の値で、同じ場所の画像に当てます。"
+        "に書いた場所の画像と結び付けます。"
     ]
     data = load_data(root)
     assert data.source["loader"] == "image_folder"
@@ -363,13 +367,25 @@ def test_image_metadata_table(tmp_path: Path) -> None:
     assert "ghost.png" in found["missing_images"]["message"]
     assert found["missing_images"]["columns"] == ["path"]
 
-    # 読み込みの列と重なる列は, 直し方を添えて止める
+    # 同じ画像の行が 2 つある表は, 直し方を添えて止める
     (root / "metadata.csv").write_text(
-        "file_name,width\n00.png,3\n", encoding="utf-8"
+        "file_name,caption\n00.png,a\n./00.png,b\n", encoding="utf-8"
     )
-    with pytest.raises(ValueError, match="列 width は.*path、width") as error:
+    with pytest.raises(ValueError, match="同じ画像の行") as error:
         load_data(root)
     assert str(tmp_path) not in str(error.value)
+
+    # 読み込みの列と重なる列を持つ表は, 今までどおり使わない表にする
+    # (今まで読めたフォルダを止めない)
+    (root / "metadata.csv").write_text(
+        "file_name,width,caption\n00.png,3,a\n", encoding="utf-8"
+    )
+    data = load_data(root)
+    assert "caption" not in data.frame.columns
+    assert "metadata" not in data.source
+    assert check_place(root)["notes"] == [
+        "表のファイル 1 個 (metadata.csv) は使っていません。"
+    ]
 
 
 def test_image_metadata_kept_label_table(tmp_path: Path) -> None:
@@ -401,6 +417,25 @@ def test_image_metadata_kept_label_table(tmp_path: Path) -> None:
     assert data.source["label_table"]["table"] == "metadata.csv"
     assert "metadata" not in data.source
     assert "caption" not in data.frame.columns
+
+    # ラベルの表 (labels.csv) と正解の表を一緒に置くと, ラベルの表で除いた
+    # 画像の行を, 画像の無い行に数えない
+    both = tmp_path / "both"
+    write_images(both, 3, table=False)
+    (both / "labels.csv").write_text(
+        "file,label\n00.png,cat\n01.png,dog\n", encoding="utf-8"
+    )
+    (both / "metadata.csv").write_text(
+        "file_name,caption\n00.png,a\n01.png,b\n02.png,c\nghost.png,d\n",
+        encoding="utf-8"
+    )
+    data = load_data(both)
+    assert data.frame["label"].tolist() == ["cat", "dog"]
+    assert data.frame["caption"].tolist() == ["a", "b"]
+    assert data.source["metadata"] == {
+        "columns": ["caption"], "unlisted": 0, "missing": 1,
+        "missing_examples": ["ghost.png"],
+    }
 
     # 列 file_name の無い表も今までどおり (ラベルの列が無ければ使わない)
     plain = tmp_path / "plain"
@@ -576,6 +611,18 @@ def test_target_end_gpt2(tmp_path: Path, offline: Any) -> None:
     with pytest.raises(ValueError, match="特別な番号"):
         encode_target("あか<|endoftext|>い", {}, state)
 
+    # 詰め物の番号を持たない配布のままの tokenizer は, 終わりの番号を
+    # 詰め物にも使う
+    bare = tmp_path / "tiny-vit-gpt2-bare"
+    assert save_vit_gpt2(bare, pad=False).pad_token_id is None
+    state = targetprep.fit_target_tokenizer(
+        ["あかい まる"], {"model": str(bare), "length": 24}
+    )
+    assert (state["pad"], state["eos"], state["end"]) == (0, 0, 0)
+    pair = encode_target("あかい まる", {}, state)
+    assert pair[0, :len(body) + 2].tolist() == [0, *body, 0]
+    assert int(pair[1].sum()) == len(body) + 2
+
 
 def test_target_end_bert(tmp_path: Path, offline: Any) -> None:
     """
@@ -628,3 +675,39 @@ def test_target_end_bert(tmp_path: Path, offline: Any) -> None:
     assert pair[0, :len(body) + 2].tolist() == [2, *body, 3]
     suggested = suggest_target_length(["あかい"], {"model": str(bare)})
     assert suggested["longest"] == len(body) + 2
+
+
+def test_target_end_unknown_is_eos(tmp_path: Path, offline: Any) -> None:
+    """
+    知らない語の番号が終わりの番号と同じで, 後ろに終わりの番号を付けない
+    tokenizer でも, 文の最後の知らない語を後ろに付けた番号と取り違えず,
+    終わりの番号を足すことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    offline: Any
+        transformers のモジュール
+
+    Returns
+    ----------
+    None
+    """
+    # 語は「あ」と「い」だけ. a は知らない語で, 終わりと同じ 1 になる
+    from tokenizers import Tokenizer, models, pre_tokenizers
+
+    transformers = offline
+    index = {"<pad>": 0, "</s>": 1, "あ": 2, "い": 3}
+    core = Tokenizer(models.WordLevel(vocab=index, unk_token="</s>"))
+    core.pre_tokenizer = pre_tokenizers.Split("", "isolated")
+    place = tmp_path / "unknown-eos"
+    transformers.PreTrainedTokenizerFast(
+        tokenizer_object=core, pad_token="<pad>", eos_token="</s>",
+        unk_token="</s>"
+    ).save_pretrained(place)
+    state = targetprep.fit_target_tokenizer(
+        ["あい"], {"model": str(place), "length": 8}
+    )
+    assert (state["eos"], state["end"]) == (1, 1)
+    assert encode_target("あい", {}, state)[0, :3].tolist() == [2, 3, 1]
