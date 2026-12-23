@@ -778,3 +778,93 @@ TARGET_STEPS: dict[str, ItemStep] = {
         fit_all=True, required=("model",)
     ),
 }
+
+
+def describe_target_steps() -> list[dict]:
+    """
+    正解の文の手順の一覧を返す関数 (画面が手順を組む欄に使う)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    steps: list[dict]
+        名前 (op), 書けるデータの種類 (kinds), 引数の説明 (params), 説明
+        (description), 省けない引数 (required) の辞書の並び
+    """
+    # JSON にできる形に変換 (書ける種類は全ての手順で同じ)
+    steps = [
+        {
+            "op": step.name, "kinds": list(TARGET_KINDS),
+            "params": dict(step.params), "description": step.description,
+            "required": list(step.required),
+        }
+        for step in TARGET_STEPS.values()
+    ]
+
+    return steps
+
+
+def suggest_target_length(texts: list, params: dict) -> dict:
+    """
+    正解の文を既製のモデルの tokenizer で番号にした長さから, 正解の文の
+    手順の並びの長さを勧める関数
+
+    長さを超える文は書き出しで止まるので, 最も長い文が収まる長さを勧める.
+    数え方は書き出しと同じ (特別な番号を含め, 言語と課題の番号も付ける)
+
+    Parameters
+    ----------
+    texts: list
+        正解の文 (欠損は数えない)
+    params: dict
+        model, revision (省けば既定), language と task (省けば tokenizer の
+        既定)
+
+    Returns
+    ----------
+    suggested: dict
+        count (数えた文の数), longest (最も長い文のトークンの数. 文が無け
+        れば 0), limit (既製のモデルの上限. 分からなければ None), over
+        (上限を超える文の数), length (勧める長さ. 最も長い文を 8 の倍数に
+        切り上げ, 上限までに収めたもの. 1 以上)
+
+    Raises
+    ----------
+    ValueError
+        モデルの名前が無い, transformers が無い, tokenizer を読めない, 言語
+        か課題を受け付けない場合
+    """
+    # 書き出しと同じ読み込み (配布元のコードは動かさない)
+    from ml_eda.textunits import PRETRAINED_INSTALL, has_pretrained
+
+    if not has_pretrained():
+        raise ValueError(
+            f"正解の文の{quoted_step('pretrained_tokenizer')}には transformers "
+            f"が必要です ({PRETRAINED_INSTALL})。"
+        )
+    if not params.get("model"):
+        raise ValueError(
+            f"正解の文の{quoted_step('pretrained_tokenizer')}の「既製のモデル"
+            "の名前」を入れてください。"
+        )
+    model = str(params["model"])
+    revision = params.get("revision")
+    revision = None if revision is None else str(revision)
+    tokenizer = target_tokenizer(model, revision, params)
+    limit = target_limit(tokenizer, model, revision)
+
+    # 欠損 (正解の無い件) は書き出しで番号にしないので数えない
+    sizes = [len(token_ids(tokenizer, text)) for text in texts
+             if not pd.isna(text)]
+    longest = max(sizes, default=0)
+    over = sum(1 for size in sizes if limit is not None and size > limit)
+    length = max(-(-longest // 8) * 8, 1)
+    if limit is not None:
+        length = min(length, limit)
+    suggested = {"count": len(sizes), "longest": longest, "limit": limit,
+                 "over": over, "length": length}
+
+    return suggested

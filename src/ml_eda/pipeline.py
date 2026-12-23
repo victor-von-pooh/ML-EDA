@@ -5012,6 +5012,36 @@ def target_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
     return step
 
 
+def target_sequence(step: dict) -> dict:
+    """
+    当てはめた正解の文の手順から, 正解の番号の並びの形を返す関数
+
+    Parameters
+    ----------
+    step: dict
+        当てはめた正解の文の手順 (state を持つ)
+
+    Returns
+    ----------
+    sequence: dict
+        length (並びの長さ), prefix (全ての件の先頭の番号), language と
+        task (先頭に付けた言語と課題. 付けなければ None). 当てはめて
+        いない値は手順の引数か None
+    """
+    # 当てはめた値を先に (学習のスクリプトが生成の始まりに使う先頭の番号)
+    state = step.get("state") or {}
+    length = state.get("length", step.get("length"))
+    prefix = state.get("prefix")
+    sequence = {
+        "length": None if length is None else int(length),
+        "prefix": None if prefix is None else [int(n) for n in prefix],
+        "language": state.get("language", step.get("language")),
+        "task": state.get("task", step.get("task")),
+    }
+
+    return sequence
+
+
 def pretrained_source(step: dict) -> dict:
     """
     既製のモデルの手順から, 当てはめたモデルの名前と revision を返す関数
@@ -5253,7 +5283,8 @@ def items_model_inputs(info: dict) -> dict:
     ----------
     result: dict
         inputs, task (None), target (正解の項目の名前), classes (領域の
-        クラスの名前), target_kind, target_tokenizer (None), outputs の辞書
+        クラスの名前), target_kind, target_tokenizer (None), target_sequence
+        (None), outputs の辞書
 
     Raises
     ----------
@@ -5278,6 +5309,7 @@ def items_model_inputs(info: dict) -> dict:
             "inputs": [image_input(inputs[0], entries[inputs[0]])],
             "task": None, "target": targets[0], "classes": names,
             "target_kind": "mask", "target_tokenizer": None,
+            "target_sequence": None,
             "outputs": len(names) or None,
         }
         return result
@@ -5293,6 +5325,7 @@ def items_model_inputs(info: dict) -> dict:
                         "dtype": "float32"}],
             "task": None, "target": targets[0], "classes": None,
             "target_kind": "point_cloud", "target_tokenizer": None,
+            "target_sequence": None,
             "outputs": cloud_count(entries[targets[0]], ITEM_TARGET_POINTS),
         }
         return result
@@ -5418,8 +5451,9 @@ def model_inputs(
         input_values と attention_mask の 2 つで row も), task, target,
         classes, target_kind (正解の文の手順で書き出したものは text),
         target_tokenizer (正解の文を番号にした tokenizer の model と
-        revision. 無ければ None), outputs (正解の文の手順で書き出したものは
-        語彙の数) の JSON にできる辞書
+        revision. 無ければ None), target_sequence (正解の番号の並びの
+        length, prefix, language, task. 無ければ None), outputs (正解の
+        文の手順で書き出したものは語彙の数) の JSON にできる辞書
 
     Raises
     ----------
@@ -5485,6 +5519,7 @@ def model_inputs(
         "classes": classes if task == "classification" else None,
         "target_kind": None,
         "target_tokenizer": None,
+        "target_sequence": None,
         "outputs": model_outputs(
             task, classes, len(info.get("features") or []),
             len(info.get("targets") or []) or 1
@@ -5494,9 +5529,11 @@ def model_inputs(
     # 正解の文の手順で番号にした正解は, 文の正解と tokenizer と語彙の数
     step = target_step(place, info)
     if step is not None:
-        vocabulary = (step.get("state") or {}).get("vocabulary")
+        state = step.get("state") or {}
+        vocabulary = state.get("vocabulary")
         result.update(
             target_kind="text", target_tokenizer=pretrained_source(step),
+            target_sequence=target_sequence(step),
             outputs=None if vocabulary is None else int(vocabulary)
         )
 

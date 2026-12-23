@@ -44,6 +44,7 @@ from ml_eda.recipe import (
     STEPS, Step, describe_steps, load_recipe, register_step
 )
 from ml_eda.shape import suggest_shape
+from ml_eda.targetprep import describe_target_steps, suggest_target_length
 from ml_eda.textunits import compare_tokenizers
 from ml_eda.trajectory import (
     TRAJECTORY_FORMAT_VERSION, Trajectory, describe_trajectory,
@@ -71,7 +72,8 @@ __all__ = [
     "describe_demand", "describe_loaders", "describe_price",
     "describe_projection", "describe_scatter", "place_points", "reduce_2d",
     "suggest_pair",
-    "describe_steps", "describe_trajectory", "describe_uplift", "detect",
+    "describe_steps", "describe_target_steps", "describe_trajectory",
+    "describe_uplift", "detect",
     "distinguishable",
     "export_dataset",
     "export_group_rows",
@@ -85,6 +87,7 @@ __all__ = [
     "read_image",
     "profile", "readable_as_datetime",
     "register_loader", "register_step", "row_digests", "suggest_shape",
+    "suggest_target_length",
     "transform_entry",
     "__version__",
 ]
