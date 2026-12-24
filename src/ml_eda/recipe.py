@@ -8,9 +8,10 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from ml_eda.audioprep import positive_number, whole_number
+from ml_eda.audioprep import whole_number
 from ml_eda.itemprep import ITEM_STEPS
 from ml_eda.names import quoted_step
+from ml_eda.segments import segment_step
 from ml_eda.targetprep import TARGET_STEPS
 from ml_eda.tidy import (
     AGGREGATE_HOWS, FILL_UNTILS, apply_aggregate_rows, apply_fill_dates,
@@ -1906,7 +1907,7 @@ def check_target_step_params(steps: Any, empty: bool = True) -> None:
         if "length" in step:
             whole_number(op, "length", step["length"])
         if "step" in step:
-            positive_number(op, "step", step["step"])
+            segment_step(step["step"])
         for name in ("language", "task"):
             if name in step and not (
                 isinstance(step[name], str) and step[name].strip()

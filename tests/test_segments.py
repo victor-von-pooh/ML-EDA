@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 
 from ml_eda import (
-    export_dataset, load_data, load_dataset, load_recipe, model_inputs,
-    prepare, profile
+    SEGMENT_MIN_STEP, SEGMENTS_COLUMN, describe_target_steps, export_dataset,
+    load_data, load_dataset, load_recipe, model_inputs, prepare, profile
 )
 from ml_eda import textunits
 from ml_eda.segments import (
@@ -366,12 +366,18 @@ def test_segment_export(
     assert frames["b.wav"] == []
     assert len(frames["d.wav"]) == 7
 
-    # モデルの入力は区間の正解とクラス. 入力はそのまま
+    # モデルの入力は区間の正解, クラス, 刻みの秒と刻みの数 (刻みの数は
+    # 書き出した正解の配列の 2 番目の軸). 入力はそのまま. 目的変数は
+    # 公開の名前の区間の列
     result = model_inputs(tmp_path / "ds")
     json.dumps(result)
     assert result["target_kind"] == "segments"
+    assert result["target"] == SEGMENTS_COLUMN
     assert result["classes"] == ["music", "speech"]
     assert result["outputs"] == 2
+    assert result["target_segments"] == {
+        "step": 0.1, "seconds": 1.0, "frames": 10
+    }
     assert result["task"] is None and result["target_tokenizer"] is None
     assert result["target_sequence"] is None
     assert result["inputs"] == [
@@ -386,6 +392,18 @@ def test_segment_export(
     assert info["splits"]["train"]["target_shape"][1:] == [50, 2]
     fine = load_dataset(tmp_path / "fine")
     assert fine.recipe["target_steps"][0]["state"]["step"] == 0.02
+    assert model_inputs(tmp_path / "fine")["target_segments"] == {
+        "step": 0.02, "seconds": 1.0, "frames": 50
+    }
+
+    # 下限ちょうどの刻みは書き出せる (1 秒で 200 刻み)
+    info = export_dataset(
+        data, segment_recipe(step=SEGMENT_MIN_STEP), tmp_path / "finest"
+    )
+    assert info["splits"]["train"]["target_shape"][1:] == [200, 2]
+    assert model_inputs(tmp_path / "finest")["target_segments"] == {
+        "step": 0.005, "seconds": 1.0, "frames": 200
+    }
 
 
 def test_segment_frames() -> None:
@@ -464,6 +482,7 @@ def test_segment_recipe_checks(tmp_path: Path) -> None:
         ([{**step, "step": 0}], "0 より大きい数"),
         ([{**step, "step": True}], "0 より大きい数"),
         ([{**step, "step": "0.1"}], "0 より大きい数"),
+        ([{**step, "step": 0.001}], "0.005 秒以上"),
         ([{**step, "length": 3}], "length"),
         ([step, step], "1 つだけ"),
     )
@@ -473,6 +492,15 @@ def test_segment_recipe_checks(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="task: none"):
         load_recipe({**base, "task": "classification",
                      "target_steps": [step]})
+
+    # 刻みの秒の下限は, 手順を組む欄の引数の説明にも出す
+    load_recipe({**base, "target_steps": [
+        {**step, "step": SEGMENT_MIN_STEP}
+    ]})
+    described = {
+        item["op"]: item for item in describe_target_steps()
+    }["segment_frames"]
+    assert "0.005 以上" in described["params"]["step"]
 
     # 音声だけで, 先頭を残して長さをそろえた音声にだけ使える (中身を読む
     # 前に止める)
