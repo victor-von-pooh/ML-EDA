@@ -282,6 +282,21 @@ split: {method: stratified, valid: 0.2}
 
 文字起こしや翻訳のように文を出すモデルを学習する場合は, 正解の文の列を `target` にし, タスクは書かずに, 正解の文の手順で既製のモデルの tokenizer にかける (`target_steps: [{op: pretrained_tokenizer, model: openai/whisper-tiny, length: 128, language: japanese, task: transcribe}]`). `language` と `task` は Whisper のように先頭に言語と課題の番号を付ける tokenizer で使い, 付けられない tokenizer では止まる. 長さの上限は, モデルの設定に `max_target_positions` があればその値 (Whisper は 448). 正解は分割ごとに番号の並びと注意のマスクの 2 行の配列 (`train_target_items.npy`) になり, `arrays` と `tensors` の目的の値として返る. 番号は tokenizer が付ける特別な番号を含めたままで, 長さを超える文と, 特別な番号の文字 (`<|endoftext|>` など) を含む文は止まる. 正解の文は tokenizer に正解の側として渡す (`text_target`. Marian のように元と先で語彙が違うモデルのため). T5 や Marian のように tokenizer が始まりの番号を付けないモデルでは, モデルの設定の `decoder_start_token_id` を並びの頭に足し, `state` の `start` に残す. 終わりの番号 (`state` の `eos`) は tokenizer の `eos_token_id`, `sep_token_id`, モデルの設定の `eos_token_id` の順に決め, GPT-2 のように tokenizer が付けないときは並びの後ろに足して `state` の `end` に残す. 全ての件の先頭の番号は `state` の `prefix` に残る. wav2vec2 のように設定の `architectures` が `ForCTC` で終わるモデルでは, `state` の `decoding` を `ctc` にし (それ以外は `autoregressive`), 始まりの番号も終わりの番号も足さず (`eos` も `null`), 詰め物の番号を CTC の空白として `state` の `blank` にも書く. 学習と推論はこの `decoding` で文の戻し方を決める. 音声は `pretrained_feature_extractor` の `seconds` で決まった長さにそろえる. 学習用の正解の文の番号のうち 1 割を超えて語彙に無い文字 (知らない語の番号) になると止まる (英語の wav2vec2 のように語彙が大文字だけのモデルでは, 正解の文を大文字にそろえる). Marian の tokenizer を読むには sentencepiece が要る (`[huggingface]` で入る). 推論の `transform_item` にはこの手順をかけない. 長さは `suggest_target_length(texts, params)` で, 全ての正解の文が収まる長さを先に求められる (モデルの上限を超える文があれば, その数も返す. 手順の一覧は `describe_target_steps()`). 画像の説明文も同じく, 画像のフォルダの `metadata.csv` の説明文の列を `target` にし, 画像を `pretrained_image_processor` にかける.
 
+話している区間や鳥の声の区間のように, 1 つの音声の中の時間の区間を正解にする場合は, 音声のディレクトリの直下に `segments.csv` を置く. 列は `file` (音声の場所. `metadata.csv` の `file_name` と同じ書き方), `start` と `end` (区間の始まりと終わりの秒), `label` (区間の種類) で, 1 行が 1 つの区間になる. 1 つの音声に何行あってもよく, 区間どうしが重なってもよい. 読み込むと, 音声ごとの区間の並びが列 `segments` に入る (JSON の文字. 区間の無い音声は `[]`). 終わりが音声の長さを超える区間は音声の終わりで切り, 表にあって音声の無い行とともに分析の気付きに出す. 読めない行 (秒が数でない, 始まりが終わり以上, 始まりが音声の長さ以上など) は, 何が悪いかを書いて止まる. この列を `target` にし, 正解の手順の `segment_frames` で刻みごとのクラスにする.
+
+```yaml
+target: segments
+item_steps:
+  - {op: resample, rate: 16000}
+  - {op: mix_channels, channels: 1}
+  - {op: fix_length, seconds: 10.0}       # 刻みの数はこの秒数から決まる
+target_steps:
+  - {op: segment_frames, step: 0.02}      # 刻みの秒 (既定 0.02)
+split: {method: random, valid: 0.2}
+```
+
+正解は分割ごとに (件数, 刻みの数, クラスの数) の `uint8` の配列 (`train_target_items.npy`) になり, 刻みの時間の半分以上がそのクラスの区間に入っていれば 1 が立つ. 刻みの数は, 長さをそろえる秒数 (`fix_length` か `pretrained_feature_extractor` の `seconds`) を刻みの秒で割った数で, 割り切れなければ切り上げる. 長さをそろえる手順が無いレシピと, `fix_length` の `align: center` は止まる. クラスは学習用の分割に出た種類を名前の順に並べたもので, 当てはめたレシピの `state` に `classes`, `step`, `seconds` が残る. 検証用かテスト用に学習用に無い種類があると止まる. 区間そのもの (秒) は分割の表の列 `segments` に残るので, 推論の結果と秒で比べられる. この手順に transformers は要らない.
+
 `load_dataset(...).tensors("train")` は配列とラベルを返す. 配列の形状は, 画像なら (件数, チャンネル数, 高さ, 幅), 音声なら (件数, チャンネル数, サンプル数). ただし既製の音声のモデルの特徴を取り出した場合は feature extractor が返す形, 既製の画像のモデルの前処理をかけた場合は画像の前処理器が返す形になる (上を参照).
 
 ### 学習で使う
@@ -310,7 +325,7 @@ model_inputs("datasets/titanic")
 #  "classes": ["0", "1"], "target_kind": None, "outputs": 2}
 ```
 
-`outputs` は, 分類ならクラスの数, 回帰と時系列予測なら 1. ファイルの組 (バージョン 2 と 3) の場合は次の通り (docs/DESIGN.md の「モデルの入力」).
+`outputs` は, 分類ならクラスの数, 回帰と時系列予測なら 1. 区間の正解の手順で書き出したものは区間のクラスの数で, `classes` は区間のクラス, `target_kind` は `segments` になる. ファイルの組 (バージョン 2 と 3) の場合は次の通り (docs/DESIGN.md の「モデルの入力」).
 
 - 画像と領域: 入力は `[None, チャンネル数, 高さ, 幅]`, 出力は背景を含む領域のクラスの数
 - 撮影と点群: 入力は `[None, 入力の点の数, 3]`, 出力は出力する点の数

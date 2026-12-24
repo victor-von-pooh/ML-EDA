@@ -28,7 +28,8 @@ DESIGN = Path(__file__).parents[1] / "docs" / "DESIGN.md"
 
 def test_every_step_has_a_name() -> None:
     """
-    表の手順と 1 件ごとの前処理の全てのキーに名前があるかを確かめる関数
+    表の手順, 1 件ごとの前処理, 正解の手順の全てのキーに名前があるかを
+    確かめる関数
 
     Parameters
     ----------
@@ -38,7 +39,7 @@ def test_every_step_has_a_name() -> None:
     ----------
     None
     """
-    keys = set(STEPS) | set(ITEM_STEPS)
+    keys = set(STEPS) | set(ITEM_STEPS) | set(TARGET_STEPS)
 
     assert keys - set(STEP_NAMES) == set()
     assert set(STEP_NAMES) - keys == set()
@@ -223,7 +224,7 @@ def test_no_step_name_copied_into_messages() -> None:
 
 def test_every_param_has_a_name() -> None:
     """
-    表の手順, 1 件ごとの前処理, 正解の文の手順の全ての引数に名前があるかを
+    表の手順, 1 件ごとの前処理, 正解の手順の全ての引数に名前があるかを
     確かめる関数
 
     Parameters

@@ -1,6 +1,8 @@
 """
-正解の文の手順 (レシピの target_steps). 目的変数の列の文を, 既製のモデルの
-tokenizer で番号の並びにする (文を出すモデルの学習の正解にするため)
+正解の手順 (レシピの target_steps). 目的変数の列を学習の正解の配列にする.
+正解の文の手順 (pretrained_tokenizer) は, 列の文を既製のモデルの tokenizer
+で番号の並びにする (文を出すモデルの学習の正解にするため). 区間の正解の手順
+(segment_frames) は ml_eda.segments に置く
 """
 import copy
 import logging
@@ -13,9 +15,19 @@ import pandas as pd
 
 from ml_eda.itemprep import ItemStep, stack_items
 from ml_eda.names import quoted_step
+from ml_eda.segments import (
+    SEGMENT_STEP, check_segment_step, encode_segments, fit_segment_frames,
+    parse_segments, segment_array, segment_seconds, unseen_labels
+)
 
 # 正解の文の手順を書ける種類 (中身の配列を入力にするもの)
 TARGET_KINDS = ("image", "text", "pointcloud", "audio")
+
+# 正解の手順ごとの, 書けるデータの種類 (区間は音声の時間の区間)
+TARGET_STEP_KINDS = {
+    "pretrained_tokenizer": TARGET_KINDS,
+    SEGMENT_STEP: ("audio",),
+}
 
 # 正解の配列を書く分割 (正解の無い unlabeled にはかけない)
 TARGET_SPLITS = ("train", "valid", "test")
@@ -905,9 +917,11 @@ def encode_target(text: Any, params: dict, state: dict) -> np.ndarray:
     return pair
 
 
-def check_target_steps(steps: list, kind: str) -> None:
+def check_target_steps(
+    steps: list, kind: str, item_steps: Optional[list] = None
+) -> None:
     """
-    正解の文の手順を, 中身を読まずに種類と依存で確かめる関数
+    正解の手順を, 中身を読まずに種類と依存で確かめる関数
 
     Parameters
     ----------
@@ -915,6 +929,8 @@ def check_target_steps(steps: list, kind: str) -> None:
         target_steps (load_recipe で形を確かめたもの)
     kind: str
         データの種類
+    item_steps: Optional[list] = None
+        1 件ごとの前処理 (区間の正解の手順が, 音声をそろえる秒数を読む)
 
     Returns
     ----------
@@ -923,10 +939,15 @@ def check_target_steps(steps: list, kind: str) -> None:
     Raises
     ----------
     ValueError
-        中身の無い種類 (表と時系列) の場合と, transformers が無い場合
+        正解の文の手順では, 中身の無い種類 (表と時系列) の場合と
+        transformers が無い場合. 区間の正解の手順では, 音声でない場合と,
+        音声の長さをそろえる秒数が決まらない場合
     """
-    # 手順が無ければ何もしない
+    # 手順が無ければ何もしない. 区間の正解の手順は transformers が要らない
     if not steps:
+        return
+    if steps[-1].get("op") == SEGMENT_STEP:
+        check_segment_step(kind, item_steps or [])
         return
     if kind not in TARGET_KINDS:
         raise ValueError(
@@ -986,41 +1007,51 @@ def over_length(
 
 
 def run_target_steps(
-    frames: dict, target: str, steps: list, out_dir: Optional[Any] = None
+    frames: dict, target: str, steps: list, out_dir: Optional[Any] = None,
+    item_steps: Optional[list] = None
 ) -> tuple[dict, list]:
     """
-    正解の文の手順を学習用の文で当てはめ, 分割ごとの正解の配列を作る関数
+    正解の手順を学習用の正解で当てはめ, 分割ごとの正解の配列を作る関数
 
     Parameters
     ----------
     frames: dict
         分割の名前から分割の表 (目的変数の列を持つ)
     target: str
-        目的変数の列 (正解の文)
+        目的変数の列 (正解の文か区間の並び)
     steps: list
         target_steps (当てはめた値を state に書き込む)
     out_dir: Optional[Any] = None
         配列を書くディレクトリ (Path). 指定すると分割ごとのファイルに書く
+    item_steps: Optional[list] = None
+        1 件ごとの前処理 (区間の正解の手順が, 音声をそろえる秒数を読む)
 
     Returns
     ----------
     arrays: dict
-        分割の名前から (件数, 2, 並びの長さ) の int64 の配列 (手順が無ければ
-        空)
+        分割の名前から正解の配列 (正解の文の手順は (件数, 2, 並びの長さ)
+        の int64, 区間の正解の手順は (件数, 刻みの数, クラスの数) の
+        uint8. 手順が無ければ空)
     findings: list
-        言語と課題の番号を付けないことと, 上限をモデルの設定から読めなかった
-        ことの気付き
+        正解の文の手順で, 言語と課題の番号を付けないことと, 上限をモデルの
+        設定から読めなかったことの気付き
 
     Raises
     ----------
     ValueError
-        tokenizer を読めない場合と, 途中に特別な番号が入る文か並びの長さを
-        超える文がある場合
+        tokenizer を読めない場合, 途中に特別な番号が入る文か並びの長さを
+        超える文がある場合, 区間の正解の手順の当てはめか, 学習用に無い
+        種類で止まる場合
     """
-    # 手順が無ければ何もしない
+    # 手順が無ければ何もしない. 区間の正解の手順は別に作る
     arrays: dict = {}
     findings: list = []
     if not steps:
+        return arrays, findings
+    if steps[-1]["op"] == SEGMENT_STEP:
+        arrays = run_segment_step(
+            frames, target, steps[-1], item_steps or [], out_dir
+        )
         return arrays, findings
 
     # 学習用の全ての文で当てはめ
@@ -1052,6 +1083,64 @@ def run_target_steps(
     findings = target_findings(tokenizer, state, target, limit)
 
     return arrays, findings
+
+
+def run_segment_step(
+    frames: dict, target: str, step: dict, item_steps: list,
+    out_dir: Optional[Any] = None
+) -> dict:
+    """
+    区間の正解の手順を学習用の区間で当てはめ, 分割ごとの刻みごとの
+    クラスの配列を作る関数
+
+    Parameters
+    ----------
+    frames: dict
+        分割の名前から分割の表 (目的変数の列を持つ)
+    target: str
+        目的変数の列 (読み込みが作った区間の並びの列)
+    step: dict
+        区間の正解の手順 (当てはめた値を state に書き込む)
+    item_steps: list
+        1 件ごとの前処理 (音声をそろえる秒数を読む)
+    out_dir: Optional[Any] = None
+        配列を書くディレクトリ (Path). 指定すると分割ごとのファイルに書く
+
+    Returns
+    ----------
+    arrays: dict
+        分割の名前から (件数, 刻みの数, クラスの数) の uint8 の配列
+
+    Raises
+    ----------
+    ValueError
+        目的変数が区間の並びの列でない, 刻みの秒が 0 より大きい数でない,
+        学習用に区間が無い, 検証用かテスト用に学習用に無い種類がある場合
+    """
+    # 全ての分割の区間を読んでから, 学習用で種類を決める (正解の無い
+    # unlabeled にはかけない)
+    found = {
+        name: [parse_segments(value, target) for value in frames[name][target]]
+        for name in TARGET_SPLITS if name in frames
+    }
+    params = {k: v for k, v in step.items() if k not in ("op", "state")}
+    params["seconds"] = segment_seconds(item_steps)
+    state = fit_segment_frames(found.get("train", []), params)
+    message = unseen_labels(found, state["classes"])
+    if message is not None:
+        raise ValueError(message)
+    step["state"] = state
+
+    # 件ごとに刻みのクラスにして積む
+    arrays = {
+        name: stack_items(
+            (segment_array(segments, state) for segments in values),
+            len(values), out_dir, TARGET_FILE.format(split=name)
+        )
+        for name, values in found.items()
+    }
+
+    return arrays
 
 
 def target_findings(
@@ -1109,8 +1198,9 @@ def target_findings(
     return findings
 
 
-# 正解の文の手順の登録簿 (引数は 1 件ごとの前処理の pretrained_tokenizer と
-# 同じ. 当てはめと配列にするのは run_target_steps が全ての件をまとめて行う)
+# 正解の手順の登録簿 (正解の文の手順の引数は 1 件ごとの前処理の
+# pretrained_tokenizer と同じ. 当てはめと配列にするのは run_target_steps が
+# 全ての件をまとめて行う)
 TARGET_STEPS: dict[str, ItemStep] = {
     "pretrained_tokenizer": ItemStep(
         "pretrained_tokenizer", "text", fit_target_tokenizer,
@@ -1126,12 +1216,21 @@ TARGET_STEPS: dict[str, ItemStep] = {
         "の配列にする (特別な番号を含め、長い文は切らない)",
         fit_all=True, required=("model",)
     ),
+    SEGMENT_STEP: ItemStep(
+        SEGMENT_STEP, "audio", fit_segment_frames, encode_segments,
+        {"step": "刻みの秒 (既定 0.02)"},
+        "区間の表 (segments.csv) から読んだ区間を、決まった秒の刻みごとの"
+        "クラスの 0 と 1 の並びにする (刻みの時間の半分以上が区間に入る"
+        "クラスを 1 にする。刻みの数は、音声の長さをそろえる秒数を刻みの"
+        "秒で割った数)",
+        fit_all=True
+    ),
 }
 
 
 def describe_target_steps() -> list[dict]:
     """
-    正解の文の手順の一覧を返す関数 (画面が手順を組む欄に使う)
+    正解の手順の一覧を返す関数 (画面が手順を組む欄に使う)
 
     Parameters
     ----------
@@ -1143,10 +1242,10 @@ def describe_target_steps() -> list[dict]:
         名前 (op), 書けるデータの種類 (kinds), 引数の説明 (params), 説明
         (description), 省けない引数 (required) の辞書の並び
     """
-    # JSON にできる形に変換 (書ける種類は全ての手順で同じ)
+    # JSON にできる形に変換
     steps = [
         {
-            "op": step.name, "kinds": list(TARGET_KINDS),
+            "op": step.name, "kinds": list(TARGET_STEP_KINDS[step.name]),
             "params": dict(step.params), "description": step.description,
             "required": list(step.required),
         }
