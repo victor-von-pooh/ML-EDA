@@ -291,11 +291,11 @@ item_steps:
   - {op: mix_channels, channels: 1}
   - {op: fix_length, seconds: 10.0}       # 刻みの数はこの秒数から決まる
 target_steps:
-  - {op: segment_frames, step: 0.02}      # 刻みの秒 (既定 0.02)
+  - {op: segment_frames, step: 0.02}      # 刻みの秒 (0.005 以上. 既定 0.02)
 split: {method: random, valid: 0.2}
 ```
 
-正解は分割ごとに (件数, 刻みの数, クラスの数) の `uint8` の配列 (`train_target_items.npy`) になり, 刻みの時間の半分以上がそのクラスの区間に入っていれば 1 が立つ. 刻みの数は, 長さをそろえる秒数 (`fix_length` か `pretrained_feature_extractor` の `seconds`) を刻みの秒で割った数で, 割り切れなければ切り上げる. 長さをそろえる手順が無いレシピと, `fix_length` の `align: center` は止まる. クラスは学習用の分割に出た種類を名前の順に並べたもので, 当てはめたレシピの `state` に `classes`, `step`, `seconds` が残る. 検証用かテスト用に学習用に無い種類があると止まる. 区間そのもの (秒) は分割の表の列 `segments` に残るので, 推論の結果と秒で比べられる. この手順に transformers は要らない.
+正解は分割ごとに (件数, 刻みの数, クラスの数) の `uint8` の配列 (`train_target_items.npy`) になり, 刻みの時間の半分以上がそのクラスの区間に入っていれば 1 が立つ. 刻みの数は, 長さをそろえる秒数 (`fix_length` か `pretrained_feature_extractor` の `seconds`) を刻みの秒で割った数で, 割り切れなければ切り上げる. 長さをそろえる手順が無いレシピと, `fix_length` の `align: center` は止まる. 刻みの秒が 0.005 より細かいレシピも止まる (モデルが出す刻みは多くが 0.02 秒で, それより細かい正解はモデルが出せないため). クラスは学習用の分割に出た種類を名前の順に並べたもので, 当てはめたレシピの `state` に `classes`, `step`, `seconds` が残る. 検証用かテスト用に学習用に無い種類があると止まる. 区間そのもの (秒) は分割の表の列 `segments` に残るので, 推論の結果と秒で比べられる. この手順に transformers は要らない.
 
 `load_dataset(...).tensors("train")` は配列とラベルを返す. 配列の形状は, 画像なら (件数, チャンネル数, 高さ, 幅), 音声なら (件数, チャンネル数, サンプル数). ただし既製の音声のモデルの特徴を取り出した場合は feature extractor が返す形, 既製の画像のモデルの前処理をかけた場合は画像の前処理器が返す形になる (上を参照).
 
@@ -325,7 +325,7 @@ model_inputs("datasets/titanic")
 #  "classes": ["0", "1"], "target_kind": None, "outputs": 2}
 ```
 
-`outputs` は, 分類ならクラスの数, 回帰と時系列予測なら 1. 区間の正解の手順で書き出したものは区間のクラスの数で, `classes` は区間のクラス, `target_kind` は `segments` になる. ファイルの組 (バージョン 2 と 3) の場合は次の通り (docs/DESIGN.md の「モデルの入力」).
+`outputs` は, 分類ならクラスの数, 回帰と時系列予測なら 1. 区間の正解の手順で書き出したものは区間のクラスの数で, `classes` は区間のクラス, `target_kind` は `segments` になり, `target_segments` に刻みの秒 `step`, そろえた秒数 `seconds`, 1 件の刻みの数 `frames` が入る (それ以外は `None`). 区間の列の名前は `from ml_eda import SEGMENTS_COLUMN` で読める. ファイルの組 (バージョン 2 と 3) の場合は次の通り (docs/DESIGN.md の「モデルの入力」).
 
 - 画像と領域: 入力は `[None, チャンネル数, 高さ, 幅]`, 出力は背景を含む領域のクラスの数
 - 撮影と点群: 入力は `[None, 入力の点の数, 3]`, 出力は出力する点の数

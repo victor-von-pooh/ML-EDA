@@ -35,7 +35,7 @@ from ml_eda.recipe import (
     FIXED_ROLES, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS, WANT, category_key,
     check_recipe_steps, load_recipe, resolve_columns, to_plain
 )
-from ml_eda.segments import SEGMENT_STEP
+from ml_eda.segments import SEGMENT_STEP, frame_count
 from ml_eda.targetprep import (
     TARGET_STEPS, check_target_steps, run_target_steps
 )
@@ -5048,6 +5048,35 @@ def target_sequence(step: dict) -> dict:
     return sequence
 
 
+def target_segments(step: dict) -> dict:
+    """
+    当てはめた区間の正解の手順から, 正解の刻みの形を返す関数
+
+    Parameters
+    ----------
+    step: dict
+        当てはめた区間の正解の手順 (state を持つ)
+
+    Returns
+    ----------
+    segments: dict
+        step (刻みの秒), seconds (そろえた秒数), frames (1 件の刻みの数.
+        書き出した正解の配列の 2 番目の軸の長さ). 当てはめていない値は
+        None
+    """
+    # 刻みの数は書き出しと同じ数え方で, 分割のデータを読まずに求める
+    state = step.get("state") or {}
+    interval, seconds = state.get("step"), state.get("seconds")
+    segments = {
+        "step": None if interval is None else float(interval),
+        "seconds": None if seconds is None else float(seconds),
+        "frames": None if interval is None or seconds is None
+        else frame_count(float(seconds), float(interval)),
+    }
+
+    return segments
+
+
 def pretrained_source(step: dict) -> dict:
     """
     既製のモデルの手順から, 当てはめたモデルの名前と revision を返す関数
@@ -5320,7 +5349,7 @@ def items_model_inputs(info: dict) -> dict:
     result: dict
         inputs, task (None), target (正解の項目の名前), classes (領域の
         クラスの名前), target_kind, target_tokenizer (None), target_sequence
-        (None), outputs の辞書
+        (None), target_segments (None), outputs の辞書
 
     Raises
     ----------
@@ -5345,7 +5374,7 @@ def items_model_inputs(info: dict) -> dict:
             "inputs": [image_input(inputs[0], entries[inputs[0]])],
             "task": None, "target": targets[0], "classes": names,
             "target_kind": "mask", "target_tokenizer": None,
-            "target_sequence": None,
+            "target_sequence": None, "target_segments": None,
             "outputs": len(names) or None,
         }
         return result
@@ -5361,7 +5390,7 @@ def items_model_inputs(info: dict) -> dict:
                         "dtype": "float32"}],
             "task": None, "target": targets[0], "classes": None,
             "target_kind": "point_cloud", "target_tokenizer": None,
-            "target_sequence": None,
+            "target_sequence": None, "target_segments": None,
             "outputs": cloud_count(entries[targets[0]], ITEM_TARGET_POINTS),
         }
         return result
@@ -5491,9 +5520,10 @@ def model_inputs(
         手順で書き出したものは segments), target_tokenizer (正解の文を
         番号にした tokenizer の model と revision. 無ければ None),
         target_sequence (正解の番号の並びの length, prefix, language,
-        task. 無ければ None), outputs (正解の文の手順で書き出したものは
-        語彙の数, 区間の正解の手順で書き出したものはクラスの数) の JSON に
-        できる辞書
+        task. 無ければ None), target_segments (区間の正解の刻みの step,
+        seconds, frames. 無ければ None), outputs (正解の文の手順で書き
+        出したものは語彙の数, 区間の正解の手順で書き出したものはクラスの
+        数) の JSON にできる辞書
 
     Raises
     ----------
@@ -5563,13 +5593,15 @@ def model_inputs(
         "target_kind": None,
         "target_tokenizer": None,
         "target_sequence": None,
+        "target_segments": None,
         "outputs": model_outputs(
             task, classes, len(info.get("features") or []),
             len(info.get("targets") or []) or 1
         ),
     }
 
-    # 区間の正解の手順で刻みのクラスにした正解は, 区間の正解とクラス
+    # 区間の正解の手順で刻みのクラスにした正解は, 区間の正解, クラス,
+    # 刻みの秒と刻みの数
     step = target_step(place, info)
     if step is not None and step.get("op") == SEGMENT_STEP:
         segment_classes = [
@@ -5578,6 +5610,7 @@ def model_inputs(
         ]
         result.update(
             target_kind="segments", classes=segment_classes,
+            target_segments=target_segments(step),
             outputs=len(segment_classes) or None
         )
         return result

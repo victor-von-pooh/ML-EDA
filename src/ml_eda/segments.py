@@ -33,6 +33,11 @@ SEGMENT_STEP = "segment_frames"
 # 刻みの秒の既定 (多くの既製の音声のモデルの出力の 1 刻みと同じ)
 DEFAULT_STEP = 0.02
 
+# 刻みの秒の下限. 既製の音声のモデルの多くは出力の 1 刻みが 0.02 秒で,
+# スペクトログラムから作るモデルでも 0.01 秒が多い. それより細かい正解は
+# モデルが出せないので, 0.01 秒のモデルにも半分の余裕を残した値にする
+SEGMENT_MIN_STEP = 0.005
+
 # 秒どうしの比べで, 丸めの誤差とみなす幅
 TOLERANCE = 1e-9
 
@@ -371,6 +376,42 @@ def segment_seconds(item_steps: list) -> float:
     return seconds
 
 
+def segment_step(value: Any) -> float:
+    """
+    区間の正解の手順の刻みの秒を確かめる関数
+
+    Parameters
+    ----------
+    value: Any
+        刻みの秒 (手順の引数 step)
+
+    Returns
+    ----------
+    step: float
+        刻みの秒
+
+    Raises
+    ----------
+    ValueError
+        0 より大きい有限の数でない場合と, 下限 SEGMENT_MIN_STEP より
+        細かい場合
+    """
+    # 細かすぎる刻みは, モデルが出せない細かさで正解の配列を大きくする
+    # だけなので止める
+    step = positive_number(SEGMENT_STEP, "step", value)
+    if step < SEGMENT_MIN_STEP - TOLERANCE:
+        raise ValueError(
+            f"{quoted_step(SEGMENT_STEP)}の刻みの秒 (step) は "
+            f"{SEGMENT_MIN_STEP} 秒以上にしてください (今は {value})。"
+            "モデルが出す刻みは多くが "
+            f"{DEFAULT_STEP} 秒で、それより細かい正解はモデルが出せず、"
+            f"正解の配列が大きくなるだけです。既定の {DEFAULT_STEP} 秒か、"
+            "使うモデルの出力の 1 刻みに近い秒にしてください。"
+        )
+
+    return step
+
+
 def check_segment_step(kind: str, item_steps: list) -> None:
     """
     区間の正解の手順を, 中身を読まずに種類と 1 件ごとの前処理で確かめる
@@ -448,13 +489,11 @@ def fit_segment_frames(values: list, params: dict) -> dict:
     Raises
     ----------
     ValueError
-        刻みの秒が 0 より大きい数でない場合と, 学習用に区間が 1 つも無い
-        場合
+        刻みの秒が 0 より大きい数でないか下限より細かい場合と, 学習用に
+        区間が 1 つも無い場合
     """
     # 種類は学習用に出たものだけ
-    step = positive_number(
-        SEGMENT_STEP, "step", params.get("step", DEFAULT_STEP)
-    )
+    step = segment_step(params.get("step", DEFAULT_STEP))
     classes = sorted({label for segments in values for *_, label in segments})
     if not classes:
         raise ValueError(

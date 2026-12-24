@@ -40,6 +40,7 @@ from ml_eda.points import (
 from ml_eda.price import describe_price
 from ml_eda.profile import profile
 from ml_eda.reactions import Reactions, describe_reactions, load_reactions
+from ml_eda.segments import SEGMENT_MIN_STEP, SEGMENTS_COLUMN
 from ml_eda.recipe import (
     STEPS, Step, describe_steps, load_recipe, register_step
 )
@@ -63,7 +64,8 @@ __all__ = [
     "ENTRY_KIND_NAMES", "GUARD_NAMES", "ITEMS_FORMAT_VERSIONS", "ITEM_STEPS",
     "KINDS", "KIND_NAMES", "LEARNED_FILE", "LEARNED_FORMAT_VERSION",
     "LEARNED_OVERLAP_LIMIT", "LEARNED_SPLITS", "LOADERS", "LOADER_NAMES",
-    "NOTICE_CODES", "ORIGIN_NAMES", "PLACEMENTS", "STEPS", "STEP_NAMES",
+    "NOTICE_CODES", "ORIGIN_NAMES", "PLACEMENTS", "SEGMENT_MIN_STEP",
+    "SEGMENTS_COLUMN", "STEPS", "STEP_NAMES",
     "TRAJECTORY_FORMAT_VERSION", "TYPE_NAMES",
     "Data", "Dataset", "ItemDataset", "ItemSplit", "Loader",
     "Prepared", "Reactions", "Step", "Trajectory", "capture_layout",
