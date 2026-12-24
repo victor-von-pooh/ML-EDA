@@ -90,6 +90,8 @@ def test_every_entry_kind_has_a_name() -> None:
     assert ENTRY_KIND_NAMES["capture"] == KIND_NAMES["capture"]
     # ML-Inference の出力の形の名前と同じにする. 文献で普通に使う言い方
     assert ENTRY_KIND_NAMES["boxes"] == "バウンディングボックス"
+    # ML-Inference の出力の形 segments と同じ呼び方にする
+    assert ENTRY_KIND_NAMES["segments"] == "時間の区間"
     assert all(ENTRY_KIND_NAMES.values())
 
 
