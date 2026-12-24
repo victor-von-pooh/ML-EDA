@@ -11,9 +11,9 @@ from ml_eda.loaders import (
     FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, register_loader
 )
 from ml_eda.media import (
-    EXAMPLES, METADATA_FILE, METADATA_TABLE, MAX_FILES, attach_metadata,
-    count_files, labels_of, link_base, list_files, metadata_findings,
-    metadata_key, read_metadata
+    EXAMPLES, METADATA_FILE, METADATA_KINDS, METADATA_TABLE, MAX_FILES,
+    attach_metadata, count_files, labels_of, link_base, list_files,
+    metadata_findings, metadata_key, read_metadata
 )
 from ml_eda.segments import (
     SEGMENTS_TABLE, attach_segments, read_segments, segments_findings
@@ -423,6 +423,33 @@ def sniff_audio(path: Path) -> float:
     return score
 
 
+def pointed_keys(table: pd.DataFrame, name: str) -> list[str]:
+    """
+    正解の表の 1 つの列の値を, 行ごとに正解の音声として指す場所にする関数
+
+    Parameters
+    ----------
+    table: pd.DataFrame
+        正解の表 (全ての列は文字)
+    name: str
+        列の名前
+
+    Returns
+    ----------
+    keys: list[str]
+        metadata_key でそろえた場所 (空の値と, その行の file_name と同じ
+        値は空の文字. 自分を指す値は正解の音声にしないため)
+    """
+    # file_name と同じ書き方でそろえてから比べる
+    files = [metadata_key(value) for value in table[METADATA_FILE]]
+    keys = [
+        "" if key == own else key
+        for key, own in zip(map(metadata_key, table[name]), files)
+    ]
+
+    return keys
+
+
 def target_audio_columns(table: pd.DataFrame) -> list[str]:
     """
     正解の表のうち, 正解の音声の場所を書いた列を返す関数
@@ -435,17 +462,19 @@ def target_audio_columns(table: pd.DataFrame) -> list[str]:
     Returns
     ----------
     columns: list[str]
-        file_name の他で, 空でない値が 1 つ以上あり, 空でない値が全て音声の
-        拡張子で終わる列 (表の列の順)
+        file_name と読み込みが作る列の他で, 自分を指さない値が 1 つ以上
+        あり, 空でない値が全て音声の拡張子で終わる列 (表の列の順)
     """
-    # 値の書き方は file_name と同じにそろえてから拡張子を見る
+    # 読み込みが作る列と名前の重なる列は, 正解の表を読むときのエラーに
+    # 任せて見分けない
+    made = {*METADATA_KINDS["audio"]["made"], "label"}
     columns = []
     for name in table.columns:
-        if name == METADATA_FILE:
+        if name == METADATA_FILE or name in made:
             continue
-        keys = [metadata_key(value) for value in table[name]]
-        given = [key for key in keys if key]
-        if given and all(
+        given = [metadata_key(value) for value in table[name]]
+        given = [key for key in given if key]
+        if any(pointed_keys(table, name)) and all(
             Path(key).suffix.lower() in AUDIO_EXTENSIONS for key in given
         ):
             columns.append(str(name))
@@ -472,23 +501,22 @@ def split_target_audio(
     ----------
     found: tuple[list[Path], dict]
         入力の件にする音声と, 正解の音声の記録 (columns: 正解の音声の列,
-        places: 比べる形の場所から, 指された音声の読むディレクトリからの
-        場所). 正解の音声の列が無ければ, 音声はそのままで記録は空の辞書
+        places: metadata_key でそろえた場所から, 指された音声の読む
+        ディレクトリからの場所への辞書). 正解の音声の列が無ければ, 音声は
+        そのままで記録は空の辞書
     """
-    # 正解の音声の列が無ければ何もしない
+    # 正解の音声の列が無ければそのまま
     columns = target_audio_columns(table)
     if not columns:
         found: tuple[list[Path], dict] = (files, {})
         return found
 
-    # 列のどれかが指す音声を外す (場所は file_name と同じく比べる)
+    # 列のどれかが指す音声の除外 (場所は file_name と同じく比べる)
     places = {
         metadata_key(file.relative_to(root).as_posix()):
         file.relative_to(root).as_posix() for file in files
     }
-    pointed = {
-        metadata_key(value) for name in columns for value in table[name]
-    }
+    pointed = {key for name in columns for key in pointed_keys(table, name)}
     chosen = {key: place for key, place in places.items() if key in pointed}
     kept = [
         file for file in files
@@ -517,30 +545,34 @@ def attach_target_audio(
     ----------
     attached: tuple[pd.DataFrame, Optional[dict]]
         値をそろえた行 (見つからない音声を指す値は欠損) と, 記録 (columns,
-        files: 入力から外した音声の数, missing: 見つからない音声を指す値の
-        数, missing_examples: その例). 正解の音声の列が無ければ記録は None
+        files: 入力から外した音声の数, missing: 見つからない音声を指す行の
+        数, missing_examples: その値の例). 正解の音声の列が無ければ記録は
+        None
     """
-    # 正解の音声の列が無ければ何もしない
+    # 正解の音声の列が無ければそのまま
     if not targets:
         attached: tuple[pd.DataFrame, Optional[dict]] = (frame, None)
         return attached
 
-    # 値を音声の場所に替え, 見つからない音声を指す値は欠損にする (正解の
-    # 無い件として扱うため)
+    # 値を音声の場所に替え, 見つからない音声を指す値は欠損に (正解の無い件
+    # として扱うため)
     frame = frame.copy()
     places = targets["places"]
-    missing: list[str] = []
+    missed = pd.Series(False, index=frame.index)
+    examples: dict[str, None] = {}
     for name in targets["columns"]:
-        values = []
-        for value in frame[name]:
-            key = metadata_key(value)
-            if key and key not in places:
-                missing.append(key)
-            values.append(places.get(key) if key else None)
-        frame[name] = pd.Series(values, index=frame.index, dtype=object)
+        keys = frame[name].map(metadata_key)
+        lost = (keys != "") & ~keys.isin(set(places))
+        missed |= lost
+        examples.update(dict.fromkeys(keys[lost]))
+        frame[name] = pd.Series(
+            [places.get(key) for key in keys], index=frame.index,
+            dtype=object
+        )
     record = {
         "columns": list(targets["columns"]), "files": len(places),
-        "missing": len(missing), "missing_examples": missing[:EXAMPLES],
+        "missing": int(missed.sum()),
+        "missing_examples": list(examples)[:EXAMPLES],
     }
     attached = (frame, record)
 
@@ -549,7 +581,7 @@ def attach_target_audio(
 
 def target_audio_findings(record: Optional[dict]) -> list[dict]:
     """
-    正解の表の正解の音声の列が, 見つからない音声を指す行の気付きを返す
+    正解の音声の列が指した音声と, 見つからない音声を指す行の気付きを返す
     関数
 
     Parameters
@@ -561,19 +593,32 @@ def target_audio_findings(record: Optional[dict]) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        missing_target_audio の気付き (無ければ空)
+        target_audio_items と missing_target_audio の気付き (無ければ空)
     """
-    # 見つからない音声を指す行が無ければ無い
+    # 正解の音声の列が無ければ空
     findings: list[dict] = []
-    if not record or not record.get("missing"):
+    if not record:
         return findings
     columns = list(record.get("columns") or [])
+    names = "、".join(columns)
+    findings.append({
+        "severity": "info", "code": "target_audio_items",
+        "message": (
+            f"正解の表 {METADATA_TABLE} の列 {names} が指す "
+            f"{record.get('files', 0)} 件の音声は、正解の音声として読み、"
+            "入力の件にしていません。入力にしたい音声を指していないかを確認"
+            "してください。"
+        ),
+        "columns": columns,
+    })
+    if not record.get("missing"):
+        return findings
     examples = "、".join(record.get("missing_examples") or [])
     findings.append({
         "severity": "warning", "code": "missing_target_audio",
         "message": (
-            f"正解の表 {METADATA_TABLE} の列 {'、'.join(columns)} に、見つから"
-            f"ない音声を指す行が {record['missing']} 行あります"
+            f"正解の表 {METADATA_TABLE} の列 {names} に、見つからない音声を"
+            f"指す行が {record['missing']} 行あります"
             + (f" (例: {examples})" if examples else "")
             + "。その件は正解の無い件として扱います。値が、選んだフォルダから"
             "の正解の音声の場所 (clean/0001.wav など) と合っているかを確認"
@@ -624,7 +669,7 @@ def load_audio(path: Path, **options: Any) -> Data:
     base = link_base(path, options)
 
     # 直下の正解の表が正解として指す音声 (雑音の除去の雑音の無い音声など)
-    # は, 入力の件にしない. クラスのフォルダも外した後の音声で決める
+    # の除外. クラスのフォルダも外した後の音声での決定
     metadata = None
     targets: dict = {}
     table = root / METADATA_TABLE
@@ -634,9 +679,13 @@ def load_audio(path: Path, **options: Any) -> Data:
         files, targets = split_target_audio(metadata, root, files)
         if not files:
             raise ValueError(
-                f"{path.name} の音声は全て、正解の表 {METADATA_TABLE} が正解の"
-                "音声として指しています。入力の音声を置いてから、選び直して"
-                "ください。"
+                f"{path.name} の音声は全て、正解の表 {METADATA_TABLE} の列 "
+                f"{'、'.join(targets['columns'])} が正解の音声として指して"
+                "います。"
+                + (f"ファイルが多く、名前の順で先頭の {MAX_FILES} 件だけを"
+                   "読んだためかもしれません。入力の音声を先に並ぶ名前の"
+                   "フォルダに置くか、件数を減らしてください。" if capped
+                   else "入力の音声を置いてから、選び直してください。")
             )
     labels = labels_of(root, files) if path.is_dir() else None
 
@@ -870,8 +919,8 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
     findings: list[dict]
         too_many_files, unreadable_items, missing_reader, mixed_sizes,
         mixed_lengths, silent_items, clipped_items, unlisted_audio,
-        missing_audio, missing_target_audio, segments_over_length,
-        missing_segment_audio の気付き
+        missing_audio, target_audio_items, missing_target_audio,
+        segments_over_length, missing_segment_audio の気付き
     """
     # ファイルの上限と読めないファイル (soundfile が無くて読めない件は別)
     findings = []
@@ -883,6 +932,9 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
             "message": (
                 f"ファイルが多いので、名前の順で先頭の {MAX_FILES} 件だけを"
                 "読みました (後ろのクラスが欠けている場合があります)。"
+                + ("正解の表が指す正解の音声もこの件数に入ります。"
+                   if (data.source.get("metadata") or {}).get("target_audio")
+                   else "")
             ),
             "columns": [],
         })

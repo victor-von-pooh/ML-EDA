@@ -1,6 +1,6 @@
 """
 音声の正解. 音声のフォルダの正解の表 (metadata.csv) が指す正解の音声を
-読み, 正解の手順 align_audio で入力と同じ形の (チャンネル, 標本の数) の
+読み, 正解の手順 align_audio で入力と同じ形の (チャンネル, サンプル数) の
 配列にする (雑音の除去のように, 入力も正解も音声の課題のため)
 """
 from pathlib import Path
@@ -49,7 +49,7 @@ def align_steps(item_steps: list) -> list[dict]:
     steps: list[dict]
         resample, mix_channels, fix_length の手順 (前処理の順のまま)
     """
-    # 音声を変える手順だけを, 書いた順で
+    # 音声を変える手順だけ (書いた順のまま)
     steps = [
         dict(spec) for spec in item_steps
         if isinstance(spec, dict) and spec.get("op") in ALIGN_OPS
@@ -80,8 +80,8 @@ def check_align_step(kind: str, item_steps: list) -> None:
         音声でない場合, 音声を変える 3 つの手順のどれかが無い場合と,
         既製のモデルの特徴の抽出がある場合
     """
-    # 音声だけ. 正解は入力と同じ波形の形にするので, 3 つの手順で形を
-    # 決め, 入力を波形のまま残す
+    # 音声だけ. 正解は入力と同じ波形の形にするので, 3 つの手順で決まる
+    # 形と, 波形のままの入力が前提
     if kind != "audio":
         raise ValueError(
             f"{quoted_step(ALIGN_STEP)}は、音声のデータだけで使えます。"
@@ -123,7 +123,7 @@ def align_target_audio(
     Returns
     ----------
     array: np.ndarray
-        (チャンネル, 標本の数) の float32 の配列 (入力の 1 件と同じ形)
+        (チャンネル, サンプル数) の float32 の配列 (入力の 1 件と同じ形)
 
     Raises
     ----------
@@ -131,8 +131,8 @@ def align_target_audio(
         音声を変える 3 つの手順のどれかが無い場合と, 既製のモデルの特徴の
         抽出がある場合
     """
-    # 書き出しと推論の正解が同じ処理になるよう, 手順の値は 1 件ごとの
-    # 前処理から読む
+    # 手順の値は 1 件ごとの前処理のもの (書き出しと推論の正解を同じ処理に
+    # するため)
     check_align_step("audio", item_steps)
     if isinstance(audio, (str, Path)):
         from ml_eda.audio import read_audio
@@ -150,6 +150,10 @@ def apply_align(audio: Any, params: dict, state: dict) -> np.ndarray:
     """
     正解の音声の 1 件を, params の item_steps で入力と同じ形にする関数
 
+    正解の手順の登録簿の形に合わせた関数. レシピの手順は引数を持たないので,
+    書き出しはこの関数を使わず, run_align_step が 1 件ごとの前処理を渡して
+    そろえる
+
     Parameters
     ----------
     audio: Any
@@ -162,7 +166,7 @@ def apply_align(audio: Any, params: dict, state: dict) -> np.ndarray:
     Returns
     ----------
     array: np.ndarray
-        (チャンネル, 標本の数) の float32 の配列
+        (チャンネル, サンプル数) の float32 の配列
     """
     # 手順の値は 1 件ごとの前処理のもの (この手順は引数を持たない)
     array = align_target_audio(audio, list(params.get("item_steps") or []))
@@ -192,7 +196,7 @@ def target_places(frames: dict, target: str) -> dict:
     ValueError
         音声の場所でない値 (欠損, 音声の拡張子で終わらない文字) がある場合
     """
-    # 正解の音声の列は, 正解の表が指す音声を読み込みが場所にした列
+    # 正解の音声の列は, 正解の表が指す音声を読み込みが場所にそろえた列
     from ml_eda.audio import AUDIO_EXTENSIONS
     from ml_eda.media import METADATA_TABLE
 
@@ -234,24 +238,23 @@ def read_target_audio(
     Returns
     ----------
     array: np.ndarray
-        (チャンネル, 標本の数) の float32 の配列
+        (チャンネル, サンプル数) の float32 の配列
 
     Raises
     ----------
     ValueError
-        正解の音声を読めない場合
+        正解の音声を読めないか, 入力と同じ形にそろえられない場合
     """
-    # 読めない音声は場所と理由を添えて止める
+    # 読めない音声とそろえられない音声には, 場所と理由を添えたエラー
     from ml_eda.loaders import error_reason
 
     try:
-        audio = reader(place)
+        array = align_target_audio(reader(place), item_steps)
     except (ValueError, OSError, ImportError) as error:
         raise ValueError(
             f"正解の音声 {place} を読めません "
             f"({error_reason(error).removesuffix('。')})。"
         ) from error
-    array = align_target_audio(audio, item_steps)
 
     return array
 
@@ -283,15 +286,15 @@ def run_align_step(
     Returns
     ----------
     arrays: dict
-        分割の名前から (件数, チャンネル, 標本の数) の float32 の配列
+        分割の名前から (件数, チャンネル, サンプル数) の float32 の配列
 
     Raises
     ----------
     ValueError
-        正解の音声を読めない読み込みの場合, 目的変数が正解の音声の列で
-        ない場合と, 正解の音声を読めない場合
+        file_loader の無いデータの場合, 目的変数が正解の音声の列でない
+        場合と, 正解の音声を読めない場合
     """
-    # 当てはめる値は無い (手順の値は 1 件ごとの前処理のもの)
+    # 当てはめる値は無し (手順の値は 1 件ごとの前処理のもの)
     if reader is None:
         raise ValueError(
             "このデータからは正解の音声を読めません。音声のフォルダを"
@@ -300,7 +303,7 @@ def run_align_step(
     places = target_places(frames, target)
     step["state"] = {}
 
-    # 件ごとにそろえて積む
+    # 件ごとにそろえた配列の積み上げ
     arrays = {
         name: stack_items(
             (read_target_audio(reader, place, item_steps)

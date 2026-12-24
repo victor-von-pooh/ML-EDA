@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.audiotarget import (
-    ALIGN_STEP, apply_align, check_align_step, run_align_step
+    ALIGN_STEP, apply_align, check_align_step, run_align_step, target_places
 )
 from ml_eda.itemprep import ItemStep, stack_items
 from ml_eda.names import quoted_step
@@ -1018,6 +1018,34 @@ def over_length(
     return message
 
 
+def check_target_values(frames: dict, target: str, steps: list) -> None:
+    """
+    正解の手順が読む目的変数の値を, 中身を読まずに確かめる関数
+
+    Parameters
+    ----------
+    frames: dict
+        分割の名前から分割の表 (目的変数の列を持つ)
+    target: str
+        目的変数の列
+    steps: list
+        target_steps
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        正解の音声を入力にそろえる手順で, 目的変数が正解の音声の場所の列で
+        ない場合
+    """
+    # 今は正解の音声の場所だけ (画面の確認の段階で止めるため)
+    if steps and steps[-1].get("op") == ALIGN_STEP:
+        target_places(frames, target)
+
+
 def run_target_steps(
     frames: dict, target: str, steps: list, out_dir: Optional[Any] = None,
     item_steps: Optional[list] = None, reader: Optional[Any] = None
@@ -1047,7 +1075,7 @@ def run_target_steps(
     arrays: dict
         分割の名前から正解の配列 (正解の文の手順は (件数, 2, 並びの長さ)
         の int64, 区間の正解の手順は (件数, 刻みの数, クラスの数) の
-        uint8, 正解の音声を入力にそろえる手順は (件数, チャンネル, 標本の
+        uint8, 正解の音声を入力にそろえる手順は (件数, チャンネル, サンプル
         数) の float32. 手順が無ければ空)
     findings: list
         正解の文の手順で, 言語と課題の番号を付けないことと, 上限をモデルの

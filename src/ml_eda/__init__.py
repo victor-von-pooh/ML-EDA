@@ -2,6 +2,7 @@ from ml_eda import media  # noqa: F401 (画像, 文, 点群の読み込みを登
 from ml_eda import capture  # noqa: F401 (多視点の撮影の読み込みを登録)
 from ml_eda import audio  # noqa: F401 (音声の読み込みを登録)
 from ml_eda.audio import read_audio
+from ml_eda.audiotarget import align_target_audio
 from ml_eda.capture import capture_layout
 from ml_eda.data import KINDS, Data
 from ml_eda.demand import describe_demand
@@ -20,7 +21,6 @@ from ml_eda.loaders import (
     LOADERS, Loader, describe_loaders, detect, load_data, load_tables,
     readable_as_datetime, register_loader
 )
-from ml_eda.audiotarget import align_target_audio
 from ml_eda.media import read_cloud, read_image
 from ml_eda.names import (
     ANOMALY_ROW_NAMES, DATASET_FORM_NAMES, END_NAMES, ENTRY_KIND_NAMES,

@@ -408,3 +408,139 @@ def test_align_names() -> None:
     assert STEP_NAMES["align_audio"] == "正解の音声を入力にそろえる"
     steps = {step["op"]: step for step in describe_target_steps()}
     assert steps["align_audio"]["kinds"] == ["audio"]
+
+
+def test_load_ignores_copies_of_file_name(tmp_path: Path) -> None:
+    """
+    file_name の写しの列と, 読み込みが作る列と重なる列を正解の音声の列に
+    しないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 自分を指すだけの列は文字のまま
+    write_wave(tmp_path / "a.wav", tone(0))
+    write_wave(tmp_path / "b.wav", tone(1))
+    (tmp_path / "metadata.csv").write_text(
+        "file_name,audio\na.wav,a.wav\nb.wav,b.wav\n"
+    )
+    data = load_data(tmp_path, loader="audio_folder")
+    assert list(data.frame["audio"]) == ["a.wav", "b.wav"]
+    assert "target_audio" not in data.source["metadata"]
+
+    # 読み込みが作る列と重なる列は, 正解の表の決まりどおりに止める
+    (tmp_path / "metadata.csv").write_text(
+        "file_name,path\na.wav,a.wav\nb.wav,b.wav\n"
+    )
+    with pytest.raises(ValueError, match="読み込みが作る列と名前が重なります"):
+        load_data(tmp_path, loader="audio_folder")
+
+
+def test_load_tells_skipped_audio(tmp_path: Path) -> None:
+    """
+    正解の音声として外した音声の数を気付きで伝え, 見つからない音声を指す
+    行を行の数で数えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 2 つの正解の音声の列が, 同じ行で同じ見つからない音声を指す
+    write_pairs(tmp_path, count=3)
+    (tmp_path / "metadata.csv").write_text(
+        "file_name,clean,reference\n"
+        "noisy/00.wav,clean/00.wav,clean/x.wav\n"
+        "noisy/01.wav,clean/x.wav,clean/x.wav\n"
+        "noisy/02.wav,clean/02.wav,clean/01.wav\n"
+    )
+    data = load_data(tmp_path, loader="audio_folder")
+    record = data.source["metadata"]["target_audio"]
+    assert record["columns"] == ["clean", "reference"]
+    assert record["files"] == 3
+    assert record["missing"] == 2
+    assert record["missing_examples"] == ["clean/x.wav"]
+    found = {
+        item["code"]: item for item in profile(data)["findings"]
+    }
+    assert found["target_audio_items"]["severity"] == "info"
+    assert "3 件の音声" in found["target_audio_items"]["message"]
+    assert "2 行" in found["missing_target_audio"]["message"]
+
+
+def test_prepare_warns_shared_target(tmp_path: Path) -> None:
+    """
+    1 つの正解の音声を指す件が分割をまたぐと気付きを出し, 正解の音声の
+    列で分けると出さないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 1 つの正解の音声に, 雑音の強さの違う 4 件
+    rng = np.random.default_rng(1)
+    rows = ["file_name,clean"]
+    for index in range(5):
+        write_wave(tmp_path / "clean" / f"{index}.wav", tone(index))
+        for level in range(4):
+            noisy = tone(index) + 0.05 * level * rng.standard_normal(8000)
+            name = f"noisy/{index}_{level}.wav"
+            write_wave(tmp_path / name, noisy)
+            rows.append(f"{name},clean/{index}.wav")
+    (tmp_path / "metadata.csv").write_text("\n".join(rows) + "\n")
+    data = load_data(tmp_path, loader="audio_folder")
+    prepared = prepare(data, recipe(), read_items=False)
+    codes = [item["code"] for item in prepared.findings]
+    assert "target_overlap" in codes
+    grouped = prepare(
+        data, recipe(split={"method": "group", "column": "clean",
+                            "valid": 0.2, "seed": 0}),
+        read_items=False
+    )
+    assert "target_overlap" not in [
+        item["code"] for item in grouped.findings
+    ]
+
+
+def test_align_checks_before_reading(tmp_path: Path) -> None:
+    """
+    中身を読まない確認でも目的変数を確かめ, そろえられない正解の音声で
+    場所を添えて止まることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 音声の場所でない列を目的変数にすると, 中身を読む前に止まる
+    write_pairs(tmp_path, count=5)
+    data = load_data(tmp_path, loader="audio_folder")
+    with pytest.raises(ValueError, match="正解の音声の場所の列ではありません"):
+        prepare(data, recipe(target="duration"), read_items=False)
+
+    # 3 チャンネルの正解の音声は 2 チャンネルにそろえられない
+    for path in (tmp_path / "clean").iterdir():
+        write_wave(path, np.stack([tone(0)] * 3, axis=1))
+    steps = [dict(spec) for spec in ITEM_STEPS]
+    steps[1]["channels"] = 2
+    with pytest.raises(ValueError, match="正解の音声 clean/0.*チャンネル"):
+        prepare(data, recipe(item_steps=steps))

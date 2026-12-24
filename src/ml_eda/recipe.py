@@ -1949,8 +1949,9 @@ def check_target_recipe(loaded: dict, task: str) -> None:
         return
     if not loaded.get("target"):
         raise ValueError(
-            "正解の手順 (target_steps) には目的変数が必要です (正解の文か"
-            "区間の並びの列をレシピの target に書いてください)。"
+            "正解の手順 (target_steps) には目的変数が必要です (正解の文、"
+            "区間の並び、正解の音声の場所のどれかの列をレシピの target に"
+            "書いてください)。"
         )
     if task != "none":
         raise ValueError(

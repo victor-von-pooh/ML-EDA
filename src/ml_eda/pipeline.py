@@ -38,7 +38,7 @@ from ml_eda.recipe import (
 from ml_eda.audiotarget import ALIGN_STEP
 from ml_eda.segments import SEGMENT_STEP, frame_count
 from ml_eda.targetprep import (
-    TARGET_STEPS, check_target_steps, run_target_steps
+    TARGET_STEPS, check_target_steps, check_target_values, run_target_steps
 )
 from ml_eda.tidy import SHAPE_STEPS, shape_count, shape_frame
 from ml_eda.uplift import (
@@ -2293,7 +2293,7 @@ def overlap_findings(
     data: Data, recipe: dict, result: pd.DataFrame
 ) -> list[dict]:
     """
-    分割をまたぐグループと画像の重なりを気付きにする関数
+    分割をまたぐグループ, 正解の音声, 画像の重なりを気付きにする関数
 
     確かめるのは元の行の値 (分割の前の手順で変える前). 同じ人や同じ
     画像が学習用と検証用の両方にあると, 新しい人や画像に当てはめる力を
@@ -2311,7 +2311,7 @@ def overlap_findings(
     Returns
     ----------
     findings: list[dict]
-        group_overlap と item_overlap の気付き
+        group_overlap, target_overlap, item_overlap の気付き
     """
     # 元の表の, 残った行の値と分割
     source = data.frame.copy(deep=False)
@@ -2345,6 +2345,25 @@ def overlap_findings(
                 f"高く測ってしまいます。{usual}新しい {group} に当てはめるなら、分割を "
                 f"{advice} (column: {group}) にしてください。",
                 [group]
+            ))
+
+    # 同じ正解の音声 (1 つの正解の音声に違う雑音を足した件など)
+    target = recipe.get("target")
+    pointed = ((data.source.get("metadata") or {}).get("target_audio")
+               or {}).get("columns") or []
+    if data.kind == "audio" and target in pointed and target != group:
+        keys = source[target].iloc[rows].reset_index(drop=True)
+        overlap = count_overlap(keys, splits)
+        if overlap["values"]:
+            findings.append(finding(
+                "warning", "target_overlap",
+                f"同じ正解の音声を指す件が {overlap['values']} 種類 (計 "
+                f"{overlap['rows']} 件) 複数の分割にまたがります (例: "
+                f"{', '.join(overlap['examples'])})。1 つの正解の音声に違う"
+                "雑音を足した件が学習用と検証用の両方にあると、新しい音声に"
+                "当てはめる力を実際より高く測ってしまいます。分割を group "
+                f"(column: {target}) にしてください。",
+                [str(target)]
             ))
 
     # 同じ画像 (ファイルの中身が同じ)
@@ -3101,6 +3120,7 @@ def prepare(
         notes.extend(overlaps)
         if target and recipe["task"] == "none" and not target_steps:
             notes.append(NO_TASK_NOTE)
+        check_target_values(frames, str(target), target_steps)
         if not read_items:
             return Prepared(
                 frames=frames, recipe=recipe, features=[], target=target,
@@ -4114,7 +4134,7 @@ class Dataset:
             float32. 正解の手順の正解の配列があればその配列で, 正解の文の
             手順は (件数, 2, 並びの長さ) の int64, 区間の正解の手順は
             (件数, 刻みの数, クラスの数) の uint8, 正解の音声を入力に
-            そろえる手順は (件数, チャンネル, 標本の数) の float32). 目的の
+            そろえる手順は (件数, チャンネル, サンプル数) の float32). 目的の
             列が無い場合と, 目的の値が全て欠けた分割 (unlabeled) は None
         """
         # 特徴量 (画像などは中身の配列) と目的の値を取り出す
@@ -5502,7 +5522,7 @@ def audio_channels(info: dict) -> Optional[int]:
     Returns
     ----------
     channels: Optional[int]
-        分割の正解の配列の形 (件数, チャンネル, 標本の数) のチャンネルの数
+        分割の正解の配列の形 (件数, チャンネル, サンプル数) のチャンネルの数
         (正解の配列の形が無ければ None)
     """
     # どの分割も同じ形なので, 形を書いた最初の分割から読む
@@ -5647,7 +5667,7 @@ def model_inputs(
         return result
 
     # 正解の音声を入力にそろえた正解は, 音声の正解とチャンネルの数 (1 件の
-    # 正解 (チャンネル, 標本の数) の大きさの軸)
+    # 正解 (チャンネル, サンプル数) の最初の軸の長さ)
     if step is not None and step.get("op") == ALIGN_STEP:
         result.update(
             target_kind="audio", outputs=audio_channels(info)
