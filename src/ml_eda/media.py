@@ -1001,6 +1001,59 @@ def text_item(frame: pd.DataFrame, index: int) -> str:
     return text
 
 
+def read_string_table(table: Path, title: str) -> pd.DataFrame:
+    """
+    フォルダに置いた表 (正解の表と区間の表) を, 全ての列を文字のまま読む
+    関数
+
+    Parameters
+    ----------
+    table: Path
+        表のファイル
+    title: str
+        エラーの文に書く表の呼び方 (「正解の表 metadata.csv」など)
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        表 (全ての列は文字. 空か空白だけの値は欠損. 名前の無い空の列は
+        除く)
+
+    Raises
+    ----------
+    ValueError
+        表を読めない場合
+    """
+    # 文字コードは推定し, 全ての列を文字で読む (数字だけの正解の文の
+    # 007 を 7.0 に変えないため). 空の値だけを欠損にする (NA などの文字の
+    # 正解を欠損と取り違えないため)
+    try:
+        encoding = guess_encoding(read_head(table, HEADER_BYTES))
+        frame = pd.read_csv(
+            table, encoding=encoding, dtype=str, keep_default_na=False,
+            na_values=[""]
+        )
+    except Exception as error:
+        LOGGER.warning("表を読めません: %s", error)
+        raise ValueError(
+            f"{title} を読めません ({error_reason(error)})。"
+            "表を CSV で保存し直してから、選び直してください。"
+        ) from error
+    frame.columns = [str(name).strip().lstrip("\ufeff").strip()
+                     for name in frame.columns]
+
+    # 空白だけの値は欠損にする. 行末の余分なカンマでできた名前の無い空の
+    # 列は捨てる
+    frame = frame.apply(
+        lambda column: column.mask(column.str.strip() == "")
+    )
+    empty = [name for name in frame.columns
+             if name.startswith("Unnamed: ") and frame[name].isna().all()]
+    frame = frame.drop(columns=empty)
+
+    return frame
+
+
 def read_metadata(table: Path, kind: str) -> pd.DataFrame:
     """
     正解の表 (metadata.csv) を読む関数
@@ -1023,32 +1076,8 @@ def read_metadata(table: Path, kind: str) -> pd.DataFrame:
     ValueError
         表を読めない場合と, file_name の列が無い場合
     """
-    # 文字コードは推定し, 全ての列を文字で読む (数字だけの正解の文の
-    # 007 を 7.0 に変えないため). 空の値だけを欠損にする (NA などの文字の
-    # 正解を欠損と取り違えないため)
-    try:
-        encoding = guess_encoding(read_head(table, HEADER_BYTES))
-        frame = pd.read_csv(
-            table, encoding=encoding, dtype=str, keep_default_na=False,
-            na_values=[""]
-        )
-    except Exception as error:
-        LOGGER.warning("正解の表を読めません: %s", error)
-        raise ValueError(
-            f"正解の表 {METADATA_TABLE} を読めません ({error_reason(error)})。"
-            "表を CSV で保存し直してから、選び直してください。"
-        ) from error
-    frame.columns = [str(name).strip().lstrip("\ufeff").strip()
-                     for name in frame.columns]
-
-    # 空白だけの値は欠損にする. 行末の余分なカンマでできた名前の無い空の
-    # 列は捨てる
-    frame = frame.apply(
-        lambda column: column.mask(column.str.strip() == "")
-    )
-    empty = [name for name in frame.columns
-             if name.startswith("Unnamed: ") and frame[name].isna().all()]
-    frame = frame.drop(columns=empty)
+    # 読み方は区間の表と同じ. 音声などの場所の列が要る
+    frame = read_string_table(table, f"正解の表 {METADATA_TABLE}")
     if METADATA_FILE not in frame.columns:
         noun = METADATA_KINDS[kind]["noun"]
         example = METADATA_KINDS[kind]["example"]

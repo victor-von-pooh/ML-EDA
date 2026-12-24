@@ -1169,7 +1169,7 @@ def test_target_whisper(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_describe_target_steps() -> None:
     """
-    正解の文の手順の一覧が, 書ける種類, 引数, 省けない引数を返すことを
+    正解の手順の一覧が, 書ける種類, 引数, 省けない引数を返すことを
     確認する関数
 
     Parameters
@@ -1180,9 +1180,11 @@ def test_describe_target_steps() -> None:
     ----------
     None
     """
-    # 手順は pretrained_tokenizer の 1 つだけで, 中身のある種類に書ける
+    # 正解の文の手順は中身のある種類に, 区間の正解の手順は音声だけに書ける
     steps = describe_target_steps()
-    assert [step["op"] for step in steps] == ["pretrained_tokenizer"]
+    assert [step["op"] for step in steps] == [
+        "pretrained_tokenizer", "segment_frames"
+    ]
     step = steps[0]
     assert step["kinds"] == ["image", "text", "pointcloud", "audio"]
     assert list(step["params"]) == [
@@ -1190,6 +1192,11 @@ def test_describe_target_steps() -> None:
     ]
     assert step["required"] == ["model"]
     assert step["description"]
+    segment = steps[1]
+    assert segment["kinds"] == ["audio"]
+    assert list(segment["params"]) == ["step"]
+    assert segment["required"] == []
+    assert segment["description"]
     json.dumps(steps)
 
 

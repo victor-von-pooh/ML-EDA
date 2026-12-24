@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from ml_eda.audioprep import whole_number
+from ml_eda.audioprep import positive_number, whole_number
 from ml_eda.itemprep import ITEM_STEPS
 from ml_eda.names import quoted_step
 from ml_eda.targetprep import TARGET_STEPS
@@ -1799,7 +1799,7 @@ def check_recipe_steps(
     steps: Any, item_steps: Any, empty: bool = True, target_steps: Any = None
 ) -> None:
     """
-    レシピの表の手順, 中身の手順, 正解の文の手順の, 手順の名前と引数を
+    レシピの表の手順, 中身の手順, 正解の手順の, 手順の名前と引数を
     確かめる関数
 
     Parameters
@@ -1811,7 +1811,7 @@ def check_recipe_steps(
     empty: bool = True
         空 (None) の引数も確かめるか
     target_steps: Any = None
-        正解の文の手順の並び (None なら無い)
+        正解の手順の並び (None なら無い)
 
     Returns
     ----------
@@ -1820,7 +1820,7 @@ def check_recipe_steps(
     Raises
     ----------
     ValueError
-        表の手順と正解の文の手順の知らない手順, 3 つの手順の知らない引数,
+        表の手順と正解の手順の知らない手順, 3 つの手順の知らない引数,
         empty の場合に空 (None) の引数がある場合と, item_steps か
         target_steps が並びでない場合
     """
@@ -1844,12 +1844,12 @@ def check_recipe_steps(
 
 def check_target_step_params(steps: Any, empty: bool = True) -> None:
     """
-    正解の文の手順の, 手順の名前, 数, 引数を確かめる関数
+    正解の手順の, 手順の名前, 数, 引数を確かめる関数
 
     Parameters
     ----------
     steps: Any
-        正解の文の手順の並び (None なら無い)
+        正解の手順の並び (None なら無い)
     empty: bool = True
         空 (None) の引数と, 省けない引数も確かめるか
 
@@ -1863,7 +1863,7 @@ def check_target_step_params(steps: Any, empty: bool = True) -> None:
         並びでない, 知らない手順, 2 つ以上の手順, 知らない引数, empty の
         場合に空 (None) の引数か省けない引数の無い場合
     """
-    # 書いていなければ何もしない. 書けるのは pretrained_tokenizer を 1 つ
+    # 書いていなければ何もしない. 書けるのは 1 つ
     if steps is None:
         return
     if not isinstance(steps, list):
@@ -1873,13 +1873,13 @@ def check_target_step_params(steps: Any, empty: bool = True) -> None:
     for index, step in enumerate(steps):
         if not isinstance(step, dict):
             raise ValueError(
-                f"正解の文の手順 {index + 1} は、op と引数の辞書で書いて"
+                f"正解の手順 {index + 1} は、op と引数の辞書で書いて"
                 f"ください: {step}"
             )
         op = step.get("op")
         if not isinstance(op, str) or op not in TARGET_STEPS:
             raise ValueError(
-                f"正解の文の手順 {index + 1} の op に対応していません: {op} "
+                f"正解の手順 {index + 1} の op に対応していません: {op} "
                 f"(使えるもの: {', '.join(TARGET_STEPS)})"
             )
         params = TARGET_STEPS[op].params
@@ -1888,14 +1888,14 @@ def check_target_step_params(steps: Any, empty: bool = True) -> None:
         )
         if unknown:
             raise ValueError(
-                f"正解の文の手順 {index + 1} ({op}) に対応していない引数が"
+                f"正解の手順 {index + 1} ({op}) に対応していない引数が"
                 f"あります: {', '.join(unknown)} (このバージョンの ML-EDA が"
                 f"対応する引数は {', '.join(sorted(params))}。新しいバージョン"
                 "の ML-EDA で書いたレシピなら、ML-EDA を更新してください)。"
             )
         if not empty:
             continue
-        check_empty_params(f"正解の文の手順 {index + 1} ({op})", step)
+        check_empty_params(f"正解の手順 {index + 1} ({op})", step)
         missing = [
             name for name in TARGET_STEPS[op].required if name not in step
         ]
@@ -1905,6 +1905,8 @@ def check_target_step_params(steps: Any, empty: bool = True) -> None:
             )
         if "length" in step:
             whole_number(op, "length", step["length"])
+        if "step" in step:
+            positive_number(op, "step", step["step"])
         for name in ("language", "task"):
             if name in step and not (
                 isinstance(step[name], str) and step[name].strip()
@@ -1915,13 +1917,14 @@ def check_target_step_params(steps: Any, empty: bool = True) -> None:
                 )
     if len(steps) > 1:
         raise ValueError(
-            "target_steps に書ける手順は pretrained_tokenizer の 1 つだけです。"
+            "target_steps に書ける手順は 1 つだけです (使えるもの: "
+            f"{', '.join(TARGET_STEPS)})。"
         )
 
 
 def check_target_recipe(loaded: dict, task: str) -> None:
     """
-    正解の文の手順を書いたレシピの, 目的変数とタスクを確かめる関数
+    正解の手順を書いたレシピの, 目的変数とタスクを確かめる関数
 
     Parameters
     ----------
@@ -1937,7 +1940,7 @@ def check_target_recipe(loaded: dict, task: str) -> None:
     Raises
     ----------
     ValueError
-        正解の文の手順があるのに, 目的変数が無い場合とタスクが none でない
+        正解の手順があるのに, 目的変数が無い場合とタスクが none でない
         場合
     """
     # 手順の無いレシピは何もしない
@@ -1945,12 +1948,12 @@ def check_target_recipe(loaded: dict, task: str) -> None:
         return
     if not loaded.get("target"):
         raise ValueError(
-            "正解の文の手順 (target_steps) には目的変数が必要です (正解の文の"
-            "列をレシピの target に書いてください)。"
+            "正解の手順 (target_steps) には目的変数が必要です (正解の文か"
+            "区間の並びの列をレシピの target に書いてください)。"
         )
     if task != "none":
         raise ValueError(
-            "正解の文の手順 (target_steps) は、タスクを決めない (task: none) "
+            "正解の手順 (target_steps) は、タスクを決めない (task: none) "
             f"レシピだけで使えます (今は {task})。"
         )
 

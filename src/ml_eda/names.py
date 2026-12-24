@@ -5,8 +5,9 @@
 # 読む. キーは保存するレシピ, 分析の結果, データセットの説明に書く名前で,
 # 変えない.
 
-# 前処理の手順の名前 (キーは表の手順 STEPS と 1 件ごとの前処理 ITEM_STEPS の
-# op. normalize_text は両方にある)
+# 前処理の手順の名前 (キーは表の手順 STEPS, 1 件ごとの前処理 ITEM_STEPS,
+# 正解の手順 TARGET_STEPS の op. normalize_text は表の手順と 1 件ごとの前処理
+# に, pretrained_tokenizer は 1 件ごとの前処理と正解の手順にある)
 STEP_NAMES = {
     # 表の手順
     "aggregate_rows": "行の集計",
@@ -43,6 +44,8 @@ STEP_NAMES = {
     "fix_length": "長さの統一",
     "pretrained_feature_extractor": "既製のモデルの特徴の抽出",
     "pretrained_image_processor": "既製のモデルの画像の前処理",
+    # 正解の手順 (pretrained_tokenizer は 1 件ごとの前処理と同じ名前)
+    "segment_frames": "区間を刻みごとのクラスに変換",
 }
 
 # 列の型の名前 (キーは分析の結果の列ごとの type)
@@ -149,8 +152,8 @@ GUARD_NAMES = {
 }
 
 
-# 前処理の手順の引数の名前 (キーは表の手順と 1 件ごとの前処理の引数の名前.
-# 手順ごとに意味の違う引数は STEP_PARAM_NAMES を先に引く)
+# 前処理の手順の引数の名前 (キーは表の手順, 1 件ごとの前処理, 正解の手順の
+# 引数の名前. 手順ごとに意味の違う引数は STEP_PARAM_NAMES を先に引く)
 PARAM_NAMES = {
     # 表の手順
     "columns": "列",
@@ -197,6 +200,8 @@ PARAM_NAMES = {
     "revision": "モデルのリビジョン",
     "language": "言語",
     "task": "課題",
+    # 正解の手順
+    "step": "刻みの秒",
 }
 
 # 手順ごとに意味の違う引数の名前 (キーは手順の op. value は行の絞り込みと

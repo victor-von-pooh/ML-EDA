@@ -14,6 +14,9 @@ from ml_eda.media import (
     METADATA_TABLE, MAX_FILES, attach_metadata, count_files, labels_of,
     link_base, list_files, metadata_findings, read_metadata
 )
+from ml_eda.segments import (
+    SEGMENTS_TABLE, attach_segments, read_segments, segments_findings
+)
 
 # 開発者向けのログ (読めなかった元の例外を残す)
 LOGGER = logging.getLogger(__name__)
@@ -435,12 +438,14 @@ def load_audio(path: Path, **options: Any) -> Data:
     ----------
     data: Data
         1 行が 1 つの音声のデータ (path, label, 標本化の周波数, チャンネル,
-        長さなど. ヘッダーだけを読む). 音は load_item で読む
+        長さなど. ヘッダーだけを読む). 音は load_item で読む. 直下に
+        正解の表があればその列を, 区間の表があれば区間の並びの列 segments
+        を足す
 
     Raises
     ----------
     ValueError
-        音声のファイルが無い場合
+        音声のファイルが無い場合と, 正解の表か区間の表を読めない場合
     ImportError
         全てのファイルが soundfile で読む形式で, soundfile が無い場合
     """
@@ -484,7 +489,8 @@ def load_audio(path: Path, **options: Any) -> Data:
         if name not in frame.columns:
             frame[name] = None
 
-    # 直下の正解の表の列 (文字起こしの文など) を音声の行に足す
+    # 直下の正解の表の列 (文字起こしの文など) と, 区間の表の区間 (話した
+    # 区間など) を音声の行に足す
     record = None
     table = root / METADATA_TABLE
     if path.is_dir() and table.is_file():
@@ -492,6 +498,11 @@ def load_audio(path: Path, **options: Any) -> Data:
         frame, record = attach_metadata(
             frame, read_metadata(table, "audio"), "audio"
         )
+    spans = None
+    segments = root / SEGMENTS_TABLE
+    if path.is_dir() and segments.is_file():
+        check_inside(base, segments, SEGMENTS_TABLE)
+        frame, spans = attach_segments(frame, read_segments(segments))
     roles = {"path": "path"}
     if labels:
         roles["label"] = "label"
@@ -509,11 +520,16 @@ def load_audio(path: Path, **options: Any) -> Data:
         "missing_reader": missing,
     }
     if record is not None:
-        # 正解の表だけを書き直してもディレクトリの更新時刻は変わらないので,
-        # 新しい方の時刻を残す (取り込んだ後の変化に気付けるように)
         data.source["metadata"] = record
+    if spans is not None:
+        data.source["segments"] = spans
+    if record is not None or spans is not None:
+        # 表だけを書き直してもディレクトリの更新時刻は変わらないので, 最も
+        # 新しい時刻を残す (取り込んだ後の変化に気付けるように)
+        places = [path, *([table] if record is not None else []),
+                  *([segments] if spans is not None else [])]
         data.source["modified"] = max(
-            path.stat().st_mtime, table.stat().st_mtime
+            place.stat().st_mtime for place in places
         )
 
     return data
@@ -668,7 +684,7 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
     findings: list[dict]
         too_many_files, unreadable_items, missing_reader, mixed_sizes,
         mixed_lengths, silent_items, clipped_items, unlisted_audio,
-        missing_audio の気付き
+        missing_audio, segments_over_length, missing_segment_audio の気付き
     """
     # ファイルの上限と読めないファイル (soundfile が無くて読めない件は別)
     findings = []
@@ -755,6 +771,7 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
     findings.extend(
         metadata_findings(data.source.get("metadata"), "audio")
     )
+    findings.extend(segments_findings(data.source.get("segments")))
 
     return findings
 
@@ -777,7 +794,8 @@ def register_audio() -> None:
         {"follow_links": FOLLOW_LINKS_HELP},
         "音声 (.wav の PCM と 32 bit の浮動小数。.flac, .mp3, .ogg, .opus, "
         ".aif, .aiff は soundfile が必要。1 つか、<クラス>/<音声> の"
-        "ディレクトリ。直下に metadata.csv があれば、その列も音声ごとに読む)"
+        "ディレクトリ。直下に metadata.csv があれば、その列も音声ごとに読み、"
+        "segments.csv があれば、区間を音声ごとの列 segments に読む)"
     ))
 
 

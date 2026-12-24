@@ -35,7 +35,10 @@ from ml_eda.recipe import (
     FIXED_ROLES, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS, WANT, category_key,
     check_recipe_steps, load_recipe, resolve_columns, to_plain
 )
-from ml_eda.targetprep import check_target_steps, run_target_steps
+from ml_eda.segments import SEGMENT_STEP
+from ml_eda.targetprep import (
+    TARGET_STEPS, check_target_steps, run_target_steps
+)
 from ml_eda.tidy import SHAPE_STEPS, shape_count, shape_frame
 from ml_eda.uplift import (
     UPLIFT_KINDS, choose_outcome_kind, outcome_values, treatment_values
@@ -2938,10 +2941,10 @@ def prepare(
         )
 
     # 分割と手順 (異常の検知は表と時系列だけ. 正解の文の手順は中身のある
-    # 種類だけ)
+    # 種類だけ, 区間の正解の手順は音声だけ)
     recipe = load_recipe(recipe)
     target_steps = recipe.get("target_steps") or []
-    check_target_steps(target_steps, data.kind)
+    check_target_steps(target_steps, data.kind, recipe["item_steps"])
     anomaly = recipe["task"] == "anomaly"
     uplift = recipe["task"] == "uplift"
     priced = recipe["task"] == "price"
@@ -3102,11 +3105,12 @@ def prepare(
                 frames=frames, recipe=recipe, features=[], target=target,
                 classes=classes, notes=notes, findings=findings
             )
-        # 正解の文は既製のモデルの tokenizer で番号の並びに (正解の無い
-        # unlabeled にはかけない. 長さを超える文で止まるとき, 重い中身の
-        # 手順の前に止めるため先に)
+        # 正解の文は既製のモデルの tokenizer で番号の並びに, 区間は刻み
+        # ごとのクラスに (正解の無い unlabeled にはかけない. 長さを超える
+        # 文や知らない種類で止まるとき, 重い中身の手順の前に止めるため先に)
         target_arrays, found = run_target_steps(
-            frames, str(target), target_steps, item_dir
+            frames, str(target), target_steps, item_dir,
+            recipe["item_steps"]
         )
         findings.extend(found)
         notes.extend(item["message"] for item in found)
@@ -4105,9 +4109,10 @@ class Dataset:
         y: Optional[np.ndarray]
             目的の値 (分類, 異常の検知, 結果が binary の効果を見積もるは
             int64, 他は float32. 正解の列が複数なら (件数, 正解の列の数) の
-            float32. 正解の文の手順の正解の配列があれば, その (件数, 2,
-            並びの長さ) の int64). 目的の列が無い場合と, 目的の値が全て
-            欠けた分割 (unlabeled) は None
+            float32. 正解の手順の正解の配列があればその配列で, 正解の文の
+            手順は (件数, 2, 並びの長さ) の int64, 区間の正解の手順は
+            (件数, 刻みの数, クラスの数) の uint8). 目的の列が無い場合と,
+            目的の値が全て欠けた分割 (unlabeled) は None
         """
         # 特徴量 (画像などは中身の配列) と目的の値を取り出す
         frame = self.frames[split]
@@ -4969,7 +4974,7 @@ def pretrained_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
 
 def target_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
     """
-    正解の配列のあるデータセットなら, 書き出したレシピの正解の文の手順を
+    正解の配列のあるデータセットなら, 書き出したレシピの正解の手順を
     返す関数
 
     Parameters
@@ -4982,8 +4987,8 @@ def target_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
     Returns
     ----------
     step: Optional[dict]
-        正解の文の手順の最後の pretrained_tokenizer (正解の配列が無いか,
-        手順が無ければ None)
+        正解の手順の最後の手順 (pretrained_tokenizer か segment_frames.
+        正解の配列が無いか, 手順が無ければ None)
 
     Raises
     ----------
@@ -5007,7 +5012,7 @@ def target_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
         listed for listed in recipe.get("target_steps") or []
         if isinstance(listed, dict)
     ]
-    if steps and steps[-1].get("op") == "pretrained_tokenizer":
+    if steps and steps[-1].get("op") in TARGET_STEPS:
         step = steps[-1]
 
     return step
@@ -5481,11 +5486,14 @@ def model_inputs(
         入力の名前で, 最初の入力は feature_extractor も. マスクを書いた音声は
         input_values と attention_mask の 2 つで row も. 既製のモデルの画像
         の前処理の画像は pixel_values で, image_processor も), task, target,
-        classes, target_kind (正解の文の手順で書き出したものは text),
-        target_tokenizer (正解の文を番号にした tokenizer の model と
-        revision. 無ければ None), target_sequence (正解の番号の並びの
-        length, prefix, language, task. 無ければ None), outputs (正解の
-        文の手順で書き出したものは語彙の数) の JSON にできる辞書
+        classes (区間の正解の手順で書き出したものは区間のクラス),
+        target_kind (正解の文の手順で書き出したものは text, 区間の正解の
+        手順で書き出したものは segments), target_tokenizer (正解の文を
+        番号にした tokenizer の model と revision. 無ければ None),
+        target_sequence (正解の番号の並びの length, prefix, language,
+        task. 無ければ None), outputs (正解の文の手順で書き出したものは
+        語彙の数, 区間の正解の手順で書き出したものはクラスの数) の JSON に
+        できる辞書
 
     Raises
     ----------
@@ -5561,8 +5569,20 @@ def model_inputs(
         ),
     }
 
-    # 正解の文の手順で番号にした正解は, 文の正解と tokenizer と語彙の数
+    # 区間の正解の手順で刻みのクラスにした正解は, 区間の正解とクラス
     step = target_step(place, info)
+    if step is not None and step.get("op") == SEGMENT_STEP:
+        segment_classes = [
+            str(name) for name in (step.get("state") or {}).get("classes")
+            or []
+        ]
+        result.update(
+            target_kind="segments", classes=segment_classes,
+            outputs=len(segment_classes) or None
+        )
+        return result
+
+    # 正解の文の手順で番号にした正解は, 文の正解と tokenizer と語彙の数
     if step is not None:
         state = step.get("state") or {}
         vocabulary = state.get("vocabulary")
