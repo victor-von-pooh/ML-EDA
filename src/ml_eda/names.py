@@ -46,6 +46,7 @@ STEP_NAMES = {
     "pretrained_image_processor": "既製のモデルの画像の前処理",
     # 正解の手順 (pretrained_tokenizer は 1 件ごとの前処理と同じ名前)
     "segment_frames": "区間を刻みごとのクラスに変換",
+    "align_audio": "正解の音声を入力にそろえる",
 }
 
 # 列の型の名前 (キーは分析の結果の列ごとの type)
@@ -77,7 +78,7 @@ KIND_NAMES = {
 # 項目の種類の名前 (キーはバージョン 2 と 3 のデータセットの説明の
 # entries.<名前>.kind. 書き出しが書く種類と, 形を決めてある種類の全て.
 # model_inputs の target_kind も同じ表で名前を引くので, 区間の正解の
-# segments も載せる)
+# segments と音声の正解の audio も載せる)
 ENTRY_KIND_NAMES = {
     "image": "画像",
     "mask": "領域",
@@ -91,6 +92,7 @@ ENTRY_KIND_NAMES = {
     "class": "種類の値",
     "id": "ID",
     "segments": "時間の区間",
+    "audio": "音声",
 }
 
 

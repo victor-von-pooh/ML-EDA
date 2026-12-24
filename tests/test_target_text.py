@@ -1180,10 +1180,11 @@ def test_describe_target_steps() -> None:
     ----------
     None
     """
-    # 正解の文の手順は中身のある種類に, 区間の正解の手順は音声だけに書ける
+    # 正解の文の手順は中身のある種類に, 区間の正解の手順と正解の音声を
+    # 入力にそろえる手順は音声だけに書ける
     steps = describe_target_steps()
     assert [step["op"] for step in steps] == [
-        "pretrained_tokenizer", "segment_frames"
+        "pretrained_tokenizer", "segment_frames", "align_audio"
     ]
     step = steps[0]
     assert step["kinds"] == ["image", "text", "pointcloud", "audio"]
@@ -1197,6 +1198,11 @@ def test_describe_target_steps() -> None:
     assert list(segment["params"]) == ["step"]
     assert segment["required"] == []
     assert segment["description"]
+    align = steps[2]
+    assert align["kinds"] == ["audio"]
+    assert align["params"] == {}
+    assert align["required"] == []
+    assert align["description"]
     json.dumps(steps)
 
 
