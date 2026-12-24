@@ -75,7 +75,9 @@ KIND_NAMES = {
 }
 
 # 項目の種類の名前 (キーはバージョン 2 と 3 のデータセットの説明の
-# entries.<名前>.kind. 書き出しが書く種類と, 形を決めてある種類の全て)
+# entries.<名前>.kind. 書き出しが書く種類と, 形を決めてある種類の全て.
+# model_inputs の target_kind も同じ表で名前を引くので, 区間の正解の
+# segments も載せる)
 ENTRY_KIND_NAMES = {
     "image": "画像",
     "mask": "領域",
@@ -88,6 +90,7 @@ ENTRY_KIND_NAMES = {
     "value": "数の値",
     "class": "種類の値",
     "id": "ID",
+    "segments": "時間の区間",
 }
 
 

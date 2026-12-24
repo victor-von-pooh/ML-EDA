@@ -1242,7 +1242,7 @@ split:
 
 | 欄 | 中身 |
 | --- | --- |
-| `kind` | 項目の種類. `image`, `mask`, `point_cloud`, `capture` (今の書き出し), `boxes`, `vector`, `row` (表の 1 行), `text`, `value`, `class`, `id` (下の確認で使う) |
+| `kind` | 項目の種類. `image`, `mask`, `point_cloud`, `capture` (今の書き出し), `boxes`, `vector`, `row` (表の 1 行), `text`, `value`, `class`, `id` (下の確認で使う), `segments` (区間の正解. 書き出しは項目の種類として書かないが, model_inputs の target_kind が同じ名前の表を使うため載せる) |
 | `role` | `input` か `target` |
 | `placement` | 置き方. `file` (1 件に 1 つのファイル. 表の同じ名前の列に場所), `directory` (1 件に 1 つのディレクトリ. 撮影), `column` (表の同じ名前の列に値) |
 | `pattern` | 置き方の形 (`items/{index:06d}/image{suffix}` など. Python の書式で, `index` は表の行の位置を 6 桁の 0 埋め, `suffix` は元のファイルの小文字の拡張子. 人と画面が読むため. 場所は表の列が正) |
