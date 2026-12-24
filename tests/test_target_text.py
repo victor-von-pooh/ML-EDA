@@ -1019,6 +1019,7 @@ def test_target_ctc(
     state = dataset.recipe["target_steps"][0]["state"]
     assert state["decoding"] == "ctc" and state["blank"] == 0
     assert state["pad"] == 0 and state["end"] is None
+    assert state["eos"] is None
     assert state["start"] is None and state["prefix"] == []
     tokenizer = transformers.AutoTokenizer.from_pretrained(model)
     _, y = dataset.arrays("train")
@@ -1038,6 +1039,12 @@ def test_target_ctc(
     assert suggest_target_length(
         ["hello number 1"], {"model": model}
     )["longest"] == 14
+
+    # 語彙と大文字か小文字かが合わない文は, 未知のトークンが多すぎて止まる
+    with pytest.raises(ValueError, match="大文字にそろえて"):
+        targetprep.fit_target_tokenizer(
+            ["HELLO NUMBER 1", "HELLO NUMBER 2"], {"model": model}
+        )
 
 
 def test_target_decoding(fake_hub: list, monkeypatch: pytest.MonkeyPatch
@@ -1070,6 +1077,15 @@ def test_target_decoding(fake_hub: list, monkeypatch: pytest.MonkeyPatch
     # 偽の transformers は設定を読めないので autoregressive
     state = targetprep.fit_target_tokenizer(["hello"], {"model": "org/fake"})
     assert state["decoding"] == "autoregressive" and state["blank"] is None
+
+    # 未知のトークンは全ての文の番号で数え, 1 割を超えると止まる (10 個の
+    # うち 1 個はちょうど 1 割で通り, 2 個は止まる). 欠損は数えない
+    known = ["hello world number 1 2", "3 4 5 6 7", None]
+    targetprep.fit_target_tokenizer([*known, "foo"], {"model": "org/fake"})
+    with pytest.raises(ValueError, match="20% \\(2 / 10\\)"):
+        targetprep.fit_target_tokenizer(
+            [*known[:1], "3 4 5", "foo bar"], {"model": "org/fake"}
+        )
 
     # CTC で詰め物の番号が無い tokenizer は, 終わりの番号で代えずに止まる
     monkeypatch.setattr(targetprep, "target_decoding",
