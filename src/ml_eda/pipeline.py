@@ -35,6 +35,7 @@ from ml_eda.recipe import (
     FIXED_ROLES, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS, WANT, category_key,
     check_recipe_steps, load_recipe, resolve_columns, to_plain
 )
+from ml_eda.audiotarget import ALIGN_STEP
 from ml_eda.segments import SEGMENT_STEP, frame_count
 from ml_eda.targetprep import (
     TARGET_STEPS, check_target_steps, run_target_steps
@@ -3106,11 +3107,12 @@ def prepare(
                 classes=classes, notes=notes, findings=findings
             )
         # 正解の文は既製のモデルの tokenizer で番号の並びに, 区間は刻み
-        # ごとのクラスに (正解の無い unlabeled にはかけない. 長さを超える
-        # 文や知らない種類で止まるとき, 重い中身の手順の前に止めるため先に)
+        # ごとのクラスに, 正解の音声は入力と同じ形に (正解の無い unlabeled
+        # にはかけない. 長さを超える文や知らない種類で止まるとき, 重い中身の
+        # 手順の前に止めるため先に)
         target_arrays, found = run_target_steps(
             frames, str(target), target_steps, item_dir,
-            recipe["item_steps"]
+            recipe["item_steps"], data.file_loader
         )
         findings.extend(found)
         notes.extend(item["message"] for item in found)
@@ -4111,8 +4113,9 @@ class Dataset:
             int64, 他は float32. 正解の列が複数なら (件数, 正解の列の数) の
             float32. 正解の手順の正解の配列があればその配列で, 正解の文の
             手順は (件数, 2, 並びの長さ) の int64, 区間の正解の手順は
-            (件数, 刻みの数, クラスの数) の uint8). 目的の列が無い場合と,
-            目的の値が全て欠けた分割 (unlabeled) は None
+            (件数, 刻みの数, クラスの数) の uint8, 正解の音声を入力に
+            そろえる手順は (件数, チャンネル, 標本の数) の float32). 目的の
+            列が無い場合と, 目的の値が全て欠けた分割 (unlabeled) は None
         """
         # 特徴量 (画像などは中身の配列) と目的の値を取り出す
         frame = self.frames[split]
@@ -4987,8 +4990,8 @@ def target_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
     Returns
     ----------
     step: Optional[dict]
-        正解の手順の最後の手順 (pretrained_tokenizer か segment_frames.
-        正解の配列が無いか, 手順が無ければ None)
+        正解の手順の最後の手順 (pretrained_tokenizer, segment_frames,
+        align_audio のどれか. 正解の配列が無いか, 手順が無ければ None)
 
     Raises
     ----------
@@ -5486,6 +5489,33 @@ class DatasetPlace:
         return header
 
 
+def audio_channels(info: dict) -> Optional[int]:
+    """
+    正解の音声を入力にそろえたデータセットの, 1 件の正解のチャンネルの数を
+    返す関数
+
+    Parameters
+    ----------
+    info: dict
+        データセットの説明 (dataset.yaml)
+
+    Returns
+    ----------
+    channels: Optional[int]
+        分割の正解の配列の形 (件数, チャンネル, 標本の数) のチャンネルの数
+        (正解の配列の形が無ければ None)
+    """
+    # どの分割も同じ形なので, 形を書いた最初の分割から読む
+    channels = None
+    for split in (info.get("splits") or {}).values():
+        shape = split.get("target_shape") if isinstance(split, dict) else None
+        if isinstance(shape, list) and len(shape) == 3:
+            channels = int(shape[1])
+            break
+
+    return channels
+
+
 def model_inputs(
     path: Union[str, Path], follow_links: bool = False,
     parent: Optional[int] = None
@@ -5517,13 +5547,14 @@ def model_inputs(
         の前処理の画像は pixel_values で, image_processor も), task, target,
         classes (区間の正解の手順で書き出したものは区間のクラス),
         target_kind (正解の文の手順で書き出したものは text, 区間の正解の
-        手順で書き出したものは segments), target_tokenizer (正解の文を
-        番号にした tokenizer の model と revision. 無ければ None),
-        target_sequence (正解の番号の並びの length, prefix, language,
-        task. 無ければ None), target_segments (区間の正解の刻みの step,
-        seconds, frames. 無ければ None), outputs (正解の文の手順で書き
-        出したものは語彙の数, 区間の正解の手順で書き出したものはクラスの
-        数) の JSON にできる辞書
+        手順で書き出したものは segments, 正解の音声を入力にそろえる手順で
+        書き出したものは audio), target_tokenizer (正解の文を番号にした
+        tokenizer の model と revision. 無ければ None), target_sequence
+        (正解の番号の並びの length, prefix, language, task. 無ければ
+        None), target_segments (区間の正解の刻みの step, seconds, frames.
+        無ければ None), outputs (正解の文の手順で書き出したものは語彙の数,
+        区間の正解の手順で書き出したものはクラスの数, 正解の音声を入力に
+        そろえる手順で書き出したものはチャンネルの数) の JSON にできる辞書
 
     Raises
     ----------
@@ -5612,6 +5643,14 @@ def model_inputs(
             target_kind="segments", classes=segment_classes,
             target_segments=target_segments(step),
             outputs=len(segment_classes) or None
+        )
+        return result
+
+    # 正解の音声を入力にそろえた正解は, 音声の正解とチャンネルの数 (1 件の
+    # 正解 (チャンネル, 標本の数) の大きさの軸)
+    if step is not None and step.get("op") == ALIGN_STEP:
+        result.update(
+            target_kind="audio", outputs=audio_channels(info)
         )
         return result
 

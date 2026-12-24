@@ -28,6 +28,9 @@ class Data:
     item_loader: Optional[Callable[[int], Any]] = None
     # 1 件の先頭の秒だけを読む関数 (音声だけ)
     head_loader: Optional[Callable[[int, float], Any]] = None
+    # 読んだ場所からのファイルの場所で, 中身を読む関数 (音声だけ. 正解の
+    # 表が指す正解の音声を読む)
+    file_loader: Optional[Callable[[str], Any]] = None
 
     def load_item(self, index: int, seconds: Optional[float] = None) -> Any:
         """

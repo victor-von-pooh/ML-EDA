@@ -20,6 +20,7 @@ from ml_eda.loaders import (
     LOADERS, Loader, describe_loaders, detect, load_data, load_tables,
     readable_as_datetime, register_loader
 )
+from ml_eda.audiotarget import align_target_audio
 from ml_eda.media import read_cloud, read_image
 from ml_eda.names import (
     ANOMALY_ROW_NAMES, DATASET_FORM_NAMES, END_NAMES, ENTRY_KIND_NAMES,
@@ -68,7 +69,8 @@ __all__ = [
     "SEGMENTS_COLUMN", "STEPS", "STEP_NAMES",
     "TRAJECTORY_FORMAT_VERSION", "TYPE_NAMES",
     "Data", "Dataset", "ItemDataset", "ItemSplit", "Loader",
-    "Prepared", "Reactions", "Step", "Trajectory", "capture_layout",
+    "Prepared", "Reactions", "Step", "Trajectory", "align_target_audio",
+    "capture_layout",
     "capture_shift", "check_place",
     "compare_tokenizers", "describe_groups",
     "describe_item_steps", "describe_reactions", "export_capture_clouds",

@@ -92,6 +92,8 @@ def test_every_entry_kind_has_a_name() -> None:
     assert ENTRY_KIND_NAMES["boxes"] == "バウンディングボックス"
     # ML-Inference の出力の形 segments と同じ呼び方にする
     assert ENTRY_KIND_NAMES["segments"] == "時間の区間"
+    # ML-Inference の出力の形 audio と同じ呼び方にする
+    assert ENTRY_KIND_NAMES["audio"] == "音声"
     assert all(ENTRY_KIND_NAMES.values())
 
 
