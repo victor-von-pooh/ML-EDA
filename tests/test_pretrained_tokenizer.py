@@ -232,7 +232,7 @@ def test_pretrained_without_transformers(
     # 無いことにして, 確認と前と後の様子の準備
     monkeypatch.setattr(textunits, "has_pretrained", lambda: False)
     step = {"op": "pretrained_tokenizer", "model": "org/bert"}
-    with pytest.raises(ValueError, match=r"ml-eda\[huggingface\]"):
+    with pytest.raises(ValueError, match="sentencepiece>=0.2"):
         check_item_steps([step], "text")
     write_reviews(tmp_path / "reviews")
     recipe = {

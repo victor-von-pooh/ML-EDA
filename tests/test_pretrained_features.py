@@ -405,7 +405,7 @@ def test_extractor_without_transformers(
     monkeypatch.setattr(textunits, "has_pretrained", lambda: False)
     step = {"op": "pretrained_feature_extractor", "model": "org/wav2vec2",
             "seconds": 1}
-    with pytest.raises(ValueError, match=r"ml-eda\[huggingface\]"):
+    with pytest.raises(ValueError, match="sentencepiece>=0.2"):
         check_item_steps([{"op": "resample", "rate": 16000}, step], "audio")
     write_sounds(tmp_path / "sounds")
     with pytest.raises(ValueError, match="transformers"):

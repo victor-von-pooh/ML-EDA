@@ -483,7 +483,7 @@ def test_target_recipe_checks(
 
     # transformers が無ければ, 中身を読む前に入れ方を添えて止める
     monkeypatch.setattr(textunits, "has_pretrained", lambda: False)
-    with pytest.raises(ValueError, match=r"ml-eda\[huggingface\]"):
+    with pytest.raises(ValueError, match="sentencepiece>=0.2"):
         prepare(load_data(tmp_path / "speech"), transcript_recipe(),
                 read_items=False)
 
@@ -1253,5 +1253,5 @@ def test_suggest_target_length_without_transformers(
     """
     # 読み込む前に止まる
     monkeypatch.setattr(textunits, "has_pretrained", lambda: False)
-    with pytest.raises(ValueError, match="huggingface"):
+    with pytest.raises(ValueError, match="sentencepiece>=0.2"):
         suggest_target_length(["hello"], {"model": "org/fake"})
