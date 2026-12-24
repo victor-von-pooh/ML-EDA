@@ -84,7 +84,7 @@ def write_birds(root: Path) -> None:
     ]
     rows += [(f"{name}.wav", 0.0, 1.0, label) for name in ("f", "g", "h")
              for label in ("speech", "music")]
-    lines = ["file,start,end,label"] + [
+    lines = ["file_name,start,end,label"] + [
         f"{file},{start},{end},{label}" for file, start, end, label in rows
     ]
     (root / "segments.csv").write_text("\n".join(lines) + "\n",
@@ -175,7 +175,7 @@ def test_segments_table(tmp_path: Path) -> None:
         write_wave(root / name)
     write_wave(root / "3.wav", 0.5)
     (root / "segments.csv").write_text(
-        "file,start,end,label,speaker\n"
+        "file_name,start,end,label,speaker\n"
         "./x/0.wav,0.5,0.9, speech ,tanaka\n"
         "x\\0.wav,0.1,0.6,speech,sato\n"
         "x/0.wav,0.2,0.4,laugh,\n"
@@ -215,8 +215,9 @@ def test_segments_table(tmp_path: Path) -> None:
     kana = tmp_path / "kana"
     write_wave(kana / unicodedata.normalize("NFD", "が.wav"))
     (kana / "segments.csv").write_text(
-        "file,start,end,label\n" + unicodedata.normalize("NFC", "が.wav")
-        + ",0,0.5," + unicodedata.normalize("NFD", "がちょう") + "\n",
+        "file_name,start,end,label\n"
+        + unicodedata.normalize("NFC", "が.wav") + ",0,0.5,"
+        + unicodedata.normalize("NFD", "がちょう") + "\n",
         encoding="utf-8"
     )
     loaded = json.loads(load_data(kana).frame["segments"].iloc[0])
@@ -260,19 +261,21 @@ def test_segments_errors(tmp_path: Path) -> None:
     write_wave(root / "1.wav", 0.5)
     table = root / "segments.csv"
     cases = (
-        ('file,start,end,label\n"0.wav,0,1,a\n', "読めません"),
-        ("file,start,label\n0.wav,0,a\n", "列 end がありません"),
-        ("file_name,start,end,label\n0.wav,0,1,a\n",
-         "列 file_name は、列 file に"),
-        ("file,start,end,label\n,0,1,a\n", "列 file か label が空の行が 1"),
-        ("file,start,end,label\n0.wav,0,1,\n", "列 file か label が空"),
-        ("file,start,end,label\n0.wav,abc,1,a\n0.wav,0,,a\n",
+        ('file_name,start,end,label\n"0.wav,0,1,a\n', "読めません"),
+        ("file_name,start,label\n0.wav,0,a\n", "列 end がありません"),
+        ("file,start,end,label\n0.wav,0,1,a\n",
+         "列 file は、正解の表 metadata.csv と同じ列 file_name に"),
+        ("file_name,start,end,label\n,0,1,a\n",
+         "列 file_name か label が空の行が 1"),
+        ("file_name,start,end,label\n0.wav,0,1,\n",
+         "列 file_name か label が空"),
+        ("file_name,start,end,label\n0.wav,abc,1,a\n0.wav,0,,a\n",
          "秒の数でない行が 2 行.*0.wav の abc から 1"),
-        ("file,start,end,label\n0.wav,inf,1,a\n", "秒の数でない行"),
-        ("file,start,end,label\n0.wav,-0.1,1,a\n", "0 より小さい行"),
-        ("file,start,end,label\n0.wav,0.5,0.5,a\n0.wav,0.6,0.2,a\n",
+        ("file_name,start,end,label\n0.wav,inf,1,a\n", "秒の数でない行"),
+        ("file_name,start,end,label\n0.wav,-0.1,1,a\n", "0 より小さい行"),
+        ("file_name,start,end,label\n0.wav,0.5,0.5,a\n0.wav,0.6,0.2,a\n",
          "start が end 以上の行が 2 行"),
-        ("file,start,end,label\n1.wav,0.5,0.9,a\n",
+        ("file_name,start,end,label\n1.wav,0.5,0.9,a\n",
          "音声の長さ以上の行が 1 行.*1.wav の区間の始まり 0.5 秒"),
     )
     for content, message in cases:
@@ -282,7 +285,8 @@ def test_segments_errors(tmp_path: Path) -> None:
         assert str(tmp_path) not in str(error.value)
 
     # 正解の表の列と名前が重なる
-    table.write_text("file,start,end,label\n0.wav,0,1,a\n", encoding="utf-8")
+    table.write_text("file_name,start,end,label\n0.wav,0,1,a\n",
+                     encoding="utf-8")
     (root / "metadata.csv").write_text("file_name,segments\n0.wav,x\n",
                                        encoding="utf-8")
     with pytest.raises(ValueError, match="列 segments は"):
@@ -291,7 +295,7 @@ def test_segments_errors(tmp_path: Path) -> None:
 
     # 外を指すリンクの表は, 外を指すリンクの先も読む設定のときだけ
     outside = tmp_path / "outside.csv"
-    outside.write_text("file,start,end,label\n0.wav,0,1,a\n",
+    outside.write_text("file_name,start,end,label\n0.wav,0,1,a\n",
                        encoding="utf-8")
     table.unlink()
     table.symlink_to(outside)
@@ -499,7 +503,7 @@ def test_segment_recipe_checks(tmp_path: Path) -> None:
     # 表に依らないので, 中身を読まない前処理の分割で置き方を決める)
     train = sorted(prepared.frames["train"]["path"])
     valid = sorted(prepared.frames["valid"]["path"])
-    lines = ["file,start,end,label"]
+    lines = ["file_name,start,end,label"]
     (root / "segments.csv").write_text(
         "\n".join(lines + [f"{path},0,0.5,a" for path in valid]) + "\n",
         encoding="utf-8"

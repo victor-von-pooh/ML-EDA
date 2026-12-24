@@ -17,8 +17,12 @@ from ml_eda.names import quoted_step
 # 区間の表の名前 (音声のフォルダの直下に置く)
 SEGMENTS_TABLE = "segments.csv"
 
+# 区間の表の音声の場所の列 (正解の表 metadata.csv と同じ名前. 同じ
+# フォルダに 2 つの表を書くとき, 片方だけ名前が違うと迷うため)
+FILE_COLUMN = "file_name"
+
 # 区間の表の列 (音声の場所, 始まりと終わりの秒, 区間の種類)
-SEGMENT_COLUMNS = ("file", "start", "end", "label")
+SEGMENT_COLUMNS = (FILE_COLUMN, "start", "end", "label")
 
 # 読み込みが音声の行に足す, 区間の並びの列
 SEGMENTS_COLUMN = "segments"
@@ -55,7 +59,7 @@ def read_segments(table: Path) -> pd.DataFrame:
     ----------
     segments: pd.DataFrame
         1 行が 1 つの区間の表 (key は音声の場所を比べる形にしたもの,
-        file は表に書いた場所, start と end は秒の float, label は区間の
+        file_name は表に書いた場所, start と end は秒の float, label は区間の
         種類). 全ての列が空の行は除く
 
     Raises
@@ -64,7 +68,7 @@ def read_segments(table: Path) -> pd.DataFrame:
         表を読めない, 列が足りない, 音声の場所か種類が空, 秒が数でない,
         始まりが 0 より小さい, 始まりが終わり以上の行がある場合
     """
-    # 列の名前 (正解の表の file_name の名前で書いた表には, 名前の違いを
+    # 列の名前 (列 file で書いた表には, 正解の表と同じ名前にするよう
     # 添える). 読み込みの登録が正解の手順を読むので, 読み込みの部品は
     # ここで読む
     from ml_eda.media import metadata_key, read_string_table
@@ -73,24 +77,25 @@ def read_segments(table: Path) -> pd.DataFrame:
     missing = [name for name in SEGMENT_COLUMNS if name not in frame.columns]
     if missing:
         hint = (
-            "列 file_name は、列 file に名前を変えてください。"
-            if "file" in missing and "file_name" in frame.columns else ""
+            "列 file は、正解の表 metadata.csv と同じ列 file_name に"
+            "名前を変えてください。"
+            if FILE_COLUMN in missing and "file" in frame.columns else ""
         )
         raise ValueError(
-            f"{TITLE} に列 {'、'.join(missing)} がありません。列 file に"
-            "選んだフォルダからの音声の場所、列 start と end に区間の始まりと"
-            "終わりの秒、列 label に区間の種類を書いてから、選び直して"
-            f"ください。{hint}"
+            f"{TITLE} に列 {'、'.join(missing)} がありません。列 "
+            "file_name に選んだフォルダからの音声の場所、列 start と end に"
+            "区間の始まりと終わりの秒、列 label に区間の種類を書いてから、"
+            f"選び直してください。{hint}"
         )
     frame = frame[list(SEGMENT_COLUMNS)]
     frame = frame[frame.notna().any(axis=1)].reset_index(drop=True)
 
     # 音声の場所と種類は空にできない (どの音声のどの区間かが決まらない
     # ため)
-    blank = int(frame[["file", "label"]].isna().any(axis=1).sum())
+    blank = int(frame[[FILE_COLUMN, "label"]].isna().any(axis=1).sum())
     if blank:
         raise ValueError(
-            f"{TITLE} に、列 file か label が空の行が {blank} 行あります。"
+            f"{TITLE} に、列 file_name か label が空の行が {blank} 行あります。"
             "どの音声のどの種類の区間かを書いてから、選び直してください。"
         )
 
@@ -113,7 +118,7 @@ def read_segments(table: Path) -> pd.DataFrame:
             rows = frame[broken].head(EXAMPLES)
             shown = "、".join(
                 f"{file} の {first} から {last}" for file, first, last in zip(
-                    rows["file"], rows["start"].fillna("(空)"),
+                    rows[FILE_COLUMN], rows["start"].fillna("(空)"),
                     rows["end"].fillna("(空)")
                 )
             )
@@ -124,8 +129,8 @@ def read_segments(table: Path) -> pd.DataFrame:
 
     # 比べる形にそろえた場所と種類 (種類も Unicode の NFC にそろえる)
     segments = pd.DataFrame({
-        "key": frame["file"].map(metadata_key),
-        "file": frame["file"].str.strip(),
+        "key": frame[FILE_COLUMN].map(metadata_key),
+        FILE_COLUMN: frame[FILE_COLUMN].str.strip(),
         "start": start.astype(float), "end": end.astype(float),
         "label": frame["label"].map(
             lambda value: unicodedata.normalize("NFC", value.strip())
@@ -180,7 +185,7 @@ def attach_segments(
         frame["duration"], errors="coerce"
     )))
     found = table["key"].isin(set(paths))
-    missing = table.loc[~found, "file"].tolist()
+    missing = table.loc[~found, FILE_COLUMN].tolist()
     used = table[found].reset_index(drop=True)
 
     # 始まりが音声の長さ以上の区間は置けないので止める. 終わりが長さを
@@ -193,19 +198,20 @@ def attach_segments(
         shown = "、".join(
             f"{file} の区間の始まり {first:g} 秒 (音声は "
             f"{durations[key]:g} 秒)"
-            for file, first, key in zip(rows["file"], rows["start"],
+            for file, first, key in zip(rows[FILE_COLUMN], rows["start"],
                                         rows["key"])
         )
         raise ValueError(
             f"{TITLE} に、start が音声の長さ以上の行が {len(outside)} 行"
-            f"あります。例: {shown}。区間を秒で書いているかと、列 file の"
-            "音声が合っているかを確認してから、選び直してください。"
+            f"あります。例: {shown}。区間を秒で書いているかと、列 "
+            "file_name の音声が合っているかを確認してから、選び直して"
+            "ください。"
         )
     over = known & (used["end"] > length)
     clipped = [
         f"{file} の区間の終わり {last:g} 秒 (音声は {limit:g} 秒)"
         for file, last, limit in zip(
-            used.loc[over, "file"], used.loc[over, "end"], length[over]
+            used.loc[over, FILE_COLUMN], used.loc[over, "end"], length[over]
         )
     ]
     used.loc[over, "end"] = length[over]
@@ -270,8 +276,8 @@ def segments_findings(record: Optional[dict]) -> list[dict]:
             "message": (
                 f"{TITLE} に、音声の見つからない行が {record['missing']} 行"
                 f"あります (例: {examples})。その区間は使っていません。"
-                "列 file の値が、選んだフォルダからの音声の場所 (a/0001.wav "
-                "など) と合っているかを確認してください。"
+                "列 file_name の値が、選んだフォルダからの音声の場所 "
+                "(a/0001.wav など) と合っているかを確認してください。"
             ),
             "columns": [SEGMENTS_COLUMN],
         })
@@ -452,9 +458,9 @@ def fit_segment_frames(values: list, params: dict) -> dict:
     classes = sorted({label for segments in values for *_, label in segments})
     if not classes:
         raise ValueError(
-            f"学習用の音声に、区間が 1 つもありません。{TITLE} の列 file が、"
-            "選んだフォルダからの音声の場所と合っているかを確認して"
-            "ください。"
+            f"学習用の音声に、区間が 1 つもありません。{TITLE} の列 "
+            "file_name が、選んだフォルダからの音声の場所と合っているかを"
+            "確認してください。"
         )
     state = {
         "classes": classes, "step": step,
