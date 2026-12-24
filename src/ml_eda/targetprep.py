@@ -26,8 +26,13 @@ LOGGER = logging.getLogger(__name__)
 PREFIXED_CACHE: dict = {}
 
 # モデルの設定から読んだ値 (モデルと版ごと. 正解の並びの長さの上限,
-# 始まりの番号, 終わりの番号)
+# 始まりの番号, 終わりの番号, 戻し方)
 CONFIG_CACHE: dict = {}
+
+# 番号の並びを文に戻すしかた. autoregressive は 1 語ずつ生成するモデル
+# (Whisper など), ctc は入力の刻みごとに番号を出すモデル (wav2vec2 の
+# ForCTC など)
+DECODINGS = ("autoregressive", "ctc")
 
 # 正解の配列の, 分割ごとのファイルの名前の頭 (stack_items が _items.npy を
 # 足す)
@@ -58,14 +63,16 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
         tokenizer が終わりの番号を付けるか, 終わりの番号が無ければ None),
         start (モデルの設定から並びの頭に足す始まりの番号. tokenizer が
         先頭の番号を付けるなら None), prefix (全ての件の先頭に共通する特別な
-        番号の並び), vocabulary (語彙の数)
+        番号の並び), vocabulary (語彙の数), decoding (戻し方. DECODINGS
+        のどれか), blank (CTC の空白の番号. ctc なら pad と同じ, そうで
+        なければ None). ctc のときは end と start を足さない (None)
 
     Raises
     ----------
     ValueError
         transformers が無い, tokenizer を読めない, 言語か課題を受け付けない,
-        詰め物の番号も終わりの番号も無い, 並びの長さがモデルの上限を超える
-        場合
+        詰め物の番号も終わりの番号も無い, ctc なのに詰め物の番号が無い,
+        並びの長さがモデルの上限を超える場合
     """
     # 読み込み (配布元のコードは動かさない) と, 長さをそろえられるかの確認
     from ml_eda.textunits import pinned_revision
@@ -74,11 +81,23 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
     revision = params.get("revision")
     revision = None if revision is None else str(revision)
     tokenizer = target_tokenizer(model, revision, params)
+    decoding = target_decoding(model, revision)
+    ctc = decoding == "ctc"
 
     # 詰め物の番号. 持たない tokenizer (GPT-2) は終わりの番号で代える
-    # (詰め物と終わりはマスクで見分けるため)
+    # (詰め物と終わりはマスクで見分けるため). CTC は詰め物の番号が空白を
+    # 兼ねるので代えない
     eos, end = target_end(tokenizer, model, revision)
+    if ctc:
+        end = None
     pad = tokenizer.pad_token_id
+    if ctc and pad is None:
+        raise ValueError(
+            f"既製のモデル {model} は CTC で文を出しますが、tokenizer が"
+            "パディングトークン (pad_token) を持たないので、CTC の空白の"
+            "番号が分かりません。パディングトークンを持つ既製のモデルを"
+            "選んでください。"
+        )
     pad = eos if pad is None else int(pad)
     if pad is None:
         raise ValueError(
@@ -97,8 +116,8 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
         )
 
     # 全ての件の先頭に付く特別な番号 (生成の始まりに使う) と, 当てはめた
-    # ときの transformers の版
-    start = target_start(tokenizer, model, revision)
+    # ときの transformers の版. CTC は生成をしないので始まりの番号を足さない
+    start = None if ctc else target_start(tokenizer, model, revision)
     prefix = target_prefix(tokenizer, texts, start)
     state = {
         "model": model, "revision": pinned_revision(model, revision),
@@ -108,6 +127,7 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
         "start": start, "prefix": prefix,
         "vocabulary": int(len(tokenizer)),
         "language": params.get("language"), "task": params.get("task"),
+        "decoding": decoding, "blank": pad if ctc else None,
     }
 
     return state
@@ -141,7 +161,7 @@ def target_prefix(
     if hasattr(tokenizer, "prefix_tokens"):
         prefix = [int(number) for number in tokenizer.prefix_tokens]
     else:
-        special = {int(number) for number in tokenizer.all_special_ids}
+        special = special_ids(tokenizer)
         prefix = common_prefix(
             [token_ids(tokenizer, text) for text in ["", *texts]], special
         )
@@ -158,6 +178,31 @@ def target_prefix(
         prefix = [int(start), *prefix]
 
     return prefix
+
+
+def special_ids(tokenizer: Any) -> set:
+    """
+    文の中にあれば止める特別な番号を返す関数
+
+    Parameters
+    ----------
+    tokenizer: Any
+        transformers の tokenizer
+
+    Returns
+    ----------
+    special: set
+        all_special_ids から語の区切りの番号 (word_delimiter_token_id) を
+        除いたもの
+    """
+    # CTC の tokenizer (Wav2Vec2CTCTokenizer) は文の空白を語の区切りの番号
+    # | にし, それを特別な番号にも数える. 空白のある文を止めないよう除く
+    special = {int(number) for number in tokenizer.all_special_ids}
+    delimiter = getattr(tokenizer, "word_delimiter_token_id", None)
+    if delimiter is not None:
+        special.discard(int(delimiter))
+
+    return special
 
 
 def target_start(
@@ -336,7 +381,7 @@ def misplaced(
     # 語の番号は, 文に書いた特別な番号の文字ではなく語彙に無い文字から
     # できるので除く. ただし Whisper のように知らない語と終わりが同じ番号
     # なら, 終わりの番号を見逃さないよう除かない)
-    special = {int(number) for number in tokenizer.all_special_ids}
+    special = special_ids(tokenizer)
     unknown = getattr(tokenizer, "unk_token_id", None)
     others = {
         getattr(tokenizer, name, None)
@@ -452,6 +497,31 @@ def target_tokenizer(
     return tokenizer
 
 
+def target_decoding(model: str, revision: Optional[str]) -> str:
+    """
+    既製のモデルの設定から, 番号の並びを文に戻すしかたを返す関数
+
+    Parameters
+    ----------
+    model: str
+        モデルの名前
+    revision: Optional[str]
+        版
+
+    Returns
+    ----------
+    decoding: str
+        モデルの設定の architectures に名前が ForCTC で終わるものがあれば
+        ctc, 無いか設定を読めなければ autoregressive
+    """
+    # 後ろの段階 (学習と推論) はこの値だけを見る
+    decoding = model_config(model, revision)[0].get(
+        "decoding", "autoregressive"
+    )
+
+    return decoding
+
+
 def target_limit(
     tokenizer: Any, model: str, revision: Optional[str]
 ) -> Optional[int]:
@@ -499,7 +569,8 @@ def model_config(
     config: tuple[dict, bool]
         limit (max_target_positions. 無ければ None), start
         (decoder_start_token_id. 無ければ None), eos (eos_token_id.
-        無ければ None) の辞書と, 設定を読めたか
+        無ければ None), decoding (config_decoding の値. 読めなければ
+        autoregressive) の辞書と, 設定を読めたか
     """
     # 読めた設定は 1 度だけ読む. 読めない設定 (tokenizer だけを保存した
     # ディレクトリや, ネットワークの一時的な失敗など) は値を None にし,
@@ -507,7 +578,8 @@ def model_config(
     # ため)
     key = (model, revision)
     if key not in CONFIG_CACHE or not CONFIG_CACHE[key][1]:
-        values: dict = {"limit": None, "start": None, "eos": None}
+        values: dict = {"limit": None, "start": None, "eos": None,
+                        "decoding": "autoregressive"}
         readable = True
         try:
             from transformers import AutoConfig
@@ -522,6 +594,7 @@ def model_config(
             if isinstance(start, int) and start >= 0:
                 values["start"] = start
             values["eos"] = config_eos(config)
+            values["decoding"] = config_decoding(config)
         except Exception as error:
             LOGGER.info("モデルの設定を読めません: %s", error)
             readable = False
@@ -554,6 +627,31 @@ def config_eos(config: Any) -> Optional[int]:
             return eos
 
     return None
+
+
+def config_decoding(config: Any) -> str:
+    """
+    モデルの設定の architectures から, 番号の並びを文に戻すしかたを返す
+    関数
+
+    Parameters
+    ----------
+    config: Any
+        transformers のモデルの設定
+
+    Returns
+    ----------
+    decoding: str
+        名前が ForCTC で終わるもの (Wav2Vec2ForCTC など) があれば ctc,
+        無ければ autoregressive
+    """
+    # architectures は名前の並び. 無い設定もある
+    names = getattr(config, "architectures", None) or []
+    decoding = "ctc" if any(
+        str(name).endswith("ForCTC") for name in names
+    ) else "autoregressive"
+
+    return decoding
 
 
 def config_unreadable(model: str, revision: Optional[str]) -> bool:
@@ -1009,7 +1107,7 @@ def suggest_target_length(texts: list, params: dict) -> dict:
     長さを超える文は書き出しで止まるので, 最も長い文が収まる長さを勧める.
     数え方は書き出しと同じ (特別な番号を含め, 言語と課題の番号と, モデルの
     設定から足す始まりの番号と, tokenizer が付けないときに足す終わりの
-    番号も付ける)
+    番号も付ける. CTC のモデルでは始まりと終わりの番号を足さない)
 
     Parameters
     ----------
@@ -1051,8 +1149,10 @@ def suggest_target_length(texts: list, params: dict) -> dict:
     revision = None if revision is None else str(revision)
     tokenizer = target_tokenizer(model, revision, params)
     limit = target_limit(tokenizer, model, revision)
-    start = target_start(tokenizer, model, revision)
-    end = target_end(tokenizer, model, revision)[1]
+    start, end = None, None
+    if target_decoding(model, revision) != "ctc":
+        start = target_start(tokenizer, model, revision)
+        end = target_end(tokenizer, model, revision)[1]
 
     # 欠損 (正解の無い件) は書き出しで番号にしないので数えない
     sizes = [len(token_ids(tokenizer, text, start, end)) for text in texts

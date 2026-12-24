@@ -546,6 +546,7 @@ def test_target_export(tmp_path: Path, fake_hub: list) -> None:
         "transformers": "9.9.9", "length": 6, "pad": 0, "eos": 3,
         "end": None, "start": None, "prefix": [1, 2], "vocabulary": 20,
         "language": None, "task": None,
+        "decoding": "autoregressive", "blank": None,
     }
     assert fake_hub[0] == (
         "org/whisper", {"revision": None, "trust_remote_code": False}
@@ -955,6 +956,7 @@ def test_target_real_tokenizer(
         "pad": 0, "eos": 4, "end": None, "start": None, "prefix": [2, 3],
         "vocabulary": len(tokenizer),
         "language": None, "task": None,
+        "decoding": "autoregressive", "blank": None,
     }
     _, y = dataset.arrays("train")
     for row, text in zip(y, dataset.frames["train"]["text"]):
@@ -962,6 +964,119 @@ def test_target_real_tokenizer(
         rest = 8 - len(expected)
         assert row[0].tolist() == expected + [0] * rest
         assert row[1].tolist() == [1] * len(expected) + [0] * rest
+
+
+def test_target_ctc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    設定の architectures が ForCTC のモデル (小さな wav2vec2) では, 戻し方が
+    ctc になり, 正解の並びに始まりと終わりの番号を足さず, 空白の番号が
+    詰め物の番号になることを確認する関数 (transformers が無ければ飛ばす.
+    ネットワークを使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # 文字の語の表から Wav2Vec2CTCTokenizer を作り, 小さな設定と保存.
+    # この tokenizer は </s> を持つが文の後ろに付けない
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    transformers = pytest.importorskip("transformers")
+    monkeypatch.setattr(textunits, "PRETRAINED_CACHE", {})
+    monkeypatch.setattr(targetprep, "CONFIG_CACHE", {})
+    words = ["<pad>", "<s>", "</s>", "<unk>", "|",
+             *"abcdefghijklmnopqrstuvwxyz", *"0123456789"]
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    (saved / "vocab.json").write_text(
+        json.dumps({word: k for k, word in enumerate(words)}),
+        encoding="utf-8"
+    )
+    transformers.Wav2Vec2CTCTokenizer(
+        str(saved / "vocab.json")
+    ).save_pretrained(saved)
+    transformers.Wav2Vec2Config(
+        vocab_size=len(words), hidden_size=8, num_hidden_layers=1,
+        num_attention_heads=1, intermediate_size=8, pad_token_id=0,
+        architectures=["Wav2Vec2ForCTC"]
+    ).save_pretrained(saved)
+
+    # 書き出した正解は tokenizer をそのまま呼んだ番号だけで, 後ろは空白
+    root = tmp_path / "speech"
+    write_transcripts(root)
+    model = str(saved)
+    export_dataset(load_data(root), transcript_recipe(model=model, length=16),
+                   tmp_path / "ds")
+    dataset = load_dataset(tmp_path / "ds")
+    state = dataset.recipe["target_steps"][0]["state"]
+    assert state["decoding"] == "ctc" and state["blank"] == 0
+    assert state["pad"] == 0 and state["end"] is None
+    assert state["start"] is None and state["prefix"] == []
+    tokenizer = transformers.AutoTokenizer.from_pretrained(model)
+    _, y = dataset.arrays("train")
+    for row, text in zip(y, dataset.frames["train"]["text"]):
+        expected = tokenizer(text)["input_ids"]
+        assert 2 not in expected
+        rest = 16 - len(expected)
+        assert row[0].tolist() == expected + [0] * rest
+        assert row[1].tolist() == [1] * len(expected) + [0] * rest
+    pair = encode_target("hello number 1", {}, state)
+    assert int(pair[1].sum()) == len("hello number 1")
+    # 空白 (語の区切りの | ) は止めず, 文に書いた終わりの番号の文字は止める
+    with pytest.raises(ValueError, match="</s>"):
+        encode_target("hello </s>", {}, state)
+
+    # 勧める長さの数え方も終わりの番号を数えない (14 文字で 14)
+    assert suggest_target_length(
+        ["hello number 1"], {"model": model}
+    )["longest"] == 14
+
+
+def test_target_decoding(fake_hub: list, monkeypatch: pytest.MonkeyPatch
+                         ) -> None:
+    """
+    設定の architectures から戻し方を決めることと, 設定を読めないときと
+    1 語ずつ生成するモデルでは autoregressive で空白の番号を書かないこと,
+    CTC で詰め物の番号が無ければ止まることを確認する関数
+
+    Parameters
+    ----------
+    fake_hub: list
+        偽の読み込みの呼び出しの記録
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # 名前が ForCTC で終わるものがあれば ctc
+    names = types.SimpleNamespace
+    assert targetprep.config_decoding(
+        names(architectures=["Wav2Vec2ForCTC"])
+    ) == "ctc"
+    for config in (names(architectures=["WhisperForConditionalGeneration"]),
+                   names(architectures=None), names()):
+        assert targetprep.config_decoding(config) == "autoregressive"
+
+    # 偽の transformers は設定を読めないので autoregressive
+    state = targetprep.fit_target_tokenizer(["hello"], {"model": "org/fake"})
+    assert state["decoding"] == "autoregressive" and state["blank"] is None
+
+    # CTC で詰め物の番号が無い tokenizer は, 終わりの番号で代えずに止まる
+    monkeypatch.setattr(targetprep, "target_decoding",
+                        lambda model, revision: "ctc")
+    textunits.PRETRAINED_CACHE[("org/nopad", None)] = FakeTokenizer(pad=None)
+    with pytest.raises(ValueError, match="CTC の空白"):
+        targetprep.fit_target_tokenizer(["hello"], {"model": "org/nopad"})
 
 
 def test_target_whisper(monkeypatch: pytest.MonkeyPatch) -> None:
