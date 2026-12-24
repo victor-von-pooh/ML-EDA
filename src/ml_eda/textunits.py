@@ -27,8 +27,10 @@ SUBWORD_CACHE: dict[str, Any] = {}
 # 読み込んだ既製のモデルの tokenizer (モデルの名前と revision ごとに 1 度だけ)
 PRETRAINED_CACHE: dict[tuple[str, Optional[str]], Any] = {}
 
-# 既製のモデルの tokenizer を入れる extra の入れ方
-PRETRAINED_INSTALL = 'pip install "ml-eda[huggingface]"'
+# 既製のモデルの tokenizer を入れる入れ方. extra の名前ではなくパッケージを
+# 挙げる. ML-EDA を git や path から入れたアプリの環境では, extra の形で入れ
+# 直しても何も入らないため. 中身は extra huggingface と同じ
+PRETRAINED_INSTALL = 'pip install "transformers>=4.40" "sentencepiece>=0.2"'
 
 # コミットのハッシュ (revision を固定した値)
 COMMIT = re.compile(r"[0-9a-f]{40}")
