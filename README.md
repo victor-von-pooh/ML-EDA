@@ -122,7 +122,7 @@ export_dataset(data, "recipe.yaml", "datasets/titanic")
 
 使える手順は `describe_steps()` で一覧にできる (行の集計 `aggregate_rows`, 記録の無い日の 0 埋め `fill_dates`, 列の削除, 行の絞り込み, 型の変換, 欠損の補完と欠損行の削除, 重複の削除, 外れ値の切り詰め, 対数変換, 標準化, 最小最大正規化, ワンホットエンコード, ラベルエンコード, 日時の分解, 時系列のラグと移動平均, 正解を先へずらす `lead`, 条件から列を作る `condition`). `columns: auto` は, 目的変数などを除いた列のうち, 手順に合う型 (数値かカテゴリ) の列を指す. 行の集計と記録の無い日の 0 埋めは, 読み込んだ表の行の形を整える手順で, 手順の先頭に置く (同じ商品の同じ日の行を足し合わせる, 売れなかった日を販売数 0 の行で埋めるなど. 0 埋めは選んだときだけかける).
 
-時系列で何期先の値を当てる表は, `lead` で目的変数を先の値に置き換えて作る. 例えば「その日までの記録から, 3 日後に傘が要るか」は次のように書く. `lead` より前の `lag` は今の値から過去の値の列を作り, `lead` の後の `condition` は 3 日後の降水量から正解を作る. 推論のときは `lead` をかけない. 回帰と時系列の予測では, レシピの `targets` (列の名前の並び) か `lead` の `mode: range` で, 正解の列を複数にできる (`dataset.yaml` の `targets`, `arrays` の目的の値は (件数, 正解の列の数)). 決まりは [docs/DESIGN.md](docs/DESIGN.md) の 7 の節.
+時系列で何期先の値を当てる表は, `lead` で目的変数を先の値に置き換えて作る. 例えば「その日までの記録から, 3 日後に傘が要るか」は次のように書く. `lead` より前の `lag` は今の値から過去の値の列を作り, `lead` の後の `condition` は 3 日後の降水量から正解を作る. 推論のときは `lead` をかけない. 回帰と時系列の予測では, レシピの `targets` (列の名前の並び) か `lead` の `mode: range` で, 正解の列を複数にできる (`dataset.yaml` の `targets`, `arrays` の目的の値は (件数, 正解の列の数)).
 
 ```yaml
 target: 降水量
@@ -347,14 +347,14 @@ model_inputs("datasets/titanic")
 #  "classes": ["0", "1"], "target_kind": None, "outputs": 2}
 ```
 
-`outputs` は, 分類ならクラスの数, 回帰と時系列予測なら 1. 区間の正解の手順で書き出したものは区間のクラスの数で, `classes` は区間のクラス, `target_kind` は `segments` になり, `target_segments` に刻みの秒 `step`, そろえた秒数 `seconds`, 1 件の刻みの数 `frames` が入る (それ以外は `None`). 区間の列の名前は `from ml_eda import SEGMENTS_COLUMN` で読める. 正解の音声を入力にそろえる手順で書き出したものはチャンネル数で, `target_kind` は `audio` になる. ファイルの組 (バージョン 2 と 3) の場合は次の通り (docs/DESIGN.md の「モデルの入力」).
+`outputs` は, 分類ならクラスの数, 回帰と時系列予測なら 1. 区間の正解の手順で書き出したものは区間のクラスの数で, `classes` は区間のクラス, `target_kind` は `segments` になり, `target_segments` に刻みの秒 `step`, そろえた秒数 `seconds`, 1 件の刻みの数 `frames` が入る (それ以外は `None`). 区間の列の名前は `from ml_eda import SEGMENTS_COLUMN` で読める. 正解の音声を入力にそろえる手順で書き出したものはチャンネル数で, `target_kind` は `audio` になる. ファイルの組 (バージョン 2 と 3) の場合は次の通り.
 
 - 画像と領域: 入力は `[None, チャンネル数, 高さ, 幅]`, 出力は背景を含む領域のクラスの数
 - 撮影と点群: 入力は `[None, 入力の点の数, 3]`, 出力は出力する点の数
 
 ### 入力と正解がファイルの組 (バージョン 2 と 3)
 
-画像と領域, 多視点の撮影と点群のように, 正解が列ではなくファイルになっているデータは, `dataset.yaml` のバージョン 2 の形式で書き出し, `load_items` で読む (正解が列のデータはバージョン 1). 詳しくは [docs/DESIGN.md](docs/DESIGN.md) の「書き出しのバージョン 2」.
+画像と領域, 多視点の撮影と点群のように, 正解が列ではなくファイルになっているデータは, `dataset.yaml` のバージョン 2 の形式で書き出し, `load_items` で読む (正解が列のデータはバージョン 1).
 
 ```python
 from ml_eda import export_capture_clouds, export_image_masks, load_items
@@ -415,7 +415,7 @@ summary["guard"]                      # 安全上の制約の結果と理由ご�
 summary["action_prob"]                # 行動を選んだ確率の欠損数と範囲外の数, 範囲内の値の min, max, mean など (確率の列がある表だけ)
 ```
 
-同じディレクトリに説明 (`valid_best.json`) があれば, そこから型や環境の名前などを読む. 無ければ, 列の名前 (`obs`, `obs_<番号>`, `action`, `action_<番号>`) と値から判断する. 手元の Parquet (`trajectory.parquet`) も同じ関数で読める (pyarrow が必要). 列の決まりは [docs/DESIGN.md](docs/DESIGN.md) の「記録した軌跡」.
+同じディレクトリに説明 (`valid_best.json`) があれば, そこから型や環境の名前などを読む. 無ければ, 列の名前 (`obs`, `obs_<番号>`, `action`, `action_<番号>`) と値から判断する. 手元の Parquet (`trajectory.parquet`) も同じ関数で読める (pyarrow が必要). 列の
 
 ### ランキングの反応の表
 
@@ -446,7 +446,7 @@ describe_reactions(reactions)["shown"]      # 表示だけの行の数, 提示�
 
 表示だけを示すフラグの列を渡す場合, 表は 1 行が表示したアイテム 1 件になる. 提示の列があれば同じユーザーと提示の行を, 無ければ同じユーザーと時刻の行を, 1 回の提示とみなす. フラグの列を渡さなければ, 全ての行を選ばれた反応として読む.
 
-ML-Quest の問題の設定で, 質問 `rank.shown` と `rank.presentation` にフラグの列と提示の列を選ぶと, ランキングの雛形は表を `load_reactions` で読む. 表示だけのアイテムは, 学習の負例と, 1 回の提示の中での順位の評価に使う (フラグの列を選ばなければ, 全ての行を反応として学習する). 反応の表は 1 つのファイルのまま雛形に渡し, 分割は雛形が時刻で行う. 決まりは [docs/DESIGN.md](docs/DESIGN.md) の「ランキングの反応の表」と「表示だけの記録」.
+ML-Quest の問題の設定で, 質問 `rank.shown` と `rank.presentation` にフラグの列と提示の列を選ぶと, ランキングの雛形は表を `load_reactions` で読む. 表示だけのアイテムは, 学習の負例と, 1 回の提示の中での順位の評価に使う (フラグの列を選ばなければ, 全ての行を反応として学習する). 反応の表は 1 つのファイルのまま雛形に渡し, 分割は雛形が時刻で行う.
 
 ### クラスタリングの表
 
@@ -468,11 +468,10 @@ dataset.split("train")[0]             # {"id", "split", "group", "spend", "visit
 describe_groups(dataset, k=3)         # 書き出したデータセットからも同じ要約を作れる
 ```
 
-グループは, 列の特徴量に ML-Quest のクラスタリングの雛形と同じエンコード (数値の列は標準化, 他の列はワンホット) をかけ, そのまま k-means で分けたもの. 雛形がベースラインとして使うものと同じ作り方になる. 安定性の算出方法 `stability` は, ML-Quest の問題の設定の回答 `group.stability` と同じく `seed` (乱数のシードを変える. 既定) か `sample` (行を抽出し直す. 抽出する割合は `fraction`) で, 雛形が学習の後に使う方法と同じ. `labels` に行ごとのグループか, グループの列の名前を渡すと, そのグループを要約する. 要約の各行は, 雛形の `evaluations/group_summary.json` の行と同じ形. バージョン 2 の書き出しは分析結果の保存のためで, クラスタリングの学習 (ML-Quest のクラスタリングの雛形) には元の表のファイルを渡す. 決まりは [docs/DESIGN.md](docs/DESIGN.md) の「グループの要約」と「クラスタリングの表」.
+グループは, 列の特徴量に ML-Quest のクラスタリングの雛形と同じエンコード (数値の列は標準化, 他の列はワンホット) をかけ, そのまま k-means で分けたもの. 雛形がベースラインとして使うものと同じ作り方になる. 安定性の算出方法 `stability` は, ML-Quest の問題の設定の回答 `group.stability` と同じく `seed` (乱数のシードを変える. 既定) か `sample` (行を抽出し直す. 抽出する割合は `fraction`) で, 雛形が学習の後に使う方法と同じ. `labels` に行ごとのグループか, グループの列の名前を渡すと, そのグループを要約する. 要約の各行は, 雛形の `evaluations/group_summary.json` の行と同じ形. バージョン 2 の書き出しは分析結果の保存のためで, クラスタリングの学習 (ML-Quest のクラスタリングの雛形) には元の表のファイルを渡す.
 
 ## 文書
 
-- [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり. 他のリポジトリとの取り決め (レシピとデータセットの形式とバージョン, 読み込む軌跡と反応の表の形式, グループの要約の形式) も含む
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針
 

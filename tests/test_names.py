@@ -22,8 +22,6 @@ from ml_eda.targetprep import TARGET_STEPS
 
 # このライブラリのコードの場所
 SOURCE = Path(__file__).parents[1] / "src" / "ml_eda"
-# 設計の文書の場所
-DESIGN = Path(__file__).parents[1] / "docs" / "DESIGN.md"
 
 
 def test_every_step_has_a_name() -> None:
@@ -64,8 +62,7 @@ def test_every_kind_has_a_name() -> None:
 
 def test_every_entry_kind_has_a_name() -> None:
     """
-    書き出しが書く項目の種類と, 設計に挙げた項目の種類の全てに名前があるかを
-    確かめる関数
+    書き出しが書く項目の種類の全てに名前があるかを確かめる関数
 
     Parameters
     ----------
@@ -78,15 +75,9 @@ def test_every_entry_kind_has_a_name() -> None:
     text = (SOURCE / "items.py").read_text(encoding="utf-8")
     written = set(re.findall(r'"kind": "(\w+)", "role"', text))
     written |= {NUMBER_KIND, CATEGORY_KIND}
-    row = next(
-        line for line in DESIGN.read_text(encoding="utf-8").splitlines()
-        if line.startswith("| `kind` | 項目の種類.")
-    )
-    designed = set(re.findall(r"`(\w+)`", row)) - {"kind"}
 
     assert {"image", "mask", "point_cloud", "capture"} <= written
-    assert written <= designed
-    assert designed == set(ENTRY_KIND_NAMES)
+    assert written <= set(ENTRY_KIND_NAMES)
     assert ENTRY_KIND_NAMES["capture"] == KIND_NAMES["capture"]
     # ML-Inference の出力の形の名前と同じにする. 文献で普通に使う言い方
     assert ENTRY_KIND_NAMES["boxes"] == "バウンディングボックス"
@@ -134,8 +125,8 @@ def test_every_origin_has_a_name() -> None:
 
 def test_every_end_and_guard_has_a_name() -> None:
     """
-    記録した軌跡の終わり方と安全上の制約の結果 (設計に挙げた値) の全てに
-    名前があるかを確かめる関数
+    記録した軌跡の終わり方と安全上の制約の結果の名前が, 空でないかを
+    確かめる関数
 
     Parameters
     ----------
@@ -145,16 +136,6 @@ def test_every_end_and_guard_has_a_name() -> None:
     ----------
     None
     """
-    lines = DESIGN.read_text(encoding="utf-8").splitlines()
-    ends = next(line for line in lines if line.startswith("| `ends` |"))
-    guard = next(
-        line for line in lines if line.startswith("| `guard`, `guard_reasons`")
-    )
-    designed_ends = set(re.findall(r"`(\w+)`", ends)) - {"ends"}
-    designed_guard = set(re.findall(r"`(\w+)`", guard.split("|")[4]))
-
-    assert designed_ends | {"max_steps"} == set(END_NAMES)
-    assert designed_guard | {"missing"} == set(GUARD_NAMES)
     assert all(END_NAMES.values())
     assert all(GUARD_NAMES.values())
 
