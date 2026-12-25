@@ -2396,7 +2396,10 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     Parameters
     ----------
     recipe: Union[str, Path, dict]
-        YAML のファイルか辞書. 鍵は次の通り (どれも省ける)
+        YAML のファイルか辞書. 鍵は次の通り. 省けない鍵は課題ごとに
+        決まっていて, 効果の見積もりは target と treatment, 価格の
+        最適化は target と price, 需要の予測は target, product, date を
+        必ず書く. target_steps と split.unlabeled: keep にも target が要る
         - format_version: 形式のバージョン (既定 1)
         - task: classification, regression, forecasting, anomaly,
           uplift, price, demand, none のどれか (既定 none)
@@ -2407,11 +2410,23 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
           (describe_item_steps)
         - target_steps: 正解の手順の並び (describe_target_steps. task が
           none のときだけ)
-        - split: 分割のしかた (method, valid, test, seed, column,
-          unlabeled. 省くと分けない)
-        - id: 行の id の列 (異常の検知, 効果を見積もる, 価格の最適化,
+        - split: 分割のしかた. 省くと分けない. 鍵は次の通り
+            - method: random, stratified, time, group, group_time,
+              stratified_group, none のどれか. 異常の検知は random,
+              効果の見積もりと価格の最適化は stratified, 需要の予測は
+              time だけ
+            - valid, test, seed: 検証用とテスト用の割合と乱数の種
+              (既定 0.2, 0, 0)
+            - column: group, group_time, stratified_group で同じ分割に
+              入れる行を決める列
+            - time: time と group_time で時刻の順に並べる日時の列
+            - unlabeled: 正解の欠けた行の扱い. drop は除き (既定), keep
+              は unlabeled の分割に残し, normal は正常と見なす (異常の
+              検知だけ)
+        - id: 行の id の列 (異常の検知, 効果の見積もり, 価格の最適化,
           需要の予測だけ)
-        - treatment, outcome: 処置の列と結果の種類 (効果を見積もるだけ)
+        - treatment, outcome: 処置の列と結果の種類 (効果の見積もりだけ.
+          outcome は binary か amount で, 省くと値から決める)
         - price, cost: 値段の列と原価の列 (価格の最適化だけ)
         - product: 商品の id の列 (価格の最適化と需要の予測だけ)
         - date, stock, horizon, interval: 需要の予測だけで書く.

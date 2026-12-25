@@ -652,7 +652,7 @@ def describe_uplift(
     summary: dict
         JSON にできる介入の記録の要約 (groups, effect, balance, findings
         など). groups は treated と control それぞれの rows と mean
-        (結果の平均). effect は結果の平均の差 (処置の群 - 対照の群).
+        (結果の平均). effect は結果の平均の差 (処置群 - 対照群).
         balance は列ごとの標準化平均差 smd を, 絶対値の大きい順に並べた
         もの
 

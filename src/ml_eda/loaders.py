@@ -392,7 +392,8 @@ def load_data(
     loader: Optional[str] = None
         読み込みの名前, None の場合は最も確からしいものを選ぶ
     **options: Any
-        読み込みの設定 (区切り文字, 日時の列など)
+        読み込みの設定 (区切り文字, 日時の列など. 読み方ごとの設定の一覧は
+        describe_loaders)
 
     Returns
     ----------
@@ -665,7 +666,7 @@ def load_tables(
     Returns
     ----------
     data: Data
-        つないだ表か時系列か文のデータ. 先のファイルと全ての列が同じ行
+        つないだ表か時系列か文のデータ. 先に読んだファイルと全ての列が同じ行
         (期間の端の重なり) は後のファイルから除く. source の parts は
         つないだファイルごとの path, size, modified, rows (読んだ行の数),
         dropped (除いた行の数) の並び
