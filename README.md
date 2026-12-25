@@ -415,7 +415,7 @@ summary["guard"]                      # 安全上の制約の結果と理由ご�
 summary["action_prob"]                # 行動を選んだ確率の欠損数と範囲外の数, 範囲内の値の min, max, mean など (確率の列がある表だけ)
 ```
 
-同じディレクトリに説明 (`valid_best.json`) があれば, そこから型や環境の名前などを読む. 無ければ, 列の名前 (`obs`, `obs_<番号>`, `action`, `action_<番号>`) と値から判断する. 手元の Parquet (`trajectory.parquet`) も同じ関数で読める (pyarrow が必要). 列の
+同じディレクトリに説明 (`valid_best.json`) があれば, そこから型や環境の名前などを読む. 無ければ, 列の名前 (`obs`, `obs_<番号>`, `action`, `action_<番号>`) と値から判断する. 手元の Parquet (`trajectory.parquet`) も同じ関数で読める (pyarrow が必要).
 
 ### ランキングの反応の表
 
