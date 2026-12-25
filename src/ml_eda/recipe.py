@@ -2396,7 +2396,27 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     Parameters
     ----------
     recipe: Union[str, Path, dict]
-        YAML のファイルか辞書
+        YAML のファイルか辞書. 鍵は次の通り (どれも省ける)
+        - format_version: 形式のバージョン (既定 1)
+        - task: classification, regression, forecasting, anomaly,
+          uplift, price, demand, none のどれか (既定 none)
+        - target, targets: 目的変数の列と, 複数の正解の列の並び (targets
+          は回帰と時系列の予測だけ)
+        - steps: 表にかける手順の並び (describe_steps)
+        - item_steps: 画像, 文, 点群, 音声に 1 件ずつかける手順の並び
+          (describe_item_steps)
+        - target_steps: 正解の手順の並び (describe_target_steps. task が
+          none のときだけ)
+        - split: 分割のしかた (method, valid, test, seed, column,
+          unlabeled. 省くと分けない)
+        - id: 行の id の列 (異常の検知, 効果を見積もる, 価格の最適化,
+          需要の予測だけ)
+        - treatment, outcome: 処置の列と結果の種類 (効果を見積もるだけ)
+        - price, cost: 値段の列と原価の列 (価格の最適化だけ)
+        - product: 商品の id の列 (価格の最適化と需要の予測だけ)
+        - date, stock, horizon, interval: 需要の予測だけで書く.
+          日付の列, 在庫の数の列, 先の期間の日数 (既定 7), 発注を決める
+          日の間隔 (既定は horizon)
 
     Returns
     ----------

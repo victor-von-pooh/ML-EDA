@@ -61,8 +61,21 @@ def profile(
     Returns
     ----------
     result: dict
-        JSON にできる分析の結果 (overview, columns, correlations,
-        associations, target, timeseries, anomaly, findings)
+        JSON にできる分析の結果. 鍵は次の通り
+        - overview: 行数, 列数, 重複した行などの概要
+        - columns: 列ごとの型と統計量
+        - correlations: 数値の列どうしの相関
+        - associations: カテゴリの列どうしの関連
+        - target: 目的変数の分布と, 各列との関連の強さの順位 (目的変数が
+          無ければ None)
+        - timeseries: 時刻の間隔, 欠損, 周期の候補 (時系列でなければ
+          None)
+        - anomaly: 正解ラベルのある行の数と, 異常な行の数と割合 (task が
+          anomaly でなければ None)
+        - items: 画像, 文, 点群, 撮影, 音声の中身の分析 (中身を持つ
+          データだけ)
+        - findings: 気付きの並び. 1 つの気付きは severity (warning か
+          info), code, message, columns (関係する列) の辞書
 
     Raises
     ----------

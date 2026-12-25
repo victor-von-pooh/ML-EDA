@@ -702,7 +702,15 @@ def describe_reactions(reactions: Reactions) -> dict:
     Returns
     ----------
     summary: dict
-        JSON にできる辞書
+        JSON にできる辞書. 主な鍵は次の通り
+        - users, items, reactions: ユーザーの数, 品物の数, 残した反応の数
+        - dropped: 除いた行の数 (欠損, 強さが 0 以下か数でないなどの理由
+          ごとの数と, 合計)
+        - per_user, per_item: ユーザーごと, 品物ごとの反応数の分布
+        - popularity: 上位の品物が占める反応の割合, ジニ係数, 人気の品物
+        - time: 時刻の型と範囲
+        - shown: 表示だけの行の数, 提示の回数など (フラグの列が無ければ
+          None)
     """
     # ユーザーと品物ごとの反応の数
     frame = reactions.frame

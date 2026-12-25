@@ -665,8 +665,10 @@ def load_tables(
     Returns
     ----------
     data: Data
-        つないだ表か時系列か文のデータ (source の parts につないだ
-        ファイルを持つ)
+        つないだ表か時系列か文のデータ. 先のファイルと全ての列が同じ行
+        (期間の端の重なり) は後のファイルから除く. source の parts は
+        つないだファイルごとの path, size, modified, rows (読んだ行の数),
+        dropped (除いた行の数) の並び
 
     Raises
     ----------
