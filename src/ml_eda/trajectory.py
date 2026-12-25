@@ -953,12 +953,15 @@ def load_trajectory(path: Union[str, Path]) -> Trajectory:
     ----------
     path: Union[str, Path]
         表のファイル (<名前>.csv か <名前>.parquet) か, 説明 (<名前>.json.
-        その file の表を読む)
+        その file の表を読む). 表を渡した場合は, 隣に説明 (<名前>.json)
+        があれば列の型をそこから読み, 無ければ値から決める. 観測と行動の
+        列は名前 (obs か obs_<番号>, action か action_<番号>) で見分ける
 
     Returns
     ----------
     trajectory: Trajectory
-        型の値の表, 観測と行動の列, 守りと確率の列があるか, 説明, 気付き
+        型の値の表, 観測と行動の列, 安全上の制約と確率の列があるか, 説明,
+        気付き
 
     Raises
     ----------
@@ -1266,8 +1269,8 @@ def describe_action_prob(series: pd.Series) -> dict:
 
 def describe_trajectory(trajectory: Trajectory) -> dict:
     """
-    軌跡のエピソード, 長さ, 報酬, 観測と行動, 守りの結果, 行動を選んだ
-    確率をまとめる関数
+    軌跡のエピソード, 長さ, 報酬, 観測と行動, 安全上の制約の結果, 行動を
+    選んだ確率をまとめる関数
 
     Parameters
     ----------
@@ -1277,7 +1280,18 @@ def describe_trajectory(trajectory: Trajectory) -> dict:
     Returns
     ----------
     summary: dict
-        JSON にできる辞書
+        JSON にできる辞書. 主な鍵は次の通り
+        - length, return: エピソードごとの長さと報酬の和の min, max,
+          mean, std, median
+        - ends: 終わり方 (terminated, truncated, stop, handover, open)
+          ごとのエピソードの数
+        - observations, actions: 観測と行動の要素ごとの値の要約
+        - per_episode: エピソードごとの長さ, 報酬の和, 終わり方 (先頭から
+          MAX_EPISODE_ROWS 件まで)
+        - guard: 安全上の制約の結果ごと, 理由ごとに数えた行数 (guard の
+          列が無ければ None)
+        - action_prob: 行動を選んだ確率について, 欠損の数, 範囲外の数,
+          範囲内の値の要約 (確率の列が無ければ None)
     """
     # エピソードごとの値
     frame = trajectory.frame

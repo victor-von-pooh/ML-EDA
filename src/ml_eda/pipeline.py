@@ -3844,7 +3844,7 @@ def export_dataset(
     data: Data
         読み込んだデータ
     recipe: Union[str, Path, dict]
-        レシピ
+        レシピ (YAML のファイルか辞書. 鍵は load_recipe)
     path: Union[str, Path]
         書き出すディレクトリ
     name: Optional[str] = None
@@ -4127,7 +4127,13 @@ class Dataset:
         Returns
         ----------
         x: np.ndarray
-            (件数, 列の数) の float32 の配列
+            表は (件数, 列の数) の float32 の配列. 画像, 文, 点群, 音声は
+            1 件ごとの前処理で作った配列で, 形は次の通り. 画像は
+            (件数, チャンネル, 高さ, 幅). 文は (件数, 並びの長さ) の番号
+            で, 既製のモデルの tokenizer では (件数, 2, 並びの長さ). 点群は
+            (件数, 点の数, 3). 音声は (件数, チャンネル, サンプル数).
+            pretrained_feature_extractor か pretrained_image_processor
+            をかけた場合は, その手順が返す形
         y: Optional[np.ndarray]
             目的の値 (分類, 異常の検知, 結果が binary の効果を見積もるは
             int64, 他は float32. 正解の列が複数なら (件数, 正解の列の数) の
@@ -5546,7 +5552,7 @@ def model_inputs(
     Parameters
     ----------
     path: Union[str, Path]
-        export_dataset で書き出したディレクトリ
+        export_dataset か export_image_masks などで書き出したディレクトリ
     follow_links: bool = False
         説明, 中身の配列, レシピのうち, リンクをたどった後にデータセットの
         外を指すものも読むか (False ではエラー. load_dataset と同じ)
@@ -5572,9 +5578,18 @@ def model_inputs(
         tokenizer の model と revision. 無ければ None), target_sequence
         (正解の番号の並びの length, prefix, language, task. 無ければ
         None), target_segments (区間の正解の刻みの step, seconds, frames.
-        無ければ None), outputs (正解の文の手順で書き出したものは語彙の数,
-        区間の正解の手順で書き出したものはクラスの数, 正解の音声を入力に
-        そろえる手順で書き出したものはチャンネルの数) の JSON にできる辞書
+        無ければ None), outputs (1 件に出す値の数. 分類はクラスの数,
+        回帰と時系列の予測は正解の列の数, 異常の検知は学習に使う列の数,
+        効果の見積もりと価格の最適化は 1, 需要の予測は分位点の水準 1 つ
+        あたり 1, task が none なら None (正解の手順で書き出したものを
+        除く). 正解の文の手順で
+        書き出したものは語彙の数, 区間の正解の手順で書き出したものは
+        クラスの数, 正解の音声を入力にそろえる手順で書き出したものは
+        チャンネルの数) の JSON にできる辞書. ファイルの組 (バージョン 2
+        と 3) で入力が画像, 正解が領域なら, inputs の形は
+        [None, チャンネル, 高さ, 幅] で, outputs は背景を含む領域の
+        クラスの数. 入力が撮影か点群, 正解が点群なら, inputs の形は
+        [None, 入力の点の数, 3] で, outputs は出す点の数
 
     Raises
     ----------

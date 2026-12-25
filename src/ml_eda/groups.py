@@ -970,7 +970,11 @@ def describe_groups(
     Returns
     ----------
     summary: dict
-        JSON にできる群の要約 (groups, stability, silhouette など)
+        JSON にできる群の要約 (groups, stability, silhouette など).
+        groups は群ごとの行の並びで, 各行は group, rows, share,
+        stability と, 列ごとの平均か最も多い値を持つ. 最後の行は全ての
+        行 (group は「全体」). stability は作り直した群との一致度
+        (ari, ari_min) で, labels を渡した場合は None
 
     Raises
     ----------

@@ -2528,6 +2528,7 @@ class ItemSplit:
         ----------
         item: dict
             id, split, group (無ければ None) と, 項目の名前から中身
+            (unlabeled の分割では正解の項目が None)
 
         Raises
         ----------
@@ -2618,7 +2619,7 @@ class ItemDataset:
         Parameters
         ----------
         name: str
-            分割の名前 (train, valid, test)
+            分割の名前 (train, valid, test, unlabeled)
         read: bool = True
             中身を配列として読むか (False なら場所)
 
