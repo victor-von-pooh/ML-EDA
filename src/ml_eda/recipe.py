@@ -2412,9 +2412,10 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
           none のときだけ)
         - split: 分割のしかた. 省くと分けない. 鍵は次の通り
             - method: random, stratified, time, group, group_time,
-              stratified_group, none のどれか. 異常の検知は random,
-              効果の見積もりと価格の最適化は stratified, 需要の予測は
-              time だけ
+              stratified_group, none のどれか (省くと random). 回帰と
+              時系列の予測では stratified_group を使えない. 異常の検知
+              は random, 効果の見積もりと価格の最適化は stratified,
+              需要の予測は time だけ
             - valid, test, seed: 検証用とテスト用の割合と乱数の種
               (既定 0.2, 0, 0)
             - column: group, group_time, stratified_group で同じ分割に
