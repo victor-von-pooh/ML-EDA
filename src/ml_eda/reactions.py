@@ -702,7 +702,7 @@ def describe_reactions(reactions: Reactions) -> dict:
     Returns
     ----------
     summary: dict
-        JSON にできる辞書. 鍵は docs/DESIGN.md の「ランキングの反応の表」
+        JSON にできる辞書
     """
     # ユーザーと品物ごとの反応の数
     frame = reactions.frame

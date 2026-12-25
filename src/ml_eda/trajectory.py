@@ -1277,7 +1277,7 @@ def describe_trajectory(trajectory: Trajectory) -> dict:
     Returns
     ----------
     summary: dict
-        JSON にできる辞書. 鍵は docs/DESIGN.md の「記録した軌跡」
+        JSON にできる辞書
     """
     # エピソードごとの値
     frame = trajectory.frame
