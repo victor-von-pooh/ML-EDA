@@ -418,6 +418,59 @@ def test_preview_items(tmp_path: Path) -> None:
         preview_items(load_data(tmp_path / "t.csv"), {"steps": []})
 
 
+def test_only_text_column(tmp_path: Path) -> None:
+    """
+    文の列 1 つだけの表 (推論する文だけを並べた表) を, 文の中の空白や
+    記号で列を分けずに読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 語の数がそろわない英語の文, 引用符で囲んだカンマとセミコロンの文,
+    # 空白の無い文. BOM の付いたファイルと, 引用符で囲んだ列の名前も
+    for number, texts in enumerate([
+        ["good morning", "see you", "thank you very much", "yes"],
+        ["Hello, world", "one; two; three", "yes", "a | b"],
+        ["おはよう", "ありがとう、またね"],
+    ]):
+        for encoding, quoting in [("utf-8", 0), ("utf-8-sig", 1)]:
+            path = tmp_path / f"{number}-{quoting}.csv"
+            pd.DataFrame({"source": texts}).to_csv(
+                path, index=False, encoding=encoding, quoting=quoting
+            )
+            data = load_data(path, text_column="source")
+            assert data.kind == "text"
+            assert [data.load_item(i) for i in range(len(texts))] == texts
+
+    # 名前の前後に空白がある列も, その名前で読む. 行の終わりにタブがある
+    # 表は値の無い列を持つので, 文の列だけの表とみなさずに読む
+    texts = ["good morning", "thank you very much"]
+    for name, title, end in [(" source ", " source ", ""),
+                             ("source", "source", "\t")]:
+        padded = tmp_path / "padded.csv"
+        padded.write_text("".join(f"{line}{end}\n"
+                                  for line in [title, *texts]),
+                          encoding="utf-8")
+        data = load_data(padded, text_column=name)
+        assert data.frame[name].tolist() == texts
+
+    # 区切り文字を設定すれば, それで読む (列の名前が文の列だけの表でも)
+    tabbed = tmp_path / "tabbed.csv"
+    tabbed.write_text("source\nHello, world\nyes\n", encoding="utf-8")
+    data = load_data(tabbed, text_column="source", sep="\t")
+    assert data.frame["source"].tolist() == ["Hello, world", "yes"]
+
+    # 引用符の無いカンマで列が増える表は, 列の数の違いを伝えて止める
+    with pytest.raises(ValueError, match="は 1 列ですが、データの行は 2 列"):
+        load_data(tabbed, text_column="source")
+
+
 def test_text_column(tmp_path: Path) -> None:
     """
     表の文の列を文のデータとして読み, 重複, 空の文, 表記のゆれの気付きと

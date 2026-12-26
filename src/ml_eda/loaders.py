@@ -2265,6 +2265,31 @@ def derive_columns(frame: pd.DataFrame, specs: Any) -> pd.DataFrame:
     return result
 
 
+def only_text_column(text: str, options: dict) -> bool:
+    """
+    列が文の列 1 つだけの表 (推論する文だけを並べた表など) かを返す関数
+
+    Parameters
+    ----------
+    text: str
+        ファイルの先頭の文字
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    only: bool
+        列の名前の行 (先頭の空でない行) が, 設定の文の列の名前だけか
+    """
+    # 名前は引用符で囲んで書かれることもある. 前後の空白とタブは, 列の名前の
+    # 一部か, 値の無い列の区切りなので取り除かない
+    name = options.get("text_column")
+    first = next((line for line in split_lines(text) if line.strip()), "")
+    only = bool(name) and first in (name, f'"{name}"')
+
+    return only
+
+
 def load_csv(path: Path, **options: Any) -> Data:
     """
     区切り文字の表を読み込む関数
@@ -2290,7 +2315,12 @@ def load_csv(path: Path, **options: Any) -> Data:
     head = read_head(path)
     encoding = options.get("encoding") or guess_encoding(head)
     text = head.decode(encoding, errors="replace")
-    sep = options.get("sep") or guess_delimiter(text)
+    sep = options.get("sep")
+    if not sep:
+        # 文の列だけの表には区切り文字が無い. 推定すると, 英語の文の語の
+        # 間の空白を区切りと取り違える
+        sep = ("," if only_text_column(text, options)
+               else guess_delimiter(text))
     header = options.get("header", "infer")
     shaped = shape_given(options)
 
