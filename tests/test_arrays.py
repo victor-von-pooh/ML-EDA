@@ -452,10 +452,17 @@ def test_choose_arrays(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="同じ配列 speed を選んで"):
         load_data(tmp_path / "a.npz", input="speed", target="speed")
 
-    # 件と同じ長さでない 1 次元の配列は列にしない. 1 次元は入力にできない
+    # 件と同じ長さでない 1 次元の配列は列にしない
     assert "axis" not in data.frame.columns
-    with pytest.raises(ValueError, match="2 次元以上の配列を選んで"):
-        load_data(tmp_path / "a.npz", input="axis")
+
+    # 件の軸の無い 1 つの数は入力にできない. 使える配列が無ければ, 選び直し
+    # でなく保存のし直し方を伝える
+    np.savez(tmp_path / "b.npz", heat=a, dt=np.array(0.1))
+    with pytest.raises(ValueError, match="dt は 1 つの数で、件の軸がありま"):
+        load_data(tmp_path / "b.npz", "array_file", input="dt")
+    np.savez(tmp_path / "c.npz", dt=np.array(0.1))
+    with pytest.raises(ValueError, match="使える数値の配列がありません"):
+        load_data(tmp_path / "c.npz", "array_file", input="heat")
 
 
 def test_no_target(tmp_path: Path) -> None:
@@ -612,7 +619,14 @@ def refused_arrays() -> dict[str, tuple[dict, str]]:
                  "配列 x は数値の配列ではない"),
         "0 件": ({"x": good[:0], "y": good[:0]}, "件がありません"),
         "長さ 0 の軸": ({"x": good[:, :0], "y": good}, "長さが 0 の軸"),
-        "1 次元だけ": ({"x": np.arange(10)}, "2 次元以上"),
+        "1 次元だけ": ({"a": np.arange(10), "b": np.arange(10)},
+                       "2 次元以上"),
+        "float32 に収まらない負の値": (
+            {"x": -1e300 * np.abs(good), "y": good},
+            "float32 で表せない件が 10 件"
+        ),
+        "件数と他の候補": ({"x": good[:8], "y": good, "u": good},
+                           r"件数が違います.*選べる配列: x、y、u\)"),
     }
 
     return cases
@@ -1250,7 +1264,7 @@ def test_told_axes(tmp_path: Path) -> None:
         "先頭の軸を件として、入力 x を 64 件の (64, 300) の配列、正解 y を "
         "64 件の (64, 300) の配列と読みました。"
     ) in found["item_axis"]
-    assert "入力の 1 件の形 (64, 300) を、チャンネルの軸の無い" in (
+    assert "入力の 1 件の形 (64, 300) は、チャンネルの軸の無い" in (
         found["channel_axis"]
     )
 
@@ -1264,13 +1278,13 @@ def test_told_axes(tmp_path: Path) -> None:
     # 12 誘導の心電図. 正解も 12 誘導なら, チャンネルか空間かを決められない
     ecg = np.random.default_rng(0).normal(size=(10, 12, 500))
     data = load_data(write_pair(tmp_path / "b.npz", ecg, ecg))
-    assert "入力の 1 件の形 (12, 500) を、" in messages(data)["channel_axis"]
+    assert "入力の 1 件の形 (12, 500) は、" in messages(data)["channel_axis"]
 
     # 正解が 1 つの波形なら, 12 はチャンネル
     data = load_data(write_pair(tmp_path / "c.npz", ecg, ecg[:, 0]))
     assert data.source["arrays"]["input"]["shape"] == [12, 500]
     found = messages(data)["channel_axis"]
-    assert "先頭の軸をチャンネル (数は 12) とした 1 次元" in found
+    assert "先頭の軸をチャンネル (数は 12)、残りを 1 次元の空間" in found
     assert "正解" not in found
 
 
@@ -1280,6 +1294,8 @@ def test_told_axes(tmp_path: Path) -> None:
     (((32, 32), (10, 32, 32)), (None, 0)),
     (((3, 32, 32), (32, 32)), (0, None)),
     (((16, 16, 16), (16, 16)), (0, None)),
+    (((3,), (3, 64)), (None, 0)), (((3, 64), (3,)), (0, None)),
+    (((1,), (1, 40)), (None, 0)),
 ])
 def test_axes_follow_other_side(shapes: tuple, axes: tuple) -> None:
     """
@@ -1305,6 +1321,26 @@ def test_axes_follow_other_side(shapes: tuple, axes: tuple) -> None:
     given = {"input_axis": "none", "target_axis": None}
     sides = arrays.describe_sides(["x", "y"], list(shapes), given)
     assert sides[0]["channel_axis"] is None
+
+
+def test_axes_follow_option() -> None:
+    """
+    正解を 2 次元の空間と設定すれば, 入力の短い先頭の軸でなく, 残りが正解と
+    同じ空間になる最後の軸をチャンネルにすることを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    given = {"input_axis": None, "target_axis": "none"}
+    sides = arrays.describe_sides(
+        ["x", "y"], [(8, 16, 32), (8, 16)], given
+    )
+    assert sides[0]["shape"] == [32, 8, 16]
 
 
 def test_new_file_without_target(tmp_path: Path) -> None:
@@ -1364,6 +1400,150 @@ def test_told_left_arrays(tmp_path: Path) -> None:
     assert "guessed_arrays" not in messages(data)
 
 
+def test_told_unused_arrays(tmp_path: Path) -> None:
+    """
+    名前で決めた入力と正解の他に, 件数の同じ配列が残っていれば伝えることを
+    確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 座標 x, y を件ごとに持つ, 流れの場 u, v, p
+    a = np.random.default_rng(0).normal(size=(6, 16, 16))
+    path = write_pair(tmp_path / "a.npz", a, a, u=a, v=a, p=a)
+    found = messages(load_data(path))["guessed_arrays"]
+    assert "入力は x、正解は y として読みました" in found
+    assert "使っていない配列 u、v、p もあります。違う場合は、" in found
+    data = load_data(path, input="u", target="p")
+    assert "guessed_arrays" not in messages(data)
+
+    # 正解より軸が多くても, 入力と同じ数なら座標の格子の疑いとしない
+    deep = np.random.default_rng(0).normal(size=(6, 3, 16, 16))
+    path = write_pair(tmp_path / "b.npz", deep, a, wind=deep)
+    found = messages(load_data(path))["guessed_arrays"]
+    assert "使っていない配列 wind もあります" in found
+    assert "軸の多い" not in found
+
+
+def test_told_held_arrays(tmp_path: Path) -> None:
+    """
+    学習用とテスト用に分けた .npz で, テスト用の配列を取り違えず, 使って
+    いないことを伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 入力だけにチャンネルの軸がある
+    rng = np.random.default_rng(0)
+    path = tmp_path / "a.npz"
+    np.savez(
+        path, x_train=rng.normal(size=(6, 3, 16, 16)),
+        y_train=rng.normal(size=(6, 16, 16)),
+        x_test=rng.normal(size=(6, 3, 16, 16)),
+        y_test=rng.normal(size=(6, 16, 16))
+    )
+    found = messages(load_data(path))
+    assert "guessed_arrays" not in found
+    assert "テスト用に分けた配列 x_test、y_test は使っていません" in (
+        found["held_arrays"]
+    )
+    assert "x_train と y_train から分割の設定で" in found["held_arrays"]
+
+    # 決めた名前でない場合も, 分けた配列を先に選ばない
+    a = rng.normal(size=(6, 16, 16))
+    np.savez(path, test_a=a, test_u=a, train_a=a, train_u=a)
+    data = load_data(path)
+    assert data.source["arrays"]["input"]["name"] == "train_a"
+    assert data.source["arrays"]["target"]["name"] == "train_u"
+    assert not arrays.is_held("val") and arrays.is_held("X_val")
+
+
+@pytest.mark.parametrize("shape", [(10, 1), (10,)])
+def test_single_value_input(tmp_path: Path, shape: tuple) -> None:
+    """
+    条件の数 1 つから場を予測する組を, 入力と正解を取り違えずに読み, 新しい
+    条件の数にも同じ前処理をかけられることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    shape: tuple
+        条件の数の配列の形
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    x, y = rng.normal(size=10), rng.normal(size=(10, 16, 16))
+    path = write_pair(tmp_path / "a.npz", x.reshape(shape), y)
+    assert detect(path)[0]["loader"] == "array_file"
+    data = load_data(path)
+    found = data.source["arrays"]
+    assert found["input"]["shape"] == [1, 1]
+    assert found["target"]["shape"] == [1, 16, 16]
+    assert profile(data)["items"]["candidates"] == ["x", "y"]
+    out = tmp_path / "out"
+    recipe = {**RECIPE, "split": {"method": "none"}}
+    export_dataset(data, recipe, out)
+    dataset = load_dataset(out)
+    expected = dataset.arrays("train")[0]
+    np.testing.assert_allclose(
+        expected[:, 0, 0], (x - x.mean()) / x.std(), rtol=1e-5
+    )
+
+    # 入力だけの新しいファイル (同じ名前, 違う名前, .npy)
+    np.save(tmp_path / "c.npy", x.reshape(shape))
+    np.savez(tmp_path / "b.npz", speed=x.reshape(shape))
+    for new in (write_pair(tmp_path / "n.npz", x.reshape(shape)),
+                tmp_path / "b.npz", tmp_path / "c.npy"):
+        item = read_recorded(out, new).load_item(3)
+        np.testing.assert_array_equal(
+            dataset.transform_item(item), expected[3]
+        )
+
+
+def test_places_are_not_input(tmp_path: Path) -> None:
+    """
+    格子の座標の 1 次元の配列を入力と取り違えず, 名前から分からない条件の
+    数は名前の付け方を伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 位置 x と時刻 t の座標を持つ, 1 つの場
+    rng = np.random.default_rng(0)
+    path = tmp_path / "a.npz"
+    np.savez(path, x=np.arange(16.0), t=np.arange(20.0),
+             usol=rng.normal(size=(16, 20, 8)))
+    data = load_data(path)
+    assert data.source["arrays"]["input"]["name"] == "usol"
+
+    # 決めた名前でない条件の数と場
+    np.savez(path, re=rng.normal(size=6), flow=rng.normal(size=(6, 16, 16)))
+    found = messages(load_data(path))["no_target_array"]
+    assert "配列 re から flow を予測する場合は、名前を x と y に" in found
+
+
 def write_table(root: Path, files: list[str], lines: list[str]) -> None:
     """
     中身の無いファイルと配列と, 正解の表を置いたフォルダを作る関数
@@ -1420,6 +1600,26 @@ def test_detect_media_with_arrays(tmp_path: Path) -> None:
         # 表に書いていない配列が 1 つ混ざっても同じ
         np.save(root / "more/extra.npy", np.ones((8, 8)))
         assert [item["loader"] for item in detect(root)] == [loader]
+
+        # 同じ数の配列を inputs に並べ, 表にラベルだけを書いた場合
+        root = tmp_path / f"{name}_label"
+        write_table(
+            root, [f"inputs/{index}.{kind}" for index in range(6)
+                   for kind in (suffix, "npy")],
+            ["file_name,label"] + [f"inputs/{index}.{suffix},{index % 2}"
+                                   for index in range(6)]
+        )
+        assert [item["loader"] for item in detect(root)] == [loader]
+        extra = root / "inputs/extra.npy"
+        np.save(extra, np.ones((8, 8)))
+        assert [item["loader"] for item in detect(root)] == [loader]
+
+        # 表が無ければ, 配列が半分を超えるときだけ決めた置き方とみなす
+        (root / "metadata.csv").unlink()
+        assert detect(root)[0]["loader"] == "array_folder"
+        extra.unlink()
+        found = {item["loader"]: item["score"] for item in detect(root)}
+        assert found == {loader: 0.9, "array_folder": 0.4}
 
     # inputs のフォルダの中身がほとんど画像
     root = tmp_path / "mixed"
@@ -1549,6 +1749,25 @@ def test_told_places(tmp_path: Path) -> None:
         for name in names:
             np.save(root / f"{name}.npy", x)
         with pytest.raises(ValueError, match=pack):
+            load_data(root)
+
+    # 名前から入力と正解と分からない .npy を 2 つ置いたフォルダ. 大きさが
+    # 違うときも同じ
+    root = tmp_path / "plain"
+    root.mkdir()
+    np.save(root / "a.npy", x)
+    np.save(root / "u.npy", x)
+    assert pack in messages(load_data(root))["no_target_array"]
+    np.save(root / "u.npy", x[:, :4])
+    with pytest.raises(ValueError, match=f"大きさが違います.*{pack}"):
+        load_data(root)
+
+    # 1 件に 1 つの値の正解のファイル
+    for index, value in enumerate((np.array(1.0), np.array([1.0]))):
+        root = tmp_path / f"value{index}"
+        write_folder(root, "inputs", x)
+        write_folder(root, "targets", np.stack([value] * len(x)))
+        with pytest.raises(ValueError, match="正解 targets は 1 件に 1 つ"):
             load_data(root)
 
     # inputs と targets でない名前のフォルダ
@@ -1702,6 +1921,12 @@ def test_told_examples(tmp_path: Path) -> None:
     table.write_text("name,run\na,1", "utf-8")
     with pytest.raises(ValueError, match=r"場所 \(inputs/0001.npy など\)"):
         load_data(root, "array_folder")
+
+    # 直下に配列を置いた場合も, 読めない形でなく file_name のことを伝える
+    write_folder(tmp_path / "flat", ".", x)
+    (tmp_path / "flat/metadata.csv").write_text("name,run\na,1", "utf-8")
+    with pytest.raises(ValueError, match="に列 file_name がありません"):
+        load_data(tmp_path / "flat")
 
     # .npz に足すグループの列
     path = write_pair(tmp_path / "a.npz", x, x)

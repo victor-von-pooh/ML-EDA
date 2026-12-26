@@ -114,7 +114,8 @@ def read_array(path: Path) -> np.ndarray:
     Returns
     ----------
     array: np.ndarray
-        元の軸の並びの配列 (型は to_float と同じ)
+        元の軸の並びの配列 (型は to_float と同じ. 1 つの数だけのファイルは
+        長さ 1 の配列)
 
     Raises
     ----------
@@ -127,7 +128,7 @@ def read_array(path: Path) -> np.ndarray:
     reason = dtype_reason(dtype)
     if reason is not None:
         raise ValueError(f"{path.name} は{reason}")
-    array = to_float(np.load(path, allow_pickle=False))
+    array = np.atleast_1d(to_float(np.load(path, allow_pickle=False)))
 
     return array
 
