@@ -962,8 +962,13 @@ def check_target_steps(
         check_align_step(kind, item_steps or [])
         return
     if kind not in TARGET_KINDS:
+        # 対訳の表のように, 表の 1 列が入力の文なら, 文として読めば使える.
+        # コードから使う人には設定の名前, 画面で使う人には欄の名前で案内する
         raise ValueError(
             "正解の文の手順は、画像、文、点群、音声のデータだけで使えます。"
+            "表の中の文の列を入力にするなら、読み込みの設定の text_column "
+            "(データの分析の画面では「読み方」) でその列を選んで、文のデータ"
+            "として読んでください。"
         )
     from ml_eda.textunits import PRETRAINED_INSTALL, has_pretrained
 
