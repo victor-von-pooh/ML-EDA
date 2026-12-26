@@ -12,7 +12,7 @@ import pandas as pd
 import yaml
 
 from ml_eda.arrayprep import array_item
-from ml_eda.arrays import check_array_recipe
+from ml_eda.arrays import check_array_recipe, named_options
 from ml_eda.data import Data
 from ml_eda.demand import (
     DEMAND, DEMAND_KINDS, PREVIOUS, check_demand_values, demand_periods
@@ -3803,7 +3803,8 @@ def shared_source(data: Data) -> dict:
     shared: dict
         path と root を除き, 場所があれば name, paths (name_only), note を,
         表と時系列なら columns を添えたコピー (つないだ表の parts の
-        path も name にする)
+        path も name にする). 数値の配列なら, options に決まった配列の名前を
+        足す
     """
     # 場所の名前は読み込んだ場所 (無ければ 1 件の場所の基) の最後の部分
     source = data.source
@@ -3831,6 +3832,10 @@ def shared_source(data: Data) -> dict:
             } if isinstance(part, dict) else part
             for part in parts
         ]
+
+    # 推論で新しいファイルを読むときに, 同じ名前の配列を選ぶための設定
+    if data.kind == "array":
+        shared["options"] = named_options(source)
 
     # 読む側が元のデータの列を知るための, 列の名前だけ (値は残さない)
     if data.kind in TABLE_KINDS:

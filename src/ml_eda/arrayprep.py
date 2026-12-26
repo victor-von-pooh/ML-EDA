@@ -1,8 +1,9 @@
 """
 数値の配列の 1 件の並びをそろえる関数と, 1 件ごとの前処理 standardize_array.
-1 件の配列は, 元のファイルの軸の並びによらず (チャンネル, 空間...) の
-float32 にそろえて扱う. 元の並びは channel_axis に残す (None はチャンネルの
-軸が無い, 0 は 1 件の配列の先頭, -1 は最後の軸がチャンネル)
+1 件の配列は, 元のファイルの軸の並びによらず (チャンネル, 空間...) に
+そろえて扱う. 元の並びは channel_axis に残す (None はチャンネルの軸が無い, 0 は
+1 件の配列の先頭, -1 は最後の軸がチャンネル). 値は標準化の引き算が終わるまで
+元の桁のまま (to_float) 持ち, 書き出しで float32 にする
 """
 from pathlib import Path
 from typing import Any, Iterable, Optional, Union
@@ -11,6 +12,9 @@ import numpy as np
 
 # 数値として読む numpy の型の種類 (真偽値, 整数, 符号なしの整数, 小数)
 NUMBER_KINDS = "biuf"
+
+# float32 で表せる絶対値の上限
+FLOAT32_LIMIT = float(np.finfo(np.float32).max)
 
 
 def dtype_reason(dtype: np.dtype) -> Optional[str]:
@@ -73,6 +77,31 @@ def to_float32(array: np.ndarray) -> np.ndarray:
     return converted
 
 
+def to_float(array: np.ndarray) -> np.ndarray:
+    """
+    数値の配列を, 元の桁を落とさない小数の型にする関数
+
+    Parameters
+    ----------
+    array: np.ndarray
+        数値の配列
+
+    Returns
+    ----------
+    converted: np.ndarray
+        float32 で全ての値を表せる型 (float16, float32, 16 ビットまでの整数,
+        真偽値) なら float32, 他は float64 の配列
+    """
+    # 101325 Pa の周りの 0.01 Pa の揺れは, 平均を引く前に float32 にすると
+    # 消えるため. float64 を超える型の大きな値は無限大
+    values = np.asarray(array)
+    kept = np.float32 if np.can_cast(values.dtype, np.float32) else np.float64
+    with np.errstate(over="ignore"):
+        converted = np.asarray(values, dtype=kept)
+
+    return converted
+
+
 def read_array(path: Path) -> np.ndarray:
     """
     .npy のファイルから数値の配列を読む関数
@@ -85,7 +114,7 @@ def read_array(path: Path) -> np.ndarray:
     Returns
     ----------
     array: np.ndarray
-        元の軸の並びの float32 の配列
+        元の軸の並びの配列 (型は to_float と同じ)
 
     Raises
     ----------
@@ -98,7 +127,7 @@ def read_array(path: Path) -> np.ndarray:
     reason = dtype_reason(dtype)
     if reason is not None:
         raise ValueError(f"{path.name} は{reason}")
-    array = to_float32(np.load(path, allow_pickle=False))
+    array = to_float(np.load(path, allow_pickle=False))
 
     return array
 
@@ -151,15 +180,15 @@ def channels_first(
     Returns
     ----------
     item: np.ndarray
-        (チャンネル, 空間...) の float32 の配列 (チャンネルの軸が無ければ
-        チャンネルは 1 つ)
+        (チャンネル, 空間...) の配列 (チャンネルの軸が無ければチャンネルは
+        1 つ. 型は to_float と同じ)
     """
     # 軸の無い配列には長さ 1 の軸を足す
     moved = (
         array[None] if channel_axis is None
         else np.moveaxis(array, channel_axis, 0)
     )
-    item = np.ascontiguousarray(to_float32(moved))
+    item = np.ascontiguousarray(to_float(moved))
 
     return item
 
@@ -214,7 +243,8 @@ def array_item(
     ----------
     item: Union[str, Path, np.ndarray]
         元の軸の並びの .npy の場所か配列. 既に (チャンネル, 空間...) に
-        そろえた配列 (Data.load_item の結果など) も渡せる
+        そろえた配列 (Data.load_item の結果など) と, 元の並びに長さ 1 の
+        チャンネルを足した配列も渡せる
     side: dict
         dataset.yaml の arrays の input か target (shape と channel_axis
         を使う)
@@ -222,13 +252,13 @@ def array_item(
     Returns
     ----------
     array: np.ndarray
-        side の shape の float32 の配列
+        side の shape の配列 (型は to_float と同じ)
 
     Raises
     ----------
     ValueError
         数値の配列でない場合, 形が学習のときと違う場合, NaN か無限大が
-        ある場合
+        ある場合, float32 で表せない大きさの値がある場合
     """
     # 場所はファイルから読み, 配列は型を確かめる
     stored = False
@@ -244,6 +274,11 @@ def array_item(
     # 元の並びか, そろえ終えた並びのどちらかだけ. 2 つの形が同じ (軸の
     # 長さが全て同じ) なら, ファイルは元の並び, 配列はそろえ終えた並び
     ready, original = tuple(side["shape"]), raw_shape(side)
+
+    # 入力だけのファイルは, 正解の形からチャンネルの軸を決められず, 軸の無い
+    # 並びとして読むことがある. 足した長さ 1 の軸を除けば元の並び
+    if raw.shape == (1, *original) and raw.shape != ready:
+        raw, stored = raw[0], True
     if raw.shape not in (ready, original):
         raise ValueError(
             f"配列の形 {raw.shape} が、学習に使った形 {original} と"
@@ -251,13 +286,18 @@ def array_item(
         )
     aligned = raw.shape == ready and not (stored and ready == original)
     array = (
-        to_float32(raw) if aligned
+        to_float(raw) if aligned
         else channels_first(raw, side["channel_axis"])
     )
     if not np.isfinite(array).all():
         raise ValueError(
             "配列に値の無い位置 (NaN) か無限大があります。値を埋めてから"
             "渡してください。"
+        )
+    if np.abs(array).max() > FLOAT32_LIMIT:
+        raise ValueError(
+            "配列に、大きすぎて学習に使う float32 で表せない値があります。"
+            "学習に使った配列と同じ単位の値を渡してください。"
         )
 
     return array

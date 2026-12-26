@@ -1454,7 +1454,9 @@ def register_builtin_item_steps() -> None:
     register_item_step(ItemStep(
         "standardize_array", "array", fit_standardize_array,
         standardize_array, {},
-        "配列を学習用の平均と標準偏差で、チャンネルごとに標準化する"
+        "配列を学習用の平均と標準偏差で、チャンネルごとに標準化する "
+        f"(学習用が {FIT_SAMPLE} 件を超える場合は、無作為に選んだ "
+        f"{FIT_SAMPLE} 件から求める)"
     ))
 
 

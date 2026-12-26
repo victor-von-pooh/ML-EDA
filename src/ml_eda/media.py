@@ -97,7 +97,7 @@ METADATA_KINDS = {
         "unlisted": "unlisted_images", "missing": "missing_images",
     },
     "array": {
-        "noun": "配列", "example": "0001.npy", "column": "path",
+        "noun": "配列", "example": "inputs/0001.npy", "column": "path",
         "made": ("path", "target", "min", "max", "mean", "target_min",
                  "target_max", "target_mean"),
         "unlisted": "unlisted_arrays", "missing": "missing_arrays",
@@ -1087,11 +1087,11 @@ def read_metadata(table: Path, kind: str) -> pd.DataFrame:
     if METADATA_FILE not in frame.columns:
         noun = METADATA_KINDS[kind]["noun"]
         example = METADATA_KINDS[kind]["example"]
+        places = example if "/" in example else f"{example} や a/{example}"
         raise ValueError(
             f"正解の表 {METADATA_TABLE} に列 {METADATA_FILE} がありません。"
             f"列 {METADATA_FILE} に、選んだフォルダからの{noun}の場所 "
-            f"({example} や a/{example} など) を書いてから、選び直して"
-            "ください。"
+            f"({places} など) を書いてから、選び直してください。"
         )
 
     return frame
@@ -1227,6 +1227,7 @@ def metadata_findings(record: Optional[dict], kind: str) -> list[dict]:
         return findings
     names = METADATA_KINDS[kind]
     noun, example = names["noun"], names["example"]
+    example = example if "/" in example else f"a/{example}"
     if record.get("unlisted"):
         findings.append({
             "severity": "warning", "code": names["unlisted"],
@@ -1248,7 +1249,7 @@ def metadata_findings(record: Optional[dict], kind: str) -> list[dict]:
                 f"{record['missing']} 行あります"
                 + (f" (例: {examples})" if examples else "")
                 + f"。列 {METADATA_FILE} の値が、選んだフォルダからの{noun}の"
-                f"場所 (a/{example} など) と合っているかを確認してください。"
+                f"場所 ({example} など) と合っているかを確認してください。"
             ),
             "columns": [names["column"]],
         })

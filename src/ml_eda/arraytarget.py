@@ -76,10 +76,10 @@ def align_target_array(
     ----------
     ValueError
         数値の配列でない場合, 形が学習のときと違う場合, NaN か無限大が
-        ある場合
+        ある場合, float32 で表せない大きさの値がある場合
     """
-    # 入力と同じそろえ方
-    array = array_item(item, side)
+    # 入力と同じそろえ方. 正解は引き算をせずに書くので float32
+    array = to_float32(array_item(item, side))
 
     return array
 

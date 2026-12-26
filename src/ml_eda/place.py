@@ -336,6 +336,9 @@ def unreadable_reason(
     # 最も多い拡張子が, 理由の分かる読めない形なら, その理由を使う.
     # 拡張子から分からなければ, その拡張子の 1 つ目のファイルの中身の目印
     common = max(set(suffixes), key=suffixes.count)
+    if common == ".npz":
+        reason = packed_reason(name, suffixes.count(common))
+        return reason
     known = file_reason("", common)
     if known.startswith("の形式"):
         sample = next(file.path for file in found
@@ -345,6 +348,36 @@ def unreadable_reason(
         reason = f"{name} の中のファイルは、{known.lstrip('は').lstrip()}"
         return reason
     reason = f"{name} は読める形のデータではありません。{READABLE_FORMS}"
+
+    return reason
+
+
+def packed_reason(name: str, count: int) -> str:
+    """
+    .npz を集めたフォルダを読めない理由と, 直し方の文を返す関数
+
+    Parameters
+    ----------
+    name: str
+        フォルダの名前
+    count: int
+        .npz のファイルの数
+
+    Returns
+    ----------
+    reason: str
+        読めない理由と直し方
+    """
+    # 1 つだけならそのファイルを選べば読める. 計算の 1 回ごとに保存した
+    # フォルダは, 件の並べ方が 2 通りある
+    if count == 1:
+        reason = (f"{name} の .npz はフォルダのままでは読めません。フォルダを"
+                  "開いて、その .npz を選んでください。")
+        return reason
+    reason = (f"{name} には .npz が {count} 個あり、まとめては読めません。"
+              "全ての件を先頭の軸に並べて 1 つの .npz にまとめるか、1 件を "
+              "1 つの .npy にして、入力を inputs、正解を targets のフォルダに"
+              "同じファイル名で分けて置いてから、選び直してください。")
 
     return reason
 
