@@ -14,7 +14,7 @@ ML-EDA が書き出すデータセット (学習用のディレクトリ) の形
 | 2 | 入力と正解がファイルの組 (画像と領域, 多視点の撮影と点群). 正解の無いクラスタリングの表もこの形で書く | `export_image_masks`, `export_capture_clouds`, `export_group_rows` | `load_items` |
 | 3 | バージョン 2 に, 書き出しでかけた 1 件ごとの前処理の手順 (`entries.<名前>.steps`) を足した形 | `export_image_masks` と `export_capture_clouds` に, `item_steps` で手順を 1 つ以上渡した場合 | `load_items` |
 
-モデルの入力の形と出力の数を返す `model_inputs` は, バージョン 1 と, バージョン 2 と 3 のうち画像と領域, 撮影か点群と点群の組を読む. クラスタリングの表 (`role: group`) では止まる.
+モデルの入力の形と出力の数を返す `model_inputs` は, バージョン 1 を読む. バージョン 2 と 3 で読めるのは, 画像と領域の組と, 撮影か点群と点群の組だけで, クラスタリングの表 (`role: group`) では止まる.
 
 ## バージョンの決まり
 
@@ -46,7 +46,7 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 
 - 書き出す関数は, 一時ディレクトリに全てのファイルを書き, 最後に `dataset.yaml` を書いてから, 書き出す場所と入れ替える. 入れ替える直前には, 一時ディレクトリにも `dataset.yaml` がある
 - 一時ディレクトリは, 書き出す場所と同じ親の中の `.<名前>.writing` (`<名前>` は書き出す場所の名前). 入れ替えるときは前のディレクトリを消してから名前を変えるので, その間は書き出す場所にデータセットが無い
-- 書き出す関数に `parent` (書き出す場所の親ディレクトリを開いた記述子) を渡した場合は, OS の一時ディレクトリに書いてから親の中の `.<名前>.writing` に移す. 前のデータセットを `.<名前>.old` に移し, `.<名前>.writing` を書き出す場所の名前に変えてから, `.<名前>.old` を消す
+- 書き出す関数に `parent` (書き出す場所の親ディレクトリを開いた記述子) を渡した場合は, OS の一時ディレクトリに書いてから親の中の `.<名前>.writing` に移す. 前のデータセットを `.<名前>.old` に移し, `.<名前>.writing` を書き出す場所の名前に変えてから, `.<名前>.old` を消す. 前のデータセットを移してから名前を変えるまでの間は, 書き出す場所にデータセットが無い
 - 前と同じ中身を書き出し直したときは, `created_at` と `source.modified` を前の値に戻し, `dataset.yaml` を前と同じ中身にする. 学習の実験は `dataset.yaml` の SHA-256 をデータセットの目印に残す (ML-Found の docs/FORMAT.md にある `source.yaml` の `dataset`). 中身が同じなのに目印が変わると, 学習し直す必要があるように見えるため
 - 同じ中身とみなすのは, `dataset.yaml` 以外のファイルがバイトまで同じで, `dataset.yaml` も 2 つの時刻を前の値にすれば同じ文字になる場合だけ
 - `dataset.yaml` は UTF-8 の YAML
@@ -346,7 +346,7 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 
 ## 他の段階が読むもの
 
-各段階が実際に読んでいるキーとファイル. 説明の辞書から直接キーを取り出す所だけを含める (ML-EDA の関数で読んだ説明 `info` から取り出す所も含める). ML-EDA の `Dataset` の属性 (`features`, `target`, `targets`) を通して読む所と, ML-EDA の関数が返す加工した値 (`model_inputs` の結果など) は含めない.
+各段階が実際に読んでいるキーとファイル. `dataset.yaml` を読んだ辞書か, ML-EDA の関数で読んだ説明 `info` から, 直接キーを取り出す所を含める. ML-EDA の `Dataset` の属性 (`features`, `target`, `targets`) を通して読む所と, ML-EDA の関数が返す加工した値 (`model_inputs` の結果など) は含めない.
 
 ### dataset.yaml (バージョン 1)
 
@@ -362,7 +362,7 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | `classes` | ML-Inference (クラスの名前), ML-Quest の学習のスクリプト |
 | `text_column` | ML-Inference, ML-Provide (文の列) |
 | `splits` | ML-Fathom (`rows`), ML-Inference (分割の名前, `rows`, `items`, `shape`), ML-Provide (`test` の `file` と `rows`, 全ての分割の `rows`) |
-| `source.loader`, `source.options` | ML-Inference (推論するデータを学習と同じ読み方で読む), ML-Dashboard (推論パッケージにコピーした説明から, 元のデータの読み方), ML-Provide (元のデータを学習と同じ読み方で読み直して ID の列を戻す. 学習したときの読み方を画面で説明する. `options.derive` の `name` と `column` で, 答え合わせに残す列を決め, 作った列を画面で説明する) |
+| `source.loader`, `source.options` | ML-Inference (推論するデータを学習と同じ読み方で読む), ML-Dashboard (推論パッケージにコピーした説明から, 元のデータの読み方), ML-Provide (元のデータを学習と同じ読み方で読み直して ID の列を戻す. 学習したときの読み方を画面で説明する. `options.derive` の `name` と `column` で, 答え合わせに残す列を決める. 作った列の画面での説明には, `derive` の全てのキーを使う) |
 | `source.columns` | ML-Inference (学習に使ったデータの元の列), ML-Provide (知っている列, ID の列を戻すときの確認) |
 | `source.size`, `source.modified` | ML-Provide (ID の列を戻す前に, 問題の設定にある元のファイルの大きさと更新時刻がこの値と同じかを見る. 違えば戻さない) |
 | `source.name` | ML-Provide (学習したときのデータの名前) |
