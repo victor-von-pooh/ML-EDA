@@ -18,7 +18,7 @@ from ml_eda.audiotarget import (
     ALIGN_STEP, apply_align, check_align_step, run_align_step, target_places
 )
 from ml_eda.itemprep import ItemStep, stack_items
-from ml_eda.names import OPTION_NAMES, quoted_step
+from ml_eda.names import quoted_step
 from ml_eda.segments import (
     SEGMENT_STEP, check_segment_step, encode_segments, fit_segment_frames,
     parse_segments, segment_array, segment_seconds, unseen_labels
@@ -962,11 +962,12 @@ def check_target_steps(
         check_align_step(kind, item_steps or [])
         return
     if kind not in TARGET_KINDS:
-        # 対訳の表のように, 表の 1 列が入力の文なら, 文として読めば使える
+        # 対訳の表のように, 表の 1 列が入力の文なら, 文として読めば使える.
+        # コードから使う人には設定の名前, 画面で使う人には欄の名前で案内する
         raise ValueError(
             "正解の文の手順は、画像、文、点群、音声のデータだけで使えます。"
-            "表の中の文の列を入力にするなら、読み込みの設定の"
-            f"「{OPTION_NAMES['text_column']}」でその列を選んで、文のデータ"
+            "表の中の文の列を入力にするなら、読み込みの設定の text_column "
+            "(データの分析の画面では「読み方」) でその列を選んで、文のデータ"
             "として読んでください。"
         )
     from ml_eda.textunits import PRETRAINED_INSTALL, has_pretrained

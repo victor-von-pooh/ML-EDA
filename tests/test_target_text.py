@@ -478,7 +478,8 @@ def test_target_recipe_checks(
     # 表のままでは使えない. 文の列を文として読む設定を案内する
     write_transcripts(tmp_path / "speech")
     table = load_data(tmp_path / "speech" / "metadata.csv")
-    with pytest.raises(ValueError, match="画像、文、点群、音声.*「文の列」"):
+    with pytest.raises(ValueError, match="画像、文、点群、音声.*"
+                       "読み込みの設定の text_column .*「読み方」"):
         prepare(table, {**base, "target_steps": [step]})
 
     # transformers が無ければ, 中身を読む前に入れ方を添えて止める
