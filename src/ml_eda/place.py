@@ -56,6 +56,10 @@ LAS_EXTENSIONS = (".las", ".laz")
 HDF5_EXTENSIONS = (".h5", ".hdf5", ".hdf", ".he5")
 SQLITE_EXTENSIONS = (".sqlite", ".sqlite3", ".db3")
 
+# 数値の配列の, .npz に保存し直せば読める形式の拡張子 (MATLAB と NetCDF)
+MATLAB_EXTENSIONS = (".mat",)
+NETCDF_EXTENSIONS = (".nc", ".nc4", ".cdf")
+
 # 中身の目印 (始まる位置, 目印, 形式を表す拡張子). 拡張子の無い DICOM
 # と, .db などの拡張子の SQLite を見分けるため
 MAGIC_FORMS = (
@@ -92,8 +96,14 @@ FOLDER_LEVELS = 2
 # 読める形の案内 (読めない理由が分からないときに出す)
 READABLE_FORMS = (
     "表 (csv、tsv、xlsx、json、parquet)、画像のフォルダ (png、jpg など)、"
-    "1 行に 1 つずつ文を書いた txt、音声 (wav など)、点群 (ply など) の"
-    "どれかの形にして、選び直してください。"
+    "1 行に 1 つずつ文を書いた txt、音声 (wav など)、点群 (ply など)、"
+    "数値の配列 (npz) のどれかの形にして、選び直してください。"
+)
+
+# 数値の配列を保存し直す形の案内
+ARRAY_FORM = (
+    "先頭の軸に件を並べた入力と正解の 2 つの配列を .npz に保存し直して"
+    "から、選び直してください"
 )
 
 
@@ -515,8 +525,16 @@ def file_reason(name: str, suffix: str) -> str:
                   f"(コマンドなら pdal translate 入力{suffix} 出力.ply)。")
     elif suffix in HDF5_EXTENSIONS:
         reason = (f"{head}は HDF5 の形式なので読めません。HDFView などで中を"
-                  "見て、表を CSV に書き出してから選び直してください (配列は、"
-                  "コードなら h5py で .npy に書き出せます)。")
+                  "見て、表を CSV に書き出してから選び直してください (数値の配列"
+                  "は、コードなら h5py で読み、入力と正解の 2 つの配列を .npz に"
+                  "保存し直せます)。")
+    elif suffix in MATLAB_EXTENSIONS:
+        reason = (f"{head}は MATLAB の形式なので読めません。{ARRAY_FORM} "
+                  "(コードなら scipy の loadmat か、v7.3 の形式は h5py で"
+                  "読めます)。")
+    elif suffix in NETCDF_EXTENSIONS:
+        reason = (f"{head}は NetCDF の形式なので読めません。{ARRAY_FORM} "
+                  "(コードなら xarray で読めます)。")
     elif suffix in SQLITE_EXTENSIONS:
         reason = (f"{head}は SQLite のデータベースなので読めません。DB Browser "
                   "for SQLite などで、使う表を CSV に書き出してから選び直して"
