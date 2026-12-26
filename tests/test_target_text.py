@@ -475,10 +475,10 @@ def test_target_recipe_checks(
     assert "target_steps" not in load_recipe(base)
     assert load_recipe({**base, "target_steps": []})["target_steps"] == []
 
-    # 表には使えない
+    # 表のままでは使えない. 文の列を文として読む設定を案内する
     write_transcripts(tmp_path / "speech")
     table = load_data(tmp_path / "speech" / "metadata.csv")
-    with pytest.raises(ValueError, match="画像、文、点群、音声"):
+    with pytest.raises(ValueError, match="画像、文、点群、音声.*「文の列」"):
         prepare(table, {**base, "target_steps": [step]})
 
     # transformers が無ければ, 中身を読む前に入れ方を添えて止める

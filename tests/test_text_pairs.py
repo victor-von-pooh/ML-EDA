@@ -386,6 +386,64 @@ def test_target_decoder_start(tmp_path: Path, offline: Any) -> None:
     assert (state["start"], state["prefix"]) == (None, [])
 
 
+def test_table_pairs(tmp_path: Path, offline: Any) -> None:
+    """
+    文と正解の文を 1 行に並べた表を, 文の列を選んで読むと, 正解の番号の
+    並びを書き出せることを確かめる関数 (transformers が無ければ飛ばす)
+
+    正解の欠けた行は落とし, 文と正解でない列 (話者) は, 同じ話者の文を分割で
+    分けないために使える
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    offline: Any
+        transformers のモジュール
+
+    Returns
+    ----------
+    None
+    """
+    # 12 行のうち最後の 1 行は正解が無い. 話者は 4 人
+    transformers = offline
+    t5 = tmp_path / "tiny-t5"
+    save_word_model(t5, "$A </s>", transformers.T5Config(
+        vocab_size=len(WORDS), pad_token_id=0, eos_token_id=1,
+        decoder_start_token_id=0
+    ))
+    lines = ["source,translation,speaker"] + [
+        f"hello number {k},{'' if k == 11 else f'world number {k % 10}'},"
+        f"speaker{k % 4}" for k in range(12)
+    ]
+    path = tmp_path / "pairs.csv"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    recipe = pair_recipe(str(t5))
+    recipe["split"] = {"method": "group", "column": "speaker",
+                       "valid": 0.25, "seed": 0}
+    data = load_data(path, text_column="source")
+    info = export_dataset(data, recipe, tmp_path / "ds")
+
+    # 分割ごとに, 正解の番号の並びと注意のマスクの組 (件数, 2, 長さ 8)
+    assert info["text_column"] == "source"
+    dataset = load_dataset(tmp_path / "ds")
+    tokenizer = transformers.AutoTokenizer.from_pretrained(t5)
+    speakers = {}
+    total = 0
+    for name, split in info["splits"].items():
+        assert split["target_items"] == f"{name}_target_items.npy"
+        frame = dataset.frames[name]
+        assert split["target_shape"] == [len(frame), 2, 8]
+        speakers[name] = set(frame["speaker"])
+        total += len(frame)
+        _, y = dataset.arrays(name)
+        for row, text in zip(y, frame["translation"]):
+            expected = [0, *tokenizer(text_target=text)["input_ids"]]
+            assert row[0].tolist() == expected + [0] * (8 - len(expected))
+    assert total == 11
+    assert not speakers["train"] & speakers["valid"]
+
+
 def test_target_text_target(tmp_path: Path, offline: Any) -> None:
     """
     元と先で語彙の違う tokenizer (Marian) では, 正解の文を先の語彙で番号に
