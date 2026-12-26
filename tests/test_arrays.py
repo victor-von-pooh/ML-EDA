@@ -1541,7 +1541,46 @@ def test_places_are_not_input(tmp_path: Path) -> None:
     # 決めた名前でない条件の数と場
     np.savez(path, re=rng.normal(size=6), flow=rng.normal(size=(6, 16, 16)))
     found = messages(load_data(path))["no_target_array"]
-    assert "配列 re から flow を予測する場合は、名前を x と y に" in found
+    assert "配列 re から flow を予測する場合は、読み込みの設定の" in found
+    np.savez(path, re=rng.normal(size=6), run=np.arange(6.0),
+             flow=rng.normal(size=(6, 16, 16)))
+    data = load_data(path)
+    found = messages(data)["no_target_array"]
+    assert "配列 re か run から flow を予測する場合は" in found
+    # 画面の選択肢から, 文のとおりに選べる
+    assert profile(data)["items"]["candidates"] == ["re", "run", "flow"]
+    picked = load_data(path, input="re").source["arrays"]
+    assert [picked[key]["name"] for key in ("input", "target")] == [
+        "re", "flow"
+    ]
+
+
+def test_grid_is_not_input_after_target(tmp_path: Path) -> None:
+    """
+    件数と同じ長さの座標があっても, 正解を設定で選んだだけでは, 入力が座標に
+    替わらないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    path = tmp_path / "a.npz"
+    fields = {name: rng.normal(size=(6, 16, 16)) for name in ("u", "v", "p")}
+    np.savez(path, x=np.arange(6.0), **fields)
+    for options in ({}, {"target": "p"}):
+        chosen = load_data(path, **options).source["arrays"]
+        assert chosen["input"]["name"] == "u"
+
+    # 他に入力になる配列が無ければ, 条件の数を入力にする
+    np.savez(path, x=np.arange(6.0), p=fields["p"])
+    chosen = load_data(path, target="p").source["arrays"]
+    assert chosen["input"]["name"] == "x"
 
 
 def write_table(root: Path, files: list[str], lines: list[str]) -> None:

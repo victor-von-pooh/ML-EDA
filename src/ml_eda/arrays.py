@@ -219,17 +219,21 @@ def value_inputs(
         件数の同じ相手の配列がある, 1 件に 1 つの値の数値の配列 (相手に
         なる配列が 1 つも無いファイルでは全て)
     """
-    # 1 次元の配列は格子の座標 (場の配列の軸の位置) のことが多いので,
-    # 相手が設定か名前で決まる正解のときだけ
-    names = [
-        name for name, (shape, dtype) in headers.items()
-        if is_single(shape) and dtype_reason(dtype) is None and (
-            not usable or any(
-                headers[other][0][0] == shape[0]
-                and (other == target or len(shape) > 1) for other in usable
-            )
-        )
-    ]
+    named = target == pick_named(usable, TARGET_NAMES)
+    names = []
+    for name, (shape, dtype) in headers.items():
+        if not is_single(shape) or dtype_reason(dtype) is not None:
+            continue
+        partners = [key for key in usable if headers[key][0][0] == shape[0]]
+        # 1 次元の配列は格子の座標 (場の配列の軸の位置) のことが多いので,
+        # 正解が決まるときだけ. 正解を設定で選んだときは, 他に入力になる
+        # 配列があればそちらを入力にする
+        if len(shape) == 1:
+            found = target in partners and (named or len(partners) == 1)
+        else:
+            found = len(partners) > 0
+        if found or not usable:
+            names.append(name)
 
     return names
 
@@ -335,11 +339,11 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
     ----------
     chosen: dict
         input, target (決まらなければ None), candidates (選べる配列. 1 件に
-        1 つの値の入力を選んだときは, その名前も), guessed (名前でも設定でも
-        なく, 並びの順と件数で決めたもの. input と target の並び), missed
-        (設定にあるがファイルに無い入力の名前. 1 つだけの配列を使ったとき),
-        absent (設定にあるがファイルに無い正解の
-        名前), others (正解に選べる, 入力と件数の同じ配列), single (正解の
+        1 つの値の配列は, 入力に選んだときと, 組になる配列が他に無いときに
+        入る), guessed (名前でも設定でもなく, 並びの順と件数で決めたもの.
+        input と target の並び), missed (設定にあるがファイルに無い入力の
+        名前. 1 つだけの配列を使ったとき), absent (設定にあるがファイルに無い
+        正解の名前), others (正解に選べる, 入力と件数の同じ配列), single (正解の
         名前を持つが, 1 件に 1 つの値なので使わない配列), left (設定で
         選んでいない入力と正解のどちらより軸の多い, 使っていない配列), unused
         (入力と件数の同じ, 使っていない配列), held (検証用かテスト用に
@@ -410,6 +414,14 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
                 if key is not None), default=0)
     unread = [key for key in rest if key != target]
     kept = [key for key in unread if picked and not is_held(key)]
+    values = [
+        key for key, (shape, dtype) in headers.items()
+        if key not in (source, single) and shape[:1] == count
+        and is_single(shape) and dtype_reason(dtype) is None
+    ]
+    if target is None and not others:
+        # 組になる配列が無ければ, 条件の数を入力に選べるように
+        candidates = [key for key in headers if key in candidates + values]
     chosen = {
         "input": source, "target": target, "candidates": candidates,
         "guessed": guessed, "missed": missed, "absent": absent,
@@ -417,11 +429,7 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
         "left": [key for key in kept if len(headers[key][0]) > axes],
         "unused": [key for key in kept if key in others],
         "held": [key for key in unread if is_held(key)],
-        "values": [
-            key for key, (shape, dtype) in headers.items()
-            if key not in (source, single) and shape[:1] == count
-            and is_single(shape) and dtype_reason(dtype) is None
-        ],
+        "values": values,
     }
 
     return chosen
@@ -1961,9 +1969,9 @@ def missing_target_message(source: dict) -> str:
                "から、読み込み直してください。")
         if choice.get("values"):
             # 条件の数 1 つから場を予測する課題で, 名前から分からないもの
-            fix += (f"1 件に 1 つの値の配列 {'、'.join(choice['values'])} から "
-                    f"{side['name']} を予測する場合は、名前を x と y に変えて"
-                    "保存し直してください。")
+            fix += (f"1 件に 1 つの値の配列 {' か '.join(choice['values'])} から "
+                    f"{side['name']} を予測する場合は、読み込みの設定の"
+                    f"「{OPTION_NAMES['input']}」で、その配列を選んでください。")
     message = head + fix
 
     return message
