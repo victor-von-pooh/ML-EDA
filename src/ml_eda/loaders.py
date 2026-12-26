@@ -12,6 +12,7 @@ from typing import Any, Callable, Optional, Union
 import numpy as np
 import pandas as pd
 
+from ml_eda.arrayprep import dtype_reason
 from ml_eda.data import Data
 from ml_eda.recipe import COMPARES, apply_condition
 
@@ -2765,15 +2766,24 @@ def load_npy(path: Path, **options: Any) -> Data:
     Raises
     ----------
     ValueError
-        3 次元以上の配列の場合
+        3 次元以上の配列の場合と, Python のオブジェクトの配列の場合
     """
     # pickle を許さずに読み込み
-    loaded = np.load(path, allow_pickle=False)
-    if isinstance(loaded, np.lib.npyio.NpzFile):
-        key = options.get("key") or loaded.files[0]
-        array = loaded[key]
-    else:
-        array = loaded
+    key = path.stem
+    try:
+        loaded = np.load(path, allow_pickle=False)
+        if isinstance(loaded, np.lib.npyio.NpzFile):
+            key = options.get("key") or loaded.files[0]
+            array = loaded[key]
+        else:
+            array = loaded
+    except ValueError as error:
+        # numpy の英語の例外の代わりに, 直し方の文
+        if not str(error).startswith("Object arrays"):
+            raise
+        raise ValueError(
+            f"{path.name} の配列 {key} は{dtype_reason(np.dtype(object))}"
+        ) from error
     if array.ndim == 1:
         array = array[:, None]
     if array.ndim != 2:

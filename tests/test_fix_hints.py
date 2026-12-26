@@ -104,7 +104,10 @@ def assert_unreadable(path: Path, words: str) -> str:
     ("ground.las", b"LASF", "pdal translate 入力.las 出力.ply"),
     ("ground.laz", b"LASF", "CloudCompare などで開いて PLY で保存"),
     ("data.h5", b"\x89HDF\r\n\x1a\n", "HDFView"),
-    ("data.mat", b"\x89HDF\r\n\x1a\n", "h5py で .npy に"),
+    ("data.bin", b"\x89HDF\r\n\x1a\n", "2 つの配列を .npz に"),
+    ("flow.mat", b"MATLAB 5.0 MAT-file", "scipy の loadmat"),
+    ("flow73.mat", b"\x89HDF\r\n\x1a\n", "v7.3 の形式は h5py"),
+    ("ocean.nc", b"CDF\x01", "xarray で読めます"),
     ("shop.sqlite", b"SQLite format 3\0", "DB Browser for SQLite"),
 ])
 def test_format_hints(

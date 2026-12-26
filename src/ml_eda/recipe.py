@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from ml_eda.arraytarget import ARRAY_STEP
 from ml_eda.audioprep import whole_number
 from ml_eda.itemprep import ITEM_STEPS
 from ml_eda.names import quoted_step
@@ -1941,8 +1942,8 @@ def check_target_recipe(loaded: dict, task: str) -> None:
     Raises
     ----------
     ValueError
-        正解の手順があるのに, 目的変数が無い場合とタスクが none でない
-        場合
+        正解の手順があるのに, 目的変数が無い場合と, タスクが手順に合わない
+        場合 (正解の配列をそろえる手順は regression, 他の手順は none)
     """
     # 手順の無いレシピは何もしない
     if not loaded.get("target_steps"):
@@ -1950,9 +1951,18 @@ def check_target_recipe(loaded: dict, task: str) -> None:
     if not loaded.get("target"):
         raise ValueError(
             "正解の手順 (target_steps) には目的変数が必要です (正解の文、"
-            "区間の並び、正解の音声の場所のどれかの列をレシピの target に"
-            "書いてください)。"
+            "区間の並び、正解の音声の場所、正解の配列のどれかの列をレシピの "
+            "target に書いてください)。"
         )
+
+    # 正解の配列は, 位置ごとの数を予測する回帰
+    if loaded["target_steps"][-1].get("op") == ARRAY_STEP:
+        if task != "regression":
+            raise ValueError(
+                f"{quoted_step(ARRAY_STEP)}は、回帰 (task: regression) の"
+                f"レシピだけで使えます (今は {task})。"
+            )
+        return
     if task != "none":
         raise ValueError(
             "正解の手順 (target_steps) は、タスクを決めない (task: none) "
@@ -2406,10 +2416,10 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
         - target, targets: 目的変数の列と, 複数の正解の列の並び (targets
           は回帰と時系列の予測だけ)
         - steps: 表にかける手順の並び (describe_steps)
-        - item_steps: 画像, 文, 点群, 音声に 1 件ずつかける手順の並び
-          (describe_item_steps)
+        - item_steps: 画像, 文, 点群, 音声, 数値の配列に 1 件ずつかける
+          手順の並び (describe_item_steps)
         - target_steps: 正解の手順の並び (describe_target_steps. task が
-          none のときだけ)
+          none のときだけ. align_array は regression のときだけ)
         - split: 分割のしかた. 省くと分けない. 鍵は次の通り
             - method: random, stratified, time, group, group_time,
               stratified_group, none のどれか (省くと random). 回帰と

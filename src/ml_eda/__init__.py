@@ -1,6 +1,9 @@
 from ml_eda import media  # noqa: F401 (画像, 文, 点群の読み込みを登録)
 from ml_eda import capture  # noqa: F401 (多視点の撮影の読み込みを登録)
 from ml_eda import audio  # noqa: F401 (音声の読み込みを登録)
+from ml_eda import arrays  # noqa: F401 (数値の配列の読み込みを登録)
+from ml_eda.arrayprep import original_axes
+from ml_eda.arraytarget import align_target_array
 from ml_eda.audio import read_audio
 from ml_eda.audiotarget import align_target_audio
 from ml_eda.capture import capture_layout
@@ -69,7 +72,8 @@ __all__ = [
     "SEGMENTS_COLUMN", "STEPS", "STEP_NAMES",
     "TRAJECTORY_FORMAT_VERSION", "TYPE_NAMES",
     "Data", "Dataset", "ItemDataset", "ItemSplit", "Loader",
-    "Prepared", "Reactions", "Step", "Trajectory", "align_target_audio",
+    "Prepared", "Reactions", "Step", "Trajectory", "align_target_array",
+    "align_target_audio",
     "capture_layout",
     "capture_shift", "check_place",
     "compare_tokenizers", "describe_groups",
@@ -87,7 +91,7 @@ __all__ = [
     "load_dataset", "load_items", "load_reactions", "load_recipe",
     "load_tables",
     "load_trajectory",
-    "model_inputs", "normalize_capture",
+    "model_inputs", "normalize_capture", "original_axes",
     "prepare", "preview",
     "preview_items", "read_audio", "read_capture", "read_cloud",
     "read_image",

@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from ml_eda.arrayprep import array_item
+from ml_eda.arrays import check_array_recipe, named_options
 from ml_eda.data import Data
 from ml_eda.demand import (
     DEMAND, DEMAND_KINDS, PREVIOUS, check_demand_values, demand_periods
@@ -144,6 +146,10 @@ SOURCE_NOTE = (
 
 # バージョン 1 の書き出しの source から除く, 手元の場所の欄
 LOCAL_PLACES = ("path", "root")
+
+# バージョン 1 の書き出しの source から除く, 数値の配列の読み込みの記録
+# (説明の arrays と同じものと, 画面で配列を選ぶためだけのもの)
+ARRAY_RECORDS = ("arrays", "array_choice")
 
 # バージョン 1 の書き出しの source に列の名前の並びを残す種類
 TABLE_KINDS = ("table", "timeseries")
@@ -2293,7 +2299,8 @@ def overlap_findings(
     data: Data, recipe: dict, result: pd.DataFrame
 ) -> list[dict]:
     """
-    分割をまたぐグループ, 正解の音声, 画像の重なりを気付きにする関数
+    分割をまたぐグループ, 正解の音声, 正解の配列, 画像の重なりを気付きに
+    する関数
 
     確かめるのは元の行の値 (分割の前の手順で変える前). 同じ人や同じ
     画像が学習用と検証用の両方にあると, 新しい人や画像に当てはめる力を
@@ -2363,6 +2370,22 @@ def overlap_findings(
                 "雑音を足した件が学習用と検証用の両方にあると、新しい音声に"
                 "当てはめる力を実際より高く測ってしまいます。分割を group "
                 f"(column: {target}) にしてください。",
+                [str(target)]
+            ))
+
+    # 同じ正解の配列 (1 つの正解に違う観測を組にした件など)
+    if data.kind == "array" and target in source.columns and target != group:
+        keys = source[target].iloc[rows].reset_index(drop=True)
+        overlap = count_overlap(keys, splits)
+        if overlap["values"]:
+            findings.append(finding(
+                "warning", "target_overlap",
+                f"同じ正解の配列を指す件が {overlap['values']} 種類 (計 "
+                f"{overlap['rows']} 件) 複数の分割にまたがります (例: "
+                f"{', '.join(overlap['examples'])})。同じ正解が学習用と"
+                "検証用の両方にあると、新しい対象での RMSE を実際より小さく"
+                f"測ってしまいます。分割を group (column: {target}) にして"
+                "ください。",
                 [str(target)]
             ))
 
@@ -2951,7 +2974,7 @@ def prepare(
     ----------
     ValueError
         手順の失敗, 目的の列が手順で消えた場合, 学習用の行が無い場合,
-        回帰の目的の列が数値でない場合
+        回帰の目的の列が数値でない場合, 数値の配列に正解の配列が無い場合
     """
     # 多視点の撮影は, 今は読み込みと分析だけ
     if data.kind == "capture":
@@ -2961,10 +2984,12 @@ def prepare(
         )
 
     # 分割と手順 (異常の検知は表と時系列だけ. 正解の文の手順は中身のある
-    # 種類だけ, 区間の正解の手順は音声だけ)
+    # 種類だけ, 区間の正解の手順は音声だけ, 正解の配列の手順は数値の配列
+    # だけ)
     recipe = load_recipe(recipe)
     target_steps = recipe.get("target_steps") or []
     check_target_steps(target_steps, data.kind, recipe["item_steps"])
+    check_array_recipe(data, recipe)
     anomaly = recipe["task"] == "anomaly"
     uplift = recipe["task"] == "uplift"
     priced = recipe["task"] == "price"
@@ -3027,14 +3052,17 @@ def prepare(
             "行を残すため)。"
         )
 
-    # 目的の列の形 (分類は番号, 回帰は数値)
+    # 目的の列の形 (分類は番号, 回帰は数値. 数値の配列の目的の列は, 配列を
+    # 指す件の名前なので確かめない)
     classes: list = []
     if target and recipe["task"] == "classification":
         classes = sorted_classes(result[target])
         index = {value: number for number, value in enumerate(classes)}
         result[target] = result[target].map(category_key).map(index)
         result[target] = result[target].astype(int)
-    elif target and recipe["task"] in ("regression", "forecasting"):
+    elif target and data.kind != "array" and recipe["task"] in (
+        "regression", "forecasting"
+    ):
         if not pd.api.types.is_numeric_dtype(result[target]):
             raise ValueError(
                 f"回帰の目的変数 {target} が数値ではありません "
@@ -3111,7 +3139,8 @@ def prepare(
             frames[UNLABELED] = extra
             positions[UNLABELED] = extra_rows
 
-    # 画像, 文, 点群, 音声は中身の手順で配列にする (表の列は使わない)
+    # 画像, 文, 点群, 音声, 数値の配列は中身の手順で配列にする (表の列は
+    # 使わない)
     arrays: dict = {}
     if data.item_loader is not None:
         check_item_steps(recipe["item_steps"], data.kind)
@@ -3127,9 +3156,9 @@ def prepare(
                 classes=classes, notes=notes, findings=findings
             )
         # 正解の文は既製のモデルの tokenizer で番号の並びに, 区間は刻み
-        # ごとのクラスに, 正解の音声は入力と同じ形に (正解の無い unlabeled
-        # にはかけない. 長さを超える文や知らない種類で止まるとき, 重い中身の
-        # 手順の前に止めるため先に)
+        # ごとのクラスに, 正解の音声は入力と同じ形に, 正解の配列は元の単位の
+        # まま (正解の無い unlabeled にはかけない. 長さを超える文や知らない
+        # 種類で止まるとき, 重い中身の手順の前に止めるため先に)
         target_arrays, found = run_target_steps(
             frames, str(target), target_steps, item_dir,
             recipe["item_steps"], data.file_loader
@@ -3225,8 +3254,8 @@ def preview_items(
     fit_limit: int = 100, seed: Optional[int] = None
 ) -> dict:
     """
-    画像, 文, 点群, 音声の中身の手順を, 学習用の見本で当てはめて, 数件に
-    かけた前と後を返す関数 (画面で手順の効き方を見るため)
+    画像, 文, 点群, 音声, 数値の配列の中身の手順を, 学習用の見本で
+    当てはめて, 数件にかけた前と後を返す関数 (画面で手順の効き方を見るため)
 
     Parameters
     ----------
@@ -3245,8 +3274,10 @@ def preview_items(
     Returns
     ----------
     result: dict
-        items (index, label, before (元の中身), after (配列)), steps
-        (当てはめた中身の手順), fit_rows (当てはめに使った件数)
+        items (index, label (目的の列の値. 数値の配列では正解の件の名前で,
+        Data.file_loader に渡すと正解を読める), before (元の中身), after
+        (配列)), steps (当てはめた中身の手順), fit_rows (当てはめに使った
+        件数)
 
     Raises
     ----------
@@ -3256,7 +3287,9 @@ def preview_items(
     """
     # 引数と手順の確認, 表の手順と分割による学習用の位置の決定
     if data.item_loader is None:
-        raise ValueError("中身が無い種類です (画像、文、点群、音声で使う)。")
+        raise ValueError(
+            "中身が無い種類です (画像、文、点群、音声、数値の配列で使う)。"
+        )
     if count < 0 or fit_limit < 1:
         raise ValueError("count は 0 以上、fit_limit は 1 以上にしてください。")
     loaded = load_recipe(recipe)
@@ -3770,13 +3803,14 @@ def shared_source(data: Data) -> dict:
     shared: dict
         path と root を除き, 場所があれば name, paths (name_only), note を,
         表と時系列なら columns を添えたコピー (つないだ表の parts の
-        path も name にする)
+        path も name にする). 数値の配列なら, options に決まった配列の名前を
+        足す
     """
     # 場所の名前は読み込んだ場所 (無ければ 1 件の場所の基) の最後の部分
     source = data.source
     shared = {
         key: value for key, value in source.items()
-        if key not in LOCAL_PLACES
+        if key not in (*LOCAL_PLACES, *ARRAY_RECORDS)
     }
     place = next(
         (source[key] for key in LOCAL_PLACES if source.get(key)), None
@@ -3798,6 +3832,10 @@ def shared_source(data: Data) -> dict:
             } if isinstance(part, dict) else part
             for part in parts
         ]
+
+    # 推論で新しいファイルを読むときに, 同じ名前の配列を選ぶための設定
+    if data.kind == "array":
+        shared["options"] = named_options(source)
 
     # 読む側が元のデータの列を知るための, 列の名前だけ (値は残さない)
     if data.kind in TABLE_KINDS:
@@ -3920,6 +3958,8 @@ def export_dataset(
             "recipe": "recipe.yaml",
             "notes": prepared.notes,
         }
+        if data.kind == "array":
+            info["arrays"] = to_plain(data.source["arrays"])
         if prepared.anomaly is not None:
             info["anomaly"] = to_plain(prepared.anomaly)
         if prepared.uplift is not None:
@@ -4127,11 +4167,12 @@ class Dataset:
         Returns
         ----------
         x: np.ndarray
-            表は (件数, 列の数) の float32 の配列. 画像, 文, 点群, 音声は
-            1 件ごとの前処理で作った配列で, 形は次の通り. 画像は
+            表は (件数, 列の数) の float32 の配列. 画像, 文, 点群, 音声,
+            数値の配列は 1 件ごとの前処理で作った配列で, 形は次の通り. 画像は
             (件数, チャンネル, 高さ, 幅). 文は (件数, 並びの長さ) の番号
             で, 既製のモデルの tokenizer では (件数, 2, 並びの長さ). 点群は
-            (件数, 点の数, 3). 音声は (件数, チャンネル, サンプル数).
+            (件数, 点の数, 3). 音声は (件数, チャンネル, サンプル数). 数値の
+            配列は (件数, チャンネル, 空間...) の float32.
             pretrained_feature_extractor か pretrained_image_processor
             をかけた場合は, その手順が返す形
         y: Optional[np.ndarray]
@@ -4140,8 +4181,10 @@ class Dataset:
             float32. 正解の手順の正解の配列があればその配列で, 正解の文の
             手順は (件数, 2, 並びの長さ) の int64, 区間の正解の手順は
             (件数, 刻みの数, クラスの数) の uint8, 正解の音声を入力に
-            そろえる手順は (件数, チャンネル, サンプル数) の float32). 目的の
-            列が無い場合と, 目的の値が全て欠けた分割 (unlabeled) は None
+            そろえる手順は (件数, チャンネル, サンプル数) の float32, 正解の
+            配列をそろえる手順は (件数, チャンネル, 空間...) の float32 (元の
+            単位)). 目的の列が無い場合と, 目的の値が全て欠けた分割
+            (unlabeled) は None
         """
         # 特徴量 (画像などは中身の配列) と目的の値を取り出す
         frame = self.frames[split]
@@ -4475,13 +4518,16 @@ class Dataset:
 
     def transform_item(self, item: Any) -> np.ndarray:
         """
-        新しい画像, 文, 点群, 音声に, 当てはめた中身の手順をかける関数
+        新しい画像, 文, 点群, 音声, 数値の配列に, 当てはめた中身の手順を
+        かける関数
 
         Parameters
         ----------
         item: Any
             中身 (画像は配列, 文は文字, 点群は points を持つ辞書, 音声は
-            read_audio の辞書. 画像と音声はファイルの場所も)
+            read_audio の辞書. 画像と音声はファイルの場所も. 数値の配列は
+            元の軸の並びの .npy の場所か配列か, (チャンネル, 空間...) に
+            そろえた配列)
 
         Returns
         ----------
@@ -4498,6 +4544,8 @@ class Dataset:
             from ml_eda.audio import read_audio
 
             item = read_audio(Path(item))
+        if self.info["kind"] == "array":
+            item = array_item(item, self.info["arrays"]["input"])
         result = apply_steps(item, self.recipe.get("item_steps", []))
         array = to_array(result, self.info["kind"])
 
@@ -4875,7 +4923,8 @@ def load_dataset(
 
 def item_input(place: "DatasetPlace", splits: dict) -> Optional[dict]:
     """
-    画像, 文, 点群, 音声の中身の配列から, モデルの入力の形と型を求める関数
+    画像, 文, 点群, 音声, 数値の配列の中身の配列から, モデルの入力の形と型を
+    求める関数
 
     Parameters
     ----------
@@ -5017,7 +5066,8 @@ def target_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
     ----------
     step: Optional[dict]
         正解の手順の最後の手順 (pretrained_tokenizer, segment_frames,
-        align_audio のどれか. 正解の配列が無いか, 手順が無ければ None)
+        align_audio, align_array のどれか. 正解の配列が無いか, 手順が
+        無ければ None)
 
     Raises
     ----------
@@ -5378,7 +5428,8 @@ def items_model_inputs(info: dict) -> dict:
     result: dict
         inputs, task (None), target (正解の項目の名前), classes (領域の
         クラスの名前), target_kind, target_tokenizer (None), target_sequence
-        (None), target_segments (None), outputs の辞書
+        (None), target_segments (None), outputs, target_shape (None),
+        input_scale (None) の辞書
 
     Raises
     ----------
@@ -5404,7 +5455,8 @@ def items_model_inputs(info: dict) -> dict:
             "task": None, "target": targets[0], "classes": names,
             "target_kind": "mask", "target_tokenizer": None,
             "target_sequence": None, "target_segments": None,
-            "outputs": len(names) or None,
+            "outputs": len(names) or None, "target_shape": None,
+            "input_scale": None,
         }
         return result
 
@@ -5421,6 +5473,7 @@ def items_model_inputs(info: dict) -> dict:
             "target_kind": "point_cloud", "target_tokenizer": None,
             "target_sequence": None, "target_segments": None,
             "outputs": cloud_count(entries[targets[0]], ITEM_TARGET_POINTS),
+            "target_shape": None, "input_scale": None,
         }
         return result
 
@@ -5542,6 +5595,45 @@ def audio_channels(info: dict) -> Optional[int]:
     return channels
 
 
+def input_scale(place: "DatasetPlace", info: dict) -> Optional[dict]:
+    """
+    書き出したレシピから, 入力の配列を標準化した値を返す関数
+
+    Parameters
+    ----------
+    place: DatasetPlace
+        データセットの場所 (読み方)
+    info: dict
+        説明 (dataset.yaml)
+
+    Returns
+    ----------
+    scale: Optional[dict]
+        チャンネルごとの center (引いた値) と scale (割った値) (標準化して
+        いなければ None)
+
+    Raises
+    ----------
+    ValueError
+        レシピの場所がデータセットの外を指す場合
+    FileNotFoundError
+        レシピが無い場合
+    """
+    # 1 件ごとの前処理に置けるのは 1 つだけ
+    recipe = yaml.safe_load(
+        place.read(info.get("recipe", "recipe.yaml")).decode("utf-8")
+    ) or {}
+    scale = None
+    for step in recipe.get("item_steps") or []:
+        if step.get("op") == "standardize_array":
+            scale = {
+                key: [float(value) for value in step["state"][key]]
+                for key in ("center", "scale")
+            }
+
+    return scale
+
+
 def model_inputs(
     path: Union[str, Path], follow_links: bool = False,
     parent: Optional[int] = None
@@ -5574,7 +5666,8 @@ def model_inputs(
         classes (区間の正解の手順で書き出したものは区間のクラス),
         target_kind (正解の文の手順で書き出したものは text, 区間の正解の
         手順で書き出したものは segments, 正解の音声を入力にそろえる手順で
-        書き出したものは audio), target_tokenizer (正解の文を番号にした
+        書き出したものは audio, 正解の配列をそろえる手順で書き出したものは
+        array), target_tokenizer (正解の文を番号にした
         tokenizer の model と revision. 無ければ None), target_sequence
         (正解の番号の並びの length, prefix, language, task. 無ければ
         None), target_segments (区間の正解の刻みの step, seconds, frames.
@@ -5584,9 +5677,12 @@ def model_inputs(
         あたり 1, task が none なら None (正解の手順で書き出したものを
         除く). 正解の文の手順で
         書き出したものは語彙の数, 区間の正解の手順で書き出したものは
-        クラスの数, 正解の音声を入力にそろえる手順で書き出したものは
-        チャンネルの数) の JSON にできる辞書. ファイルの組 (バージョン 2
-        と 3) で入力が画像, 正解が領域なら, inputs の形は
+        クラスの数, 正解の音声か正解の配列をそろえる手順で書き出したものは
+        チャンネルの数), target_shape (正解の配列の 1 件の形 [チャンネル,
+        空間...]. 数値の配列の他は None), input_scale (入力の配列を標準化
+        したチャンネルごとの center (引いた値) と scale (割った値). 標準化
+        していなければ None) の JSON にできる辞書. ファイルの組 (バージョン
+        2 と 3) で入力が画像, 正解が領域なら, inputs の形は
         [None, チャンネル, 高さ, 幅] で, outputs は背景を含む領域の
         クラスの数. 入力が撮影か点群, 正解が点群なら, inputs の形は
         [None, 入力の点の数, 3] で, outputs は出す点の数
@@ -5598,8 +5694,8 @@ def model_inputs(
         正解の種類の組を知らない場合, 読む場所がデータセットの外 (絶対
         パスや .., リンクの先) を指す場合
     FileNotFoundError
-        dataset.yaml が無い場合と, 中身の配列か, 文, 音声, 画像のデータ
-        セットで書き出したレシピが無い場合
+        dataset.yaml が無い場合と, 中身の配列か, 文, 音声, 画像, 数値の
+        配列のデータセットで書き出したレシピが無い場合
     """
     # 説明とバージョンの確認 (分割のデータは読まない. ファイルの組は説明だけ).
     # 読む場所はデータセットの中に限る
@@ -5664,6 +5760,8 @@ def model_inputs(
             task, classes, len(info.get("features") or []),
             len(info.get("targets") or []) or 1
         ),
+        "target_shape": None,
+        "input_scale": None,
     }
 
     # 区間の正解の手順で刻みのクラスにした正解は, 区間の正解, クラス,
@@ -5687,6 +5785,18 @@ def model_inputs(
         result.update(
             target_kind="audio", outputs=audio_channels(info)
         )
+        return result
+
+    # 数値の配列は, 入力の標準化の値 (推論の Notebook が入力を標準化する
+    # ため) と, 正解の配列の形と, そのチャンネルの数
+    if info.get("kind") == "array":
+        side = (info.get("arrays") or {}).get("target")
+        result["input_scale"] = input_scale(place, info)
+        if side is not None and step is not None:
+            shape = [int(size) for size in side["shape"]]
+            result.update(
+                target_kind="array", outputs=shape[0], target_shape=shape
+            )
         return result
 
     # 正解の文の手順で番号にした正解は, 文の正解と tokenizer と語彙の数

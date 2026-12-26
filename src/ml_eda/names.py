@@ -44,9 +44,11 @@ STEP_NAMES = {
     "fix_length": "長さの統一",
     "pretrained_feature_extractor": "既製のモデルの特徴の抽出",
     "pretrained_image_processor": "既製のモデルの画像の前処理",
+    "standardize_array": "配列の標準化",
     # 正解の手順 (pretrained_tokenizer は 1 件ごとの前処理と同じ名前)
     "segment_frames": "区間を刻みごとのクラスに変換",
     "align_audio": "正解の音声を入力にそろえる",
+    "align_array": "正解の配列をそろえる",
 }
 
 # 列の型の名前 (キーは分析の結果の列ごとの type)
@@ -71,6 +73,7 @@ KIND_NAMES = {
     "pointcloud": "点群",
     "capture": "多視点の撮影",
     "audio": "音声",
+    "array": "数値の配列",
     "trajectory": "記録した軌跡",
     "reactions": "反応の表",
 }
@@ -78,7 +81,7 @@ KIND_NAMES = {
 # 項目の種類の名前 (キーはバージョン 2 と 3 のデータセットの説明の
 # entries.<名前>.kind. 書き出しが書く種類と, 形を決めてある種類の全て.
 # model_inputs の target_kind も同じ表で名前を引くので, 区間の正解の
-# segments と音声の正解の audio も載せる)
+# segments, 音声の正解の audio, 数値の配列の正解の array も載せる)
 ENTRY_KIND_NAMES = {
     "image": "画像",
     "mask": "領域",
@@ -93,6 +96,7 @@ ENTRY_KIND_NAMES = {
     "id": "ID",
     "segments": "時間の区間",
     "audio": "音声",
+    "array": "数値の配列",
 }
 
 
@@ -117,6 +121,8 @@ LOADER_NAMES = {
     "pointcloud": "点群のファイル",
     "capture": "多視点の撮影のフォルダ",
     "audio_folder": "音声のフォルダ",
+    "array_file": "数値の配列のファイル",
+    "array_folder": "数値の配列のフォルダ",
 }
 
 # 正解の出どころの名前 (キーはデータセットの説明の target.origin.type と,
@@ -239,6 +245,10 @@ OPTION_NAMES = {
     "digest": "中身のハッシュを求める",
     "follow_links": "外を指すリンクの先も読む",
     "min_confidence": "深度の信頼度の下限",
+    "input": "入力の配列",
+    "target": "正解の配列",
+    "input_axis": "入力のチャンネルの軸",
+    "target_axis": "正解のチャンネルの軸",
 }
 
 # 分割のしかたの名前 (キーはレシピの split.method. SPLIT_METHODS の全て)
