@@ -63,7 +63,7 @@ features = dataset.transform(new_frame)     # 学習に使う列だけの表
 
 ## 文書
 
-- [docs/FORMAT.md](docs/FORMAT.md): 書き出すデータセットのディレクトリと, 説明 `dataset.yaml` の形
+- [docs/FORMAT.md](docs/FORMAT.md): 書き出すデータセットのディレクトリの構成と, 説明のファイル `dataset.yaml` の形
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針
 

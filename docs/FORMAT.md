@@ -1,7 +1,7 @@
 # データセットのディレクトリの形
 
 ML-EDA が書き出すデータセット (学習用のディレクトリ) の形を定める.
-書き出したデータセットは, ML-Quest が書き出す学習のスクリプト, 推論の段階 (ML-Inference, ML-Provide), 画面 (ML-Fathom, ML-Dashboard, ML-CreateArchitecture) が読む. ML-Found は説明の `dataset.yaml` だけを読む.
+書き出したデータセットは, ML-Quest が書き出す学習のスクリプト, 推論の段階 (ML-Inference, ML-Provide), 画面 (ML-Fathom, ML-Dashboard, ML-CreateArchitecture) が読む. ML-Found は説明のファイル `dataset.yaml` だけを読む.
 この形は ML-EDA が守る約束で, ML-EDA のコードを使わずに読む側は, この文書に従う.
 
 ## 3 つの形
@@ -14,15 +14,15 @@ ML-EDA が書き出すデータセット (学習用のディレクトリ) の形
 | 2 | 入力と正解がファイルの組 (画像と領域, 多視点の撮影と点群). 正解の無いクラスタリングの表もこの形で書く | `export_image_masks`, `export_capture_clouds`, `export_group_rows` | `load_items` |
 | 3 | バージョン 2 に, 書き出しでかけた 1 件ごとの前処理の手順 (`entries.<名前>.steps`) を足した形 | `export_image_masks` と `export_capture_clouds` に, `item_steps` で手順を 1 つ以上渡した場合 | `load_items` |
 
-モデルの入力の形と出す値の数を返す `model_inputs` は, 3 つの形を全て読む.
+モデルの入力の形と出力の数を返す `model_inputs` は, バージョン 1 と, バージョン 2 と 3 のうち画像と領域, 撮影か点群と点群の組を読む. クラスタリングの表 (`role: group`) では止まる.
 
 ## バージョンの決まり
 
 - **番号の意味**: 番号は形の種類を表す. バージョン 1 とバージョン 2・3 は別の形で, ML-EDA で読む関数も違う. 読む側は `format_version` を見てから読み方を選ぶ
 - **バージョン 3**: バージョン 2 に `entries.<名前>.steps` (1 件ごとにかけた前処理の手順) を足した形
-- **有る無しが変わるキー**: 課題ごとの欄 (`anomaly` など) のように, 課題やデータの種類によって有る無しが変わるキーがある. 読む側は, 無いキーを無いものとして読む
+- **有無が変わるキー**: 課題ごとのキー (`anomaly` など) のように, 課題やデータの種類によって有無が変わるキーがある. 読む側は, キーが無くても止まらずに読む
 - **新しいバージョン**: ML-EDA の読む関数は, 知っているバージョンより新しいデータセットを読まずに止まる (`ValueError`). 読める項目だけを使うことはしない
-- **知らないキー**: ML-EDA の読む関数は確かめずに無視する
+- **知らないキー**: ML-EDA の読む関数は確認せずに無視する
 - **他のファイルのバージョン**: `recipe.yaml` と `learned.npz` は, それぞれ自分の `format_version` を持つ (下の各節)
 
 ML-EDA の読む関数が受け付けるバージョンは次のとおり.
@@ -31,9 +31,9 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | --- | --- | --- |
 | `load_dataset` | 1 | 2 と 3 は `load_items` で読むよう案内して止まる. `format_version` が無い, 整数でない, 1 より大きい場合も止まる |
 | `load_items` | 2, 3 | 1 は `load_dataset` で読むよう案内して止まる. 他の値も止まる |
-| `model_inputs` | 1, 2, 3 | 止まる |
+| `model_inputs` | 1, 2, 3 (2 と 3 は画像と領域, 撮影か点群と点群の組だけ) | 止まる. クラスタリングの表 (`role: group`) も止まる |
 | `transform_entry` | 2, 3 | 止まる |
-| `check_place` | 2, 3 | `format_version` が 2 か 3 の整数 (真偽値を除く) のディレクトリを, ファイルの組のデータセット (読み込みの名前 `items`) とみなす. 他の場所は, 普通の読み込みの候補から選ぶ |
+| `check_place` | 2, 3 | `format_version` が 2 か 3 の整数 (真偽値を除く) の場合だけ, ファイルの組のデータセットとみなす |
 
 知らない値の扱いは次のとおり.
 
@@ -44,11 +44,12 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 
 ## 書き出し方
 
-- 書き出す関数は, 一時ディレクトリに全てのファイルを書き, 最後に `dataset.yaml` を書いてから, 書き出す場所と入れ替える
-- 既にある場所を置き換えるのは, `overwrite` を渡し, その場所が `dataset.yaml` を持つディレクトリの場合だけ. 他の場所は置き換えずに止まる (`FileExistsError`)
-- 中身が前と同じ書き出し直しでは, `created_at` と `source.modified` を前の値に戻し, `dataset.yaml` を前と同じ中身にする. 学習の実験は `dataset.yaml` の SHA-256 をデータセットの目印に残す (ML-Found の docs/FORMAT.md にある `source.yaml` の `dataset`). 中身が同じなのに目印が変わると, 学習し直す必要があるように見えるため
+- 書き出す関数は, 一時ディレクトリに全てのファイルを書き, 最後に `dataset.yaml` を書いてから, 書き出す場所と入れ替える. 入れ替える直前には, 一時ディレクトリにも `dataset.yaml` がある
+- 一時ディレクトリは, 書き出す場所と同じ親の中の `.<名前>.writing` (`<名前>` は書き出す場所の名前). 入れ替えるときは前のディレクトリを消してから名前を変えるので, その間は書き出す場所にデータセットが無い
+- 書き出す関数に `parent` (書き出す場所の親ディレクトリを開いた記述子) を渡した場合は, OS の一時ディレクトリに書いてから親の中の `.<名前>.writing` に移す. 前のデータセットを `.<名前>.old` に移し, `.<名前>.writing` を書き出す場所の名前に変えてから, `.<名前>.old` を消す
+- 前と同じ中身を書き出し直したときは, `created_at` と `source.modified` を前の値に戻し, `dataset.yaml` を前と同じ中身にする. 学習の実験は `dataset.yaml` の SHA-256 をデータセットの目印に残す (ML-Found の docs/FORMAT.md にある `source.yaml` の `dataset`). 中身が同じなのに目印が変わると, 学習し直す必要があるように見えるため
 - 同じ中身とみなすのは, `dataset.yaml` 以外のファイルがバイトまで同じで, `dataset.yaml` も 2 つの時刻を前の値にすれば同じ文字になる場合だけ
-- `dataset.yaml` は UTF-8 の YAML で, キーは書いた順に並ぶ
+- `dataset.yaml` は UTF-8 の YAML
 
 ## バージョン 1 のディレクトリ
 
@@ -59,7 +60,7 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 ├── train.parquet            # 分割ごとの前処理した表 (pyarrow が無ければ train.csv)
 ├── valid.parquet
 ├── test.parquet
-├── unlabeled.parquet        # 正解の欠けた行 (レシピの split.unlabeled が keep の場合)
+├── unlabeled.parquet        # 正解が欠損した行 (レシピの split.unlabeled が keep の場合)
 ├── train_items.npy          # 画像, 文, 点群, 音声の中身の配列 (分割ごと)
 ├── train_target_items.npy   # 正解の手順で作った正解の配列 (分割ごと)
 └── learned.npz              # 学習用と検証用に入った元の行の指紋 (表と時系列)
@@ -76,9 +77,9 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | `<分割>_target_items.npy` | 正解の手順 (`target_steps`) を使った場合. `train`, `valid`, `test` のうち行のある分割ごと (`unlabeled` には無い) | 正解の手順で作った正解の配列 |
 | `learned.npz` | 種類が `table` か `timeseries` の場合 (書かない場合は下の「learned.npz」) | 学習用と検証用に入った元の行の指紋 |
 
-- **分割の表**: 学習に使う列 (`features`), 目的の列, 課題ごとの役割の列 (行の id, 処置の列, 元の値段など) を含む. 学習に使わない他の列も残ることがあるので, 学習に使う列は `features` の名前で選ぶ. 分類の目的の列はクラスの番号 (`classes` の位置) で, 異常の検知では異常が 1, 正常が 0 の整数. `unlabeled` の分割の目的の列は欠損
+- **分割の表**: 学習に使う列 (`features`), 目的の列, 課題ごとの役割の列 (行の id, 処置の列, 元の値段など) を含む. 学習に使わない他の列も残ることがあるので, 学習に使う列は `features` の名前で選ぶ. 分類の目的の列はクラスの番号 (`classes` の位置) で, 異常の検知では異常が 1, 正常が 0 の整数. `unlabeled` の分割では, 目的の列は欠損
 - **配列のファイル**: NumPy の .npy で, pickle は使わない. 形は `splits.<分割>.shape` と `splits.<分割>.target_shape` に書く. 種類ごとの軸の並びと型は `Dataset.arrays` の docstring にある
-- **recipe.yaml のバージョン**: レシピの `format_version` (1). `load_recipe` はこのバージョンを確かめる. `load_dataset` は `recipe.yaml` のバージョンを見ず, 知らない手順か引数があれば止まる
+- **recipe.yaml のバージョン**: レシピの `format_version` (1). `load_recipe` はこのバージョンを確認する. `load_dataset` は `recipe.yaml` のバージョンを見ず, 知らない手順か引数があれば止まる
 
 ### dataset.yaml (バージョン 1)
 
@@ -86,17 +87,17 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | --- | --- | --- | --- |
 | `format_version` | 整数 | 常に | 形のバージョン (1) |
 | `name` | 文字 | 常に | データセットの名前. 渡さなければ書き出したディレクトリの名前 |
-| `created_at` | 文字 | 常に | 書き出した時刻 (タイムゾーン付きの ISO 8601) |
+| `created_at` | 文字 | 常に | 書き出した時刻 (タイムゾーン付きの ISO 8601). 前と同じ中身を書き出し直したときは前の値のまま (上の「書き出し方」) |
 | `kind` | 文字 | 常に | データの種類. `table`, `timeseries`, `image`, `text`, `pointcloud`, `audio` のどれか. 多視点の撮影 (`capture`) はこの形で書き出せない |
 | `task` | 文字 | 常に | レシピのタスク. `classification`, `regression`, `forecasting`, `anomaly`, `uplift`, `price`, `demand`, `none` のどれか |
 | `target` | 文字か null | 常に | 目的の列. 無ければ null. 正解を先へずらす手順 (`lead`) の `mode: range` では 1 期先の値の列 (`<目的の列>_lead1`), 需要の予測では `demand` |
 | `targets` | 文字のリスト | 正解の列が複数の場合だけ (レシピの `targets` か, `lead` の `mode: range`) | 正解の列の並び. 最初の列が `target` |
 | `features` | 辞書のリスト | 常に | 学習に使う列. 要素は `name` (列の名前) と `dtype` (学習用の表での型. pandas の型の名前). 画像, 文, 点群, 音声では中身の配列を使うので空のリスト. 価格の最適化では値段の列が最後 |
-| `classes` | 文字のリスト | 常に | 分類のクラスを番号の順に並べたもの. 値は文字にし, 整数の値の小数 (`1.0`) は整数の文字 (`1`) にする. 数として並べられれば数の順, そうでなければ文字の順. 分類でなければ空のリスト |
+| `classes` | 文字のリスト | 常に | 分類のクラスを番号の順に並べたもの. 値は文字にし, 小数で書いた整数 (`1.0`) は整数の文字 (`1`) にする. 数として並べられれば数の順, そうでなければ文字の順. 分類でなければ空のリスト |
 | `text_column` | 文字か null | 常に | 種類が `text` のときの文の列. 他の種類は null |
 | `splits` | 辞書 | 常に | 分割の名前から分割の説明 (下の「splits」). 行のある分割だけ |
-| `source` | 辞書 | 常に | 元のデータの読み込みの記録 (下の「source」) |
-| `recipe` | 文字 | 常に | レシピのファイルの名前 (`recipe.yaml`) |
+| `source` | 辞書 | 常に | 元のデータを読み込んだときの記録 (下の「source」) |
+| `recipe` | 文字 | 常に | レシピのファイル名 (`recipe.yaml`) |
 | `notes` | 文字のリスト | 常に | 前処理の後の注意 (数値でない列が残っているなど). 画面に出す文 |
 | `anomaly` | 辞書 | `task` が `anomaly` の場合 | 異常の検知の説明 (下の「anomaly」) |
 | `uplift` | 辞書 | `task` が `uplift` の場合 | 効果の見積もりの説明 (下の「uplift」) |
@@ -109,28 +110,28 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 
 | キー | 型 | いつあるか | 中身 |
 | --- | --- | --- | --- |
-| `file` | 文字 | 常に | 表のファイルの名前 (`train.parquet` など) |
-| `rows` | 整数 | 常に | 行の数 |
-| `items` | 文字 | 種類が `image`, `text`, `pointcloud`, `audio` の場合 | 中身の配列のファイルの名前 (`train_items.npy` など) |
+| `file` | 文字 | 常に | 表のファイル名 (`train.parquet` など) |
+| `rows` | 整数 | 常に | 行数 |
+| `items` | 文字 | 種類が `image`, `text`, `pointcloud`, `audio` の場合 | 中身の配列のファイル名 (`train_items.npy` など) |
 | `shape` | 整数のリスト | `items` がある場合 | 中身の配列の形 (先頭は件数) |
-| `target_items` | 文字 | 正解の手順を使った場合 (`unlabeled` を除く) | 正解の配列のファイルの名前 (`train_target_items.npy` など) |
+| `target_items` | 文字 | 正解の手順を使った場合 (`unlabeled` を除く) | 正解の配列のファイル名 (`train_target_items.npy` など) |
 | `target_shape` | 整数のリスト | `target_items` がある場合 | 正解の配列の形 (先頭は件数) |
 
 #### source
 
-元のデータの読み込みの記録. データセットは人に渡すことがあるので, 手元の場所 (読み込んだ場所 `path` と, 画像などのファイルを探す起点のディレクトリ `root`) は書かず, 場所の名前 (パスの最後の部分) だけを残す. 次の表は `load_data` か `load_tables` で読んだデータを書き出した場合の形.
+元のデータを読み込んだときの記録. データセットは人に渡すことがあるので, 手元の場所 (読み込んだ場所 `path` と, 画像などのファイルを探す起点のディレクトリ `root`) は書かず, 場所の名前 (パスの最後の部分) だけを残す. 次の表は `load_data` か `load_tables` で読んだデータを書き出した場合の形.
 
 | キー | 型 | 中身 |
 | --- | --- | --- |
-| `name` | 文字 | 元の場所 (ファイルかディレクトリ) の名前. パスの最後の部分だけ |
+| `name` | 文字 | 元の場所 (ファイルかディレクトリ) の名前. パスの最後の部分だけ. 複数の表をつないで読んだ場合は先頭のファイル名 |
 | `loader` | 文字 | 読み込みの名前 (`csv`, `image_folder` など) |
 | `options` | 辞書 | 読み込みに渡した設定 |
-| `size` | 整数 | 元の場所の大きさ (バイト. ディレクトリでは中のファイルの合計ではなく, ディレクトリ自体の大きさ) |
-| `modified` | 数 | 元の場所を変えた時刻 (Unix 時刻の秒) |
+| `size` | 整数 | 元の場所の大きさ (バイト. ディレクトリでは中のファイルの合計ではなく, ディレクトリ自体の大きさ). 複数の表をつないで読んだ場合は先頭のファイルの大きさ |
+| `modified` | 数 | 元の場所の更新時刻 (Unix 時刻の秒). ディレクトリの直下の `metadata.csv` (画像, 文, 音声) か `segments.csv` (音声) も読んだ場合は, ディレクトリとそれらの表のうち最も新しい時刻. 複数の表をつないで読んだ場合は先頭のファイルの時刻. 前と同じ中身を書き出し直したときは前の値のまま (上の「書き出し方」) |
 | `paths` | 文字 | `name_only` (場所を名前だけにしたことを表す) |
 | `note` | 文字 | 場所を名前だけにした理由の文 |
-| `columns` | 文字のリスト | 種類が `table` か `timeseries` の場合だけ. 元の表にあった列の名前を, 元の並びのまま書く (値は残さない) |
-| `parts` | 辞書のリスト | 複数の表をつないで読んだ場合だけ. ファイルごとに `size`, `modified`, `rows` (行の数), `dropped` (重なりで除いた行の数), `name` (ファイルの名前) |
+| `columns` | 文字のリスト | 種類が `table` か `timeseries` の場合だけ. 元の表にあった列の名前を, 元の並びのまま書く (値は残さない). 読み込みの設定 `derive` で作った列も, 元の列の後ろに入る |
+| `parts` | 辞書のリスト | 複数の表をつないで読んだ場合だけ. ファイルごとに `size`, `modified`, `rows` (行数), `dropped` (重なりで除いた行数), `name` (ファイル名) |
 | 他のキー | - | 読み込みごとの記録 (`encoding`, `sep`, `sheet`, `metadata` など). 形は読み込みによる |
 
 #### anomaly
@@ -139,10 +140,10 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 
 | キー | 型 | 中身 |
 | --- | --- | --- |
-| `id` | 文字 | 行の id の列. レシピの `id`. 書かなければ `row_id` (元の表の行の位置を入れた列) |
+| `id` | 文字 | 行の id の列. レシピの `id`. 書かなければ `row_id` (元の表での行の位置を入れた列) |
 | `labeled` | 真偽値 | 正解の列があるか. 無い場合は全ての行を正常と見なす |
-| `unlabeled` | 文字 | 正解の欠けた行の扱い (レシピの `split.unlabeled`). `drop` (除いた), `keep` (`unlabeled` の分割に残した), `normal` (正常と見なした) |
-| `rows` | 辞書 | 分割の名前から行の数の辞書. `normal` (正解が正常の行), `presumed` (正解が欠けていて正常と見なした行. 正解の列が無い場合は全ての行), `anomaly` (異常の行), `unlabeled` (`unlabeled` の分割の行) |
+| `unlabeled` | 文字 | 正解が欠損した行の扱い (レシピの `split.unlabeled`). `drop` (除いた), `keep` (`unlabeled` の分割に残した), `normal` (正常と見なした) |
+| `rows` | 辞書 | 分割の名前から, 次の行数を並べた辞書. `normal` (正解が正常の行), `presumed` (正解が欠損していて正常と見なした行. 正解の列が無い場合は全ての行), `anomaly` (異常の行), `unlabeled` (`unlabeled` の分割の行) |
 
 #### uplift
 
@@ -153,8 +154,8 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | `id` | 文字 | 行の id の列 (`anomaly` の `id` と同じ決まり) |
 | `treatment` | 文字 | 処置の列. 表では 0 (処置なし) と 1 (処置あり) の整数 |
 | `outcome` | 文字 | 結果の種類. `binary` (表では 0 と 1 の整数) か `amount` (数) |
-| `unlabeled` | 文字 | 結果の欠けた行の扱い. `drop` か `keep` |
-| `splits` | 辞書 | 分割の名前から, `treated` (処置ありの行の数), `control` (処置なしの行の数), `treated_mean` と `control_mean` (群ごとの結果の平均), `effect` (`treated_mean - control_mean`). 平均と差は, 群に行が無い場合と `unlabeled` の分割では null |
+| `unlabeled` | 文字 | 結果が欠損した行の扱い. `drop` か `keep` |
+| `splits` | 辞書 | 分割の名前から, `treated` (処置ありの行数), `control` (処置なしの行数), `treated_mean` と `control_mean` (群ごとの結果の平均), `effect` (`treated_mean - control_mean`). 平均と差は, 群に行が無い場合と `unlabeled` の分割では null |
 
 #### price
 
@@ -167,9 +168,9 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | `raw` | 文字 | 元の値段 (手順をかける前. float64) の列. `price_raw` で, 元の表に同じ名前の列があると書き出せない |
 | `cost` | 文字か null | 原価の列 (元の値. float64). 無ければ null |
 | `product` | 文字か null | 商品の id の列 (元の値). 無ければ null |
-| `unlabeled` | 文字 | 売れた数の欠けた行の扱い. `drop` か `keep` |
+| `unlabeled` | 文字 | 売れた数が欠損した行の扱い. `drop` か `keep` |
 | `steps` | 文字のリスト | 値段の列にかけた手順の名前 (かけた順. `clip`, `log`, `standardize`, `minmax` のどれか) |
-| `splits` | 辞書 | 分割の名前から, `rows` (行の数), `products` (商品の数. 商品の列が無ければ null), `price_min` と `price_max` (元の値段の範囲), `prices` (元の値段の種類の数), `units_mean` (売れた数の平均. `unlabeled` の分割では null), `cost_mean` (原価の平均. 原価の列が無ければ null) |
+| `splits` | 辞書 | 分割の名前から, `rows` (行数), `products` (商品数. 商品の列が無ければ null), `price_min` と `price_max` (元の値段の範囲), `prices` (元の値段の種類数), `units_mean` (売れた数の平均. `unlabeled` の分割では null), `cost_mean` (原価の平均. 原価の列が無ければ null) |
 
 #### demand
 
@@ -187,24 +188,24 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | `horizon` | 整数 | 先の期間の日数 |
 | `interval` | 整数 | 発注を決める日の間隔の日数 |
 | `unlabeled` | 文字 | 先の期間の合計が分からない行の扱い. `drop` か `keep` |
-| `skipped` | 辞書 | 落とした行の数. `previous` (前の期間が揃わない発注を決める日の行), `boundary` (先の期間が分割の境目をまたぐ行) |
-| `splits` | 辞書 | 分割の名前から, `rows` (行の数), `products` (商品の数), `date_min` と `date_max` (発注を決める日の範囲. `YYYY-MM-DD`), `demand_mean` (先の期間の合計の平均. `unlabeled` の分割では null), `previous_mean` (前の期間の合計の平均), `stockout` (先の期間に在庫が 0 の日がある行の数. 在庫の列が無ければ null) |
+| `skipped` | 辞書 | 落とした行数. `previous` (前の期間が揃わない発注を決める日の行), `boundary` (先の期間が分割の境目をまたぐ行) |
+| `splits` | 辞書 | 分割の名前から, `rows` (行数), `products` (商品数), `date_min` と `date_max` (発注を決める日の範囲. `YYYY-MM-DD`), `demand_mean` (`demand` の列の平均. `unlabeled` の分割では null), `previous_mean` (`demand_previous` の列の平均), `stockout` (先の期間に在庫が 0 の日がある行数. 在庫の列が無ければ null) |
 
 ### learned.npz
 
-学習用と検証用に入った元の行の指紋. 推論の段階が, 新しいデータの行が学習に使った行かを見分けるために読む. NumPy の .npz で, pickle は使わない.
+学習用と検証用に入った元の行の指紋. 推論の段階は, 新しいデータの行が学習に使った行かどうかを見分けるために読む. NumPy の .npz で, pickle は使わない.
 
 | 配列 | 型 | 中身 |
 | --- | --- | --- |
 | `format_version` | 整数 (0 次元) | 指紋の作り方のバージョン (1. ML-EDA の `LEARNED_FORMAT_VERSION`) |
 | `columns` | 文字の配列 | 比べる列 |
 | `train`, `valid` | 16 バイトの bytes の配列 (`S16`) | その分割に入った元の行の指紋. 重なりを除いて小さい順に並べたもの |
-| `rows` | 整数 (0 次元) | 学習用と検証用の行の数 |
+| `rows` | 整数 (0 次元) | 学習用と検証用の行数 |
 | `unique` | 整数 (0 次元) | 学習用と検証用を合わせて, 重なりを除いた指紋の数 |
 
 - **書かない場合**: 需要の予測, 表を整える手順 (`aggregate_rows`, `fill_dates`) で始まるレシピ, 比べる列が無い表. どれも元の行と書き出した行が 1 対 1 でないか, 比べられない場合
 - **比べる列**: 元の表の列から, 目的の列 (書き出しの目的の列と正解の列, レシピと読み込みの目的の列), 読み込みの設定 `derive` で作る列, 名前が文字でない列を除いたもの
-- **指紋**: 行ごとに `columns` の順に値を文字にし, `\x1f` でつないだ UTF-8 の SHA-256 の先頭 16 バイト. 値を文字にする決まり (欠損は `\x00`, 整数の値の小数は整数の文字など) は ML-EDA の `row_digests` にある. 読む側は `row_digests` で新しい行の指紋を作って比べる
+- **指紋**: 行ごとに, `columns` の順に値を文字にして `\x1f` でつなぎ, UTF-8 にしたバイト列の SHA-256 を求め, 先頭の 16 バイトを使う. 値を文字にする決まり (欠損は `\x00`, 小数で書いた整数 (`1.0`) は整数の文字など) は ML-EDA の `row_digests` にある. 読む側は `row_digests` で新しい行の指紋を作って比べる
 - **テスト用の行**: 指紋に入れない
 - **見分けられる表**: 指紋の重なる行の割合 (`(rows - unique) / rows`) が 1% 以下なら, 指紋で行を見分けられる (ML-EDA の `distinguishable`). それを超える表 (ID の列が無く, 値の種類が少ない表など) では, 新しい行の多くが学習に使った行と同じ指紋になるので, 指紋で行を見分けない
 
@@ -229,10 +230,10 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | --- | --- | --- |
 | `dataset.yaml` | 常に | 説明 (下の「dataset.yaml (バージョン 2 と 3)」) |
 | `items.parquet` か `items.csv` | 常に. 名前は `dataset.yaml` の `items` | 1 行 1 件の表 (下の「items の表」) |
-| `items/<番号>/` | ファイルかディレクトリの項目がある場合 (画像と領域, 撮影と点群) | 1 件のファイル. `<番号>` は表の行の位置を 6 桁で 0 埋めしたもの. 元のファイルの名前は表の `id` に残す |
+| `items/<番号>/` | ファイルかディレクトリの項目がある場合 (画像と領域, 撮影と点群) | 1 件のファイル. `<番号>` は表の行の位置を 6 桁で 0 埋めしたもの. 元のファイル名は表の `id` に残す |
 | `items/<番号>/image.<拡張子>`, `items/<番号>/mask.<拡張子>` | 画像と領域 | 元の画像と領域のコピー (拡張子は小文字). バージョン 3 では手順をかけた PNG. 正解の無い件 (`unlabeled`) には `mask` が無い |
 | `items/<番号>/capture/` | 撮影と点群 | 撮影のコピー. `transforms.json` と, それが指す画像, 深度, 信頼度のファイル. 撮影が点群を持っていれば `point_cloud.ply`. 姿勢と点群には正規化の平行移動 (下の「normalization」) をかけてある |
-| `items/<番号>/cloud.ply` | 撮影と点群 (正解の無い件を除く) | 正解の点群. 座標をメートルにそろえ, 正規化の平行移動をかけた 2 進の PLY (リトルエンディアン) |
+| `items/<番号>/cloud.ply` | 撮影と点群 (正解の無い件を除く) | 正解の点群. 座標をメートルにそろえ, 正規化の平行移動をかけたバイナリの PLY (リトルエンディアン) |
 
 ### dataset.yaml (バージョン 2 と 3)
 
@@ -240,11 +241,11 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | --- | --- | --- | --- |
 | `format_version` | 整数 | 常に | 形のバージョン (2 か 3) |
 | `name` | 文字 | 常に | データセットの名前. 渡さなければ書き出したディレクトリの名前 |
-| `created_at` | 文字 | 常に | 書き出した時刻 (タイムゾーン付きの ISO 8601) |
+| `created_at` | 文字 | 常に | 書き出した時刻 (タイムゾーン付きの ISO 8601). 前と同じ中身を書き出し直したときは前の値のまま (上の「書き出し方」) |
 | `role` | 文字 | 常に | 役割. `predict` (画像と領域, 撮影と点群) か `group` (クラスタリングの表) |
-| `target` | 辞書 | 常に | 正解. `kind` (正解の種類. `mask`, `point_cloud`, `none`), `entries` (正解の項目の名前のリスト. `none` では空), `origin` (正解の出どころ. 下の「target.origin」. クラスタリングの表には無い) |
+| `target` | 辞書 | 常に | 正解. `kind` (正解の種類. `mask`, `point_cloud`, `none`), `entries` (正解の項目名のリスト. `none` では空), `origin` (正解の出どころ. 下の「target.origin」. クラスタリングの表には無い) |
 | `entries` | 辞書 | 常に | 項目の名前から項目の説明 (下の「entries」). 項目の名前に `id`, `split`, `group` は使えない |
-| `items` | 文字 | 常に | 1 行 1 件の表のファイルの名前 (`items.parquet` か `items.csv`) |
+| `items` | 文字 | 常に | 1 行 1 件の表のファイル名 (`items.parquet` か `items.csv`) |
 | `split` | 辞書 | 常に | 分割のしかた. `method` (`random`, `group`, `none`), `valid` と `test` (割合), `seed`. 書き出しに渡した他のキー (`unlabeled` など) もそのまま入る (クラスタリングの表では `unlabeled` を除く). `method` が `group` なら `column: group` も入る. `none` では `valid` と `test` は 0 |
 | `splits` | 辞書 | 常に | 件のある分割の名前から `{items: 件数}`. 分割の名前は `train`, `valid`, `test`, `unlabeled` |
 | `normalization` | 辞書 | 撮影と点群の場合だけ | 正規化の説明 (下の「normalization」) |
@@ -253,9 +254,9 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 
 #### target.origin
 
-正解の出どころ. 書き出しの `origin` で渡す. 学習の段階 (ML-Found の `task_from_dataset`) は, この 3 つの欄を `task.yaml` の `target.origin` にコピーする.
+正解の出どころ. 書き出しの `origin` で渡す. 学習の段階 (ML-Found の `task_from_dataset`) は, この 3 つのキーを `task.yaml` の `target.origin` にコピーする.
 
-| 欄 | 型 | 中身 |
+| キー | 型 | 中身 |
 | --- | --- | --- |
 | `type` | 文字 | `process` (今ある処理の出力), `annotation` (人が付けた), `measurement` (測った), `synthetic` (作った正確な正解), `unknown` (分からない. 渡さなかった場合) |
 | `name` | 文字か null | 正解を作った処理の名前 |
@@ -280,7 +281,7 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | `kind` | 文字 | 常に | 項目の種類 (上の表) |
 | `role` | 文字 | 常に | `input` (入力) か `target` (正解) |
 | `placement` | 文字 | 常に | 置き方. `file` (表の値が 1 件のファイルの場所), `directory` (表の値が 1 件のディレクトリの場所), `column` (表の値が中身そのもの) |
-| `pattern` | 文字 | ファイルとディレクトリの項目 | 場所の形. `items/{index:06d}/image{suffix}` のように書き, `index` は表の行の位置, `suffix` は拡張子 |
+| `pattern` | 文字 | ファイルとディレクトリの項目 | パスの書式. `items/{index:06d}/image{suffix}` のように書き, `index` は表の行の位置, `suffix` は拡張子 |
 | `formats` | 文字のリスト | ファイルとディレクトリの項目 | ファイルの形式 (`png`, `ply`, `transforms.json` など) |
 | `shape` | 整数か null のリスト | ファイルとディレクトリの項目 | 1 件の形. 件ごとにそろわない次元は null. 画像は (高さ, 幅, チャンネル), 領域は (高さ, 幅), 撮影は (枚数, 高さ, 幅), 点群は (点の数, 3) |
 | `dtype` | 文字か null | 常に | 値の型 (numpy の型の名前). 画像は `uint8`, 領域は領域の値の型, 点群は `float32`, 撮影は null. クラスタリングの表は, 数の列が numpy の型の名前 (`float64` など), 他の列が `str` |
@@ -324,7 +325,7 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 
 元の場所の記録. 手元の場所は書かず, 最後の部分の名前だけを残す.
 
-- `export_image_masks`: `images` と `masks` (画像と領域のディレクトリの名前), `mask_suffix` (領域のファイルの名前から除いて組にした文字), `paths: name_only`, `note`
+- `export_image_masks`: `images` と `masks` (画像と領域のディレクトリの名前), `mask_suffix` (領域のファイル名から除いて組にした文字), `paths: name_only`, `note`
 - `export_capture_clouds`: `captures` と `clouds` (撮影と点群の場所の名前), `cloud_units` (元の点群の単位. `meter`, `centimeter`, `millimeter`), `paths: name_only`, `note`
 - `export_group_rows`: バージョン 1 の `source` と同じ形に, `id` (行を見分ける列. 渡さなければ null) を足したもの
 
@@ -334,18 +335,18 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 
 | 列 | 中身 |
 | --- | --- |
-| `id` | 件の id (文字). 画像と領域は元のファイルの名前から拡張子を除いたもの, 撮影は撮影のディレクトリの名前, クラスタリングの表は行を見分ける列の値 (渡さなければ 0 からの行の位置) |
+| `id` | 件の id (文字). 画像と領域は元のファイル名から拡張子を除いたもの, 撮影は撮影のディレクトリの名前, クラスタリングの表は行を見分ける列の値 (渡さなければ 0 からの行の位置) |
 | `split` | 分割の名前 (`train`, `valid`, `test`, `unlabeled`) |
 | `group` | 件のグループ. 書き出しに `groups` を渡した場合だけある. 正解の無い件で `groups` に無いものは空 |
-| `<項目の名前>` | ファイルとディレクトリの項目は, データセットからの相対の場所 (区切りは `/`). 列の項目は値. `unlabeled` の件の正解の項目は空 |
-| `shift_x`, `shift_y`, `shift_z` | 撮影と点群だけ. 件ごとの正規化の平行移動の量 |
+| `<項目の名前>` | ファイルとディレクトリの項目は, データセットからの相対パス (区切りは `/`). 列の項目は値. `unlabeled` の件では, 正解の項目は空 |
+| `shift_x`, `shift_y`, `shift_z` | 撮影と点群だけ. 正規化で件ごとにかけた平行移動の量 |
 
 - 空の値は, parquet では null, csv では空の文字
-- `load_items` は csv を読むとき, `id`, `split`, `group` と, 数でない列の項目を文字として読み, 空の文字を欠けにする
+- `load_items` は csv を読むとき, `id`, `split`, `group` と, 数でない列の項目を文字として読む. 空の文字を欠損にするのは列の項目 (`placement: column`) だけ. `id`, `split`, `group` と, ファイルとディレクトリの項目では, 空の文字は空の文字のまま残る. 数の列の項目は数値に直し, 数値にならない値も欠損にする
 
 ## 他の段階が読むもの
 
-各段階が実際に読んでいるキーとファイル. ML-EDA の関数 (`load_dataset`, `load_items`) で読んだ説明からキーを取り出す所も含める. ML-EDA の関数が返す加工した値 (`model_inputs` の結果など) は含めない.
+各段階が実際に読んでいるキーとファイル. 説明の辞書から直接キーを取り出す所だけを含める (ML-EDA の関数で読んだ説明 `info` から取り出す所も含める). ML-EDA の `Dataset` の属性 (`features`, `target`, `targets`) を通して読む所と, ML-EDA の関数が返す加工した値 (`model_inputs` の結果など) は含めない.
 
 ### dataset.yaml (バージョン 1)
 
@@ -353,7 +354,7 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | --- | --- |
 | `format_version` | ML-Inference (推論パッケージにコピーした説明の読み分け), ML-Fathom (一覧), ML-Provide (テスト用の分割を選べるか), ML-Quest の学習のスクリプト (ML-Found の `write_task` に渡す) |
 | `created_at` | ML-Fathom (一覧) |
-| `kind` | ML-Inference (データの種類), ML-Provide (推論パッケージの種類), ML-Fathom (一覧), ML-Quest の学習のスクリプト (表か画像か) |
+| `kind` | ML-Inference (データの種類), ML-Provide (推論パッケージの種類), ML-Fathom (一覧), ML-Quest の学習のスクリプト (表か画像か), ML-Quest の `table_encoding` (表の生成のとき, 表のデータセットかを見る. ML-CreateArchitecture が呼ぶ) |
 | `task` | ML-Inference (出力の決め方), ML-Fathom (一覧), ML-Quest の学習のスクリプト (生成の条件, 課題ごとの雛形) |
 | `name` | ML-Quest の学習のスクリプト (ML-Found の `write_task` に渡す) |
 | `target`, `targets` | ML-Inference (値を戻す, 結論と説明の列), ML-Provide (正解の列), ML-Fathom (一覧) |
@@ -361,8 +362,9 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | `classes` | ML-Inference (クラスの名前), ML-Quest の学習のスクリプト |
 | `text_column` | ML-Inference, ML-Provide (文の列) |
 | `splits` | ML-Fathom (`rows`), ML-Inference (分割の名前, `rows`, `items`, `shape`), ML-Provide (`test` の `file` と `rows`, 全ての分割の `rows`) |
-| `source.loader`, `source.options` | ML-Inference (推論するデータを学習と同じ読み方で読む), ML-Dashboard (推論パッケージにコピーした説明から, 元のデータの読み方), ML-Provide (元のデータから ID の列を戻す. `options.derive` の `name` と `column` も) |
-| `source.columns` | ML-Inference (学習のデータの元の列), ML-Provide (知っている列, ID の列を戻すときの確認) |
+| `source.loader`, `source.options` | ML-Inference (推論するデータを学習と同じ読み方で読む), ML-Dashboard (推論パッケージにコピーした説明から, 元のデータの読み方), ML-Provide (元のデータを学習と同じ読み方で読み直して ID の列を戻す. 学習したときの読み方を画面で説明する. `options.derive` の `name` と `column` で, 答え合わせに残す列を決め, 作った列を画面で説明する) |
+| `source.columns` | ML-Inference (学習に使ったデータの元の列), ML-Provide (知っている列, ID の列を戻すときの確認) |
+| `source.size`, `source.modified` | ML-Provide (ID の列を戻す前に, 問題の設定にある元のファイルの大きさと更新時刻がこの値と同じかを見る. 違えば戻さない) |
 | `source.name` | ML-Provide (学習したときのデータの名前) |
 | `recipe` | ML-Inference (レシピのコピー), ML-Provide (レシピを読む) |
 | `anomaly` | ML-Quest の学習のスクリプト (`id`, `rows.<分割>.anomaly`), ML-Fathom (中身を全て画面に出す) |
@@ -370,17 +372,17 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | `price` | ML-Quest の学習のスクリプト (`id`, `price`, `cost`, `product`), ML-CreateArchitecture (同じ 4 つ), ML-Fathom (中身を全て) |
 | `demand` | ML-Quest の学習のスクリプト (`id`, `product`, `date`, `units`, `stock`, `target`, `horizon`, `interval`, `splits.train` の `rows`, `products`, `demand_mean`), ML-CreateArchitecture (`id`, `product`, `date`, `units`, `stock`), ML-Fathom (中身を全て) |
 
-ML-CreateArchitecture は, 課題ごとの欄の値が null なら「その列は無い」とし, キーが無ければ問題の設定の答えを使う.
+ML-CreateArchitecture は, 課題ごとのキーの値が null なら「その列は無い」とし, キーが無ければ問題の設定の答えを使う.
 
 ### dataset.yaml (バージョン 2 と 3)
 
 | キー | 読む段階と使い方 |
 | --- | --- |
-| `format_version` | ML-Found, ML-Quest, ML-Fathom, ML-Provide (下の「バージョンの扱い」), ML-Quest の学習のスクリプト (ログ) |
+| `format_version` | ML-Found, ML-Quest, ML-Fathom, ML-Provide (下の「バージョンの扱い」), ML-Inference (推論パッケージにコピーした説明の読み分け, 推論パッケージの形と合うかの確認, `describe_items` の結果), ML-Quest の学習のスクリプト (ログ) |
 | `created_at` | ML-Fathom (一覧) |
 | `name` | ML-Found (`task.yaml` の `dataset.name`), ML-Inference (データセットの説明), ML-Quest (データを入れたときの通知), ML-Quest の学習のスクリプト (ログ) |
 | `role` | ML-Found (`task.yaml` の `role`), ML-Inference (`predict` でなければ止まる), ML-Quest (問題の役割と比べる), ML-Fathom (一覧) |
-| `target.kind` | ML-Found (`task.yaml` の `target.kind`), ML-Inference (`mask` か `point_cloud` でなければ止まる), ML-Quest (問題の正解の種類と比べる), ML-Fathom |
+| `target.kind` | ML-Found (`task.yaml` の `target.kind`), ML-Inference (`mask` か `point_cloud` でなければ止まる), ML-Quest (問題の正解の種類と比べる), ML-Quest の学習のスクリプト (雛形の正解の種類と違えば止まる), ML-Fathom |
 | `target.entries` | ML-Inference (正解の項目の既定), ML-Quest の学習のスクリプト (正解の項目の名前), ML-Fathom |
 | `target.origin` | ML-Found (`type`, `name`, `settings` だけを `task.yaml` にコピー. 無ければ `type: unknown`), ML-Inference, ML-Quest (`type`, `name`. 学習のスクリプトに付ける README に書く), ML-Fathom (無ければ `unknown`) |
 | `entries.<名前>.kind` | ML-Inference (読み込みの種類), ML-Quest の学習のスクリプト (撮影かどうか), ML-Fathom |
@@ -397,21 +399,22 @@ ML-CreateArchitecture は, 課題ごとの欄の値が null なら「その列�
 
 ### 他のファイル
 
-- `dataset.yaml` の SHA-256: ML-Found が学習のときに, データセットの目印として `source.yaml` に残す. ML-Dashboard と ML-Provide は同じ決まりで今の目印を求め, 実験の目印と比べる (データセットを書き出し直した後に実験が古いか). ML-CreateArchitecture はモデルの定義の隣に目印を残し, 定義が古いかを比べる
-- `dataset.yaml` を変えた時刻: ML-Quest (データを入れたときの記録), ML-Dashboard (キャッシュと, 学習の後に変わったかの判定)
-- `recipe.yaml`: ML-Inference (バージョン 1 だけ. 読んで推論パッケージにコピーする), ML-Provide (`load_recipe` で読み, 元のデータから ID の列を戻す), ML-Quest の学習のスクリプト (実験のディレクトリにコピーする. 名前は `recipe.yaml` で読む), ML-Dashboard (推論パッケージにコピーしたものから `steps` の `op` と `columns`)
-- `learned.npz`: ML-Inference だけが読む. 推論パッケージにコピーし, `train`, `valid`, `columns`, `rows`, `unique` を読む. `distinguishable` が偽の表では, 学習に使った行を示さない
+- `dataset.yaml` の SHA-256: ML-Found が学習のときに, データセットの目印として `source.yaml` に残す. ML-Dashboard と ML-Provide は同じ決まりで今の目印を求め, 実験の目印と比べる (書き出し直したデータセットより実験が古いか). ML-CreateArchitecture はモデルの定義の隣に目印を残し, 定義が古いかを比べる
+- `dataset.yaml` の更新時刻: ML-Quest (データを入れたときの記録), ML-Provide (ID の列をキャッシュするときの鍵), ML-Dashboard (モデルの形をキャッシュするときの鍵と, 止まったジョブの後にデータを直したかの判定)
+- `recipe.yaml`: ML-Inference (バージョン 1 だけ. 推論パッケージにコピーし, コピーしたものの `steps` と `item_steps` を読む), ML-Provide (`load_recipe` で読み, 元のデータから ID の列を戻す. 推論パッケージにコピーしたものの `steps` と `split.column` から, 学習に使ったデータの列を集める), ML-Quest の学習のスクリプト (実験のディレクトリにコピーする. 名前は `recipe.yaml` で読む), ML-Dashboard (推論パッケージにコピーしたものから `steps` の `op` と `columns`)
+- `learned.npz`: ML-Inference だけが読む. 推論パッケージにコピーし, `format_version`, `train`, `valid`, `columns`, `rows`, `unique` を読む. `distinguishable` が偽の表では, 学習に使った行を示さない
 - バージョン 2 と 3 で入力に使った元のファイル: 入力の項目が全て, 手順の無いファイルかディレクトリの項目 (撮影を除く) の場合だけ, ML-Inference が中身の SHA-256 を指紋にする
 - 分割の表, `*_items.npy`, `*_target_items.npy`, items の表と `items/` のファイル: どの段階も ML-EDA の関数を通して読む (ML-Provide は `splits.test.file` が普通のファイルかだけを見る)
 
 ### バージョンの扱い
 
 - **ML-Found** (`task_from_dataset`): ML-EDA を使わずに読む. バージョン 2 と 3 の整数 (真偽値を除く) だけを読む. 1 は「`task` に役割と正解を直接書く」よう案内して止まり, 他の値と無い場合も止まる. 知らないキーは無視する
-- **ML-Inference**: 推論パッケージを作るときは, ML-EDA の `load_dataset` と `load_items` で読む. 推論パッケージにコピーした説明を読むときは, 2 と 3 では `entries` と `placement` を確かめ, 知らない置き方があれば止まる. 他は整数でないか 1 より大きければ止まる. `learned.npz` は, `format_version` が ML-EDA の `LEARNED_FORMAT_VERSION` と違えば, 知らせずに使わない
+- **ML-Inference**: 推論パッケージを作るときは, ML-EDA の `load_dataset` と `load_items` で読む. 推論パッケージにコピーした説明を読むときは, 2 と 3 では `entries` と `placement` を確認し, 知らない置き方があれば止まる. 他は整数でないか 1 より大きければ止まる. `learned.npz` は, `format_version` が ML-EDA の `LEARNED_FORMAT_VERSION` と違えば, 知らせずに使わない
 - **ML-Quest**: ファイルの組の役割で入れたデータセットは, 2 と 3 の整数 (真偽値を除く) なら読む. 3 より新しければ「この ML-Quest では読めない」, 他の値 (1 や無い場合など) は「2 か 3 を入れる」と知らせる. どちらも止めずに, 見つけたこととして返す. 学習のスクリプトは ML-EDA の関数と ML-Found の `task_from_dataset` に任せ, 読めなければ止まる
 - **ML-Fathom**: 1, 2, 3 の整数 (真偽値と小数を除く) を読む. 他の値と無い場合は, 一覧を止めずに読めないデータセット (未対応のバージョン) として並べる
 - **ML-Provide**: `format_version` を 1 と比べ, 1 以外は ML-Inference の `describe_items` (ML-EDA の `load_items`) に任せる
-- **ML-Dashboard, ML-CreateArchitecture**: バージョンを自分では見ず, ML-EDA の関数に任せる. 読めなければ, その値が無いものとして扱う
+- **ML-Dashboard**: 推論パッケージにコピーした `dataset.yaml` を YAML のまま読み (`features` の `name`, `source.loader`, `source.options`), バージョンは見ない. モデルの形は ML-EDA の `model_inputs` に任せる
+- **ML-CreateArchitecture**: バージョンを自分では見ず, ML-EDA の関数に任せる. 読めなければ, その値が無いものとして扱う
 
 ## 他の文書
 
