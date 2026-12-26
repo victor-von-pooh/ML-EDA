@@ -2281,10 +2281,11 @@ def only_text_column(text: str, options: dict) -> bool:
     only: bool
         列の名前の行 (先頭の空でない行) が, 設定の文の列の名前だけか
     """
-    # 名前は引用符で囲んで書かれることもある
+    # 名前は引用符で囲んで書かれることもある. 前後の空白とタブは, 列の名前の
+    # 一部か, 値の無い列の区切りなので取り除かない
     name = options.get("text_column")
     first = next((line for line in split_lines(text) if line.strip()), "")
-    only = bool(name) and first.strip() in (name, f'"{name}"')
+    only = bool(name) and first in (name, f'"{name}"')
 
     return only
 

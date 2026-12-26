@@ -448,6 +448,18 @@ def test_only_text_column(tmp_path: Path) -> None:
             assert data.kind == "text"
             assert [data.load_item(i) for i in range(len(texts))] == texts
 
+    # 名前の前後に空白がある列も, その名前で読む. 行の終わりにタブがある
+    # 表は値の無い列を持つので, 文の列だけの表とみなさずに読む
+    texts = ["good morning", "thank you very much"]
+    for name, title, end in [(" source ", " source ", ""),
+                             ("source", "source", "\t")]:
+        padded = tmp_path / "padded.csv"
+        padded.write_text("".join(f"{line}{end}\n"
+                                  for line in [title, *texts]),
+                          encoding="utf-8")
+        data = load_data(padded, text_column=name)
+        assert data.frame[name].tolist() == texts
+
     # 区切り文字を設定すれば, それで読む (列の名前が文の列だけの表でも)
     tabbed = tmp_path / "tabbed.csv"
     tabbed.write_text("source\nHello, world\nyes\n", encoding="utf-8")
