@@ -1,0 +1,1093 @@
+"""
+数値の配列 (1 件が決まった形の数値の配列) の読み込み, 分析, 前処理, 書き出しの
+テスト
+"""
+import json
+from pathlib import Path
+from typing import Any, Optional
+
+import numpy as np
+import pytest
+import yaml
+
+from ml_eda import (
+    align_target_array, arrays, detect, export_dataset, load_data,
+    load_dataset, load_recipe, model_inputs, original_axes, prepare,
+    preview_items, profile
+)
+from ml_eda.arrayprep import (
+    array_item, channels_first, fit_standardize_array, standardize_array
+)
+
+# 既定の前処理のレシピ (学習用 60%, 検証用 20%, テスト用 20%)
+RECIPE = {
+    "task": "regression", "target": "target",
+    "item_steps": [{"op": "standardize_array"}],
+    "target_steps": [{"op": "align_array"}],
+    "split": {"method": "random", "valid": 0.2, "test": 0.2, "seed": 0},
+}
+
+# 段階の間の約束の, 説明の arrays (32x32 の温度の場から温度の場)
+ARRAYS = {
+    "input": {"name": "x", "shape": [1, 32, 32], "channel_axis": None,
+              "channels": ["x"]},
+    "target": {"name": "y", "shape": [1, 32, 32], "channel_axis": None,
+               "channels": ["y"]},
+}
+
+
+def heat_fields(
+    count: int = 200, size: int = 32, seed: int = 0
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    熱が広がる計算の, 初めの温度と後の温度の場を作る関数
+
+    端で熱の出入りが無い境界なので, 場は縦と横の余弦の波の和で表せる. 後の
+    場は, 波の数 k の波を exp(-0.15 k^2) 倍にしたもの
+
+    Parameters
+    ----------
+    count: int = 200
+        件数
+    size: int = 32
+        縦と横の点の数
+    seed: int = 0
+        波の強さを決める乱数のシード
+
+    Returns
+    ----------
+    fields: tuple[np.ndarray, np.ndarray]
+        (件数, 縦, 横) の初めの温度と後の温度 (K)
+    """
+    # 波の数 1 から 4 の縦と横の波. 強さは波の数に反比例
+    rng = np.random.default_rng(seed)
+    waves = np.arange(1, 5)
+    places = (np.arange(size) + 0.5) / size
+    basis = np.cos(np.pi * waves[:, None] * places)
+    rows, columns = rng.normal(size=(2, count, 4)) / waves
+    decay = np.exp(-0.15 * waves ** 2)
+    before, after = (
+        (rows * scale @ basis)[:, :, None]
+        + (columns * scale @ basis)[:, None, :]
+        for scale in (np.ones(4), decay)
+    )
+    fields = (300 + 20 * before, 300 + 20 * after)
+
+    return fields
+
+
+def write_pair(
+    path: Path, x: np.ndarray, y: Optional[np.ndarray] = None, **more: Any
+) -> Path:
+    """
+    入力 x と正解 y の配列を .npz に書く関数
+
+    Parameters
+    ----------
+    path: Path
+        書くファイル
+    x: np.ndarray
+        入力の配列
+    y: Optional[np.ndarray] = None
+        正解の配列 (None なら書かない)
+    **more: Any
+        足す配列
+
+    Returns
+    ----------
+    path: Path
+        書いたファイル
+    """
+    # 正解の無いファイルも作れるように, ある配列だけ
+    given = {"x": x, **({} if y is None else {"y": y}), **more}
+    np.savez(path, **given)
+
+    return path
+
+
+def write_folder(root: Path, name: str, values: np.ndarray) -> list[str]:
+    """
+    1 件 1 ファイルの .npy をフォルダに書く関数
+
+    Parameters
+    ----------
+    root: Path
+        データのフォルダ
+    name: str
+        中のフォルダの名前
+    values: np.ndarray
+        (件数, ...) の配列
+
+    Returns
+    ----------
+    places: list[str]
+        データのフォルダからの場所
+    """
+    # 0000.npy から件の順
+    (root / name).mkdir(parents=True, exist_ok=True)
+    places = [f"{name}/{index:04d}.npy" for index in range(len(values))]
+    for place, value in zip(places, values):
+        np.save(root / place, value)
+
+    return places
+
+
+def codes(data: Any) -> list[str]:
+    """
+    分析の気付きのコードを並べる関数
+
+    Parameters
+    ----------
+    data: Any
+        読み込んだデータ
+
+    Returns
+    ----------
+    found: list[str]
+        コードの並び
+    """
+    found = [item["code"] for item in profile(data)["findings"]]
+
+    return found
+
+
+def rmse(actual: np.ndarray, predicted: np.ndarray) -> float:
+    """
+    全ての件と位置での RMSE を求める関数
+
+    Parameters
+    ----------
+    actual: np.ndarray
+        正解
+    predicted: np.ndarray
+        予測
+
+    Returns
+    ----------
+    value: float
+        RMSE
+    """
+    difference = np.asarray(actual, dtype=np.float64) - predicted
+    value = float(np.sqrt((difference ** 2).mean()))
+
+    return value
+
+
+def test_contract(tmp_path: Path) -> None:
+    """
+    書き出した説明の arrays と model_inputs が, 段階の間の約束の形と一致する
+    ことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 300 と 20 に標準化の値が決まる配列 (320 と 280 が半分ずつ)
+    x = np.where(np.arange(32 * 32).reshape(32, 32) % 2, 320.0, 280.0)
+    x = np.broadcast_to(x, (10, 32, 32))
+    data = load_data(write_pair(tmp_path / "a.npz", x, x + 1))
+    export_dataset(data, RECIPE, tmp_path / "out")
+    info = yaml.safe_load((tmp_path / "out/dataset.yaml").read_text("utf-8"))
+    assert info["format_version"] == 1
+    assert (info["kind"], info["task"], info["target"]) == (
+        "array", "regression", "target"
+    )
+    assert info["arrays"] == ARRAYS
+    assert info["splits"]["train"] == {
+        "file": info["splits"]["train"]["file"], "rows": 6,
+        "items": "train_items.npy", "shape": [6, 1, 32, 32],
+        "target_items": "train_target_items.npy",
+        "target_shape": [6, 1, 32, 32],
+    }
+
+    # 説明の arrays と同じものを source に二重に書かない
+    assert not {"arrays", "array_choice", "path"} & set(info["source"])
+    assert info["source"]["loader"] == "array_file"
+
+    # 他の種類と同じ鍵に, 正解の形と入力の標準化の値を足した辞書
+    result = json.loads(json.dumps(model_inputs(tmp_path / "out")))
+    assert result == {
+        "inputs": [
+            {"name": "x", "shape": [None, 1, 32, 32], "dtype": "float32"}
+        ],
+        "task": "regression", "target": "target", "classes": None,
+        "target_kind": "array", "target_tokenizer": None,
+        "target_sequence": None, "target_segments": None, "outputs": 1,
+        "target_shape": [1, 32, 32],
+        "input_scale": {"center": [300.0], "scale": [20.0]},
+    }
+
+    # 標準化しなければ input_scale は None
+    export_dataset(data, {**RECIPE, "item_steps": []}, tmp_path / "raw")
+    assert model_inputs(tmp_path / "raw")["input_scale"] is None
+
+
+def test_heat_baselines(tmp_path: Path) -> None:
+    """
+    熱が広がる見本を書き出し, 正解が元の単位のままで, 平均を返す相手と
+    入力をそのまま返す相手の RMSE が見込みの範囲に入ることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    x, y = heat_fields()
+    data = load_data(write_pair(tmp_path / "heat.npz", x, y))
+    recipe = {**RECIPE, **profile(data)["items"]["recommended"]}
+    export_dataset(data, recipe, tmp_path / "out")
+    dataset = load_dataset(tmp_path / "out")
+    inputs, targets = dataset.arrays("train")
+    assert inputs.shape == targets.shape == (120, 1, 32, 32)
+    assert inputs.dtype == targets.dtype == np.float32
+    assert abs(inputs.mean()) < 1e-3 and abs(inputs.std() - 1) < 1e-3
+
+    # 正解は標準化しない (300 K の周り)
+    test_inputs, test_targets = dataset.arrays("test")
+    assert abs(test_targets.mean() - 300) < 5
+    scale = model_inputs(tmp_path / "out")["input_scale"]
+    restored = test_inputs * scale["scale"][0] + scale["center"][0]
+    average = rmse(test_targets, targets.mean(dtype=np.float64))
+    identity = rmse(test_targets, restored)
+    assert 12 < average < 22 and 5 < identity < 11
+    assert identity < average
+
+
+def test_units_and_last_axis(tmp_path: Path) -> None:
+    """
+    単位の違う 2 チャンネルをチャンネルごとに標準化し, 最後の軸が
+    チャンネルの正解を元の並びに戻せることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 300 K の周りの温度と 0.01 m/s の流れ
+    rng = np.random.default_rng(0)
+    noise = rng.normal(size=(20, 16, 12, 2))
+    x = noise * [5.0, 0.01] + [300.0, 0.0]
+    data = load_data(write_pair(tmp_path / "a.npz", x, x[..., ::-1]))
+    sides = data.source["arrays"]
+    assert sides["input"]["shape"] == [2, 16, 12]
+    assert sides["input"]["channel_axis"] == -1
+    assert sides["input"]["channels"] == ["x0", "x1"]
+    assert "channel_axis" in codes(data)
+
+    # 入力は (チャンネル, 空間...) で, どちらのチャンネルも同じ大きさに
+    export_dataset(data, RECIPE, tmp_path / "out")
+    inputs, targets = load_dataset(tmp_path / "out").arrays("train")
+    assert inputs.shape == (12, 2, 16, 12)
+    np.testing.assert_allclose(inputs.std(axis=(0, 2, 3)), 1, atol=1e-3)
+    np.testing.assert_allclose(inputs.mean(axis=(0, 2, 3)), 0, atol=1e-3)
+    result = model_inputs(tmp_path / "out")
+    assert result["outputs"] == 2 and result["target_shape"] == [2, 16, 12]
+    assert result["input_scale"]["scale"][1] == pytest.approx(0.01, rel=0.1)
+
+    # 正解の 1 件を, 元のファイルの並びに戻す
+    frame = load_dataset(tmp_path / "out").frames["train"]
+    row = int(frame["target"].iloc[0].split("[")[1][:-1])
+    np.testing.assert_array_equal(
+        original_axes(targets[0], -1), x[row, ..., ::-1].astype(np.float32)
+    )
+
+
+def test_small_scale_is_kept() -> None:
+    """
+    とても小さな値や, 平均に比べて小さな揺れの標準偏差を丸めず, 全て同じ
+    値のチャンネルは 1 で割ることを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    noise = rng.normal(size=(30, 1, 64))
+    items = np.concatenate([
+        noise * 1e-9, 101325 + noise, np.full_like(noise, 7.0)
+    ], axis=1)
+    state = fit_standardize_array(list(items), {})
+    np.testing.assert_allclose(
+        state["scale"], [noise.std() * 1e-9, noise.std(), 1.0], rtol=1e-6
+    )
+    result = standardize_array(items[0], {}, state)
+    np.testing.assert_allclose(result[0], result[1], atol=1e-4)
+    assert (result[2] == 0).all() and result.dtype == np.float32
+
+    # チャンネルの数の違う配列は止める
+    with pytest.raises(ValueError, match="チャンネルの数 2 が"):
+        standardize_array(items[0][:2], {}, state)
+
+
+@pytest.mark.parametrize(("shape", "axis"), [
+    ((64,), None), ((32, 32), None), ((16, 16, 16), None),
+    ((3, 32, 32), 0), ((32, 32, 3), -1), ((1, 32), 0), ((32, 1), -1),
+    ((2, 8, 8, 8), 0), ((8, 8, 8, 2), -1), ((4, 6), None),
+])
+def test_guess_channel_axis(shape: tuple, axis: Optional[int]) -> None:
+    """
+    1 件の形からチャンネルの軸を推定し, (チャンネル, 空間...) にした配列を
+    元の並びに戻せることを確認する関数
+
+    Parameters
+    ----------
+    shape: tuple
+        1 件の形
+    axis: Optional[int]
+        推定するチャンネルの軸
+
+    Returns
+    ----------
+    None
+    """
+    assert arrays.guess_channel_axis(shape) == axis
+    item = np.arange(np.prod(shape), dtype=np.float32).reshape(shape)
+    moved = channels_first(item, axis)
+    side = arrays.describe_side("x", shape, None, "input_axis")
+    assert list(moved.shape) == side["shape"]
+    np.testing.assert_array_equal(original_axes(moved, axis), item)
+
+
+def test_axis_options(tmp_path: Path) -> None:
+    """
+    チャンネルの軸の推定を設定で上書きできることと, 合わない設定を止める
+    ことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 4x32x32 は 4 チャンネルと推定するが, 奥行き 4 の空間とも読める
+    x = np.random.default_rng(0).normal(size=(10, 4, 32, 32))
+    path = write_pair(tmp_path / "a.npz", x, x[:, 0])
+    assert load_data(path).source["arrays"]["input"]["channel_axis"] == 0
+    data = load_data(path, input_axis="none")
+    assert data.source["arrays"]["input"]["shape"] == [1, 4, 32, 32]
+    found = codes(data)
+    assert "space_3d" in found and "channel_axis" not in found
+    data = load_data(path, input_axis="last", target_axis="first")
+    assert data.source["arrays"]["input"]["shape"] == [32, 4, 32]
+    assert data.source["arrays"]["target"]["shape"] == [32, 32]
+
+    # 知らない値と, 空間の軸の数が 1 から 3 でない件
+    with pytest.raises(ValueError, match="none, first, last のどれか"):
+        load_data(path, input_axis="middle")
+    write_pair(tmp_path / "b.npz", np.zeros((5, 2, 3, 4, 5, 6)), x[:5])
+    with pytest.raises(ValueError, match="1 次元から 3 次元まで"):
+        load_data(tmp_path / "b.npz")
+
+
+def test_choose_arrays(tmp_path: Path) -> None:
+    """
+    入力と正解の配列を, 名前, 設定, 件数の順に決めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 名前から決まらなければ並びの順と件数で決め, 気付きで伝える
+    a = np.random.default_rng(0).normal(size=(10, 16, 16))
+    np.savez(tmp_path / "a.npz", density=a, speed=a + 1, axis=np.arange(16))
+    data = load_data(tmp_path / "a.npz")
+    items = profile(data)["items"]
+    assert items["input"]["name"] == "density"
+    assert items["target"]["name"] == "speed"
+    assert items["candidates"] == ["density", "speed"]
+    assert "guessed_arrays" in codes(data)
+
+    # 設定で選んだ配列
+    data = load_data(tmp_path / "a.npz", input="speed", target="density")
+    assert data.source["arrays"]["input"]["name"] == "speed"
+    assert "guessed_arrays" not in codes(data)
+    with pytest.raises(ValueError, match="配列 heat がありません"):
+        load_data(tmp_path / "a.npz", input="heat")
+    with pytest.raises(ValueError, match="同じ配列 speed を選んで"):
+        load_data(tmp_path / "a.npz", input="speed", target="speed")
+
+    # 件と同じ長さでない 1 次元の配列は列にしない. 1 次元は入力にできない
+    assert "axis" not in data.frame.columns
+    with pytest.raises(ValueError, match="2 次元以上の配列を選んで"):
+        load_data(tmp_path / "a.npz", input="axis")
+
+
+def test_no_target(tmp_path: Path) -> None:
+    """
+    正解の配列が決まらないデータは, 読み込みと分析はでき, 書き出しは次に
+    することの分かる文で止まることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 入力だけのファイル
+    a = np.random.default_rng(0).normal(size=(10, 16, 16))
+    data = load_data(write_pair(tmp_path / "x.npz", a))
+    assert data.source["arrays"]["target"] is None
+    assert "target" not in data.roles and data.file_loader is None
+    items = profile(data)["items"]
+    assert items["target"] is None and items["recommended"] is None
+    assert "no_target_array" in codes(data)
+    recipe = {"task": "none", "item_steps": [{"op": "standardize_array"}]}
+    with pytest.raises(ValueError, match="正解の配列をファイルに足して"):
+        prepare(data, recipe)
+
+    # 候補が 2 つ残って決められないときは, 選べる配列の名前を挙げる
+    write_pair(tmp_path / "c.npz", a, heat=a, flow=a)
+    with pytest.raises(
+        ValueError, match=r"選べる配列: heat、flow\).*正解の配列を選んで"
+    ):
+        prepare(load_data(tmp_path / "c.npz"), recipe)
+
+    # 正解の無いファイルも, 学習と同じ設定で読める (推論の入力のため)
+    data = load_data(tmp_path / "x.npz", input="x", target="y")
+    assert data.load_item(3).shape == (1, 16, 16)
+    with pytest.raises(ValueError, match="選んだ正解の配列 y がありません"):
+        prepare(data, recipe)
+
+
+def test_recipe_must_align(tmp_path: Path) -> None:
+    """
+    正解の配列をそろえないレシピと, 数値の配列でないデータでの
+    align_array を止めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 1 つの数を正解にする課題は, 読む側の形が決まっていない
+    a = np.random.default_rng(0).normal(size=(10, 16, 16))
+    data = load_data(write_pair(tmp_path / "a.npz", a, a, load=a[:, 0, 0]))
+    for recipe in (
+        {**RECIPE, "target_steps": []},
+        {**RECIPE, "target": "load"},
+        {**RECIPE, "target": "load", "target_steps": []},
+    ):
+        with pytest.raises(ValueError, match="正解も数値の配列の課題だけ"):
+            prepare(data, recipe)
+
+    # 回帰でないレシピ, 2 つの標準化, 表のデータ
+    with pytest.raises(ValueError, match="回帰 .* のレシピだけ"):
+        load_recipe({**RECIPE, "task": "none"})
+    twice = {**RECIPE, "item_steps": RECIPE["item_steps"] * 2}
+    with pytest.raises(ValueError, match="1 つだけ置いて"):
+        prepare(data, twice)
+    (tmp_path / "t.csv").write_text("a,target\n1,2\n2,3\n3,4\n")
+    table = {**RECIPE, "item_steps": []}
+    with pytest.raises(ValueError, match="数値の配列のデータだけ"):
+        prepare(load_data(tmp_path / "t.csv", kind="table"), table)
+
+
+def test_group_split(tmp_path: Path) -> None:
+    """
+    .npz の 1 次元の配列を列として読み, その列で同じ計算の件を同じ分割に
+    入れられることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 1 つの計算から 5 件ずつ
+    a = np.random.default_rng(0).normal(size=(50, 16, 16))
+    run = np.repeat([f"計算{index}" for index in range(10)], 5)
+    data = load_data(write_pair(
+        tmp_path / "a.npz", a, a, run=run, note=np.array(["同じ"] * 50)
+    ))
+    result = profile(data)
+    assert result["items"]["groups"] == ["run"]
+    message = next(item["message"] for item in result["findings"]
+                   if item["code"] == "grouped_items")
+    assert "同じ計算や同じ対象から取った件はありますか。" in message
+    assert "選べる列: run" in message
+
+    # 分割ごとの計算に重なりが無い
+    split = {**RECIPE["split"], "method": "group", "column": "run"}
+    prepared = prepare(data, {**RECIPE, "split": split})
+    runs = [set(frame["run"]) for frame in prepared.frames.values()]
+    assert len(runs) == 3 and sum(map(len, runs)) == 10
+
+    # 読み込みが作る列と同じ名前の配列は止める
+    write_pair(tmp_path / "b.npz", a, a, mean=np.arange(50))
+    with pytest.raises(ValueError, match="配列 mean は、読み込みが作る列"):
+        load_data(tmp_path / "b.npz")
+
+
+def refused_arrays() -> dict[str, tuple[dict, str]]:
+    """
+    断る .npz の中身と, エラーの文にある言葉の組を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    cases: dict[str, tuple[dict, str]]
+        場合の名前から, 配列の辞書と文の一部 (正規表現)
+    """
+    good = np.random.default_rng(0).normal(size=(10, 16, 16))
+    broken = good.copy()
+    broken[3, 2, 2] = np.nan
+    endless = good.copy()
+    endless[[4, 6], 0, 0] = np.inf
+    ragged = np.empty(10, dtype=object)
+    ragged[:] = [np.zeros((4, 4 + index)) for index in range(10)]
+    cases = {
+        "件数": ({"x": good, "y": good[:8]},
+                 r"10 件.*8 件で、件数が違います \(x\[8\] から後"),
+        "NaN": ({"x": broken, "y": good}, r"1 件あります \(例: x\[3\]\)"),
+        "無限大": ({"x": good, "y": endless},
+                   r"2 件あります \(例: y\[4\]、y\[6\]\)"),
+        "float32 に収まらない値": (
+            {"x": good * 1e300, "y": good}, "無限大のある件が 10 件"
+        ),
+        "複素数": ({"x": good * 1j, "y": good},
+                   "配列 x は複素数の配列.*2 つのチャンネルに分けて"),
+        "object 型": ({"x": ragged, "y": good},
+                      "配列 x は Python のオブジェクトの配列.*同じ大きさに"),
+        "文字": ({"x": good.astype(str), "y": good},
+                 "配列 x は数値の配列ではない"),
+        "0 件": ({"x": good[:0], "y": good[:0]}, "件がありません"),
+        "長さ 0 の軸": ({"x": good[:, :0], "y": good}, "長さが 0 の軸"),
+        "1 次元だけ": ({"x": np.arange(10)}, "2 次元以上"),
+    }
+
+    return cases
+
+
+@pytest.mark.parametrize("case", list(refused_arrays()))
+def test_refused_files(tmp_path: Path, case: str) -> None:
+    """
+    読めない配列を, 件の名前と直し方の分かる文で止めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    case: str
+        場合の名前
+
+    Returns
+    ----------
+    None
+    """
+    content, words = refused_arrays()[case]
+    np.savez(tmp_path / "bad.npz", **content)
+    with pytest.raises(ValueError, match=words) as caught:
+        load_data(tmp_path / "bad.npz", "array_file")
+    assert str(caught.value).endswith("。")
+    assert "ください。" in str(caught.value)
+
+
+def test_broken_file(tmp_path: Path) -> None:
+    """
+    途中で切れた .npy を, 日本語の文で止めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 頭は読めるが, 中身が足りない
+    np.save(tmp_path / "cut.npy", np.ones((10, 16, 16)))
+    content = (tmp_path / "cut.npy").read_bytes()
+    (tmp_path / "cut.npy").write_bytes(content[:len(content) // 2])
+    with pytest.raises(ValueError, match="cut.npy の配列 cut を読めません"):
+        load_data(tmp_path / "cut.npy")
+
+
+class Trap:
+    """
+    pickle から読むとファイルを作る, 読んではいけない値
+    """
+    # 作るファイル (読まれたことの目印)
+    mark = ""
+
+    def __reduce__(self) -> tuple:
+        """
+        pickle から戻すときに呼ばれる関数と引数を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        call: tuple
+            目印のファイルを作る呼び出し
+        """
+        call = (open, (self.mark, "w"))
+
+        return call
+
+
+def test_never_unpickles(tmp_path: Path) -> None:
+    """
+    pickle の入った .npy と .npz を, 中身を読まずに止めることを確認する
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 1 件 1 ファイルのフォルダと 1 つのファイルの両方
+    trap = Trap()
+    trap.mark = str(tmp_path / "opened")
+    bad = np.empty((3, 4, 4), dtype=object)
+    bad[:] = trap
+    np.save(tmp_path / "bad.npy", bad, allow_pickle=True)
+    np.savez(tmp_path / "bad.npz", x=bad, y=bad)
+    root = tmp_path / "folder"
+    for name in ("inputs", "targets"):
+        (root / name).mkdir(parents=True)
+        np.save(root / name / "a.npy", bad, allow_pickle=True)
+    for path in (tmp_path / "bad.npy", tmp_path / "bad.npz", root):
+        with pytest.raises(ValueError, match="Python のオブジェクトの配列"):
+            load_data(path)
+    with pytest.raises(ValueError, match="Python のオブジェクトの配列"):
+        array_item(root / "inputs/a.npy", ARRAYS["input"])
+    assert not (tmp_path / "opened").exists()
+
+
+def test_skipped_object_column(tmp_path: Path) -> None:
+    """
+    グループに使えそうな object 型の 1 次元の配列は, 読まずに直し方を
+    気付きで伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    a = np.random.default_rng(0).normal(size=(10, 16, 16))
+    run = np.array(["a", "b"] * 5, dtype=object)
+    data = load_data(write_pair(tmp_path / "a.npz", a, a, run=run))
+    assert "run" not in data.frame.columns
+    assert "skipped_arrays" in codes(data)
+
+
+def test_memory_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    学習でメモリに載らない量を, 中身を読む前に止めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        搭載メモリの差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # 入力と正解で 10 x 256 x 2 個の 4 バイトの 3 倍 = 61440 バイト
+    a = np.random.default_rng(0).normal(size=(10, 16, 16))
+    path = write_pair(tmp_path / "a.npz", a, a)
+    monkeypatch.setattr(arrays, "total_memory", lambda: 61440 * 2)
+    assert len(load_data(path).frame) == 10
+    monkeypatch.setattr(arrays, "total_memory", lambda: 61440 * 2 - 1)
+    monkeypatch.setattr(arrays, "read_block", None)
+    with pytest.raises(ValueError, match="間引くか、件を減らして"):
+        load_data(path)
+
+
+def test_folder_pairs(tmp_path: Path) -> None:
+    """
+    inputs と targets の同じファイル名の .npy を組にして読み, 書き出せる
+    ことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 正解は 1 件ごとに 1 を足した配列
+    root = tmp_path / "flow"
+    x = np.random.default_rng(0).normal(size=(10, 16, 16, 2))
+    write_folder(root, "inputs", x)
+    write_folder(root, "targets", x[..., 0] + 1)
+    assert detect(root)[0]["loader"] == "array_folder"
+    data = load_data(root)
+    assert data.frame["path"].iloc[1] == "inputs/0001.npy"
+    assert data.frame["target"].iloc[1] == "targets/0001.npy"
+    assert data.source["arrays"]["target"] == {
+        "name": "targets", "shape": [1, 16, 16], "channel_axis": None,
+        "channels": ["targets"],
+    }
+    np.testing.assert_array_equal(
+        data.load_item(1), np.moveaxis(x[1], -1, 0).astype(np.float32)
+    )
+    np.testing.assert_array_equal(
+        data.file_loader("targets/0001.npy")[0],
+        (x[1, ..., 0] + 1).astype(np.float32)
+    )
+    info = export_dataset(data, RECIPE, tmp_path / "out")
+    assert info["splits"]["train"]["target_shape"] == [6, 1, 16, 16]
+    assert str(tmp_path) not in (tmp_path / "out/dataset.yaml").read_text(
+        "utf-8"
+    )
+    assert "metadata.csv" in next(
+        item["message"] for item in profile(data)["findings"]
+        if item["code"] == "grouped_items"
+    )
+
+    # 読み込んだ後に消えた正解は, 名前を添えて止める
+    (root / "targets/0001.npy").unlink()
+    with pytest.raises(ValueError, match="正解の配列 targets/0001.npy を"):
+        prepare(data, {**RECIPE, "split": {"method": "none"}})
+
+    # 片方にしか無い件
+    with pytest.raises(
+        ValueError, match=r"targets に組の無い入力が 1 件 \(例: 0001.npy\)"
+    ):
+        load_data(root)
+
+
+def test_folder_metadata(tmp_path: Path) -> None:
+    """
+    正解の表の列で入力と正解の組とグループを決められることと, 同じ正解が
+    分割をまたぐと気付きを返すことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 10 件の入力が, 2 件ずつ同じ正解を指す
+    root = tmp_path / "scan"
+    x = np.random.default_rng(0).normal(size=(10, 16, 16))
+    before = write_folder(root, "before", x)
+    after = write_folder(root, "after", x[:5])
+    lines = ["file_name,truth,patient"] + [
+        f"{place},{after[index // 2]},p{index // 2}"
+        for index, place in enumerate(before)
+    ]
+    (root / "metadata.csv").write_text("\n".join(lines), "utf-8")
+    assert detect(root)[0]["loader"] == "array_folder"
+    data = load_data(root)
+    assert data.frame["path"].tolist() == before
+    assert data.frame["target"].iloc[9] == "after/0004.npy"
+    assert "truth" not in data.frame.columns
+    assert data.source["arrays"]["target"]["name"] == "truth"
+    assert not {"unlisted_arrays", "missing_arrays"} & set(codes(data))
+    assert profile(data)["items"]["groups"] == ["patient"]
+    found = [item["code"] for item in prepare(data, RECIPE).findings]
+    assert "target_overlap" in found
+    split = {**RECIPE["split"], "method": "group", "column": "patient"}
+    assert prepare(data, {**RECIPE, "split": split}).findings == []
+
+    # 無い列を選ぶと正解は決まらず, 選べる列を挙げる
+    data = load_data(root, target="nothing")
+    assert data.source["arrays"]["target"] is None
+    with pytest.raises(ValueError, match="nothing がありません .*truth"):
+        prepare(data, RECIPE)
+
+    # 正解のファイルの無い行
+    (root / "after/0004.npy").unlink()
+    with pytest.raises(ValueError, match=r"2 件あります \(例: before/0008"):
+        load_data(root)
+
+
+def test_folder_refused(tmp_path: Path) -> None:
+    """
+    件ごとに形の違うフォルダと, NaN のある件, 外を指すリンクを, 件の名前を
+    挙げて止めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 形の違う 1 件 (名前の順の先頭でも, その件を挙げる)
+    root = tmp_path / "flow"
+    x = np.random.default_rng(0).normal(size=(5, 16, 16))
+    write_folder(root, "inputs", x)
+    write_folder(root, "targets", x)
+    np.save(root / "inputs/0000.npy", x[0, :8])
+    with pytest.raises(ValueError, match=r"inputs/0000.npy \(8, 16\)"):
+        load_data(root)
+
+    # NaN のある件
+    broken = x[0].copy()
+    broken[0, 0] = np.nan
+    np.save(root / "inputs/0000.npy", broken)
+    with pytest.raises(ValueError, match=r"1 件あります \(例: inputs/0000"):
+        load_data(root)
+
+    # 外を指すリンク (設定したときだけ読む)
+    np.save(tmp_path / "outside.npy", x[0])
+    (root / "inputs/0000.npy").unlink()
+    (root / "inputs/0000.npy").symlink_to(tmp_path / "outside.npy")
+    with pytest.raises(ValueError, match="inputs/0000.npy"):
+        load_data(root)
+    assert len(load_data(root, follow_links=True).frame) == 5
+
+    # .npy でない中身
+    (root / "inputs/0000.npy").unlink()
+    (root / "inputs/0000.npy").write_bytes(b"text")
+    with pytest.raises(ValueError, match="inputs/0000.npy を読めません"):
+        load_data(root)
+
+
+def test_detect_keeps_others(tmp_path: Path) -> None:
+    """
+    今までの .npy の表と点群の判定が変わらず, 2 次元だけの .npz は読み方の
+    候補として選べることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    np.save(tmp_path / "table.npy", rng.normal(size=(50, 5)))
+    np.save(tmp_path / "cloud.npy", rng.normal(size=(2000, 3)))
+    np.savez(tmp_path / "flat.npz", x=rng.normal(size=(50, 64)),
+             y=rng.normal(size=(50, 64)))
+    write_folder(tmp_path, "clouds", rng.normal(size=(4, 500, 3)))
+    (tmp_path / "clouds/a.xyz").write_text("0 0 0\n1 1 1\n")
+    found = {
+        name: [item["loader"] for item in detect(tmp_path / name)]
+        for name in ("table.npy", "cloud.npy", "flat.npz", "clouds")
+    }
+    assert found["table.npy"][0] == "npy"
+    assert "array_file" not in found["table.npy"] + found["cloud.npy"]
+    assert found["cloud.npy"][0] == "pointcloud"
+    assert found["clouds"][0] == "pointcloud"
+    assert found["flat.npz"] == ["npy", "array_file"]
+
+    # 選び直すと, 1 件が 1 次元の配列
+    data = load_data(tmp_path / "flat.npz", "array_file")
+    assert data.source["arrays"]["input"]["shape"] == [1, 64]
+
+    # 3 次元の .npy は, 入力だけの配列
+    np.save(tmp_path / "stack.npy", rng.normal(size=(6, 16, 16)))
+    assert detect(tmp_path / "stack.npy")[0]["loader"] == "array_file"
+    data = load_data(tmp_path / "stack.npy")
+    assert data.source["arrays"]["input"]["name"] == "stack"
+
+
+def test_inference_forms(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """
+    .npz で学習したときの設定のまま .npy を読めることと, 読み方の違う
+    フォルダを, エラーのログを残さずに断ることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    caplog: pytest.LogCaptureFixture
+        ログの記録
+
+    Returns
+    ----------
+    None
+    """
+    # .npy の配列は 1 つだけなので, 設定の名前と違っても, 正解の名前と
+    # 同じでも入力として読む
+    a = np.random.default_rng(0).normal(size=(10, 16, 16))
+    options = {"input": "temp", "target": "heat"}
+    np.savez(tmp_path / "train.npz", temp=a, heat=a, other=a)
+    data = load_data(tmp_path / "train.npz", "array_file", **options)
+    assert data.source["arrays"]["target"]["name"] == "heat"
+    for name in ("new", "heat"):
+        np.save(tmp_path / f"{name}.npy", a)
+        data = load_data(tmp_path / f"{name}.npy", "array_file", **options)
+        assert data.source["arrays"]["input"]["name"] == name
+        assert data.source["arrays"]["target"] is None
+        assert data.load_item(2).shape == (1, 16, 16)
+
+    # .npz では, 設定の名前の配列が無ければ今までどおり止める
+    np.savez(tmp_path / "new.npz", density=a)
+    with pytest.raises(ValueError, match="配列 temp がありません"):
+        load_data(tmp_path / "new.npz", "array_file", **options)
+
+    # フォルダは array_file では断り, array_folder で同じ設定のまま読める
+    write_folder(tmp_path / "folder", "inputs", a)
+    with pytest.raises(ValueError, match="folder はフォルダです。"):
+        load_data(tmp_path / "folder", "array_file", **options)
+    data = load_data(tmp_path / "folder", **options)
+    assert data.source["loader"] == "array_folder" and len(data.frame) == 10
+    assert caplog.records == []
+
+
+def test_transform_item(tmp_path: Path) -> None:
+    """
+    新しい 1 件を, 場所, 元の並びの配列, そろえた配列のどれで渡しても,
+    学習のときと同じ配列にすることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 最後の軸がチャンネル
+    x = np.random.default_rng(0).normal(size=(10, 16, 12, 2))
+    data = load_data(write_pair(tmp_path / "a.npz", x, x[..., 0]))
+    recipe = {**RECIPE, "split": {"method": "none"}}
+    export_dataset(data, recipe, tmp_path / "out")
+    dataset = load_dataset(tmp_path / "out")
+    expected = dataset.arrays("train")[0][4]
+    np.save(tmp_path / "new.npy", x[4])
+    for item in (tmp_path / "new.npy", str(tmp_path / "new.npy"), x[4],
+                 data.load_item(4)):
+        np.testing.assert_array_equal(dataset.transform_item(item), expected)
+
+    # 正解の 1 件も同じそろえ方
+    side = dataset.info["arrays"]["target"]
+    np.testing.assert_array_equal(
+        align_target_array(x[4, ..., 0], side), dataset.arrays("train")[1][4]
+    )
+
+    # 形の違う配列と NaN は止める
+    with pytest.raises(ValueError, match=r"学習に使った形 \(16, 12, 2\)"):
+        dataset.transform_item(x[4, :8])
+    with pytest.raises(ValueError, match="値の無い位置"):
+        dataset.transform_item(np.full((16, 12, 2), np.nan))
+
+
+def test_square_axes_are_not_mixed(tmp_path: Path) -> None:
+    """
+    軸の長さが全て同じ件でも, ファイルは元の並びとして読むことを確認する
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # チャンネルが最後の 4x4x4. 配列で渡した場合は, そろえ終えた並び
+    side = arrays.describe_side("x", (4, 4, 4), "last", "input_axis")
+    raw = np.arange(64, dtype=np.float32).reshape(4, 4, 4)
+    np.save(tmp_path / "a.npy", raw)
+    np.testing.assert_array_equal(
+        array_item(tmp_path / "a.npy", side), np.moveaxis(raw, -1, 0)
+    )
+    np.testing.assert_array_equal(array_item(raw, side), raw)
+
+
+def test_profile_and_preview(tmp_path: Path) -> None:
+    """
+    画面が読む分析の結果 (チャンネルごとの統計, 気付き) と, 前と後の配列を
+    返すことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 正解の 2 つ目のチャンネルは全て 0
+    x, y = heat_fields(count=20)
+    target = np.stack([y, np.zeros_like(y)], axis=1)
+    data = load_data(write_pair(tmp_path / "a.npz", x, target))
+    result = profile(data)
+    json.dumps(result)
+    items = result["items"]
+    assert result["target"] is None and items["kind"] == "array"
+    assert items["count"] == items["stat_items"] == 20
+    stats = items["input"]["stats"][0]
+    assert stats["name"] == "x"
+    assert stats["mean"] == pytest.approx(x.mean(), rel=1e-5)
+    assert stats["std"] == pytest.approx(x.std(), rel=1e-5)
+    assert stats["max"] == pytest.approx(x.max(), rel=1e-5)
+    found = {item["code"]: item for item in result["findings"]}
+    assert "正解のチャンネル y1 は" in found["constant_channels"]["message"]
+    assert {"grouped_items", "neighbor_axes"} <= set(found)
+
+    # 前は元の単位, 後は標準化した配列. label で正解の 1 件を読める
+    recipe = {**RECIPE, **items["recommended"]}
+    shown = preview_items(data, recipe, count=2)["items"]
+    assert len(shown) == 2
+    assert shown[0]["before"].shape == shown[0]["after"].shape == (1, 32, 32)
+    assert shown[0]["before"].mean() > 250 and shown[0]["after"].max() < 10
+    index = shown[0]["index"]
+    np.testing.assert_array_equal(
+        data.file_loader(shown[0]["label"]), target[index].astype(np.float32)
+    )

@@ -7,7 +7,8 @@ from ml_eda.audioprep import positive_number
 
 # データの種類
 KINDS = (
-    "table", "timeseries", "image", "text", "pointcloud", "capture", "audio"
+    "table", "timeseries", "image", "text", "pointcloud", "capture", "audio",
+    "array"
 )
 
 # 列の役割
@@ -28,8 +29,8 @@ class Data:
     item_loader: Optional[Callable[[int], Any]] = None
     # 1 件の先頭の秒だけを読む関数 (音声だけ)
     head_loader: Optional[Callable[[int, float], Any]] = None
-    # 読んだ場所からのファイルの場所で, 中身を読む関数 (音声だけ. 正解の
-    # 表が指す正解の音声を読む)
+    # 正解の 1 件の中身を, 目的変数の列の値で読む関数 (音声は正解の表が
+    # 指す音声の場所, 数値の配列は正解の件の名前)
     file_loader: Optional[Callable[[str], Any]] = None
 
     def load_item(self, index: int, seconds: Optional[float] = None) -> Any:

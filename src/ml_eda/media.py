@@ -96,6 +96,12 @@ METADATA_KINDS = {
                  "bytes", "digest", "error"),
         "unlisted": "unlisted_images", "missing": "missing_images",
     },
+    "array": {
+        "noun": "配列", "example": "0001.npy", "column": "path",
+        "made": ("path", "target", "min", "max", "mean", "target_min",
+                 "target_max", "target_mean"),
+        "unlisted": "unlisted_arrays", "missing": "missing_arrays",
+    },
 }
 
 # 種類ごとの写真の数の下限 (索引と問いの両方に 1 枚ずつ配れる数)
@@ -1212,7 +1218,8 @@ def metadata_findings(record: Optional[dict], kind: str) -> list[dict]:
     findings: list[dict]
         気付きの並び (音声は unlisted_audio と missing_audio, 文は
         unlisted_texts と missing_texts, 画像は unlisted_images と
-        missing_images. 無ければ空)
+        missing_images, 数値の配列は unlisted_arrays と missing_arrays.
+        無ければ空)
     """
     # 表を使っていなければ無い
     findings: list[dict] = []

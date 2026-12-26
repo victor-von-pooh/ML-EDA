@@ -123,8 +123,11 @@ def profile(
     # 列の間の関係と, 目的の列との関係
     correlations = numeric_correlations(frame, columns)
     associations = categorical_associations(frame, columns)
+    # (数値の配列の目的の列は件の名前なので調べない. 値の統計は items に)
+    named = data.kind == "array" and target == data.roles.get("target")
     target_result = (
-        describe_target(frame, target, columns) if target else None
+        describe_target(frame, target, columns)
+        if target and not named else None
     )
     # 複数の系列は, 間引く前の最も長い系列で間隔と自己相関を求める (時刻
     # で間引いた見本では, 系列が多いと時刻が少なくなりすぎる)
@@ -162,6 +165,7 @@ def profile(
     }
     result["findings"] = find_issues(result, target)
     if data.item_loader is not None:
+        from ml_eda.arrays import describe_arrays
         from ml_eda.audio import describe_audio
         from ml_eda.capture import describe_captures
         from ml_eda.media import describe_items
@@ -170,6 +174,8 @@ def profile(
             result["items"] = describe_captures(data)
         elif data.kind == "audio":
             result["items"] = describe_audio(data, seed)
+        elif data.kind == "array":
+            result["items"] = describe_arrays(data, seed)
         else:
             result["items"] = describe_items(data, seed)
         # 読み込みの表の列 (場所, 幅, 点の範囲など) は学習に使わない (中身を

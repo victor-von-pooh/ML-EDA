@@ -3,7 +3,8 @@
 正解の文の手順 (pretrained_tokenizer) は, 列の文を既製のモデルの tokenizer
 で番号の並びにする (文を出すモデルの学習の正解にするため). 区間の正解の手順
 (segment_frames) は ml_eda.segments に, 正解の音声を入力にそろえる手順
-(align_audio) は ml_eda.audiotarget に置く
+(align_audio) は ml_eda.audiotarget に, 正解の配列をそろえる手順
+(align_array) は ml_eda.arraytarget に置く
 """
 import copy
 import logging
@@ -14,6 +15,9 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
+from ml_eda.arraytarget import (
+    ARRAY_STEP, apply_align_array, check_array_step, run_array_step
+)
 from ml_eda.audiotarget import (
     ALIGN_STEP, apply_align, check_align_step, run_align_step, target_places
 )
@@ -32,6 +36,7 @@ TARGET_STEP_KINDS = {
     "pretrained_tokenizer": TARGET_KINDS,
     SEGMENT_STEP: ("audio",),
     ALIGN_STEP: ("audio",),
+    ARRAY_STEP: ("array",),
 }
 
 # 正解の配列を書く分割 (正解の無い unlabeled にはかけない)
@@ -949,10 +954,11 @@ def check_target_steps(
         transformers が無い場合. 区間の正解の手順では, 音声でない場合と,
         音声の長さをそろえる秒数が決まらない場合. 正解の音声を入力に
         そろえる手順では, 音声でない場合と, 1 件ごとの前処理で正解の形が
-        決まらない場合
+        決まらない場合. 正解の配列をそろえる手順では, 数値の配列でない
+        場合
     """
-    # 手順が無ければ何もしない. 区間の正解の手順と正解の音声を入力に
-    # そろえる手順は transformers が要らない
+    # 手順が無ければ何もしない. 正解の文の手順の他は transformers が
+    # 要らない
     if not steps:
         return
     if steps[-1].get("op") == SEGMENT_STEP:
@@ -960,6 +966,9 @@ def check_target_steps(
         return
     if steps[-1].get("op") == ALIGN_STEP:
         check_align_step(kind, item_steps or [])
+        return
+    if steps[-1].get("op") == ARRAY_STEP:
+        check_array_step(kind)
         return
     if kind not in TARGET_KINDS:
         # 対訳の表のように, 表の 1 列が入力の文なら, 文として読めば使える.
@@ -1063,7 +1072,8 @@ def run_target_steps(
     frames: dict
         分割の名前から分割の表 (目的変数の列を持つ)
     target: str
-        目的変数の列 (正解の文, 区間の並び, 正解の音声の場所のどれか)
+        目的変数の列 (正解の文, 区間の並び, 正解の音声の場所, 正解の配列の
+        件の名前のどれか)
     steps: list
         target_steps (当てはめた値を state に書き込む)
     out_dir: Optional[Any] = None
@@ -1072,8 +1082,8 @@ def run_target_steps(
         1 件ごとの前処理 (区間の正解の手順が音声をそろえる秒数を, 正解の
         音声を入力にそろえる手順が音声を変える手順を読む)
     reader: Optional[Any] = None
-        読んだ場所からの場所で音声を読む関数 (正解の音声を入力にそろえる
-        手順が正解の音声を読む. 読み込みの Data.file_loader)
+        目的変数の列の値で正解の 1 件を読む関数 (正解の音声と正解の配列の
+        手順が使う. 読み込みの Data.file_loader)
 
     Returns
     ----------
@@ -1081,7 +1091,8 @@ def run_target_steps(
         分割の名前から正解の配列 (正解の文の手順は (件数, 2, 並びの長さ)
         の int64, 区間の正解の手順は (件数, 刻みの数, クラスの数) の
         uint8, 正解の音声を入力にそろえる手順は (件数, チャンネル, サンプル
-        数) の float32. 手順が無ければ空)
+        数) の float32, 正解の配列をそろえる手順は (件数, チャンネル,
+        空間...) の float32. 手順が無ければ空)
     findings: list
         正解の文の手順で, 言語と課題の番号を付けないことと, 上限をモデルの
         設定から読めなかったことの気付き
@@ -1091,10 +1102,9 @@ def run_target_steps(
     ValueError
         tokenizer を読めない場合, 途中に特別な番号が入る文か並びの長さを
         超える文がある場合, 区間の正解の手順の当てはめか, 学習用に無い
-        種類で止まる場合, 正解の音声を読めない場合
+        種類で止まる場合, 正解の音声か正解の配列を読めない場合
     """
-    # 手順が無ければ何もしない. 区間の正解の手順と正解の音声を入力に
-    # そろえる手順は別に作る
+    # 手順が無ければ何もしない. 正解の文の手順の他は別に作る
     arrays: dict = {}
     findings: list = []
     if not steps:
@@ -1107,6 +1117,11 @@ def run_target_steps(
     if steps[-1]["op"] == ALIGN_STEP:
         arrays = run_align_step(
             frames, target, steps[-1], item_steps or [], reader, out_dir
+        )
+        return arrays, findings
+    if steps[-1]["op"] == ARRAY_STEP:
+        arrays = run_array_step(
+            frames, target, steps[-1], reader, out_dir
         )
         return arrays, findings
 
@@ -1287,6 +1302,11 @@ TARGET_STEPS: dict[str, ItemStep] = {
         "正解の表 (metadata.csv) が指す正解の音声を、1 件ごとの前処理の"
         "周波数、チャンネルの数、長さと同じ値でそろえ、入力と同じ形の波形に"
         "する (値は 1 件ごとの前処理から読み、この手順には書かない)"
+    ),
+    ARRAY_STEP: ItemStep(
+        ARRAY_STEP, "array", None, apply_align_array, {},
+        "正解の配列を、入力と同じ (チャンネル、空間) の軸の順の配列にする "
+        "(値は元の単位のまま)"
     ),
 }
 
