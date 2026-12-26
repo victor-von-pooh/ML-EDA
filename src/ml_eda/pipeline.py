@@ -3987,9 +3987,76 @@ def export_dataset(
     return info
 
 
+def lag_follows(steps: list[dict], place: int) -> bool:
+    """
+    手順の後ろに, 過去の値の列を作る手順 (lag) があるかを返す関数
+
+    Parameters
+    ----------
+    steps: list[dict]
+        レシピの手順
+    place: int
+        手順の位置
+
+    Returns
+    ----------
+    follows: bool
+        後ろに lag があれば True
+    """
+    follows = any(spec["op"] == "lag" for spec in steps[place + 1:])
+
+    return follows
+
+
+def named_columns(spec: dict) -> Optional[list[str]]:
+    """
+    行を落とす手順に書いた列の名前を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        手順 (drop_missing か drop_duplicates)
+
+    Returns
+    ----------
+    names: Optional[list[str]]
+        列の名前の並び (書いていなければ None. 全ての列を見る)
+    """
+    columns = spec.get("columns")
+    if columns in (None, "auto") or (
+        columns == [] and spec["op"] == "drop_duplicates"
+    ):
+        return None
+    names = [columns] if isinstance(columns, str) else list(columns)
+
+    return names
+
+
+def read_columns(spec: dict) -> set[str]:
+    """
+    手順が値を読む列の名前を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        当てはめた手順
+
+    Returns
+    ----------
+    names: set[str]
+        手順に書いた列と, auto で選んだ列 (系列を分ける列と時刻の列も)
+    """
+    names = set(spec.get("state", {}).get("columns", []))
+    for key in ("columns", "column", "by", "time"):
+        value = spec.get(key)
+        names.update([value] if isinstance(value, str) else value or [])
+
+    return names
+
+
 def restore_rows(
     frame: pd.DataFrame, count: int, copies: dict[int, int],
-    dropped: dict[int, str]
+    dropped: dict[int, str], changed: set[int]
 ) -> pd.DataFrame:
     """
     行を落とした表を, 入力の行の並びに戻す関数
@@ -4004,25 +4071,34 @@ def restore_rows(
         重複として落とした行から残した行
     dropped: dict[int, str]
         落とした行から手順の名前
+    changed: set[int]
+        重複として落とした行のうち, 予測に使う値が残した行と違う行
 
     Returns
     ----------
     result: pd.DataFrame
         入力と同じ行の数の表 (重複は残した行の値, 落とした行は欠損).
-        attrs["dropped"] に落とした行の位置から手順の名前
+        attrs["dropped"] に落とした行の位置から手順の名前, attrs["copied"]
+        に, 自分と値の違う行の値を入れた行の位置から, その行の位置
     """
     # 重複した行は残した行の値 (残した行が後で落ちたら同じく落とす)
     source = np.arange(count)
     lost = dict(dropped)
+    copied: dict[int, int] = {}
     for row in sorted(copies):
         kept = copies[row]
+        differs = row in changed
         while kept in copies:
+            differs |= kept in changed
             kept = copies[kept]
         source[row] = kept
         if kept in lost:
             lost[row] = lost[kept]
+        elif differs:
+            copied[row] = kept
     result = frame.reindex(source).reset_index(drop=True)
     result.attrs["dropped"] = lost
+    result.attrs["copied"] = copied
 
     return result
 
@@ -4155,6 +4231,30 @@ class Dataset:
 
         return targets
 
+    def truth_names(self) -> set[str]:
+        """
+        推論するデータでは分からないことがある, 正解の列の名前を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        names: set[str]
+            説明の正解の列と, レシピに書いた正解の列
+        """
+        # 需要の予測の説明の target は期間の合計で, range の lead の説明の
+        # targets は先の値の列なので, レシピに書いた元の列も見る
+        names = {
+            str(name) for name in (
+                *self.targets, self.recipe.get("target"),
+                *(self.recipe.get("targets") or [])
+            ) if name
+        }
+
+        return names
+
     def arrays(self, split: str) -> tuple[np.ndarray, Optional[np.ndarray]]:
         """
         分割の特徴量と目的の値を numpy の配列で返す関数
@@ -4247,14 +4347,10 @@ class Dataset:
         if not shape_count(self.recipe["steps"]):
             return frame
 
-        # 表に無い目的変数は, 集計も 0 埋めもしない (他の手順と同じ. 需要の
-        # 予測の説明の target は期間の合計なので, レシピの target も見る)
-        names = [
-            *self.targets, self.recipe.get("target"),
-            *(self.recipe.get("targets") or [])
-        ]
-        targets = {str(name) for name in names if name}
-        shaped, _ = shape_frame(frame, self.recipe["steps"], targets)
+        # 表に無い目的変数は, 集計も 0 埋めもしない (他の手順と同じ)
+        shaped, _ = shape_frame(
+            frame, self.recipe["steps"], self.truth_names()
+        )
 
         return shaped
 
@@ -4279,7 +4375,10 @@ class Dataset:
             同じ並び (行の名前は 0 からの位置. 表を整える手順があれば,
             shape で整えた後の表の並び) で, 行を落とす手順で落ちた
             行は欠損. 落ちた行と手順の名前は result.attrs["dropped"] (行の
-            位置から手順の名前)
+            位置から手順の名前). 重複を除く手順は, 後ろに過去の値の列を
+            作る手順 (lag) があるときだけかけ, 除いた行には残した行の値を
+            入れる. そのうち自分の値が残した行と違う行は
+            result.attrs["copied"] (行の位置から, 残した行の位置)
 
         Raises
         ----------
@@ -4302,17 +4401,13 @@ class Dataset:
         if not shaped:
             frame = self.shape(frame)
 
-        # 過去の値の列が目的の列を読む場合, 学習のときは目的の列が分かる
-        # 行だけで前後関係を作った. 分かる行は分かる行だけでかけ, 分からない
-        # 行 (先の予測など) は全ての行でかけた値を使う
-        target = self.target
-        reads = bool(target) and target in frame.columns and any(
-            spec["op"] == "lag"
-            and target in spec.get("state", {}).get("columns", [])
-            for spec in self.recipe["steps"]
-        )
-        known = frame[target].notna().to_numpy() if reads else None
-        if known is None or known.all() or not known.any():
+        # 過去の値の列が目的の列を読む場合と, 正解の列を見て行を除いてから
+        # 過去の値の列を作る場合, 学習のときは正解の列が分かる行だけで前後
+        # 関係を作った. 分かる行は分かる行だけでかけ, 分からない行 (先の
+        # 予測など) は全ての行でかけた値を使う
+        names = self.history_truths(frame)
+        known = frame[names].notna().all(axis=1).to_numpy()
+        if known.all() or not known.any():
             result = self.apply_steps(frame)
             return result
         everything = self.apply_steps(frame)
@@ -4328,8 +4423,56 @@ class Dataset:
             int(rows[row]): op for row, op in part.attrs["dropped"].items()
         })
         result.attrs["dropped"] = lost
+        copied = {
+            row: kept for row, kept in everything.attrs["copied"].items()
+            if not known[row]
+        }
+        copied.update({
+            int(rows[row]): int(rows[kept])
+            for row, kept in part.attrs["copied"].items()
+        })
+        result.attrs["copied"] = copied
 
         return result
+
+    def history_truths(self, frame: pd.DataFrame) -> list[str]:
+        """
+        過去の値の列の前後関係を, 学習のときと同じ行で作るために値の有無を
+        見る正解の列を返す関数
+
+        Parameters
+        ----------
+        frame: pd.DataFrame
+            推論するデータの表
+
+        Returns
+        ----------
+        names: list[str]
+            表にある正解の列のうち, 過去の値の列 (lag) が読む目的の列と,
+            lag より前の欠損か条件で行を落とす手順が見る, 目的の列の他の
+            正解の列 (どちらも無ければ空)
+        """
+        # 目的の列だけが分からない行は, lag が目的の列を読まなければ, 後ろの
+        # 行にとっての過去の行に数える
+        target = self.target
+        others = self.truth_names() - {target}
+        steps = self.recipe["steps"]
+        names = set()
+        for place, spec in enumerate(steps):
+            if spec["op"] == "lag" and target in (
+                spec.get("state", {}).get("columns", [])
+            ):
+                names.add(target)
+            if not lag_follows(steps, place):
+                continue
+            if spec["op"] == "drop_missing":
+                columns = named_columns(spec)
+                names |= others if columns is None else others & set(columns)
+            if spec["op"] == "filter_rows":
+                names |= others & {spec.get("column")}
+        found = [name for name in frame.columns if name in names]
+
+        return found
 
     def apply_steps(self, frame: pd.DataFrame) -> pd.DataFrame:
         """
@@ -4344,8 +4487,8 @@ class Dataset:
         ----------
         result: pd.DataFrame
             学習に使う列だけの表 (当てはめた値をそのまま使う). 行は入力と
-            同じ並びで, 行を落とす手順で落ちた行は欠損. 落ちた行と手順の
-            名前は result.attrs["dropped"] (行の位置から手順の名前)
+            同じ並びで, 行を落とす手順で落ちた行は欠損. attrs の dropped
+            と copied は transform の結果と同じ
         """
         # 当てはめ直さずに, 保存した値と列での手順の適用. 行を落とす手順は,
         # 過去の値の列の前後関係を学習のときとそろえるためにかけ, 最後に
@@ -4358,6 +4501,7 @@ class Dataset:
         result = frame.copy()
         count = len(result)
         copies: dict[int, int] = {}
+        changed: set[int] = set()
         dropped: dict[int, str] = {}
         target = self.target
         keep_target = bool(target) and target in result.columns and any(
@@ -4365,7 +4509,7 @@ class Dataset:
             and target in spec.get("state", {}).get("columns", [])
             for spec in self.recipe["steps"]
         )
-        for spec in self.recipe["steps"]:
+        for place, spec in enumerate(self.recipe["steps"]):
             step = STEPS[spec["op"]]
             state = spec.get("state", {})
             columns = state.get("columns", [])
@@ -4388,8 +4532,14 @@ class Dataset:
                 raise ValueError(
                     f"condition にかける列がありません: {spec.get('column')}"
                 )
+            # 重複した行を除くのは, 後ろの lag が読む行を学習のときとそろえる
+            # ためだけ. lag が無ければ, どの行も自分の値で予測する
+            if spec["op"] == "drop_duplicates":
+                if lag_follows(self.recipe["steps"], place):
+                    result = self.drop_twins(result, place, copies, changed)
+                continue
             if step.changes_rows:
-                result = self.drop_rows(result, spec, copies, dropped)
+                result = self.drop_rows(result, spec, dropped)
                 continue
             dropped_target = False
             if target and target in columns and not (
@@ -4440,16 +4590,73 @@ class Dataset:
                 " (元のデータと同じ列を渡してください。カンマ付きの数などは "
                 "load_data で読んだ後の形にそろえてください)。"
             )
-        result = restore_rows(result[self.features], count, copies, dropped)
+        result = restore_rows(
+            result[self.features], count, copies, dropped, changed
+        )
+
+        return result
+
+    def drop_twins(
+        self, frame: pd.DataFrame, place: int, copies: dict[int, int],
+        changed: set[int]
+    ) -> pd.DataFrame:
+        """
+        推論のときに重複した行を除く手順をかけ, 残した行を記録する関数
+
+        Parameters
+        ----------
+        frame: pd.DataFrame
+            表 (行の名前は入力の行の位置)
+        place: int
+            重複した行を除く手順の位置
+        copies: dict[int, int]
+            除いた行から残した行 (書き足す)
+        changed: set[int]
+            除いた行のうち, 予測に使う値が残した行と違う行 (書き足す)
+
+        Returns
+        ----------
+        result: pd.DataFrame
+            重複した行を除いた表
+        """
+        # 比べる列が同じ行のうち, 最初の行を残す
+        columns = named_columns(self.recipe["steps"][place])
+        subset = [
+            c for c in frame.columns
+            if (c not in HIDDEN if columns is None else c in columns)
+        ]
+        if not subset:
+            return frame
+        codes = frame.groupby(subset, dropna=False, sort=False).ngroup()
+        first = pd.Series(frame.index, index=frame.index).groupby(
+            codes
+        ).transform("first")
+        twin = frame.duplicated(subset=subset, keep="first")
+        lost = frame.index[twin]
+        copies.update({int(r): int(first[r]) for r in lost})
+
+        # 後ろの手順と学習に使う列のうち, 正解でない列の値の違い
+        used = set(self.features)
+        for spec in self.recipe["steps"][place + 1:]:
+            if spec["op"] != "drop_columns":
+                used |= read_columns(spec)
+        names = [
+            c for c in frame.columns if c in used - self.truth_names()
+        ]
+        own = frame.loc[lost, names]
+        kept = frame.loc[first[twin], names].set_axis(lost)
+        same = ((own == kept) | own.isna()) & (own.isna() == kept.isna())
+        changed.update(int(r) for r in lost[~same.all(axis=1)])
+        result = frame[~twin]
 
         return result
 
     def drop_rows(
-        self, frame: pd.DataFrame, spec: dict, copies: dict[int, int],
-        dropped: dict[int, str]
+        self, frame: pd.DataFrame, spec: dict, dropped: dict[int, str]
     ) -> pd.DataFrame:
         """
-        推論のときに行を落とす手順をかけ, 落とした行を記録する関数
+        推論のときに, 欠損か条件で行を落とす手順をかけ, 落とした行を記録する
+        関数
 
         Parameters
         ----------
@@ -4457,8 +4664,6 @@ class Dataset:
             表 (行の名前は入力の行の位置)
         spec: dict
             行を落とす手順
-        copies: dict[int, int]
-            重複として落とした行から残した行 (書き足す)
         dropped: dict[int, str]
             落とした行から手順の名前 (書き足す)
 
@@ -4472,44 +4677,28 @@ class Dataset:
         ValueError
             絞る列が入力に無い場合
         """
-        # 重複は残した行を記録する. 欠損と条件は目的の列を見ない (推論の
-        # ときは目的の列が分からない行を予測するため)
+        # 欠損は正解の列を見ない. 条件は正解の列が分からない行を残す (推論
+        # のときは正解の列が分からない行を予測するため)
         op = spec["op"]
         params = {k: v for k, v in spec.items() if k not in ("op", "state")}
-        target = self.target
-        if op == "drop_duplicates":
-            columns = params.get("columns")
-            subset = [c for c in frame.columns if c not in HIDDEN] if (
-                columns in (None, "auto", [])
-            ) else [c for c in ([columns] if isinstance(columns, str)
-                                else columns) if c in frame.columns]
-            if not subset:
-                return frame
-            codes = frame.groupby(subset, dropna=False, sort=False).ngroup()
-            first = pd.Series(frame.index, index=frame.index).groupby(
-                codes
-            ).transform("first")
-            twin = frame.duplicated(subset=subset, keep="first")
-            copies.update({int(r): int(first[r]) for r in frame.index[twin]})
-            result = frame[~twin]
-            return result
+        truths = self.truth_names()
         if op == "drop_missing":
-            columns = params.get("columns")
-            names = [c for c in frame.columns if c not in HIDDEN] if (
-                columns in (None, "auto")
-            ) else ([columns] if isinstance(columns, str) else list(columns))
-            subset = [c for c in names if c in frame.columns and c != target]
+            columns = named_columns(spec)
+            subset = [
+                c for c in frame.columns if c not in truths
+                and (c not in HIDDEN if columns is None else c in columns)
+            ]
             lost = frame[subset].isna().any(axis=1)
         else:
             column = params.get("column")
             if column not in frame.columns:
-                if column == target:
+                if column in truths:
                     return frame
                 raise ValueError(f"{op} にかける列がありません: {column}")
             kept = STEPS[op].apply(frame, params, spec.get("state", {}))
             lost = pd.Series(~frame.index.isin(kept.index), index=frame.index)
-            # 目的の列で絞る場合, 目的の列が分からない行は残す
-            if column == target:
+            # 正解の列で絞る場合, 正解の列が分からない行は残す
+            if column in truths:
                 lost &= frame[column].notna()
         dropped.update({int(r): op for r in frame.index[lost]})
         result = frame[~lost]
