@@ -38,9 +38,9 @@ RESERVED_NAMES = {
     "target": "正解のファイルに使う名前",
 }
 
-# 中身を表の列の値から読む材料の種類 (文は値がそのまま中身, 画像は値が
-# ファイルの場所)
-CONTENT_KINDS = ("text", "image")
+# 中身を表の列の値から読む材料の種類 (文は値がそのまま中身, 画像と数値の配列は
+# 値がファイルの場所)
+CONTENT_KINDS = ("text", "image", "array")
 
 # 足す材料を持てるタスク
 MATERIAL_TASKS = ("classification", "regression", "forecasting", "none")
@@ -343,7 +343,8 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
     material: dict
         材料 (kind を読む)
     value: Any
-        材料の列 (column) の値. 文は中身そのもの, 画像はファイルの場所
+        材料の列 (column) の値. 文は中身そのもの, 画像と数値の配列は
+        ファイルの場所
     root: Any = None
         ファイルの場所の起点 (外を指す場所は読まない)
 
@@ -355,14 +356,16 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
     Raises
     ----------
     ValueError
-        画像の場所が欠損の場合, 起点が分からない場合と, 起点の外を指す場合
+        ファイルの場所が欠損の場合, 起点が分からない場合, 起点の外を指す場合と,
+        数値の配列に使えない値がある場合
     """
     if material["kind"] == "text":
         return "" if pd.isna(value) else str(value)
 
-    # 画像は学習のときと同じ読み方で
+    # 画像と数値の配列は, 学習のときと同じ読み方で
     from ml_eda.loaders import check_inside
     from ml_eda.media import read_image
+    from ml_eda.paired import read_paired
 
     if not isinstance(value, (str, Path)):
         raise ValueError(f"材料 {material['name']} のファイルの場所がありません。")
@@ -370,6 +373,9 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
         raise ValueError(
             f"材料 {material['name']} のファイルを探す場所が分かりません。"
         )
+    if material["kind"] == "array":
+        item = read_paired(root, str(value))
+        return item
     place = root / value
     check_inside(root, frame_file(place), str(value))
     item = read_image(place)
@@ -528,7 +534,7 @@ def material_notes(data: Data, recipe: dict, rows: list[int]) -> list[str]:
         values = data.frame[column].iloc[rows]
         if material["kind"] == "text":
             found = empty_text_notes(values)
-        elif root is not None:
+        elif material["kind"] == "image" and root is not None:
             found = photo_notes(values, material["item_steps"], root)
         else:
             continue

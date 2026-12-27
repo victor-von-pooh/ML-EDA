@@ -12,8 +12,8 @@ from ml_eda.loaders import (
 )
 from ml_eda.media import (
     EXAMPLES, METADATA_FILE, METADATA_KINDS, METADATA_TABLE, MAX_FILES,
-    attach_metadata, count_files, labels_of, link_base, list_files,
-    metadata_findings, metadata_key, read_metadata
+    add_paired, attach_metadata, count_files, labels_of, link_base,
+    list_files, metadata_findings, metadata_key, read_metadata
 )
 from ml_eda.segments import (
     SEGMENTS_TABLE, attach_segments, read_segments, segments_findings
@@ -649,7 +649,8 @@ def load_audio(path: Path, **options: Any) -> Data:
         長さなど. ヘッダーだけを読む). 音は load_item で読む. 直下に
         正解の表があればその列を, 区間の表があれば区間の並びの列 segments
         を足す. 正解の表が正解として指す音声は行にせず, その列の値を
-        音声の場所にそろえる (file_loader で読める)
+        音声の場所にそろえる (file_loader で読める). 音声と組になる .npy が
+        あれば, その場所の列も足す (paired.attach_arrays)
 
     Raises
     ----------
@@ -736,6 +737,17 @@ def load_audio(path: Path, **options: Any) -> Data:
     if path.is_dir() and segments.is_file():
         check_inside(base, segments, SEGMENTS_TABLE)
         frame, spans = attach_segments(frame, read_segments(segments))
+
+    # 音声と組になる数値の配列 (口の動き, 場の測定など)
+    paired: dict = {}
+    if path.is_dir():
+        # 配列の部品は, この部品を使う側なので使うときに読む
+        from ml_eda.paired import attach_arrays
+
+        frame, paired = attach_arrays(
+            frame, root, "audio", frame["path"].tolist(),
+            record["columns"] if record else [], base
+        )
     roles = {"path": "path"}
     if labels:
         roles["label"] = "label"
@@ -758,13 +770,15 @@ def load_audio(path: Path, **options: Any) -> Data:
         data.source["metadata"] = record
     if spans is not None:
         data.source["segments"] = spans
-    if record is not None or spans is not None:
-        # 表だけを書き直してもディレクトリの更新時刻は変わらないので, 最も
+    changed = [paired.pop("modified")] if paired else []
+    data.source.update(paired)
+    if record is not None or spans is not None or changed:
+        # 表や配列だけを書き直してもディレクトリの更新時刻は変わらないので, 最も
         # 新しい時刻を残す (取り込んだ後の変化に気付けるように)
         places = [path, *([table] if record is not None else []),
                   *([segments] if spans is not None else [])]
         data.source["modified"] = max(
-            place.stat().st_mtime for place in places
+            *changed, *(place.stat().st_mtime for place in places)
         )
 
     return data
@@ -899,6 +913,7 @@ def describe_audio(data: Data, seed: int = 0, sample: int = 200) -> dict:
     )
     result["missing_reader"] = int(data.source.get("missing_reader", 0))
     result["findings"] = audio_findings(data, result)
+    add_paired(result, result["findings"], data)
 
     return result
 

@@ -38,6 +38,7 @@ from ml_eda.pinned import (
     drop_holder, entry_name, entry_state, make_holder, move_into,
     open_previous, open_under, read_file, same_tree
 )
+from ml_eda.paired import check_paired_recipe, unused_paired_notes
 from ml_eda.price import (
     PRICE_KINDS, RAW_PRICE, cost_values, price_layers, price_values,
     product_values, units_values
@@ -3163,6 +3164,7 @@ def prepare(
     recipe = load_recipe(recipe)
     target_steps = recipe.get("target_steps") or []
     check_target_steps(target_steps, data.kind, recipe["item_steps"])
+    check_paired_recipe(data, recipe)
     check_array_recipe(data, recipe)
     data, recipe = without_answer(data, recipe)
     anomaly = recipe["task"] == "anomaly"
@@ -3344,6 +3346,7 @@ def prepare(
         rows = data.frame.iloc[rows_kept]
         notes = item_notes(rows, recipe["item_steps"], data.kind)
         notes.extend(material_notes(data, recipe, rows_kept))
+        notes.extend(unused_paired_notes(data, recipe))
         notes.extend(overlaps)
         notes.extend(unused_array_notes(data, recipe))
         if target and recipe["task"] == "none" and not target_steps:
