@@ -8,7 +8,6 @@ from typing import Any, Optional
 
 import numpy as np
 import pytest
-from PIL import Image
 
 from ml_eda import (
     export_dataset, load_data, load_dataset, model_inputs, prepare,
@@ -341,14 +340,16 @@ def test_other_kinds(tmp_path: Path, kind: str, labeled: bool) -> None:
     ----------
     None
     """
-    # 10 件ずつの 2 つのフォルダか, 20 件の 1 つのフォルダ
+    # 10 件ずつの 2 つのフォルダか, 20 件の 1 つのフォルダ (画像を読む依存は
+    # 任意)
+    pil = pytest.importorskip("PIL.Image") if kind == "image" else None
     rng = np.random.default_rng(0)
     root = tmp_path / "data"
     for index in range(20):
         place = root / ("ab"[index % 2] if labeled else "")
         place.mkdir(parents=True, exist_ok=True)
         if kind == "image":
-            Image.fromarray(
+            pil.fromarray(
                 rng.integers(0, 256, (8, 8, 3), dtype=np.uint8)
             ).save(place / f"{index}.png")
         elif kind == "pointcloud":
