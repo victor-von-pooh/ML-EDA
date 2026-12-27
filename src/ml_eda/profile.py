@@ -10,6 +10,7 @@ import pandas as pd
 from ml_eda.data import Data
 from ml_eda.loaders import unique_names
 from ml_eda.names import quoted_step
+from ml_eda.recipe import as_text
 
 # 分析に使う行の上限 (超える場合は無作為に選んだ見本を使う)
 SAMPLE_ROWS = 100_000
@@ -324,7 +325,7 @@ def describe_column(column: pd.Series, roles: dict) -> dict:
     try:
         unique = int(column.nunique())
     except TypeError:
-        unique = int(column.astype(str).nunique())
+        unique = int(as_text(column).nunique())
     result = {
         "type": kind,
         "dtype": str(column.dtype),
@@ -642,7 +643,7 @@ def correlation_ratio(categories: pd.Series, values: pd.Series) -> float:
         0 (関連なし) から 1 (カテゴリで値が決まる)
     """
     # カテゴリごとの平均のばらつきと, 全体のばらつきの比
-    frame = pd.DataFrame({"c": categories.astype(str), "v": values})
+    frame = pd.DataFrame({"c": as_text(categories), "v": values})
     frame = frame.dropna()
     if frame.empty:
         return 0.0
@@ -680,7 +681,7 @@ def categorical_associations(frame: pd.DataFrame, columns: dict) -> dict:
     matrix = [
         [
             1.0 if left == right
-            else cramers_v(frame[left].astype(str), frame[right].astype(str))
+            else cramers_v(as_text(frame[left]), as_text(frame[right]))
             for right in names
         ]
         for left in names

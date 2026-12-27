@@ -303,7 +303,9 @@ def aggregate_rows(
     source = frame.copy()
     if time is not None:
         source[time] = day_column(source[time], time, op)
-    groups = source.groupby(by, dropna=False, sort=True)
+    # observed は, 既定が pandas のバージョンで違うので書く (分類の型の列で
+    # まとめると, pandas 2 の既定では表に無い組み合わせの行もできる)
+    groups = source.groupby(by, dropna=False, sort=True, observed=True)
     if not columns:
         counted = groups.size().to_frame()[[]]
     elif how == "count":
