@@ -31,8 +31,14 @@ TASKS = (
 # 分割のしかた
 SPLIT_METHODS = (
     "random", "stratified", "time", "group", "group_time",
-    "stratified_group", "none"
+    "stratified_group", "given", "none"
 )
+
+# 分け方の列 (split.method が given) に書ける値と, 分割の名前 (小文字で比べる)
+GIVEN_SPLITS = {
+    "train": "train", "training": "train", "val": "valid", "valid": "valid",
+    "validation": "valid", "dev": "valid", "test": "test", "testing": "test",
+}
 
 # 目的の列の欠けた行の扱い (落とすか, unlabeled の分割に残すか. normal
 # は異常の検知で正常と見なす)
@@ -2464,14 +2470,15 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
           none のときだけ. align_array は regression のときだけ)
         - split: 分割のしかた. 省くと分けない. 鍵は次の通り
             - method: random, stratified, time, group, group_time,
-              stratified_group, none のどれか (省くと random). 回帰と
+              stratified_group, given, none のどれか (省くと random).
+              given は column の値 (GIVEN_SPLITS) のとおりに分ける. 回帰と
               時系列の予測では stratified_group を使えない. 異常の検知
               は random, 効果の見積もりと価格の最適化は stratified,
               需要の予測は time だけ
             - valid, test, seed: 検証用とテスト用の割合と乱数の種
               (既定 0.2, 0, 0)
             - column: group, group_time, stratified_group で同じ分割に
-              入れる行を決める列
+              入れる行を決める列. given では分け方を書いた列
             - time: time と group_time で時刻の順に並べる日時の列
             - unlabeled: 正解の欠けた行の扱い. drop は除き (既定), keep
               は unlabeled の分割に残し, normal は正常と見なす (異常の
@@ -2533,6 +2540,11 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     method = loaded["split"].get("method", "random")
     if method not in SPLIT_METHODS:
         raise ValueError(f"対応していない分割の方法です: {method}")
+    if method == "given" and not loaded["split"].get("column"):
+        raise ValueError(
+            "決まっている分け方 (given) には、train、valid、test のどれかを書いた"
+            "列 (split.column) が必要です。"
+        )
     if method == "stratified_group" and task in ("regression", "forecasting"):
         raise ValueError(
             "グループの層化 (stratified_group) は目的の値で層を作るので、"

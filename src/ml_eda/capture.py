@@ -13,6 +13,7 @@ from ml_eda.loaders import (
     FOLLOW_LINKS_HELP, OPTION_HINT, Loader, check_inside, error_reason,
     option_flag, points_outside, register_loader
 )
+from ml_eda.names import LOADER_NAMES
 
 # 撮影の決まりのファイルの名前
 TRANSFORMS = "transforms.json"
@@ -972,6 +973,18 @@ def describe_captures(data: Data) -> dict:
             "severity": "info", "code": "mixed_sizes",
             "message": "撮影ごとに画像の大きさが違います。",
             "columns": ["width", "height"],
+        })
+    if len(readable) == 1:
+        # 1 回の撮影を, 写真 1 枚ずつの組として使う課題への案内
+        findings.append({
+            "severity": "info", "code": "photo_items",
+            "message": (
+                "フォルダ全体を 1 件の撮影として読みました。写真 1 枚とカメラの"
+                "位置を 1 件の組にする課題 (撮っていない向きの写真を描くなど) "
+                "では、データを選び直し、「読み込み」の欄で"
+                f"「{LOADER_NAMES['image_folder']}」を選んでください。"
+            ),
+            "columns": [],
         })
     result["findings"] = findings
 

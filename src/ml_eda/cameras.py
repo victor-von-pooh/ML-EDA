@@ -1,0 +1,1251 @@
+"""
+写真の 1 枚ごとに組にする, カメラの位置と向き
+
+読む形は次の 4 つ. 先に見つかったものを使う
+
+- transforms.json (Nerfstudio)
+- transforms_train.json など (NeRF の合成データ)
+- COLMAP の結果 (images と cameras の .bin か .txt)
+- poses_bounds.npy (LLFF)
+
+向きの決まりは形ごとに違うので, Nerfstudio と同じ 1 つにそろえる. カメラから世界への
+3 x 4 の行列で, カメラの右が +X, 上が +Y, 見ている向きが -Z. 世界の座標は元のまま.
+焦点距離と中心は, 写真の大きさを変えても使えるように, 幅と高さに対する比で持つ
+"""
+import json
+import math
+import re
+import struct
+import unicodedata
+from collections import Counter
+from pathlib import Path, PurePosixPath
+from typing import Any, NamedTuple, Optional
+
+import numpy as np
+
+from ml_eda.capture import TRANSFORMS, forward_sign, is_tracked
+from ml_eda.loaders import check_inside, error_reason
+from ml_eda.media import (
+    EXAMPLES, IMAGE_EXTENSIONS, IMAGE_LEVELS, list_files
+)
+from ml_eda.names import SPLIT_METHOD_NAMES
+from ml_eda.recipe import GIVEN_SPLITS
+
+# 学習のコードで使う名前 (表の列の名前も同じ). カメラの位置と向き, 焦点距離と
+# 中心, 時刻, 近い側と遠い側の距離
+POSE = "camera_pose"
+LENS = "camera_intrinsics"
+TIME = "camera_time"
+BOUNDS = "camera_bounds"
+
+# 名前ごとの 1 件の形
+SHAPES = {POSE: [3, 4], LENS: [4], TIME: [1], BOUNDS: [2]}
+
+# カメラの位置を並べたファイルの名前
+SPLIT_TRANSFORMS = re.compile(r"transforms_([^/]+)\.json", re.IGNORECASE)
+LLFF_FILE = "poses_bounds.npy"
+
+# 元のファイルに書いてある分け方を入れる表の列
+SPLIT = "camera_split"
+
+# transforms.json の, 分け方ごとの写真の場所の並び
+SPLIT_LISTS = {"test_filenames": "test", "val_filenames": "valid",
+               "train_filenames": "train"}
+
+# 絶対パスか, .. で始まる場所 (Windows の C:/ の形も)
+OUTER_PLACE = re.compile(r"/|\.\./|[A-Za-z]:/")
+
+# LLFF の 1 行の数 (3 x 5 の行列と, 近い側と遠い側の距離)
+LLFF_WIDTH = 17
+
+# COLMAP の結果を探すディレクトリの数の上限
+MAX_MODELS = 20
+
+# COLMAP のカメラの種類の番号と名前, 値の並び (f は焦点距離が 1 つ. ゆがみの
+# 値は名前だけを伝える)
+COLMAP_MODELS = {
+    0: ("SIMPLE_PINHOLE", "f cx cy"),
+    1: ("PINHOLE", "fx fy cx cy"),
+    2: ("SIMPLE_RADIAL", "f cx cy k1"),
+    3: ("RADIAL", "f cx cy k1 k2"),
+    4: ("OPENCV", "fx fy cx cy k1 k2 p1 p2"),
+    5: ("OPENCV_FISHEYE", "fx fy cx cy k1 k2 k3 k4"),
+    6: ("FULL_OPENCV", "fx fy cx cy k1 k2 p1 p2 k3 k4 k5 k6"),
+    7: ("FOV", "fx fy cx cy omega"),
+    8: ("SIMPLE_RADIAL_FISHEYE", "f cx cy k1"),
+    9: ("RADIAL_FISHEYE", "f cx cy k1 k2"),
+    10: ("THIN_PRISM_FISHEYE", "fx fy cx cy k1 k2 p1 p2 k3 k4 sx1 sy1"),
+}
+
+# transforms.json のゆがみの値
+DISTORTIONS = ("k1", "k2", "k3", "k4", "p1", "p2")
+
+# 直線の光で描けないカメラの種類の名前に入る語 (魚眼と全方位)
+CURVED_MODELS = ("FISHEYE", "EQUIRECTANGULAR", "FOV", "OMNI", "SPHERICAL")
+
+# transforms.json の 1 枚の項目のうち, 読むか, 読まなくても伝えないもの
+KNOWN_KEYS = {
+    "file_path", "transform_matrix", "time", "rotation", "fl_x", "fl_y",
+    "cx", "cy", "w", "h", "camera_angle_x", "camera_angle_y",
+    "camera_model", "tracking_state", *DISTORTIONS,
+}
+
+# カメラの記録と写真の, 縦横の比のずれの上限 (縮めたときの端数は通す)
+RATIO_GAP = 0.02
+
+# 向きの行列が, 回転からずれてよい大きさ
+ROTATION_GAP = 0.01
+
+
+class Shot(NamedTuple):
+    # 写真の場所 (元のファイルに書いた形. LLFF は書いていないので空)
+    name: str
+    # カメラから世界への 3 x 4 (向きはこのモジュールの決まり)
+    pose: np.ndarray
+    # 焦点距離と中心 (画素か角度. キーは transforms.json と同じ)
+    lens: dict
+    # 時刻と, 近い側と遠い側の距離 (名前から値の並び)
+    extra: dict
+    # 元のファイルに書いてある分け方 (train, valid, test. 無ければ空)
+    split: str = ""
+
+
+class Cameras(NamedTuple):
+    # 名前から, 写真ごとの値 (数の並びを JSON にした文字. 無ければ None)
+    columns: dict[str, list[Optional[str]]]
+    # 写真ごとの, 元のファイルに書いてある分け方 (書いていなければ空)
+    splits: list[Optional[str]]
+    # 読み込みの記録 (Data.source の cameras)
+    record: dict
+    # 読んだファイル
+    files: list[Path]
+
+
+class Source(NamedTuple):
+    # 形の名前 (nerfstudio, nerf, colmap, llff)
+    form: str
+    # 読んだファイル
+    files: list[Path]
+    # 1 枚ごとのカメラ
+    shots: list[Shot]
+    # カメラの種類の名前と, 0 でないゆがみの値の名前
+    models: set
+    distortion: set
+    # 使わなかった項目の名前
+    unused: set
+    # 位置を読めなかった写真の場所
+    broken: list[str]
+
+
+def numbers_of(value: Any, shapes: tuple) -> Optional[np.ndarray]:
+    """
+    書かれた値が, 決まった形の有限の数の並びなら配列にする関数
+
+    Parameters
+    ----------
+    value: Any
+        書かれた値
+    shapes: tuple
+        受け付ける形
+
+    Returns
+    ----------
+    array: Optional[np.ndarray]
+        float64 の配列 (形が違うか, 数でなければ None)
+    """
+    try:
+        array: Optional[np.ndarray] = np.asarray(value, dtype=np.float64)
+    except (TypeError, ValueError):
+        return None
+    if array.shape not in shapes or not np.isfinite(array).all():
+        array = None
+
+    return array
+
+
+def number_of(value: Any) -> Optional[float]:
+    """
+    書かれた値が有限の数なら返す関数
+
+    Parameters
+    ----------
+    value: Any
+        書かれた値
+
+    Returns
+    ----------
+    number: Optional[float]
+        数 (真偽値, 文字, 有限でない値は None)
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value) if math.isfinite(value) else None
+
+    return number
+
+
+def flip_axes(pose: np.ndarray) -> np.ndarray:
+    """
+    カメラの下が +Y で前が +Z の行列を, 上が +Y で前が -Z の行列にする関数
+
+    Parameters
+    ----------
+    pose: np.ndarray
+        カメラから世界への 3 x 4
+
+    Returns
+    ----------
+    flipped: np.ndarray
+        カメラの Y 軸と Z 軸の向きを逆にした 3 x 4
+    """
+    flipped = pose * np.array([1.0, -1.0, -1.0, 1.0])
+
+    return flipped
+
+
+def read_transforms_file(
+    root: Path, files: list[Path], base: Optional[Path]
+) -> Source:
+    """
+    transforms.json か, 分けて書いた transforms_train.json などを読む関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    files: list[Path]
+        読むファイル
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    source: Source
+        1 枚ごとのカメラ
+
+    Raises
+    ----------
+    ValueError
+        JSON でない場合と, 写真の並び frames が無い場合
+    """
+    shots, broken = [], []
+    models, distortion, unused = set(), set(), set()
+    for file in files:
+        check_inside(base, file, file.name)
+        with file.open(encoding="utf-8") as opened:
+            content = json.load(opened)
+        frames = content.get("frames") if isinstance(content, dict) else None
+        if not isinstance(frames, list) or not all(
+            isinstance(entry, dict) for entry in frames
+        ):
+            raise ValueError(f"{file.name} に写真の並び frames がありません。")
+
+        # カメラの向きと画素の数え方の決まりが書いてあれば, それに合わせる
+        convention = content.get("coordinate_convention")
+        if not isinstance(convention, dict):
+            convention = {}
+        pixel = number_of(convention.get("pixel_center"))
+        shift = 0.0 if pixel is None else 0.5 - pixel
+        opencv = forward_sign({"coordinate_convention": convention}) > 0
+
+        # 分け方は, ファイルの名前か, 分け方ごとの写真の並びに
+        title = SPLIT_TRANSFORMS.fullmatch(file.name)
+        given = GIVEN_SPLITS.get(title[1].lower(), "") if title else ""
+        listed = {
+            name_parts(str(place)): name
+            for key, name in reversed(SPLIT_LISTS.items())
+            for place in content.get(key) or []
+        }
+        for entry in frames:
+            # 写真ごとに書いた値を, 全体に書いた値より先に使う
+            held = {**content, **entry}
+            name = str(entry.get("file_path") or "")
+            pose = numbers_of(
+                entry.get("transform_matrix"), ((4, 4), (3, 4))
+            )
+            if pose is None or not name or not is_tracked(entry):
+                # 追跡できなかった写真の位置は正しくない
+                broken.append(name or f"{file.name} の名前の無い写真")
+                continue
+            pose = flip_axes(pose[:3]) if opencv else pose[:3]
+            lens = {key: number_of(held.get(key)) for key in (
+                "fl_x", "fl_y", "cx", "cy", "w", "h", "camera_angle_x",
+                "camera_angle_y"
+            )}
+            for key in ("cx", "cy"):
+                if lens[key] is not None:
+                    lens[key] += shift
+            time = number_of(entry.get("time"))
+            shots.append(Shot(
+                name, pose, lens, {} if time is None else {TIME: [time]},
+                given or listed.get(name_parts(name), "")
+            ))
+            models.add(str(held.get("camera_model") or ""))
+            distortion |= {key for key in DISTORTIONS
+                           if number_of(held.get(key))}
+            unused |= set(entry) - KNOWN_KEYS
+    source = Source(
+        "nerfstudio" if files[0].name == TRANSFORMS else "nerf", files,
+        shots, models - {""}, distortion, unused, broken
+    )
+
+    return source
+
+
+def rotation_of(quaternion: np.ndarray) -> np.ndarray:
+    """
+    四元数 (実部が先) を, 3 x 3 の回転の行列にする関数
+
+    Parameters
+    ----------
+    quaternion: np.ndarray
+        w, x, y, z
+
+    Returns
+    ----------
+    rotation: np.ndarray
+        3 x 3 の行列
+
+    Raises
+    ----------
+    ValueError
+        長さが 0 の場合
+    """
+    length = float(np.linalg.norm(quaternion))
+    if not length > 0:
+        raise ValueError("向きの四元数の長さが 0 です。")
+    w, x, y, z = quaternion / length
+    rotation = np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+        [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+    ])
+
+    return rotation
+
+
+def colmap_lens(
+    model: str, width: float, height: float, values: list[float]
+) -> tuple[dict, set]:
+    """
+    COLMAP のカメラの値を, transforms.json と同じキーの辞書にする関数
+
+    Parameters
+    ----------
+    model: str
+        カメラの種類の名前
+    width: float
+        写真の幅
+    height: float
+        写真の高さ
+    values: list[float]
+        種類ごとの並びの値
+
+    Returns
+    ----------
+    lens: tuple[dict, set]
+        焦点距離と中心の辞書と, 0 でないゆがみの値の名前
+
+    Raises
+    ----------
+    ValueError
+        知らない種類の場合, 値の数が違う場合と, 有限の数でない場合
+    """
+    layouts = {name: layout.split() for name, layout in COLMAP_MODELS.values()}
+    if model not in layouts or len(values) != len(layouts[model]):
+        raise ValueError(
+            f"COLMAP のカメラの種類 {model} (値は {len(values)} 個) は読めません。"
+        )
+    if not np.isfinite([width, height, *values]).all():
+        raise ValueError("COLMAP のカメラの値に、数でないものがあります。")
+    held = dict(zip(layouts[model], values))
+    first = held.get("f", held.get("fx"))
+    lens = {"fl_x": first, "fl_y": held.get("fy", first), "cx": held["cx"],
+            "cy": held["cy"], "w": width, "h": height}
+    bent = {key for key, value in held.items() if value and key not in (
+        "f", "fx", "fy", "cx", "cy"
+    )}
+
+    return lens, bent
+
+
+def read_colmap_cameras(file: Path) -> dict[int, tuple[str, dict, set]]:
+    """
+    COLMAP の cameras.bin か cameras.txt を読む関数
+
+    Parameters
+    ----------
+    file: Path
+        読むファイル
+
+    Returns
+    ----------
+    cameras: dict[int, tuple[str, dict, set]]
+        カメラの番号から, 種類の名前と colmap_lens の値
+
+    Raises
+    ----------
+    ValueError
+        途中で切れている場合と, 知らない種類の場合
+    """
+    cameras = {}
+    if file.suffix.lower() == ".txt":
+        for line in file.read_text(encoding="utf-8").splitlines():
+            parts = line.split()
+            if not parts or parts[0].startswith("#"):
+                continue
+            values = [float(value) for value in parts[2:]]
+            if len(values) < 2:
+                raise ValueError(f"{file.name} の行の並びが違います。")
+            cameras[int(parts[0])] = (
+                parts[1], *colmap_lens(parts[1], *values[:2], values[2:])
+            )
+        return cameras
+    with file.open("rb") as opened:
+        for _ in range(take(opened, "<Q")[0]):
+            number, kind, width, height = take(opened, "<iiQQ")
+            if kind not in COLMAP_MODELS:
+                raise ValueError(
+                    f"COLMAP のカメラの種類の番号 {kind} は読めません。"
+                )
+            model, layout = COLMAP_MODELS[kind]
+            values = take(opened, f"<{len(layout.split())}d")
+            cameras[number] = (
+                model, *colmap_lens(model, width, height, list(values))
+            )
+
+    return cameras
+
+
+def take(opened: Any, form: str) -> tuple:
+    """
+    バイナリのファイルから, 決まった並びの値を読む関数
+
+    Parameters
+    ----------
+    opened: Any
+        開いたファイル
+    form: str
+        struct の書き方
+
+    Returns
+    ----------
+    values: tuple
+        読んだ値
+
+    Raises
+    ----------
+    ValueError
+        途中で終わっている場合
+    """
+    size = struct.calcsize(form)
+    held = opened.read(size)
+    if len(held) != size:
+        raise ValueError("ファイルが途中で終わっています。")
+    values = struct.unpack(form, held)
+
+    return values
+
+
+def read_colmap_images(file: Path) -> list[tuple[str, int, np.ndarray]]:
+    """
+    COLMAP の images.bin か images.txt を読む関数
+
+    Parameters
+    ----------
+    file: Path
+        読むファイル
+
+    Returns
+    ----------
+    images: list[tuple[str, int, np.ndarray]]
+        写真の場所, カメラの番号, 世界からカメラへの四元数と平行移動 (7 つの数)
+
+    Raises
+    ----------
+    ValueError
+        途中で切れている場合と, 並びが違う場合
+    """
+    images = []
+    if file.suffix.lower() == ".txt":
+        # 写真 1 枚に 2 行. 2 行目 (写真の中の点) は空のこともある
+        with file.open(encoding="utf-8") as opened:
+            lines = (line for line in opened if not line.startswith("#"))
+            for line in lines:
+                parts = line.split(maxsplit=9)
+                if not parts:
+                    continue
+                if len(parts) != 10:
+                    raise ValueError(f"{file.name} の行の並びが違います。")
+                images.append((
+                    parts[9].strip(), int(parts[8]),
+                    np.array([float(value) for value in parts[1:8]])
+                ))
+                next(lines, None)
+        return images
+    size = file.stat().st_size
+    with file.open("rb") as opened:
+        for _ in range(take(opened, "<Q")[0]):
+            *_, camera = values = take(opened, "<i7di")
+            name = bytearray()
+            while (letter := take(opened, "<c")[0]) != b"\x00":
+                name += letter
+            points = take(opened, "<Q")[0]
+            opened.seek(24 * points, 1)
+            if opened.tell() > size:
+                raise ValueError("ファイルが途中で終わっています。")
+            images.append((
+                name.decode("utf-8"), camera, np.array(values[1:8])
+            ))
+
+    return images
+
+
+def find_colmap(root: Path) -> list[tuple[Path, Path]]:
+    """
+    COLMAP の結果 (images と cameras の組) を探す関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+
+    Returns
+    ----------
+    models: list[tuple[Path, Path]]
+        images と cameras のファイルの組 (浅い場所から. 同じディレクトリに両方の
+        形があれば .bin)
+    """
+    held: dict[Path, dict] = {}
+    for file in list_files(root, (".bin", ".txt"), IMAGE_LEVELS):
+        if file.stem in ("images", "cameras"):
+            held.setdefault(file.parent, {})[file.name] = file
+    models = []
+    for folder in sorted(held, key=lambda item: (len(item.parts), item)):
+        for suffix in (".bin", ".txt"):
+            pair = [held[folder].get(f"{stem}{suffix}")
+                    for stem in ("images", "cameras")]
+            if all(pair):
+                models.append((pair[0], pair[1]))
+                break
+    models = models[:MAX_MODELS]
+
+    return models
+
+
+def read_colmap(
+    pair: list[Path], root: Path, base: Optional[Path]
+) -> Source:
+    """
+    COLMAP の結果の 1 つを読む関数
+
+    Parameters
+    ----------
+    pair: list[Path]
+        images と cameras のファイル
+    root: Path
+        読むディレクトリ
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    source: Source
+        1 枚ごとのカメラ
+
+    Raises
+    ----------
+    ValueError
+        読めない場合と, 写真の指すカメラが無い場合
+    """
+    for file in pair:
+        check_inside(base, file, file.relative_to(root).as_posix())
+    cameras = read_colmap_cameras(pair[1])
+    shots, broken = [], []
+    models, distortion = set(), set()
+    for name, number, values in read_colmap_images(pair[0]):
+        if number not in cameras:
+            raise ValueError(f"写真 {name} のカメラ {number} がありません。")
+        if not np.isfinite(values).all():
+            broken.append(name)
+            continue
+        model, lens, bent = cameras[number]
+        models.add(model)
+        distortion |= bent
+
+        # 世界からカメラへの向きと平行移動を, カメラから世界への行列に
+        rotation = rotation_of(values[:4]).T
+        pose = np.column_stack([rotation, -rotation @ values[4:]])
+        shots.append(Shot(name, flip_axes(pose), lens, {}))
+    source = Source(
+        "colmap", pair, shots, models, distortion, set(), broken
+    )
+
+    return source
+
+
+def read_llff(file: Path, base: Optional[Path]) -> Source:
+    """
+    LLFF の poses_bounds.npy を読む関数
+
+    Parameters
+    ----------
+    file: Path
+        読むファイル
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    source: Source
+        1 枚ごとのカメラ (写真の場所は空)
+
+    Raises
+    ----------
+    ValueError
+        1 行が 17 個の有限の数でない場合
+    """
+    check_inside(base, file, file.name)
+    table = np.load(file, allow_pickle=False)
+    if table.ndim != 2 or table.shape[1] != LLFF_WIDTH or not (
+        np.issubdtype(table.dtype, np.number) and np.isfinite(table).all()
+    ):
+        raise ValueError(
+            f"1 行が {LLFF_WIDTH} 個の数の配列ではありません (形 "
+            f"{' x '.join(map(str, table.shape))})。"
+        )
+    shots = []
+    for row in table.astype(np.float64):
+        # 軸の並びは, 下, 右, 後ろ. 最後の列は高さ, 幅, 焦点距離
+        matrix = row[:15].reshape(3, 5)
+        down, right, back, center, (height, width, focal) = matrix.T
+        shots.append(Shot(
+            "", np.column_stack([right, -down, back, center]),
+            {"fl_x": focal, "fl_y": focal, "w": width, "h": height},
+            {BOUNDS: row[15:].tolist()}
+        ))
+    source = Source("llff", [file], shots, set(), set(), set(), [])
+
+    return source
+
+
+def name_parts(name: str) -> tuple[str, ...]:
+    """
+    写真の場所を, フォルダとファイルの名前の組にする関数
+
+    Parameters
+    ----------
+    name: str
+        書かれた場所
+
+    Returns
+    ----------
+    parts: tuple[str, ...]
+        . と .. と / を除いた名前 (日本語は NFC にそろえる)
+    """
+    text = unicodedata.normalize("NFC", name).replace("\\", "/")
+    parts = tuple(part for part in PurePosixPath(text).parts
+                  if part not in (".", "..", "/"))
+
+    return parts
+
+
+def without_suffix(parts: tuple[str, ...]) -> tuple[str, ...]:
+    """
+    名前の組の最後から, 画像の拡張子を除く関数
+
+    Parameters
+    ----------
+    parts: tuple[str, ...]
+        フォルダとファイルの名前
+
+    Returns
+    ----------
+    stems: tuple[str, ...]
+        拡張子を除いた名前の組 (画像の拡張子でなければそのまま)
+    """
+    last = PurePosixPath(parts[-1]) if parts else PurePosixPath("")
+    stems = (*parts[:-1], last.stem) if (
+        last.suffix.lower() in IMAGE_EXTENSIONS
+    ) else parts
+
+    return stems
+
+
+def match_photos(
+    names: list[str], items: list[str]
+) -> list[Optional[str]]:
+    """
+    書かれた写真の場所を, 読んだ写真の場所に当てる関数
+
+    書かれた場所の上にフォルダを足すと読んだ写真になる (a.png と
+    images/a.png) ものを当てる. 絶対パスと .. で始まる場所は, 別の PC の場所の
+    こともあるので, 後ろの部分が読んだ写真と同じなら当てる
+
+    Parameters
+    ----------
+    names: list[str]
+        書かれた場所 (拡張子は無くてもよい)
+    items: list[str]
+        読んだ写真の場所
+
+    Returns
+    ----------
+    places: list[Optional[str]]
+        写真の場所 (無ければ None). 大きさの違う写真が images と images_4 の
+        ように並ぶときは, 1 つのフォルダだけに当てる
+    """
+    # 場所の後ろの部分から, 上に足すフォルダごとの写真
+    index: dict[tuple, dict[tuple, str]] = {}
+    for item in items:
+        parts = name_parts(item)
+        for spot in range(len(parts)):
+            for tail in (parts[spot:], without_suffix(parts[spot:])):
+                index.setdefault(tail, {}).setdefault(parts[:spot], item)
+    choices = []
+    for name in names:
+        parts = name_parts(name)
+        found = index.get(parts) or index.get(without_suffix(parts)) or {}
+        text = name.replace("\\", "/")
+        moved = OUTER_PLACE.match(text) is not None
+        for spot in range(1, len(parts) if moved else 1):
+            if found:
+                break
+            tail = parts[spot:]
+            exact = index.get(tail) or index.get(without_suffix(tail)) or {}
+            found = {(): exact[()]} if () in exact else {}
+        choices.append(found)
+
+    # 上に足すフォルダは, 最も多くの写真に当たるものを 1 つ
+    counts = Counter(above for found in choices for above in found)
+    best = min(counts, key=lambda above: (
+        -counts[above], len(above), above != ("images",), above
+    ), default=())
+    places = [found.get(best) for found in choices]
+
+    return places
+
+
+def photos_in_order(count: int, items: list[str]) -> list[Optional[str]]:
+    """
+    名前の書いていないカメラの並びに, 枚数の同じフォルダの写真を順に当てる
+    関数
+
+    Parameters
+    ----------
+    count: int
+        カメラの数
+    items: list[str]
+        読んだ写真の場所 (名前の順)
+
+    Returns
+    ----------
+    places: list[Optional[str]]
+        写真の場所 (枚数の同じフォルダが無ければ全て None). いくつもあれば
+        images を先に使う
+    """
+    folders: dict[str, list] = {}
+    for item in items:
+        folders.setdefault(str(PurePosixPath(item).parent), []).append(item)
+    same = sorted(
+        (folder for folder, inside in folders.items()
+         if len(inside) == count),
+        key=lambda folder: (folder != "images", len(folder), folder)
+    )
+    places = list(folders[same[0]]) if same else [None] * count
+
+    return places
+
+
+def lens_ratios(
+    lens: dict, size: tuple[Optional[float], Optional[float]]
+) -> Optional[list[float]]:
+    """
+    焦点距離と中心を, 幅と高さに対する比にする関数
+
+    Parameters
+    ----------
+    lens: dict
+        焦点距離と中心 (画素か角度)
+    size: tuple[Optional[float], Optional[float]]
+        読んだ写真の幅と高さ (元のファイルに大きさが無いときに使う)
+
+    Returns
+    ----------
+    ratios: Optional[list[float]]
+        fx / 幅, fy / 高さ, cx / 幅, cy / 高さ (焦点距離か大きさが分からなけ
+        れば None). 中心が無ければ 0.5
+    """
+    width = lens.get("w") or size[0]
+    height = lens.get("h") or size[1]
+    if not width or not height or width <= 0 or height <= 0:
+        return None
+    first, second = lens.get("fl_x"), lens.get("fl_y")
+    if not first and lens.get("camera_angle_x"):
+        first = 0.5 * width / math.tan(lens["camera_angle_x"] / 2)
+    if not second and lens.get("camera_angle_y"):
+        second = 0.5 * height / math.tan(lens["camera_angle_y"] / 2)
+
+    # 片方だけなら, 正方形の画素とみなす
+    first, second = first or second, second or first
+    if not first or not second or min(first, second) <= 0:
+        return None
+    center = [0.5 * side if lens.get(key) is None else lens[key]
+              for key, side in (("cx", width), ("cy", height))]
+    ratios = [first / width, second / height, center[0] / width,
+              center[1] / height]
+
+    return ratios
+
+
+def find_sources(root: Path) -> list[tuple[str, list[Path]]]:
+    """
+    カメラの位置を書いたファイルを, 使う順に並べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+
+    Returns
+    ----------
+    found: list[tuple[str, list[Path]]]
+        形の名前と, 読むファイル (COLMAP は結果ごとに 1 つ)
+    """
+    found: list[tuple[str, list[Path]]] = []
+    if (root / TRANSFORMS).is_file():
+        found.append(("nerfstudio", [root / TRANSFORMS]))
+
+    # 同じ写真が 2 つのファイルにあれば, 学習用より, テスト用と検証用を先に
+    titles = {file: title[1].lower()
+              for file in list_files(root, (".json",), 1)
+              if (title := SPLIT_TRANSFORMS.fullmatch(file.name))}
+    order = [*SPLIT_LISTS.values()]
+    divided = sorted(titles, key=lambda file: order.index(
+        GIVEN_SPLITS.get(titles[file], order[-1])
+    ))
+    if divided:
+        found.append(("nerf", divided))
+    found += [("colmap", list(pair)) for pair in find_colmap(root)]
+    if (root / LLFF_FILE).is_file():
+        found.append(("llff", [root / LLFF_FILE]))
+
+    return found
+
+
+def read_source(
+    form: str, files: list[Path], root: Path, base: Optional[Path]
+) -> Source:
+    """
+    カメラの位置を書いたファイルを, 形に合わせて読む関数
+
+    Parameters
+    ----------
+    form: str
+        形の名前 (find_sources)
+    files: list[Path]
+        読むファイル
+    root: Path
+        読むディレクトリ
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    source: Source
+        1 枚ごとのカメラ
+    """
+    if form == "colmap":
+        source = read_colmap(files, root, base)
+    elif form == "llff":
+        source = read_llff(files[0], base)
+    else:
+        source = read_transforms_file(root, files, base)
+
+    return source
+
+
+def unmatched_reason(shown: str, form: str, names: list[str]) -> str:
+    """
+    カメラの位置が, 読んだ写真のどれにも当たらない理由を返す関数
+
+    Parameters
+    ----------
+    shown: str
+        読んだファイル
+    form: str
+        形の名前 (find_sources)
+    names: list[str]
+        カメラごとの, 写真の場所
+
+    Returns
+    ----------
+    reason: str
+        理由の文
+    """
+    if not names:
+        reason = f"{shown} に、位置の分かる写真が 1 枚もありません。"
+    elif form == "llff":
+        reason = (f"{shown} には {len(names):,} 枚分の位置がありますが、同じ枚数の"
+                  "写真のフォルダがありません。")
+    else:
+        reason = (f"{shown} に書いた写真 ({names[0]} など {len(names):,} 枚) が、"
+                  "選んだフォルダの写真と合いません。")
+
+    return reason
+
+
+def choose_source(
+    root: Path, items: list[str], base: Optional[Path]
+) -> tuple[Optional[Source], list[Optional[str]], list[str], str]:
+    """
+    写真に当たるカメラの位置を選ぶ関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    items: list[str]
+        読んだ写真の場所 (名前の順)
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    chosen: tuple[Optional[Source], list[Optional[str]], list[str], str]
+        使うカメラ (無ければ None), カメラごとの写真の場所, 使わなかった
+        ファイル, 使えなかった理由 (使えれば空の文字). COLMAP の結果がいくつも
+        あれば, 最も多くの写真に当たるもの
+    """
+    found = find_sources(root)
+    source: Optional[Source] = None
+    places: list[Optional[str]] = []
+    reason, most = "", 0
+    for form, files in found:
+        if source is not None and form != source.form:
+            break
+        shown = "、".join(file.relative_to(root).as_posix()
+                          for file in files[:EXAMPLES])
+        try:
+            held = read_source(form, files, root, base)
+        except Exception as error:
+            # カメラの位置を読めなくても, 写真は読めるように理由だけを残す
+            detail = error_reason(error).removesuffix("。")
+            reason = reason or f"{shown} を読めません。{detail}。"
+            continue
+        names = [shot.name for shot in held.shots]
+        matched = photos_in_order(len(names), items) if form == "llff" else (
+            match_photos(names, items)
+        )
+        count = len(set(matched) - {None})
+        if count > most:
+            source, places, most = held, matched, count
+        elif source is None:
+            reason = reason or unmatched_reason(shown, form, names)
+    used = source.files if source is not None else []
+    others = [files[0].relative_to(root).as_posix() for _, files in found
+              if files[0] not in used]
+    chosen = (source, places, others, "" if source is not None else reason)
+
+    return chosen
+
+
+def attach_cameras(
+    frame: Any, root: Path, items: list[str], base: Optional[Path]
+) -> Optional[Cameras]:
+    """
+    写真ごとのカメラの位置と向き, 焦点距離と中心を返す関数
+
+    Parameters
+    ----------
+    frame: Any
+        1 行が 1 枚の写真の表 (列 path, width, height を持つ)
+    root: Path
+        読むディレクトリ
+    items: list[str]
+        ラベルの表で除いたものも含む, 全ての写真の場所 (名前の順)
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    cameras: Optional[Cameras]
+        表の行ごとの値と記録 (カメラの位置を書いたファイルが無ければ None).
+        使えなければ, 値は空で, 記録は理由 error だけ
+    """
+    source, places, others, reason = choose_source(root, items, base)
+    if source is None:
+        return Cameras({}, [], {"error": reason}, []) if reason else None
+    held: dict[str, Shot] = {}
+    clash = set()
+    for shot, place in zip(source.shots, places):
+        if place is None:
+            continue
+        first = held.setdefault(place, shot)
+        if not np.allclose(first.pose, shot.pose):
+            clash.add(place)
+    held = {place: shot for place, shot in held.items() if place not in clash}
+
+    # 表の行ごとの値. 縦横の比が記録と違う写真と, 回転でない向きを数える
+    paths = frame["path"].tolist()
+    sizes = {
+        path: tuple(None if value != value else value for value in size)
+        for path, *size in zip(paths, frame["width"], frame["height"])
+    }
+    rows: dict[str, list] = {name: [] for name in SHAPES}
+    odd, bent = [], []
+    for path in paths:
+        shot = held.get(path)
+        values: dict[str, Any] = {}
+        if shot is not None:
+            values = {POSE: shot.pose.tolist(), **shot.extra,
+                      LENS: lens_ratios(shot.lens, sizes[path])}
+            if is_reshaped(shot.lens, sizes[path]):
+                odd.append(path)
+            turn = shot.pose[:, :3]
+            if np.abs(turn.T @ turn - np.eye(3)).max() > ROTATION_GAP or (
+                np.linalg.det(turn) < 0
+            ):
+                bent.append(path)
+        for name, column in rows.items():
+            column.append(None if values.get(name) is None
+                          else json.dumps(values[name]))
+    columns = {name: column for name, column in rows.items() if any(column)}
+    if not columns:
+        reason = "位置の分かる写真が、読んだ写真の中にありません。"
+        return Cameras({}, [], {"error": reason}, source.files)
+    lost = [path for path in paths if path not in held and path not in clash]
+    blind = [path for path, pose, lens in zip(paths, rows[POSE], rows[LENS])
+             if pose is not None and lens is None]
+    alone = [shot.name for shot, place in zip(source.shots, places)
+             if place is None and shot.name] + source.broken
+    centers = np.array([held[path].pose[:, 3] for path in paths
+                        if path in held]).reshape(-1, 3)
+    middle = centers.mean(axis=0)
+    record: dict = {
+        "format": source.form,
+        "files": [file.relative_to(root).as_posix() for file in source.files],
+        "columns": list(columns), "count": len(centers),
+        "center": middle.tolist(),
+        "radius": float(np.linalg.norm(centers - middle, axis=1).max()),
+        "models": sorted(source.models),
+        "distortion": sorted(source.distortion),
+        "unused": sorted(source.unused), "others": others,
+    }
+    if source.form == "llff":
+        record["first"] = places[0]
+
+    # 位置のある全ての写真の分け方が分かり, 学習用があるときだけ使う
+    splits = [held[path].split if path in held else None for path in paths]
+    counts = Counter(name for name in splits if name is not None)
+    if counts["train"] and not counts[""]:
+        record["splits"] = {
+            name: counts[name] for name in ("train", "valid", "test")
+        }
+    else:
+        splits = []
+    twice = [path for path in paths if path in clash]
+    for key, found in (("missing", lost), ("clash", twice), ("extra", alone),
+                       ("no_lens", blind), ("odd", odd), ("bent", bent)):
+        record[key] = len(found)
+        record[f"{key}_examples"] = found[:EXAMPLES]
+    cameras = Cameras(columns, splits, record, source.files)
+
+    return cameras
+
+
+def is_reshaped(
+    lens: dict, size: tuple[Optional[float], Optional[float]]
+) -> bool:
+    """
+    写真の縦横の比が, カメラの記録と違うかを返す関数
+
+    Parameters
+    ----------
+    lens: dict
+        焦点距離と中心と, 記録した幅 w と高さ h
+    size: tuple[Optional[float], Optional[float]]
+        読んだ写真の幅と高さ
+
+    Returns
+    ----------
+    reshaped: bool
+        切り抜いたか, 縦と横が入れ替わったなら True (分からなければ False)
+    """
+    sides = (lens.get("w"), lens.get("h"), *size)
+    if not all(sides):
+        return False
+    width, height, seen_width, seen_height = sides
+    ratio = (seen_width * height) / (seen_height * width)
+    reshaped = abs(math.log(ratio)) > RATIO_GAP
+
+    return reshaped
+
+
+def camera_message(record: dict, noun: str) -> str:
+    """
+    カメラの位置をどう組にしたかを伝える文を作る関数
+
+    Parameters
+    ----------
+    record: dict
+        attach_cameras の記録
+    noun: str
+        件の呼び方 (画像)
+
+    Returns
+    ----------
+    message: str
+        組にした数, 学習のコードでの名前と決まり, カメラの広がり
+    """
+    middle = ", ".join(f"{value:.3g}" for value in record["center"])
+    forms = {
+        POSE: f"{POSE} (カメラから世界への 3 x 4 の行列。カメラの右が +X、上が "
+              "+Y、見ている向きが -Z)",
+        LENS: f"{LENS} (焦点距離と中心。fx / 幅、fy / 高さ、cx / 幅、"
+              "cy / 高さの順)",
+        TIME: f"{TIME} (撮った時刻)",
+        BOUNDS: f"{BOUNDS} (写っている物までの近い側と遠い側の距離)",
+    }
+    message = (
+        f"{'、'.join(record['files'])} に書いたカメラの位置を、{noun} "
+        f"{record['count']:,} 件と組にしました。書き出しの材料に足すと、学習の"
+        "コードに次の名前で届きます: "
+        f"{'、'.join(forms[name] for name in record['columns'])}。カメラの位置"
+        f"の平均は ({middle}) で、そこから最も遠いカメラまでの距離は "
+        f"{record['radius']:.3g} です。"
+    )
+    if "first" in record:
+        message += (
+            f"{noun}の名前が書いていない形なので、名前の順に組にしました "
+            f"(先頭は {record['first']} の分)。"
+        )
+    if "splits" in record:
+        counts = record["splits"]
+        message += (
+            f"元のファイルに書いてある分け方 (学習用 {counts['train']:,} 件、"
+            f"検証用 {counts['valid']:,} 件、テスト用 {counts['test']:,} 件) は、"
+            f"列「{record['split_column']}」に入れました。分割の方法を"
+            f"「{SPLIT_METHOD_NAMES['given']}」にして、この列を選ぶと、同じ"
+            "分け方で書き出せます。"
+        )
+
+    return message
+
+
+def camera_warnings(
+    record: dict, noun: str, keep: str
+) -> list[tuple[str, str]]:
+    """
+    カメラの位置の, 足りない件や使わない値を伝える文を作る関数
+
+    Parameters
+    ----------
+    record: dict
+        attach_cameras の記録
+    noun: str
+        件の呼び方 (画像)
+    keep: str
+        値のある行だけを残す案内 (列の名前を {column} で受け取る)
+
+    Returns
+    ----------
+    warnings: list[tuple[str, str]]
+        気付きのコードと文 (直す所が無ければ空)
+    """
+    examples = {key: "、".join(record[f"{key}_examples"])
+                for key in ("missing", "clash", "extra", "no_lens", "odd",
+                            "bent")}
+    messages = {
+        "missing": ("camera_missing", (
+            f"{noun} {record['missing']:,} 件には、カメラの位置がありません "
+            f"(例: {examples['missing']})。{keep.format(column=POSE)}"
+        )),
+        "clash": ("camera_clash", (
+            f"{noun} {record['clash']:,} 件には、違うカメラの位置が 2 つ以上"
+            f"書いてあるので、組にしていません (例: {examples['clash']})。"
+            f"{keep.format(column=POSE)}"
+        )),
+        "extra": ("camera_extra", (
+            f"カメラの位置のうち {record['extra']:,} 件分は、{noun}が無いか、"
+            f"位置の値を読めないので使いません (例: {examples['extra']})。"
+        )),
+        "no_lens": ("camera_no_lens", (
+            f"{noun} {record['no_lens']:,} 件は、焦点距離が書いていないので "
+            f"{LENS} がありません (例: {examples['no_lens']})。"
+        )),
+        "odd": ("camera_reshaped", (
+            f"{noun} {record['odd']:,} 件は、縦と横の比がカメラの記録と違います "
+            f"(例: {examples['odd']})。切り抜いたか、向きを変えた{noun}では、"
+            f"{LENS} が合いません。カメラの位置を求めたときの{noun}を使って"
+            "ください。"
+        )),
+        "bent": ("camera_rotation", (
+            f"{noun} {record['bent']:,} 件のカメラの向きが、回転の行列になって"
+            f"いません (例: {examples['bent']})。左右が逆か、拡大が混ざっている"
+            "ので、元のファイルの値を確認してください。"
+        )),
+    }
+    warnings = [message for key, message in messages.items() if record[key]]
+
+    # 魚眼などは, 焦点距離だけでは画素から光の向きを求められない
+    curved = [model for model in record["models"]
+              if any(word in model.upper() for word in CURVED_MODELS)]
+    undistort = (
+        f"ゆがみを除いた{noun}と、その{noun}のカメラの記録 (COLMAP なら "
+        "image_undistorter の結果) を選び直してください。"
+    )
+    if curved:
+        warnings.append(("camera_distortion", (
+            f"カメラの種類 {'、'.join(curved)} は、{LENS} だけでは画素ごとの光の"
+            f"向きを表せません。{undistort}"
+        )))
+    elif record["distortion"]:
+        warnings.append(("camera_distortion", (
+            f"レンズのゆがみの値 ({'、'.join(record['distortion'])}) は使いませ"
+            f"ん。{noun}の端で、位置が合わなくなることがあります。気になる場合は、"
+            f"{undistort}"
+        )))
+
+    return warnings
+
+
+def camera_findings(
+    record: Optional[dict], noun: str, keep: str
+) -> list[tuple[str, str, str, list]]:
+    """
+    組にしたカメラの位置の気付きを返す関数
+
+    Parameters
+    ----------
+    record: Optional[dict]
+        読み込みの記録 (Data.source の cameras. 無ければ None)
+    noun: str
+        件の呼び方 (画像)
+    keep: str
+        値のある行だけを残す案内 (列の名前を {column} で受け取る)
+
+    Returns
+    ----------
+    found: list[tuple[str, str, str, list]]
+        重さ, コード, 文, 列の組 (カメラの位置が無ければ空)
+    """
+    if record is None:
+        return []
+    if "error" in record:
+        found = [("warning", "camera_unused", (
+            f"カメラの位置を書いたファイルがありますが、{noun}と組にできません"
+            f"でした。{record['error']}"
+        ), [])]
+        return found
+    columns = record["columns"]
+    found = [("info", "cameras", camera_message(record, noun), columns)]
+    found += [("warning", code, message, columns)
+              for code, message in camera_warnings(record, noun, keep)]
+    rest = [*record["others"], *(f"項目 {key}" for key in record["unused"])]
+    if rest:
+        found.append(("info", "camera_rest", (
+            f"カメラの位置と一緒にある {'、'.join(rest)} は使っていません。"
+        ), []))
+
+    return found

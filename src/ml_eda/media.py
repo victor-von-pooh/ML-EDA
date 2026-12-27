@@ -889,8 +889,8 @@ def load_images(
         を使った場合は, 表に無い画像を除き, source の label_table に表の
         記録を残す. 直下の metadata.csv を正解の表として読んだ場合は
         (image_metadata), その列も足し, source の metadata に表の記録を
-        残す. 画像と組になる .npy があれば, その場所の列も足す
-        (paired.attach_arrays)
+        残す. 画像と組になる .npy があればその場所の列, 画像ごとのカメラの
+        位置を書いたファイルがあればその値の列も足す (paired.attach_arrays)
 
     Raises
     ----------
@@ -2189,7 +2189,9 @@ def register_collections() -> None:
          "follow_links": FOLLOW_LINKS_HELP},
         "画像 (1 枚か、<クラス>/<画像> のディレクトリか、ラベルの表を直下に"
         "置いたディレクトリ。直下に列 file_name を持ち、ラベルの列を持たない"
-        " metadata.csv があれば、その列も画像ごとに読む。Pillow が必要)"
+        " metadata.csv があれば、その列も画像ごとに読む。画像と同じ名前の"
+        " .npy と、transforms.json、COLMAP、LLFF のカメラの位置も、画像ごとに"
+        "読む。Pillow が必要)"
     ))
     register_loader(Loader(
         "text_lines", "text", (".txt",), sniff_text, load_text,

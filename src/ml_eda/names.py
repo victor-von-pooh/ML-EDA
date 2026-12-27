@@ -270,6 +270,7 @@ SPLIT_METHOD_NAMES = {
     "group": "グループごと",
     "group_time": "グループと時刻の組",
     "stratified_group": "グループの層化",
+    "given": "決まっている分け方",
     "none": "分けない",
 }
 
