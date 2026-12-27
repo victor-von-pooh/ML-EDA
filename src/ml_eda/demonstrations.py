@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.data import Data
-from ml_eda.frames import cell_frame, import_av, video_frame
+from ml_eda.frames import cell_frame, import_av, video_frame, video_times
 from ml_eda.loaders import Loader, points_outside, register_loader
 from ml_eda.media import image_header, read_image
 from ml_eda.names import OPTION_NAMES
@@ -58,6 +58,9 @@ NO_CAMERA = "none"
 # 出す数 (歩数と行動の数の積) の上限. 列ごとに調べて書き出すので, これより
 # 多いと分析と書き出しに時間がかかりすぎる
 MAX_ACTIONS = 2000
+
+# 記録の時刻と動画のコマの時刻が同じとみなす差 (行の間隔に対する割合)
+CLOCK_SLACK = 0.25
 
 # レシピの下書きの材料の名前
 STATE_MATERIAL = "robot_state"
@@ -134,6 +137,56 @@ class Record(NamedTuple):
     """
     index: pd.DataFrame
     values: dict[str, np.ndarray]
+
+
+class Match(NamedTuple):
+    """
+    カメラの画像のファイル 1 つの, 行との合わせ方
+
+    Attributes
+    ----------
+    kind: str
+        same (時刻が合う), aligned (コマと行の数が同じなので順に合わせた),
+        different (数が違うが時刻は合う), unmatched (どのコマがどの行か
+        決められない), unreadable (開けない)
+    file: str
+        ファイルの場所
+    rows: int
+        このファイルの画像を使う行の数
+    lost: int
+        そのうち, 画像の無い行の数
+    frames: int = 0
+        動画のコマの数
+    start: float = 0.0
+        動画の初めのコマの時刻
+    fps: float = 0.0
+        動画の 1 秒のコマの数
+    """
+    kind: str
+    file: str
+    rows: int
+    lost: int
+    frames: int = 0
+    start: float = 0.0
+    fps: float = 0.0
+
+
+class Camera(NamedTuple):
+    """
+    カメラ 1 台の, 行ごとの画像
+
+    Attributes
+    ----------
+    frames: pd.DataFrame
+        file (ファイルの場所) と place (画像を指す場所. 無ければ None)
+    headers: dict[str, dict]
+        ファイルの場所から, 幅, 高さ, 色の形式 (開けなければ幅が None)
+    matches: list[Match]
+        ファイルごとの, 行との合わせ方
+    """
+    frames: pd.DataFrame
+    headers: dict[str, dict]
+    matches: list[Match]
 
 
 def sniff_demonstrations(path: Path) -> float:
@@ -733,46 +786,142 @@ def video_places(
     ValueError
         動画の場所の書き方を読めない場合
     """
-    # v3 は 1 つの動画に実演を続けて入れるので, 実演の一覧に場所がある.
-    # v2 は 1 本ずつの動画なので, 実演の番号から決まる
+    # v3 は 1 つの動画に実演を続けて入れるので, 実演の一覧に場所と始まりが
+    # ある. v2 は 1 本ずつの動画なので, 実演の番号から決まる
     size = int(info.get("chunks_size") or 1000)
-    rows = {number: {"episode_chunk": number // size} for number in episodes}
-    starts = dict.fromkeys(episodes, 0.0)
-    head = f"videos/{key}"
-    for file in sorted((root / "meta/episodes").rglob("*.parquet")):
-        table = read_table(root, file.relative_to(root).as_posix(), [
-            "episode_index", f"{head}/chunk_index", f"{head}/file_index",
-            f"{head}/from_timestamp"
-        ]).to_pandas()
-        for row in table.to_dict("records"):
-            number = int(row["episode_index"])
-            if number in rows and f"{head}/chunk_index" in row:
-                rows[number].update({
-                    "chunk_index": int(row[f"{head}/chunk_index"]),
-                    "file_index": int(row[f"{head}/file_index"]),
-                })
-                starts[number] = float(row[f"{head}/from_timestamp"])
+    rows = {number: {"episode_chunk": number // size, "start": 0.0}
+            for number in episodes}
+    fields = {"chunk_index": int, "file_index": int, "from_timestamp": float}
     try:
+        for file in sorted((root / "meta/episodes").rglob("*.parquet")):
+            table = read_table(root, file.relative_to(root).as_posix(), [
+                "episode_index",
+                *(f"videos/{key}/{field}" for field in fields)
+            ]).to_pandas()
+            table = table[table["episode_index"].isin(list(rows))]
+            for row in table.to_dict("records"):
+                found = {field: kind(row[f"videos/{key}/{field}"])
+                         for field, kind in fields.items()}
+                if math.isnan(found["from_timestamp"]):
+                    raise ValueError("from_timestamp")
+                rows[int(row["episode_index"])].update(
+                    found, start=found["from_timestamp"]
+                )
         places = {
             number: (str(info["video_path"]).format(
                 video_key=key, episode_index=number, **row
-            ), starts[number])
+            ), row["start"])
             for number, row in rows.items()
         }
-    except (KeyError, IndexError, ValueError, AttributeError) as error:
+    except (KeyError, IndexError, ValueError, TypeError,
+            AttributeError) as error:
         raise ValueError(
-            f"カメラ {key} の動画の場所が、meta フォルダの説明から分かりません。"
-            "フォルダをダウンロードし直してください。"
+            f"カメラ {key} の動画の場所と、動画の中で実演が始まる時刻が、meta "
+            "フォルダの説明から分かりません。フォルダをダウンロードし直して"
+            "ください。"
         ) from error
 
     return places
 
 
-def camera_frames(
+def match_frames(
+    times: np.ndarray, shown: np.ndarray, fps: float
+) -> tuple[str, np.ndarray]:
+    """
+    記録の行ごとに, 同じ時刻のコマを選ぶ関数
+
+    LeRobot は, 実演の始まり + 行の時刻と同じ時刻のコマを使い, 動画の時刻は
+    0 秒から数える. 合わない動画で近くのコマを使うと, 違う時刻の画像で学ぶ
+    ことになるので, 合わせ方が決まる場合だけ合わせ, 他は画像が無いとする
+
+    Parameters
+    ----------
+    times: np.ndarray
+        行の時刻 (動画の初めを 0 とした秒. 小さい順)
+    shown: np.ndarray
+        動画のコマの時刻 (小さい順)
+    fps: float
+        記録の 1 秒の行の数
+
+    Returns
+    ----------
+    result: tuple[str, np.ndarray]
+        合わせ方 (Match の kind) と, 行ごとのコマの時刻 (無ければ NaN)
+    """
+    none = np.full(len(times), np.nan)
+    if not len(shown) or (np.diff(times) * fps < 1 - CLOCK_SLACK).any():
+        return "unmatched", none
+
+    # 1 行に 1 コマなら, 初めの時刻や fps が違っても順に合わせられる
+    if len(shown) == len(times):
+        same = np.abs(shown - times).max() * fps <= CLOCK_SLACK
+        return "same" if same else "aligned", shown
+
+    # 数が違えば, 時刻で選ぶ. 抜けたコマの行は, 隣のコマまで 1 行分より
+    # 離れる. 半端に離れる行があれば, 初めの時刻か fps が違う
+    right = np.clip(np.searchsorted(shown, times), 1, len(shown) - 1) if (
+        len(shown) > 1
+    ) else np.zeros(len(times), dtype=int)
+    left = np.maximum(right - 1, 0)
+    near = np.where(
+        times - shown[left] <= shown[right] - times, shown[left], shown[right]
+    )
+    apart = np.abs(near - times) * fps
+    if shown[0] * fps > CLOCK_SLACK or (
+        (apart > CLOCK_SLACK) & (apart < 1 - CLOCK_SLACK)
+    ).any():
+        return "unmatched", none
+    result = ("different", np.where(apart <= CLOCK_SLACK, near, np.nan))
+
+    return result
+
+
+def match_video(
+    root: Path, file: str, times: pd.Series, fps: float
+) -> tuple[Match, np.ndarray]:
+    """
+    動画 1 つのコマを, 記録の行に合わせる関数
+
+    Parameters
+    ----------
+    root: Path
+        選んだフォルダ
+    file: str
+        動画の場所 (フォルダから)
+    times: pd.Series
+        この動画を使う行の時刻 (動画の初めを 0 とした秒)
+    fps: float
+        記録の 1 秒の行の数
+
+    Returns
+    ----------
+    result: tuple[Match, np.ndarray]
+        合わせ方と, times と同じ並びのコマの時刻 (無ければ NaN)
+    """
+    path = root / file
+    shown = video_times(path, path.stat().st_mtime_ns)
+    order = np.argsort(times.to_numpy(), kind="stable")
+    kind, chosen = match_frames(times.to_numpy()[order], shown, fps)
+    seconds = np.empty(len(times))
+    seconds[order] = chosen
+    length = float(shown[-1] - shown[0]) if len(shown) > 1 else 0.0
+    match = Match(
+        kind, file, len(times), int(np.isnan(seconds).sum()), len(shown),
+        round(float(shown[0]), 3) if len(shown) else 0.0,
+        round((len(shown) - 1) / length, 3) if length else 0.0
+    )
+
+    return match, seconds
+
+
+def read_camera(
     root: Path, info: dict, key: str, index: pd.DataFrame
-) -> pd.DataFrame:
+) -> Camera:
     """
     行ごとの, カメラの画像を指す場所を作る関数
+
+    ダウンロードしていない動画, 中身の無い動画, 記録と時刻の合わない動画に,
+    書き出しの途中でなく読み込みで気付くため, ファイルごとに開いて確かめる
 
     Parameters
     ----------
@@ -787,55 +936,57 @@ def camera_frames(
 
     Returns
     ----------
-    frames: pd.DataFrame
-        file (ファイルの場所) と place (画像を指す場所)
-    """
-    if info["features"][key]["dtype"] == "image":
-        frames = pd.DataFrame({
-            "file": index["file"],
-            "place": [cell_frame(file, key, row)
-                      for file, row in zip(index["file"], index["row"])],
-        })
-        return frames
-    places = video_places(
-        root, info, key, index["episode_index"].unique().tolist()
-    )
-    found = [places[number] for number in index["episode_index"]]
-    frames = pd.DataFrame({
-        "file": [file for file, _ in found],
-        "place": [video_frame(file, start + time) for (file, start), time
-                  in zip(found, index["timestamp"])],
-    })
+    camera: Camera
+        カメラ 1 台の, 行ごとの画像
 
-    return frames
-
-
-def check_files(root: Path, frames: pd.DataFrame) -> dict[str, dict]:
-    """
-    カメラの画像のファイルごとに, 開けるかと大きさを調べる関数
-
-    Parameters
+    Raises
     ----------
-    root: Path
-        選んだフォルダ
-    frames: pd.DataFrame
-        カメラの画像を指す場所 (camera_frames)
-
-    Returns
-    ----------
-    headers: dict[str, dict]
-        ファイルの場所から, 1 枚目の幅, 高さ, 色の形式 (無いか開けなければ
-        幅が None)
+    ValueError
+        動画の場所か, 1 秒の行の数が分からない場合
     """
-    # ダウンロードしていない動画と, 中身の無い動画に, 書き出しの途中でなく
-    # 読み込みで気付くため
-    firsts = frames.drop_duplicates("file")
-    headers = {}
-    for file, place in zip(firsts["file"], firsts["place"]):
+    # 画像の列なら, 行のある parquet がそのまま画像のファイル
+    video = info["features"][key]["dtype"] == "video"
+    if video:
+        numbers = index["episode_index"]
+        places = video_places(root, info, key, numbers.unique().tolist())
+        files = numbers.map(lambda number: places[number][0])
+        times = numbers.map(lambda number: places[number][1]) + (
+            index["timestamp"].astype(float)
+        )
+        fps = float(info.get("fps") or 0)
+        if fps <= 0:
+            raise ValueError(
+                f"{INFO_FILE} に 1 秒の行の数 (fps) が無いので、動画のコマを"
+                "行に合わせられません。フォルダをダウンロードし直してください。"
+            )
+    else:
+        files = index["file"]
+    place = pd.Series(None, index=index.index, dtype=object)
+    headers, matches = {}, []
+    for file, rows in files.groupby(files, sort=True).groups.items():
         inside(root, file)
-        headers[file] = image_header(root / place)
+        cells = None if video else [
+            cell_frame(file, key, row) for row in index["row"][rows]
+        ]
+        headers[file] = image_header(
+            root / (video_frame(file, 0.0) if cells is None else cells[0])
+        )
+        if headers[file]["width"] is None:
+            matches.append(Match("unreadable", file, len(rows), len(rows)))
+        elif cells is not None:
+            place[rows] = cells
+        else:
+            match, seconds = match_video(root, file, times[rows], fps)
+            matches.append(match)
+            place[rows] = [
+                None if math.isnan(second) else video_frame(file, second)
+                for second in seconds
+            ]
+    camera = Camera(
+        pd.DataFrame({"file": files, "place": place}), headers, matches
+    )
 
-    return headers
+    return camera
 
 
 def ahead_actions(
@@ -962,20 +1113,23 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
     length = episode.groupby(episode).transform("size").to_numpy()
     last = np.arange(len(episode)) - place + length - 1
 
-    # 画像の場所. 画像の無い実演は, 書き出しが途中で止まらないように除く
-    frames, headers, broken = {}, {}, {}
-    for column, key in layout.cameras.items():
-        frames[column] = camera_frames(root, info, key, record.index)
-        headers[column] = check_files(root, frames[column])
-        for file, header in headers[column].items():
-            if header["width"] is None:
-                lost = episode[frames[column]["file"] == file]
-                broken.update(dict.fromkeys(lost.unique().tolist(), file))
-    keep = ~episode.isin(broken).to_numpy() & (place % settings.every == 0)
+    # 画像の場所. どれかのカメラの画像が無い行は, 書き出しが途中で止まらない
+    # ように除く. 行動は行を除く前の記録から並べるので, 除いた行の行動も入る
+    cameras = {column: read_camera(root, info, key, record.index)
+               for column, key in layout.cameras.items()}
+    lost = np.zeros(len(episode), dtype=bool)
+    for camera in cameras.values():
+        lost |= camera.frames["place"].isna().to_numpy()
+    videos = sum_matches([match for camera in cameras.values()
+                          for match in camera.matches])
+    keep = ~lost & (place % settings.every == 0)
     if settings.end == "drop":
         keep &= place + settings.chunk <= length
     if not keep.any():
-        raise ValueError(empty_reason(broken, episode.nunique(), settings))
+        raise ValueError(empty_reason(
+            lost_reason(videos, info.get("fps")) if lost.all() else "",
+            settings
+        ))
 
     # 1 行 1 時刻の表
     tasks = read_tasks(root)
@@ -989,12 +1143,14 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
             tasks
         ).to_numpy()[keep]
     for column in layout.cameras:
-        table[column] = frames[column]["place"].to_numpy()[keep]
+        table[column] = cameras[column].frames["place"].to_numpy()[keep]
     main = next(iter(layout.cameras), None)
     if main is not None:
-        files = frames[main]["file"][keep]
+        files, headers = cameras[main].frames["file"][keep], (
+            cameras[main].headers
+        )
         table.update({
-            name: files.map(lambda file: headers[main][file][name]).to_numpy()
+            name: files.map(lambda file: headers[file][name]).to_numpy()
             for name in HEADER_COLUMNS
         })
     targets = action_columns(layout.actions, settings.chunk)
@@ -1032,8 +1188,9 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
             "action": {"names": layout.actions, "steps": settings.chunk},
             "episode_end": settings.end, "every": settings.every,
             "unused": layout.unused,
-            "broken": {"episodes": len(broken),
-                       "example": next(iter(broken.values()), None)},
+            "missing": {"rows": int(lost.sum()),
+                        "episodes": int(episode[lost].nunique())},
+            "videos": videos,
         },
     }
 
@@ -1066,16 +1223,79 @@ def check_video_reader() -> None:
         ) from error
 
 
-def empty_reason(broken: dict, count: int, settings: Settings) -> str:
+def sum_matches(matches: list[Match]) -> dict[str, dict]:
+    """
+    時刻の合わない画像のファイルを, 合わせ方ごとにまとめる関数
+
+    Parameters
+    ----------
+    matches: list[Match]
+        全てのカメラの, ファイルごとの合わせ方
+
+    Returns
+    ----------
+    videos: dict[str, dict]
+        合わせ方 (Match の kind. same は除く) から, files (ファイルの数),
+        lost (画像の無い行の数), example (画像の無い行が最も多い 1 つ)
+    """
+    videos: dict[str, dict] = {}
+    for match in sorted(matches, key=lambda match: -match.lost):
+        if match.kind == "same":
+            continue
+        found = videos.setdefault(match.kind, {
+            "files": 0, "lost": 0, "example": {
+                key: value for key, value in match._asdict().items()
+                if key not in ("kind", "lost")
+            },
+        })
+        found["files"] += 1
+        found["lost"] += match.lost
+
+    return videos
+
+
+def lost_reason(videos: dict[str, dict], fps: Any) -> str:
+    """
+    画像の無い行がある理由の文を返す関数
+
+    Parameters
+    ----------
+    videos: dict[str, dict]
+        合わせ方ごとの, 時刻の合わない画像のファイル (sum_matches)
+    fps: Any
+        記録の 1 秒の行の数
+
+    Returns
+    ----------
+    reason: str
+        理由の文 (画像の無い行が無ければ空)
+    """
+    texts = {
+        "unreadable": "画像のファイルが無いか、壊れていて開けません (例: "
+                      "{file})。",
+        "unmatched": "動画のコマの時刻が記録と合わず、どのコマがどの行か"
+                     "決められません (例: {file} は {start} 秒から {fps} fps で "
+                     "{frames} コマ、記録は 0 秒から {rate} fps で {rows} 行)。",
+        "different": "動画が記録より短いか、途中のコマが抜けています (例: "
+                     "{file} は {frames} コマ、記録は {rows} 行)。",
+    }
+    reason = "".join(
+        text.format(rate=fps, **videos[kind]["example"])
+        for kind, text in texts.items()
+        if kind in videos and videos[kind]["lost"]
+    )
+
+    return reason
+
+
+def empty_reason(lost: str, settings: Settings) -> str:
     """
     使える行が 1 つも無い理由と, 直し方を返す関数
 
     Parameters
     ----------
-    broken: dict
-        画像を読めない実演の番号から, そのファイルの場所
-    count: int
-        記録にある実演の数
+    lost: str
+        どの行にも画像が無いときの, その理由 (画像のある行があれば空)
     settings: Settings
         読み込みの設定
 
@@ -1084,16 +1304,16 @@ def empty_reason(broken: dict, count: int, settings: Settings) -> str:
     reason: str
         理由と直し方の文
     """
-    if len(broken) == count:
+    if lost:
         reason = (
-            f"カメラの画像が無いか、壊れていて読めません (例: "
-            f"{next(iter(broken.values()))})。フォルダをダウンロードし直すか、"
-            f"読み込みの設定の「{OPTION_NAMES['cameras']}」で、使うカメラを"
-            "選び直してください。"
+            f"カメラの画像のある行がありません。{lost}フォルダをダウンロード"
+            "し直すか、動画を作り直してください。読み込みの設定の"
+            f"「{OPTION_NAMES['cameras']}」で、使うカメラを選び直すこともでき"
+            "ます。"
         )
     else:
         reason = (
-            f"どの実演も {settings.chunk} 歩より短いので、使える行がありません。"
+            f"まとめる {settings.chunk} 歩の行動がそろう行がありません。"
             f"読み込みの設定の「{OPTION_NAMES['chunk']}」を小さくするか、"
             f"「{OPTION_NAMES['episode_end']}」を repeat にしてください。"
         )
@@ -1299,6 +1519,58 @@ def export_bytes(rows: int, recipe: dict) -> int:
     return size
 
 
+def video_findings(record: dict) -> list[dict]:
+    """
+    画像の無い行と, 動画と記録の時刻の違いの気付きを返す関数
+
+    Parameters
+    ----------
+    record: dict
+        読み込みの記録 (source の demonstrations)
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付きの並び (全ての時刻が合えば空)
+    """
+    from ml_eda.profile import finding
+
+    findings, videos = [], record["videos"]
+    columns = list(record["cameras"])
+    if record["missing"]["rows"]:
+        findings.append(finding(
+            "warning", "missing_frames",
+            f"カメラの画像の無い行が {record['missing']['rows']} 行 (実演 "
+            f"{record['missing']['episodes']} 本) あり、除きました。"
+            f"{lost_reason(videos, record['fps'])}使うなら、フォルダを"
+            "ダウンロードし直すか、動画を作り直してから、選び直してください。",
+            columns
+        ))
+    check = "画像と状態が合っているかを、画像を見て確認してください。"
+    if "aligned" in videos:
+        example = videos["aligned"]["example"]
+        findings.append(finding(
+            "warning", "video_times",
+            f"コマの時刻が記録と違う動画が {videos['aligned']['files']} 個"
+            f"あります (例: {example['file']} は {example['start']} 秒から "
+            f"{example['fps']} fps、記録は 0 秒から {record['fps']} fps)。コマの"
+            "数と行の数が同じなので、先頭から 1 コマずつ順に合わせました。"
+            f"{check}", columns
+        ))
+    if "different" in videos:
+        example = videos["different"]["example"]
+        findings.append(finding(
+            "warning", "video_counts",
+            "コマの数が記録の行の数と違う動画が "
+            f"{videos['different']['files']} 個あります (例: {example['file']} "
+            f"は {example['frames']} コマ、記録は {example['rows']} 行)。時刻が"
+            "同じコマを使いました。録画のときに抜けたコマの分だけ時刻を詰めた"
+            f"動画では、画像が状態より先に進みます。{check}", columns
+        ))
+
+    return findings
+
+
 def describe_demonstrations(data: Data, seed: int = 0) -> dict:
     """
     ロボットの実演の分析と気付きを求める関数 (profile の demonstrations)
@@ -1327,15 +1599,7 @@ def describe_demonstrations(data: Data, seed: int = 0) -> dict:
     ).sort_values(ascending=False, kind="stable") if (
         TASK_COLUMN in data.frame.columns
     ) else pd.Series(dtype=int)
-    findings = []
-    if record["broken"]["episodes"]:
-        findings.append(finding(
-            "warning", "broken_episodes",
-            f"カメラの画像が無いか、壊れていて読めない実演が "
-            f"{record['broken']['episodes']} 本あり、除きました (例: "
-            f"{record['broken']['example']})。使うなら、フォルダをダウンロード"
-            "し直してから、選び直してください。", []
-        ))
+    findings = video_findings(record)
     if record["unused"]:
         findings.append(finding(
             "info", "unused_features",

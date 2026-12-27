@@ -3,7 +3,7 @@
 
 表の列には, ファイルの場所の後ろに, どのコマかを付けた文字を入れる
 
-- 動画のコマ: `<動画>#t=<秒>`
+- 動画のコマ: `<動画>#t=<秒>` (動画に書いてある, そのコマの時刻)
 - parquet の列の画像: `<parquet>#column=<列>&row=<行>`
 
 元のフォルダに画像を書き出さずに, 読むときに 1 枚ずつ取り出すため
@@ -33,6 +33,15 @@ KEPT_GROUPS = 2
 
 # 続きを読むだけで届くとみなす秒 (これより先は, 手前のキーフレームから読む)
 NEAR_SECONDS = 2.0
+
+# 同じコマとみなす時刻の差 (秒). LeRobot が許す差と同じ
+SAME_SECONDS = 1e-4
+
+# キーフレームの後ろに着いたときに, 初めに戻る秒 (着くまで 2 倍ずつ増やす)
+BACK_SECONDS = 0.1
+
+# 時刻を残す動画の数 (実演ごとに 1 つの動画がある形でも, 読み直さない数)
+KEPT_TIMES = 1024
 
 # 動画を読むライブラリが無いときの案内
 VIDEO_HELP = "動画を読むには PyAV が必要です (pip install av)。"
@@ -181,26 +190,58 @@ def import_av() -> Any:
 
 class VideoReader:
     def __init__(self, path: Path):
-        # 動画を開き, コマの間隔の半分を求める
+        # 動画を開く
         self.name = path.name
         self.container = import_av().open(str(path))
         self.stream = self.container.streams.video[0]
         self.stream.codec_context.thread_type = "AUTO"
-        rate = self.stream.average_rate or self.stream.guessed_rate
-        self.half = 0.5 / float(rate) if rate else 0.0
+        self.first = float(
+            (self.stream.start_time or 0) * self.stream.time_base
+        )
         # 画面は同じ動画を並行して読むことがある
         self.lock = threading.Lock()
-        self.frames: Optional[Any] = None
+        self.frames: Any = iter(())
         self.shown: Optional[Any] = None
 
-    def read(self, seconds: float) -> np.ndarray:
+    def seek(self, seconds: float) -> None:
         """
-        秒に最も近いコマを読む関数
+        秒のコマか, それより手前のコマまで戻る関数
 
         Parameters
         ----------
         seconds: float
-            動画の先頭からの秒
+            読みたいコマの時刻
+
+        Returns
+        ----------
+        None
+        """
+        # 前のコマに頼るキーフレーム (HEVC やオープン GOP) から読むと, その
+        # 手前に見せるコマは飛ばされ, 後ろのコマから始まる. 手前から始まる
+        # まで, さらに前のキーフレームに戻る
+        back = 0.0
+        while True:
+            start = max(seconds - back, self.first)
+            self.container.seek(
+                int(start / self.stream.time_base), stream=self.stream
+            )
+            self.frames = self.container.decode(self.stream)
+            self.shown = next(self.frames, None)
+            reached = self.shown is not None and (
+                self.shown.time <= seconds + SAME_SECONDS
+            )
+            if reached or start <= self.first:
+                return
+            back = back * 2 or BACK_SECONDS
+
+    def read(self, seconds: float) -> np.ndarray:
+        """
+        時刻が秒と同じコマを読む関数
+
+        Parameters
+        ----------
+        seconds: float
+            コマの時刻
 
         Returns
         ----------
@@ -210,37 +251,55 @@ class VideoReader:
         Raises
         ----------
         ValueError
-            動画がその秒より短い場合
+            その時刻のコマが無い場合 (近くの違うコマは返さない)
         """
         with self.lock:
             # 少し先なら続きを読み, 他は手前のキーフレームから読み直す
-            ahead = None if self.shown is None else (
-                seconds - self.shown.time
-            )
-            if self.frames is None or ahead is None or not (
-                -self.half <= ahead <= NEAR_SECONDS
+            ahead = -1.0 if self.shown is None else seconds - self.shown.time
+            if not -SAME_SECONDS <= ahead <= NEAR_SECONDS:
+                self.seek(seconds)
+            while self.shown is not None and (
+                self.shown.time < seconds - SAME_SECONDS
             ):
-                self.container.seek(
-                    int(seconds / self.stream.time_base), stream=self.stream
-                )
-                self.frames, self.shown = (
-                    self.container.decode(self.stream), None
-                )
-            while self.shown is None or (
-                self.shown.time < seconds - self.half
+                self.shown = next(self.frames, None)
+            if self.shown is None or (
+                self.shown.time > seconds + SAME_SECONDS
             ):
-                following = next(self.frames, None)
-                if following is None:
-                    # 終わりまで読んだので, 次は読み直す
-                    self.frames, self.shown = None, None
-                    raise ValueError(
-                        f"動画 {self.name} に {seconds:.2f} 秒のコマが"
-                        "ありません。"
-                    )
-                self.shown = following
+                raise ValueError(
+                    f"動画 {self.name} に {seconds:.2f} 秒のコマがありません。"
+                )
             array = self.shown.to_ndarray(format="rgb24")
 
         return array
+
+
+@lru_cache(maxsize=KEPT_TIMES)
+def video_times(path: Path, modified: int) -> np.ndarray:
+    """
+    動画の全てのコマの時刻を, 画像に戻さずに読む関数
+
+    Parameters
+    ----------
+    path: Path
+        動画
+    modified: int
+        更新の時刻 (変わったら読み直す)
+
+    Returns
+    ----------
+    times: np.ndarray
+        コマの時刻 (秒) の小さい順の並び
+    """
+    # 記録の順とコマの順は違うことがある (B フレーム) ので並べ替える
+    with import_av().open(str(path)) as container:
+        stream = container.streams.video[0]
+        times = np.sort(np.array([
+            float(packet.pts * stream.time_base)
+            for packet in container.demux(stream)
+            if packet.pts is not None and not packet.is_discard
+        ], dtype=np.float64))
+
+    return times
 
 
 @lru_cache(maxsize=OPEN_VIDEOS)

@@ -10,6 +10,7 @@ from ml_eda.audiotarget import align_target_audio
 from ml_eda.capture import capture_layout
 from ml_eda.data import KINDS, Data
 from ml_eda.demand import describe_demand
+from ml_eda.demonstrations import demonstration_recipe
 from ml_eda.fingerprint import (
     LEARNED_FILE, LEARNED_FORMAT_VERSION, LEARNED_OVERLAP_LIMIT,
     LEARNED_SPLITS, distinguishable, row_digests

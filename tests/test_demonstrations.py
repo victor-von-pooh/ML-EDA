@@ -10,8 +10,8 @@ import pandas as pd
 import pytest
 
 from ml_eda import (
-    detect, export_dataset, load_data, load_dataset, model_inputs, prepare,
-    profile, read_image
+    demonstration_recipe, detect, export_dataset, load_data, load_dataset,
+    model_inputs, prepare, profile, read_image
 )
 from ml_eda.demonstrations import draft_ratios, draft_size
 from ml_eda.frames import cell_frame, frame_of, video_frame
@@ -55,7 +55,10 @@ def scene(episode: int, step: int, camera: str) -> np.ndarray:
     return image
 
 
-def write_video(path: Path, images: list) -> None:
+def write_video(
+    path: Path, images: list, start: int = 0, rate: int = FPS,
+    skip: tuple = ()
+) -> None:
     """
     画像の並びを動画に書く関数
 
@@ -65,6 +68,12 @@ def write_video(path: Path, images: list) -> None:
         書く場所
     images: list
         画像の並び
+    start: int = 0
+        初めのコマの時刻 (コマの数で数える)
+    rate: int = FPS
+        1 秒のコマの数
+    skip: tuple = ()
+        時刻だけを空けて, 書かないコマの番号
 
     Returns
     ----------
@@ -73,12 +82,15 @@ def write_video(path: Path, images: list) -> None:
     av = pytest.importorskip("av")
     path.parent.mkdir(parents=True, exist_ok=True)
     with av.open(str(path), "w") as container:
-        stream = container.add_stream("mpeg4", rate=FPS)
+        stream = container.add_stream("mpeg4", rate=rate)
         codec = stream.codec_context
         codec.height, codec.width = SIZE
         codec.pix_fmt, codec.bit_rate = "yuv420p", 4_000_000
-        for image in images:
+        for number, image in enumerate(images):
+            if number in skip:
+                continue
             frame = av.VideoFrame.from_ndarray(image, format="rgb24")
+            frame.pts = start + number
             for packet in stream.encode(frame):
                 container.mux(packet)
         for packet in stream.encode():
@@ -215,6 +227,31 @@ def write_info(root: Path, version: str, features: dict) -> None:
     }), encoding="utf-8")
 
 
+def check_scenes(root: Path, frame: pd.DataFrame) -> None:
+    """
+    前後に飛んで読んでも, どの行にも行の時刻の画像が付くことを確かめる関数
+
+    Parameters
+    ----------
+    root: Path
+        フォルダ
+    frame: pd.DataFrame
+        読み込んだ表
+
+    Returns
+    ----------
+    None
+    """
+    for index in np.random.default_rng(0).permutation(len(frame)):
+        row = frame.iloc[index]
+        for camera in CAMERAS:
+            image = read_image(root / row[f"camera_{camera}"])
+            wanted = scene(row["episode"], row["frame"], camera)
+            # 動画は圧縮で少し変わる
+            assert image.shape == wanted.shape
+            assert abs(image.astype(int) - wanted).mean() < 5
+
+
 @pytest.mark.parametrize("version", ["v3.0", "v2.1"])
 @pytest.mark.parametrize("store", ["image", "video"])
 def test_rows_are_time_steps(
@@ -249,14 +286,7 @@ def test_rows_are_time_steps(
     assert (frame["action_dy"] == -frame["frame"]).all()
     assert set(frame["width"]) == {SIZE[1]}
 
-    # 前後に飛んで読んでも, 行の時刻の画像 (動画は圧縮で少しずれる)
-    for index in np.random.default_rng(0).permutation(len(frame)):
-        row = frame.iloc[index]
-        for camera in CAMERAS:
-            image = read_image(root / row[f"camera_{camera}"])
-            wanted = scene(row["episode"], row["frame"], camera)
-            assert image.shape == wanted.shape
-            assert abs(image.astype(int) - wanted).mean() < 5
+    check_scenes(root, frame)
     assert (data.load_item(3) == read_image(
         root / frame["camera_top"].iloc[3]
     )).all()
@@ -319,6 +349,7 @@ def test_draft_is_exported(tmp_path: Path) -> None:
         dict.fromkeys(TASKS, 3)
     )
     assert [item["code"] for item in result["findings"]] == ["unused_features"]
+    assert demonstration_recipe(data) == found["recommended"]
 
     # 入力は 1 台目の画像, 状態, 2 台目の画像と指示の文, 正解は 2 歩の行動.
     # 状態が行動とほぼ同じ値でも, 正解の言い換えとは言わない
@@ -423,13 +454,93 @@ def test_unreadable_videos(tmp_path: Path) -> None:
     data = load_data(root)
     assert set(data.frame["episode"]) == {0, 1, 2, 3}
     codes = [item["code"] for item in profile(data)["findings"]]
-    assert "broken_episodes" in codes
+    assert "missing_frames" in codes
     (videos / "file-000.mp4").unlink()
-    with pytest.raises(ValueError, match="カメラの画像が無いか"):
+    with pytest.raises(ValueError, match="カメラの画像のある行がありません"):
         load_data(root)
     assert set(load_data(root, cameras="top").frame["episode"]) == set(
         range(EPISODES)
     )
+
+
+@pytest.mark.parametrize("video, rows, codes", [
+    # コマと行の数が同じなら, 初めの時刻や fps が違っても順に合わせる
+    ({"start": 1}, 10, ["video_times"]),
+    ({"rate": 9}, 10, ["video_times"]),
+    # 数が違うなら, 時刻の同じコマだけを使い, 近くの違うコマは使わない
+    ({"skip": (4,)}, 9, ["missing_frames", "video_counts"]),
+    ({"skip": (7, 8, 9)}, 7, ["missing_frames", "video_counts"]),
+    # 数も時刻も違えば, どのコマがどの行か決められない
+    ({"start": 1, "skip": (9,)}, 0, ["missing_frames"]),
+    ({"rate": 9, "skip": (9,)}, 0, ["missing_frames"]),
+])
+def test_wrong_time_is_never_used(
+    tmp_path: Path, video: dict[str, Any], rows: int, codes: list[str]
+) -> None:
+    """
+    記録と時刻の合わない動画でも, 違う時刻の画像が行に付かず, 気付きが出る
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    video: dict[str, Any]
+        動画の書き方 (write_video の引数)
+    rows: int
+        残る行の数
+    codes: list[str]
+        出る気付き
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records", "v2.1", "video")
+    write_video(
+        root / "videos/chunk-000/observation.images.top/episode_000001.mp4",
+        [scene(1, step, "top") for step in range(STEPS)], **video
+    )
+    data = load_data(root, chunk=2)
+    frame = data.frame
+    assert (frame["episode"] == 1).sum() == rows
+    assert len(frame) == (EPISODES - 1) * STEPS + rows
+    check_scenes(root, frame)
+
+    # 除いた行があっても, まとめる行動は元の記録の並び
+    ahead = np.minimum(frame["frame"] + 1, STEPS - 1)
+    assert (frame["action_1_dy"] == -ahead).all()
+    found = [item["code"] for item in profile(data)["findings"]]
+    assert found == [*codes, "unused_features"]
+
+
+@pytest.mark.parametrize("change", ["no column", "empty", "same"])
+def test_unknown_episode_start(tmp_path: Path, change: str) -> None:
+    """
+    動画の中で実演が始まる時刻が分からなければ, 理由を伝えて止まることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    change: str
+        始まりの時刻の列の変え方 (無い, 空, 全て同じ)
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records", store="video")
+    file = root / "meta/episodes/file-000.parquet"
+    entries = pd.read_parquet(file)
+    column = "videos/observation.images.top/from_timestamp"
+    entries[column] = 0.0 if change == "same" else np.nan
+    if change == "no column":
+        entries = entries.drop(columns=column)
+    entries.to_parquet(file)
+    with pytest.raises(ValueError, match="始まる時刻|決められません"):
+        load_data(root)
 
 
 def test_outside_file_is_refused(tmp_path: Path) -> None:
@@ -459,7 +570,7 @@ def test_outside_file_is_refused(tmp_path: Path) -> None:
     ({"every": "x"}, "何行おきに使うか"),
     ({"episode_end": "zero"}, "repeat"),
     ({"cameras": "side"}, "top、wrist"),
-    ({"chunk": 11, "episode_end": "drop"}, "11 歩より短い"),
+    ({"chunk": 11, "episode_end": "drop"}, "11 歩の行動がそろう"),
 ])
 def test_settings_are_checked(
     tmp_path: Path, options: dict[str, Any], message: str
