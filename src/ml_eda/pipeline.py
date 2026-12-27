@@ -395,6 +395,27 @@ def assign_splits(
     return assigned
 
 
+def read_splits(values: pd.Series) -> pd.Series:
+    """
+    列の値を, 分割の名前として読む関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        分け方の列 (train, valid, test など. GIVEN_SPLITS)
+
+    Returns
+    ----------
+    named: pd.Series
+        行ごとの分割の名前 (空の行と, 分割の名前でない値の行は None)
+    """
+    named = values.map(
+        lambda value: GIVEN_SPLITS.get(str(value).strip().lower())
+    )
+
+    return named
+
+
 def given_splits(values: pd.Series) -> pd.Series:
     """
     列に書いてある分け方のとおりに, 行を割り当てる関数
@@ -414,9 +435,7 @@ def given_splits(values: pd.Series) -> pd.Series:
     ValueError
         空の行か, 分割の名前でない値がある場合
     """
-    assigned = values.map(
-        lambda value: GIVEN_SPLITS.get(str(value).strip().lower())
-    )
+    assigned = read_splits(values)
     wrong = values[assigned.isna()]
     if len(wrong):
         shown = wrong.iloc[0]

@@ -437,10 +437,10 @@ written:
 | キー | 意味 |
 | --- | --- |
 | `unit` | `whole` か `graph`. 省略できない |
-| `nodes`, `edges`, `graphs` | 書く列の並び. 要素は列の名前か, 名前を付け替える `{column, name}`. 省略すると, 数の列と, 種類が 50 以下の文字の列を書く (種類の数は, 分ける前の全てのグラフで数える) |
-| `split.method` | `graph` だけ. `random` (無作為), `group` (`column` の値ごと), `time` (`column` の時刻の順), `size` (頂点の多いグラフをテスト用), `none` (全て学習用) |
-| `split.valid`, `split.test`, `split.seed` | 検証用とテスト用の割合 (省略すると 0.15 ずつ) と, 乱数のシード |
-| `split.same_network` | `separate` (省略したとき. 頂点の名前とつながりが同じグラフを, 同じ分割にまとめる. 辺の向きは見ない) か `shared` (別の分割に入ってもよい) |
+| `nodes`, `edges`, `graphs` | 書く列の並び. 要素は列の名前か, 名前を付け替える `{column, name}`. 省略すると, 数の列と, 種類が 50 以下の文字の列を書く (種類の数は, 分ける前の全てのグラフで数える. `given` の `column` は除く) |
+| `split.method` | `graph` だけ. `random` (無作為), `group` (`column` の値ごと), `time` (`column` の時刻の順), `size` (頂点の多いグラフをテスト用), `given` (`column` に書いた `train`, `valid`, `test` のとおり), `none` (全て学習用) |
+| `split.valid`, `split.test`, `split.seed` | 検証用とテスト用の割合 (省略すると 0.15 ずつ) と, 乱数のシード. `given` では使わず, 書き出したレシピにも残さない |
+| `split.same_network` | `separate` (省略したとき. 頂点の名前とつながりが同じグラフを, 同じ分割にまとめる. 辺の向きは見ない) か `shared` (別の分割に入ってもよい). `given` では使わず, 同じ網が 2 つ以上の分割に入っていれば `notes` で伝える |
 
 前処理の手順 (`steps`, `item_steps`) と目的変数 (`target`) は, グラフではまだ使えず, 書いてあれば止まる.
 

@@ -24,13 +24,14 @@ from ml_eda.graphs import GRAPH_COLUMN, NETWORK_COLUMN, Graphs
 from ml_eda.names import SAME_NETWORK_NAMES, UNIT_NAMES
 from ml_eda.pipeline import (
     GRAPHS_FORMAT_VERSION, Dataset, assign_splits, drop_writing, fill_groups,
-    finish_writing, shared_source, split_counts, start_writing, write_frame
+    finish_writing, read_splits, shared_source, split_counts, start_writing,
+    write_frame
 )
 from ml_eda.recipe import to_plain
 
 # 1 件が何か (分けない, グラフ) と, グラフの分け方
 UNITS = tuple(UNIT_NAMES)
-GRAPH_SPLIT_METHODS = ("random", "group", "time", "size", "none")
+GRAPH_SPLIT_METHODS = ("random", "group", "time", "size", "given", "none")
 
 # 値の種類ごとの, 1 件の中の数え方の名前 (レシピの鍵と, 説明に書く名前)
 PARTS = {"nodes": "node", "edges": "edge", "graphs": "graph"}
@@ -416,7 +417,7 @@ def graph_split(split: dict) -> dict:
     Returns
     ----------
     filled: dict
-        既定の値を入れた分け方
+        既定の値を入れた分け方 (列に書いた分け方では, 使わない割合などを除く)
 
     Raises
     ----------
@@ -445,6 +446,14 @@ def graph_split(split: dict) -> dict:
             "グループか時刻の順で分けるには、その列 (split.column) を書いて"
             "ください。"
         )
+    if filled["method"] == "given":
+        if not filled.get("column"):
+            raise ValueError(
+                "列に書いた分け方 (given) には、グラフごとに train、valid、"
+                "test のどれかを書いた列 (split.column) が必要です。"
+            )
+        filled = {key: filled[key] for key in ("method", "column")}
+        return filled
     if filled["method"] == "size" and not float(filled["test"]) > 0:
         raise ValueError(
             "大きいグラフをテスト用にするには、テスト用の割合 (split.test) を "
@@ -678,6 +687,20 @@ def value_columns(
             name for name in COUNTED if name in data.frame.columns
         ]),
     }
+
+    # 書く列を選んでいなければ, 分け方を書いた列は学習に使う値に入れない
+    split = recipe.get("split") or {}
+    marked = split.get("column") if split.get("method") == "given" else None
+    held = [part for part, frame in frames.items()
+            if recipe.get(part) is None and marked in frame.columns]
+    if held:
+        frames.update({
+            part: frames[part].drop(columns=[marked]) for part in held
+        })
+        notes.append(
+            f"列「{marked}」は、分け方に使ったので、学習に使う値には入れてい"
+            "ません。使うなら、書き出す列に選んでください。"
+        )
     chosen = [
         (part, column, name) for part, frame in frames.items()
         for column, name in chosen_columns(
@@ -872,19 +895,27 @@ def assign_graphs(data: Data, split: dict) -> np.ndarray:
     Raises
     ----------
     ValueError
-        列が無い場合, 同じ網をまとめると分けられない場合, 同じ大きさのグラフが
-        多く, 大きいグラフをテスト用にできない場合
+        列が無い場合, 列に書いた分け方のとおりに分けられない場合, 同じ網を
+        まとめると分けられない場合, 同じ大きさのグラフが多く, 大きいグラフを
+        テスト用にできない場合
     """
     # 分けない場合と, 使う列
     frame, networks = data.frame, data.graphs.networks
     method, column = split["method"], split.get("column")
     if method == "none":
         return np.full(len(frame), "train", dtype=object)
-    if method in ("group", "time") and column not in frame.columns:
+    if method in ("group", "time", "given") and (
+        column not in frame.columns
+    ):
         raise ValueError(
             f"分け方に選んだ列「{column}」がありません (選べる列: "
             f"{'、'.join(str(name) for name in frame.columns)})。"
         )
+    if method == "given":
+        # 元から決まっている分け方なので, 同じ網が 2 つの分割に入っていても
+        # 直さない (結果の読み方は split_notes が伝える)
+        labels = written_splits(frame[column])
+        return labels
     keep = split["same_network"] == "separate"
     if keep and networks.max() == 0:
         raise ValueError(
@@ -928,6 +959,51 @@ def assign_graphs(data: Data, split: dict) -> np.ndarray:
         groups[rest], {"valid": n_valid, "test": n_test}, int(split["seed"])
     )
     check_filled(labels, split, len(np.unique(groups[rest])))
+
+    return labels
+
+
+def written_splits(column: pd.Series) -> np.ndarray:
+    """
+    列に書いてある分け方のとおりに, グラフを割り当てる関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        グラフごとの, 分け方の値 (train, valid, test など)
+
+    Returns
+    ----------
+    labels: np.ndarray
+        グラフごとの分割の名前
+
+    Raises
+    ----------
+    ValueError
+        値の無いグラフか, 分割の名前でない値のグラフがある場合と, 学習用の
+        グラフが無い場合
+    """
+    named = read_splits(column)
+    empty = column.isna() | (column.astype(str).str.strip() == "")
+    wrong = column[named.isna() & ~empty]
+    lost = [f"値の無いグラフが {empty.sum():,} 枚"] if empty.any() else []
+    if len(wrong):
+        lost.append(
+            f"分割の名前でない値のグラフが {len(wrong):,} 枚 "
+            f"(例: {wrong.iloc[0]})"
+        )
+    if lost:
+        raise ValueError(
+            f"列「{column.name}」のとおりには分けられません。{'、'.join(lost)}"
+            "あります。どのグラフの値も train、valid、test のどれかに直した"
+            "データを、読み込み直してください。"
+        )
+    if not (named == "train").any():
+        raise ValueError(
+            f"列「{column.name}」に、学習用 (train) のグラフがありません。値を"
+            "直したデータを読み込み直すか、ほかの分け方を選んでください。"
+        )
+    labels = named.to_numpy(object)
 
     return labels
 
@@ -1091,9 +1167,11 @@ def split_notes(
             "結果は、学習した網の別の記録への当たり方で、学習していない網への"
             "当たり方ではありません。"
         )
-    elif count < len(labels) and split["method"] != "none":
+    elif count < len(labels) and len(set(labels)) > 1:
+        given = split["method"] == "given"
+        kept = "入っています" if given else "まとめました"
         notes.append(
-            f"同じ網の記録は、同じ分割にまとめました (元の網は {count:,} 個)。"
+            f"同じ網の記録は、同じ分割に{kept} (元の網は {count:,} 個)。"
             "テストの結果は、学習していない網への当たり方です。"
         )
 
