@@ -117,7 +117,7 @@ def test_names_to_numbers(
 
     assert detect(folder)[0]["loader"] == "graph"
     assert (data.kind, len(data.frame)) == ("graph", 1)
-    assert data.source["columns"]["node"] == column
+    assert data.source["name_columns"]["node"] == column
     assert list(data.graphs.node_names) == expected
     assert pairs(data) == [
         (expected[0], expected[1]), (expected[1], expected[2])
@@ -309,6 +309,38 @@ def test_many_graphs(tmp_path: Path) -> None:
     found = codes(data)
     assert "元の網は 2 個" in found["graph_same_networks"]["message"]
     assert "3 個" in found["graph_shared_names"]["message"]
+
+
+def test_same_network_any_direction(tmp_path: Path) -> None:
+    """
+    辺の両端を入れ替えただけのグラフを同じ網とし, 両端の番号は表の向きのまま
+    残すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 朝の道と, 両端を全て入れ替えた昼の道と, つなぐ所の違う夜の道
+    links = {
+        "朝": [("a", "b"), ("b", "c"), ("c", "d")],
+        "昼": [("b", "a"), ("c", "b"), ("d", "c")],
+        "夜": [("a", "b"), ("b", "c"), ("b", "d")],
+    }
+    file = tmp_path / "links.csv"
+    file.write_text("graph_id,source,target\n" + "".join(
+        f"{name},{start},{end}\n"
+        for name, rows in links.items() for start, end in rows
+    ), encoding="utf-8")
+    data = load_data(file)
+    names = data.frame["graph"].tolist()
+    codes = dict(zip(names, data.graphs.networks))
+    assert codes["朝"] == codes["昼"] != codes["夜"]
+    assert pairs(data, names.index("昼")) == links["昼"]
 
 
 def test_one_table_for_every_graph(tmp_path: Path) -> None:
@@ -582,6 +614,110 @@ def test_sure_graphs_come_first(tmp_path: Path) -> None:
     assert "graph_as_table" not in codes(load_data(file))
 
 
+@pytest.mark.parametrize("note", ["road network", "bus network"])
+def test_notes_are_not_names(tmp_path: Path, note: str) -> None:
+    """
+    語の数が列の数と同じ説明の注釈を, 列の名前と取り違えないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    note: str
+        注釈の行の言葉
+
+    Returns
+    ----------
+    None
+    """
+    file = tmp_path / "links.txt"
+    file.write_text(f"# {note}\n1 2\n1 3\n2 3\n3 1\n", encoding="utf-8")
+    data = load_data(file)
+    assert pairs(data) == [("1", "2"), ("1", "3"), ("2", "3"), ("3", "1")]
+
+    # 注釈の行に列の名前がある, 頂点の表
+    folder = write(tmp_path, "grid", edges="source,target\n1,2\n2,3\n")
+    (folder / "nodes.txt").write_text("# id load\n1 5\n2 5\n3 7\n")
+    data = load_data(folder)
+    assert data.graphs.nodes["load"].tolist() == [5, 5, 7]
+
+
+@pytest.mark.parametrize(("train", "other", "graph"), [
+    # 提出の見本と, 正解の無い表は, 番号の列に両端の値があっても頂点の表では
+    # ない
+    ("id,source,target\n1,3,1\n2,1,0\n3,2,1\n", "id,target\n1,0\n2,0\n3,0\n",
+     False),
+    ("id,source,target\n1,3,1\n2,1,0\n3,2,1\n", "id,source\n1,2\n2,2\n3,1\n",
+     False),
+    # 両端の値が, 別の表のどの列にもほとんど無い
+    ("from,to,price\nA,B,1\nB,C,2\nC,D,3\n", "day,rain,place\n1,0,A\n2,1,Z\n",
+     False),
+    # 頂点の表に, target という名前の値がある
+    ("source,target\n1,3\n2,1\n3,2\n", "id,target\n1,0\n2,0\n3,1\n", True),
+    # 頂点の表は無く, グラフごとの値の表がある
+    ("graph_id,source,target\n1,a,b\n2,b,c\n", "graph_id,x\n1,0\n2,1\n", True),
+])
+def test_folders_with_nodes(
+    tmp_path: Path, train: str, other: str, graph: bool
+) -> None:
+    """
+    辺の両端の名前の表と, もう 1 つの表のフォルダを, 頂点が並んでいるとき
+    だけグラフとして読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    train: str
+        両端の名前の列がある表
+    other: str
+        もう 1 つの表
+    graph: bool
+        グラフとして読むか
+
+    Returns
+    ----------
+    None
+    """
+    folder = write(tmp_path, "tables", train=train, other=other)
+    assert [item["loader"] for item in detect(folder)] == ["graph"] * graph
+    if graph:
+        assert load_data(folder).kind == "graph"
+        return
+    reason = check_place(folder)["reason"]
+    assert "1 つだけ選んで" in reason
+    assert ("そろえると" in reason) == other.startswith("day")
+
+
+def test_nodes_beyond_first_rows(tmp_path: Path) -> None:
+    """
+    辺の表の先頭の頂点が, 頂点の表の先頭に無い大きな網のフォルダも, グラフと
+    して読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    count = 20_000
+    numbers = np.arange(count)[::-1]
+    folder = tmp_path / "roads"
+    folder.mkdir()
+    pd.DataFrame({"id": range(count), "x": range(count)}).to_csv(
+        folder / "nodes.csv", index=False
+    )
+    pd.DataFrame({"source": numbers[:-1], "target": numbers[1:]}).to_csv(
+        folder / "edges.csv", index=False
+    )
+    assert detect(folder)[0]["loader"] == "graph"
+    assert len(load_data(folder).graphs.nodes) == count
+
+
 def test_split_tables_keep_guide(tmp_path: Path) -> None:
     """
     学習用とテスト用の表に分かれたフォルダでは, 1 つだけ選ぶ案内を先に
@@ -680,9 +816,9 @@ def test_chosen_columns(tmp_path: Path) -> None:
     assert pairs(data, 1) == [("A", "B"), ("B", "A")]
 
 
-def test_not_exported_yet(tmp_path: Path) -> None:
+def test_no_table_steps(tmp_path: Path) -> None:
     """
-    グラフの書き出しは, まだできないと伝えて止まることを確かめる関数
+    表の前処理は, グラフには使えないと伝えて止まることを確かめる関数
 
     Parameters
     ----------
@@ -695,5 +831,5 @@ def test_not_exported_yet(tmp_path: Path) -> None:
     """
     file = tmp_path / "friends.csv"
     file.write_text("source,target\na,b\nb,c\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="まだ学習用に書き出せません"):
+    with pytest.raises(ValueError, match="表の前処理は使えません"):
         prepare(load_data(file, "graph"), {})

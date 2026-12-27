@@ -2752,7 +2752,7 @@ def load_items(
         raise ValueError(
             f"format_version {version} のデータセットは、load_items (バージョン "
             f"{' と '.join(str(v) for v in ITEMS_FORMAT_VERSIONS)}) では"
-            "読めません。"
+            "読めません。load_dataset で読んでください。"
         )
 
     # 項目の置き方 (知らない置き方は読み違えないよう止まる)

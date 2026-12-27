@@ -5,7 +5,7 @@ import shutil
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -57,6 +57,9 @@ from ml_eda.uplift import (
 )
 from ml_eda.written import describe_written
 
+if TYPE_CHECKING:
+    from ml_eda.graphset import GraphDataset
+
 # データセットの説明の形式のバージョン (load_dataset が読む, 1 件 = 1 行の約束.
 # ML-Inference がコピーの確認に使うので, バージョン 2 を足しても 1 のまま)
 DATASET_FORMAT_VERSION = 1
@@ -70,6 +73,9 @@ ITEMS_STEPS_FORMAT_VERSION = 3
 
 # load_items が読むバージョンの組
 ITEMS_FORMAT_VERSIONS = (ITEMS_FORMAT_VERSION, ITEMS_STEPS_FORMAT_VERSION)
+
+# グラフの約束のバージョン (グラフを含む書き出しだけが書く)
+GRAPHS_FORMAT_VERSION = 5
 
 # 分割を表す列と, 分割に使う日時とグループのコピー (処理の間だけ使う)
 SPLIT_COLUMN = "__split__"
@@ -3144,7 +3150,10 @@ def prepare(
             "は、多視点の学習の正解の形が決まってから)。"
         )
     if data.kind == "graph":
-        raise ValueError("グラフは、まだ学習用に書き出せません。")
+        raise ValueError(
+            "グラフは、1 行を 1 件とする表にできないので、表の前処理は使えません。"
+            "書き出しでは、頂点と辺の値を、つながりを保ったまま書きます。"
+        )
 
     # 分割と手順 (異常の検知は表と時系列だけ. 正解の文の手順は中身のある
     # 種類だけ, 区間の正解の手順は音声だけ, 正解の配列の手順は数値の配列
@@ -4093,6 +4102,14 @@ def export_dataset(
     ValueError
         parent を渡し, path の最後の部分が親の中の名前にできない場合
     """
+    # グラフは 1 行 1 件の表にならないので, 書く形が違う (循環の import を
+    # 避けるため, ここで読む)
+    if data.kind == "graph":
+        from ml_eda.graphset import export_graphs
+
+        info = export_graphs(data, recipe, path, name, overwrite, parent)
+        return info
+
     # 一時ディレクトリで前処理 (中身の配列も 1 件ずつここに書く) を
     # 済ませてから入れ替える. 失敗したら一時ディレクトリを消す
     final, target = start_writing(path, overwrite, parent)
@@ -5386,7 +5403,7 @@ def material_inputs(place: "DatasetPlace", info: dict) -> list[dict]:
 
 def load_dataset(
     path: Union[str, Path], follow_links: bool = False
-) -> Dataset:
+) -> Union[Dataset, "GraphDataset"]:
     """
     書き出したデータセットを読み込む関数
 
@@ -5400,8 +5417,9 @@ def load_dataset(
 
     Returns
     ----------
-    dataset: Dataset
-        説明, 分割ごとの表, 当てはめたレシピ
+    dataset: Union[Dataset, GraphDataset]
+        説明, 分割ごとの表, 当てはめたレシピ. グラフ (バージョン 5) は, 値を
+        whole か joined で受け取る GraphDataset
 
     Raises
     ----------
@@ -5427,10 +5445,15 @@ def load_dataset(
             "の組のもので、load_dataset (バージョン 1 の表) では読めません。"
             "load_items で読んでください。"
         )
+    if version == GRAPHS_FORMAT_VERSION:
+        from ml_eda.graphset import load_graph_dataset
+
+        dataset = load_graph_dataset(root, info, place)
+        return dataset
     if not readable_version(version):
         raise ValueError(
             f"format_version {version} のデータセットは、このライブラリ (バージョン "
-            f"{MATERIALS_FORMAT_VERSION} まで) では読めません。"
+            f"{GRAPHS_FORMAT_VERSION} まで) では読めません。"
         )
     if version == MATERIALS_FORMAT_VERSION and not described_well(info):
         raise ValueError(
@@ -6264,10 +6287,15 @@ def model_inputs(
     if version in ITEMS_FORMAT_VERSIONS:
         result = items_model_inputs(info)
         return result
+    if version == GRAPHS_FORMAT_VERSION:
+        raise ValueError(
+            "グラフのデータセットでは、モデルに何を入れるかを学習の式で決める"
+            "ので、入力の形をデータだけからは決められません。"
+        )
     if not readable_version(version):
         raise ValueError(
             f"format_version {version} のデータセットは、このライブラリ (バージョン "
-            f"{MATERIALS_FORMAT_VERSION} まで) では読めません。"
+            f"{GRAPHS_FORMAT_VERSION} まで) では読めません。"
         )
 
     # 入力 (画像などは中身の配列, 表は学習に使う列を並べた 1 つ)

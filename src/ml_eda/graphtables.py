@@ -85,7 +85,7 @@ class Peek(NamedTuple):
     named: bool
     # 列の名前を, こちらで付けたか
     guessed: bool
-    # 注釈の行の付いた, 空白区切りの辺の一覧に見えるか
+    # 注釈の行の付いた, 空白区切りの表か
     marked: bool
     # 先頭の行の値 (列の名前の行を除く)
     rows: list[list[str]]
@@ -226,6 +226,39 @@ def edge_names(rows: list[list[str]]) -> list[str]:
     return [SOURCE, TARGET, "relation"]
 
 
+def noted_names(noted: list[str], rows: list[list[str]]) -> bool:
+    """
+    注釈の最後の行が, 列の名前かを返す関数
+
+    「# road network」のような説明も, 語の数が列の数と同じになることがある
+
+    Parameters
+    ----------
+    noted: list[str]
+        注釈の最後の行を, 値と同じ区切り文字で分けたもの
+    rows: list[list[str]]
+        先頭の行の値
+
+    Returns
+    ----------
+    titled: bool
+        列の数と同じで, 辺の両端の名前がそろっているか, 頂点の名前の列の値が
+        全て違うか (「# bus network」の下の辺では, 同じ頂点が何度も出る)
+    """
+    if not noted or len(noted) != len(rows[0]):
+        return False
+    if edge_columns(noted) is not None:
+        return True
+    node = first_known(noted, NODE_NAMES)
+    if node is None:
+        return False
+    place = noted.index(node)
+    values = [row[place] for row in rows if len(row) == len(noted)]
+    titled = len(set(values)) == len(values)
+
+    return titled
+
+
 def peek_text(path: Path) -> Optional[Peek]:
     """
     文字の表の先頭から, 注釈の行, 区切り文字, 列の名前を決める関数
@@ -265,13 +298,8 @@ def peek_text(path: Path) -> Optional[Peek]:
     notes = [line.lstrip().lstrip("".join(COMMENTS)) for line in lines[:skip]
              if line.strip()]
     noted = split_line(notes[-1].strip(), sep) if notes else []
-    titled = bool(noted) and len(noted) == len(rows[0])
-    named = edge_columns(noted) or first_known(noted, NODE_NAMES)
-    # 注釈の最後の行が, 辺の両端ではない列の名前なら, 測った値の表とみなす
-    marked = bool(notes) and sep in (" ", "\t") and (
-        not titled or edge_columns(noted) is not None
-    )
-    if named is not None and titled:
+    marked = bool(notes) and sep in (" ", "\t")
+    if noted_names(noted, rows):
         peek = Peek(skip, sep, encoding, unique_names(
             [name.strip() for name in noted]
         ), False, False, marked, rows)
@@ -529,3 +557,39 @@ def share_names(first: pd.Series, second: pd.Series) -> bool:
     shared = len(left & right) >= least
 
     return shared
+
+
+def holds_names(path: Path, wanted: set[str]) -> bool:
+    """
+    表のどれかの列に, 名前の大半が入っているかを返す関数
+
+    Parameters
+    ----------
+    path: Path
+        表のファイル
+    wanted: set[str]
+        頂点の名前
+
+    Returns
+    ----------
+    held: bool
+        半分より多くが, 1 つの列に出てくるか
+    """
+    # 先頭の行だけで足りなければ, 全ての行を見る (大きな網では, 頂点の番号の順に
+    # 並んだ表の先頭に, 辺の表の先頭の頂点がほとんど無い)
+    head = peek_table(path)
+    peek = peek_text(path) if path.suffix.lower() in TEXT_SUFFIXES else None
+    tables = [
+        lambda: Table(path.name, head, None if peek is None else head),
+        lambda: read_graph_table(path) if peek is None else Table(
+            path.name, *[read_texts(path, peek)] * 2
+        ),
+    ]
+    for read in tables[head is None:]:
+        table = read()
+        for column in table.frame.columns:
+            names = names_of(table, column).dropna().unique()
+            if 2 * len(wanted.intersection(names)) > len(wanted):
+                return True
+
+    return False

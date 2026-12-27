@@ -16,8 +16,8 @@ from ml_eda.data import Data
 from ml_eda.demonstrations import inside
 from ml_eda.graphtables import (
     EDGE_SUFFIXES, GRAPH_NAMES, NODE_NAMES, OTHER_SUFFIXES, TEXT_SUFFIXES,
-    Table, edge_columns, first_known, names_of, peek_table, peek_text,
-    plain_name, read_graph_table, share_names, short_names
+    Table, edge_columns, first_known, holds_names, names_of, peek_table,
+    peek_text, plain_name, read_graph_table, share_names, short_names
 )
 from ml_eda.loaders import Loader, register_loader, unique_names
 
@@ -62,7 +62,8 @@ class Graphs:
     dst: np.ndarray
     # グラフの元の名前
     names: list[str]
-    # グラフごとの, 元の網の番号 (頂点の名前と辺のつながりが同じなら同じ番号)
+    # グラフごとの, 元の網の番号 (頂点の名前と辺のつながりが同じなら同じ番号.
+    # 辺の向きは見ない)
     networks: np.ndarray
 
     def __len__(self) -> int:
@@ -240,12 +241,13 @@ def sniff_graph(path: Path) -> float:
         score = edge_score(path)
         return score
 
-    # フォルダは, 直下の表の 1 つだけが辺の表. 1 つしか無い表は, フォルダを
-    # 開いて選ぶ (普通の表としても読めるため)
+    # フォルダは, 直下の表の 1 つだけが辺の表で, 他の表に頂点が並ぶもの.
+    # 1 つしか無い表は, フォルダを開いて選ぶ (普通の表としても読めるため)
     files = graph_files(path)
     if not 2 <= len(files) <= MAX_TABLES or (path / "dataset.yaml").is_file():
         return 0.0
-    if len(edge_files(files)) != 1:
+    edges = edge_files(files)
+    if len(edges) != 1 or not names_listed(edges[0], files):
         return 0.0
     others = [item for item in path.iterdir()
               if item not in files and not item.name.startswith(".")
@@ -253,6 +255,29 @@ def sniff_graph(path: Path) -> float:
     score = 0.5 if others else 0.95
 
     return score
+
+
+def columns_in(file: Path) -> list[str]:
+    """
+    表のファイルの列の名前を, 先頭だけを読んで返す関数
+
+    Parameters
+    ----------
+    file: Path
+        表のファイル
+
+    Returns
+    ----------
+    names: list[str]
+        列の名前 (壊れていて読めない表と, 先頭だけを読めない JSON は空)
+    """
+    try:
+        frame = peek_table(file)
+    except Exception:
+        return []
+    names = [] if frame is None else [str(name) for name in frame.columns]
+
+    return names
 
 
 def edge_files(files: list[Path]) -> list[Path]:
@@ -267,18 +292,98 @@ def edge_files(files: list[Path]) -> list[Path]:
     Returns
     ----------
     found: list[Path]
-        辺の両端の列を持つもの (壊れていて読めないものは除く)
+        辺の両端の列を持つもの
     """
-    found = []
-    for file in files:
-        try:
-            frame = peek_table(file)
-        except Exception:
-            continue
-        if frame is not None and edge_columns(list(frame.columns)):
-            found.append(file)
+    found = [file for file in files if edge_columns(columns_in(file))]
 
     return found
+
+
+def part_files(edges: Path, files: list[Path]) -> list[Path]:
+    """
+    頂点かグラフの表かもしれないファイルを選ぶ関数
+
+    Parameters
+    ----------
+    edges: Path
+        辺の両端の列を持つ表のファイル
+    files: list[Path]
+        フォルダの表のファイル
+
+    Returns
+    ----------
+    parts: list[Path]
+        辺の表と, 同じ表を分けたものに見える表 (id と target だけの提出の見本
+        など) を除いたもの
+    """
+    columns = columns_in(edges)
+    ends = {plain_name(name) for name in edge_columns(columns)}
+    held = {plain_name(name) for name in columns}
+    parts = []
+    for file in files:
+        names = {plain_name(name) for name in columns_in(file)}
+        if file != edges and not (names & ends and names <= held):
+            parts.append(file)
+
+    return parts
+
+
+def names_listed(edges: Path, files: list[Path]) -> bool:
+    """
+    辺の表の両端の名前の大半が, 同じフォルダの別の表に並んでいるかを返す関数
+
+    Parameters
+    ----------
+    edges: Path
+        辺の両端の列を持つ表のファイル
+    files: list[Path]
+        フォルダの表のファイル
+
+    Returns
+    ----------
+    listed: bool
+        頂点の表があるか. グラフの番号の列が両方の表にある場合も含む
+    """
+    frame = peek_table(edges)
+    texts = frame if edges.suffix.lower() in TEXT_SUFFIXES else None
+    wanted = end_names(Table(edges.name, frame, texts),
+                       edge_columns(list(frame.columns)))
+    grouped = first_known(list(frame.columns), GRAPH_NAMES) is not None
+    for file in part_files(edges, files):
+        if grouped and first_known(columns_in(file), GRAPH_NAMES) is not None:
+            return True
+        if holds_names(file, wanted):
+            return True
+
+    return False
+
+
+def folder_hint(files: list[Path]) -> str:
+    """
+    まとめて読めない表のフォルダで, グラフとして読む方法の案内を返す関数
+
+    Parameters
+    ----------
+    files: list[Path]
+        フォルダの直下の表のファイル
+
+    Returns
+    ----------
+    hint: str
+        案内の文 (同じ表を分けたものに見えるフォルダでは空の文字)
+    """
+    edges = edge_files(files)
+    if not 2 <= len(files) <= MAX_TABLES or len(edges) > 1:
+        return ""
+    if not edges:
+        return ("頂点の表と辺の表なら、辺の両端の列の名前を source と target に"
+                "すると、1 つのグラフとして読めます。")
+    if not part_files(edges[0], files):
+        return ""
+    hint = (f"頂点の表と辺の表なら、{edges[0].name} の両端の名前を、頂点の表の"
+            "名前とそろえると、1 つのグラフとして読めます。")
+
+    return hint
 
 
 def examples(values: Any) -> str:
@@ -755,14 +860,16 @@ def network_codes(
     """
     頂点の名前と辺のつながりが同じグラフに, 同じ番号を付ける関数
 
-    行の順には依らない. 頂点の番号だけを付け替えたものは, 違う網とする
+    行の順と辺の向きには依らない (向きは, 渡す側でそろえる). 頂点の番号だけを
+    付け替えたものは, 違う網とする
 
     Parameters
     ----------
     nodes: tuple[np.ndarray, Optional[np.ndarray]]
         頂点の名前の番号と, グラフごとの始まりの位置
     edges: tuple[np.ndarray, Optional[np.ndarray]]
-        辺の両端の名前の番号を 1 つにした数と, グラフごとの始まりの位置
+        辺の両端の名前の番号を, 小さい方を先にして 1 つにした数と, グラフごとの
+        始まりの位置
     count: int
         グラフの数
 
@@ -963,7 +1070,10 @@ def join_graphs(
         check_missing_nodes(spots, [words[end] for end in ends], labels,
                             edges.name, nodes.name)
     code = joined.keys % total
-    pairs = code[spots[0]] * total + code[spots[1]]
+
+    # 同じ網の判定だけは, 辺の向きを見ない (両端の小さい番号を先にする)
+    tips = [code[spot] for spot in spots]
+    pairs = np.minimum(*tips) * total + np.maximum(*tips)
     first = 0 if joined.starts is None else joined.starts[owner]
     graphs = Graphs(
         nodes=frame, node_starts=joined.starts,
@@ -1224,8 +1334,8 @@ def load_graph(path: Path, **options: Any) -> Data:
                 name: table.name for name, table in parts._asdict().items()
                 if table is not None
             },
-            "columns": {name: column for name, column in columns.items()
-                        if column is not None},
+            "name_columns": {name: column for name, column in columns.items()
+                             if column is not None},
         }
     )
     if path.is_dir():
