@@ -29,7 +29,7 @@ SPLIT = {"task": "none", "split": {
 
 def look_from(position: np.ndarray) -> np.ndarray:
     """
-    原点を見るカメラの, カメラから世界への行列を作る関数
+    原点を見るカメラの, camera-to-world の行列を作る関数
 
     Parameters
     ----------
@@ -85,7 +85,7 @@ def write_photos(folder: Path, names: list[str], scale: int = 1) -> None:
 
 def quaternion_of(rotation: np.ndarray) -> np.ndarray:
     """
-    回転の行列を四元数にする関数
+    回転行列を四元数にする関数
 
     Parameters
     ----------
@@ -125,7 +125,7 @@ def write_colmap(
     text: bool
         .txt で書くか (書かなければ .bin)
     model: tuple
-        カメラの種類の番号と名前と値
+        カメラモデルの番号と名前と値
 
     Returns
     ----------
@@ -135,7 +135,7 @@ def write_colmap(
     kind, title, values = model
     rows = []
     for index, name in enumerate(names):
-        # 世界から, 下が +Y で前が +Z のカメラへの行列
+        # world-to-camera の行列 (カメラの下が +Y, 前が +Z)
         inverse = np.linalg.inv(POSES[index] @ np.diag([1, -1, -1, 1]))
         rows.append((index + 1, *quaternion_of(inverse[:3, :3]).tolist(),
                      *inverse[:3, 3].tolist(), 7, name))
@@ -232,7 +232,7 @@ def write_scene(root: Path, form: str) -> list[str]:
             cx=WIDTH / 2, cy=HEIGHT / 2, w=WIDTH, h=HEIGHT
         )
     elif form == "llff":
-        # 下, 右, 後ろの順の軸と, 高さ, 幅, 焦点距離, 近い側と遠い側の距離
+        # 下, 右, 後ろの順の軸と, 高さ, 幅, 焦点距離, near と far
         rows = [np.concatenate([np.column_stack([
             -pose[:3, 1], pose[:3, 0], pose[:3, 2], pose[:3, 3],
             [HEIGHT, WIDTH, FOCAL]
@@ -517,6 +517,9 @@ def test_other_sizes(tmp_path: Path) -> None:
     assert data.frame["camera_pose"].notna().sum() == COUNT - 1
     assert names[1] in messages(data)["camera_clash"]
     assert "camera_missing" not in messages(data)
+    write_transforms(root / "transforms_z.json", names[::-1])
+    data = as_images(root)
+    assert "写真 1 枚に位置を 1 つだけ" in messages(data)["camera_unused"]
 
     # 位置の分かる写真を, ラベルの表が除いている場面
     (root / "transforms_z.json").unlink()
@@ -524,7 +527,9 @@ def test_other_sizes(tmp_path: Path) -> None:
         write_transforms(root / f"transforms_{name}.json", names, [0])
     (root / "labels.csv").write_text(f"image,label\n{names[3]},a\n")
     data = as_images(root)
-    assert "読んだ写真の中にありません" in messages(data)["camera_unused"]
+    assert f"({names[0]} など) が、ラベルの表に" in (
+        messages(data)["camera_unused"]
+    )
 
     # 魚眼のカメラ
     root = tmp_path / "fisheye"
@@ -541,16 +546,23 @@ def test_other_sizes(tmp_path: Path) -> None:
     ("transforms_train.json", b'{"frames": 3}', "写真の並び frames"),
     ("transforms.json", b'{"frames": [{"file_path": "other/9.png", '
      b'"transform_matrix": [[1,0,0,0],[0,1,0,0],[0,0,1,0]]}]}',
-     "選んだフォルダの写真と合いません"),
+     "(other/9.png など 1 枚) が、選んだフォルダの写真 (0.png など) と"),
     ("images.bin", struct.pack("<Q", 5), "ファイルが途中で終わっています"),
     ("poses_bounds.npy", (3, 4), "1 行が 17 個の数"),
-    ("poses_bounds.npy", (5, 17), "5 枚分の位置がありますが、同じ枚数の写真"),
-    ("transforms_train.json", b'{"frames": [{}]}', "1 枚もありません"),
+    ("poses_bounds.npy", (5, 17), "写真が 5 枚あるフォルダがありません"),
+    ("transforms_train.json", b'{"frames": []}', "frames に、写真ごとの"),
+    ("transforms_train.json", b'{"frames": [{"file_path": "0.png", '
+     b'"transform_matrix": [1, 2]}]}', "4 x 4 か 3 x 4 の数の行列に"),
+    ("transforms_train.json", b'{"frames": [{"transform_matrix": '
+     b'[[1,0,0,0],[0,1,0,0],[0,0,1,0]]}]}', "file_path に写真の場所を"),
+    ("transforms_train.json", b'{"frames": [{"file_path": "0.png", '
+     b'"tracking_state": "LIMITED", "transform_matrix": '
+     b'[[1,0,0,0],[0,1,0,0],[0,0,1,0]]}]}', "TRACKING でない写真"),
     ("cameras.bin", struct.pack("<QiiQQ", 1, 1, 99, 4, 4), "番号 99"),
     ("cameras.txt", b"7 PINHOLE w h\n", "壊れているか、読めない形式"),
     ("cameras.txt", b"hello\n", "cameras.txt の行の並びが違います"),
     ("cameras.txt", b"7 PINHOLE 12 8 1 2\n", "PINHOLE (値は 2 個)"),
-    ("cameras.txt", b"8 PINHOLE 12 8 9 9 6 4\n", "カメラ 7 がありません"),
+    ("cameras.txt", b"8 PINHOLE 12 8 9 9 6 4\n", "写真 0.png が指すカメラ番号 7"),
     ("cameras.txt", b"7 PINHOLE 12 8 nan 9 6 4\n", "数でないもの"),
     ("images.txt", b"1 2 3\n", "行の並びが違います"),
 ])
@@ -589,6 +601,72 @@ def test_unreadable_files(
     found = messages(data)
     assert message in found["camera_unused"]
     assert not any("paired" in code for code in found)
+
+
+@pytest.mark.parametrize("suffix", [".bin", ".txt"])
+def test_half_colmap(tmp_path: Path, suffix: str) -> None:
+    """
+    COLMAP の images と cameras の片方だけがある場面で, 足りないファイルを
+    伝え, 名前だけが同じファイルでは何も伝えないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    suffix: str
+        COLMAP のファイルの拡張子
+
+    Returns
+    ----------
+    None
+    """
+    write_scene(tmp_path, "colmap" if suffix == ".bin" else "colmap_text")
+    folder = tmp_path / "sparse" / "0"
+    for kept, lost in (("images", "cameras"), ("cameras", "images")):
+        (folder / f"{lost}{suffix}").rename(tmp_path / "away")
+        found = messages(as_images(tmp_path))["camera_unused"]
+        assert f"{kept} (sparse/0/{kept}{suffix}) はありますが" in found
+        assert f"{lost}.bin か {lost}.txt を置いて" in found
+        (tmp_path / "away").rename(folder / f"{lost}{suffix}")
+
+    # 2 つの形が混ざった組も読む
+    write_colmap(folder, [f"{index:03}.png" for index in range(COUNT)],
+                 suffix == ".bin")
+    (folder / f"images{suffix}").unlink()
+    (folder / ("cameras.txt" if suffix == ".bin" else "cameras.bin")).unlink()
+    data = as_images(tmp_path)
+    assert data.frame["camera_pose"].notna().all()
+
+    # 中身を読めなくても, 点群が隣にあれば COLMAP の結果とみなす
+    (folder / f"cameras{suffix}").unlink()
+    for file in folder.iterdir():
+        file.write_bytes(b"1 first.png\n2 second.png\n")
+    assert not any("camera" in code for code in messages(as_images(tmp_path)))
+    (folder / "points3D.bin").write_bytes(b"")
+    assert "cameras が無い" in messages(as_images(tmp_path))["camera_unused"]
+
+
+def test_scene_below(tmp_path: Path) -> None:
+    """
+    カメラの位置を書いたファイルが下のフォルダにだけあるときに, そのフォルダを
+    選ぶように伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for form in ("blender", "llff"):
+        write_scene(tmp_path / form / "scene", form)
+        data = as_images(tmp_path / form)
+        assert "camera_pose" not in data.frame
+        assert "場面のフォルダ (scene) を選び直して" in (
+            messages(data)["camera_unused"]
+        )
 
 
 def test_new_camera(tmp_path: Path) -> None:

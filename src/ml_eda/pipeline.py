@@ -300,7 +300,7 @@ def assign_splits(
     split: dict
         method (random, stratified, time, group, group_time,
         stratified_group, given, none), valid, test (割合), seed, column
-        (グループか, 決まっている分け方の列)
+        (グループの列か, 分け方を書いた列)
     roles: dict
         列の役割 (target と time)
 
@@ -422,9 +422,9 @@ def given_splits(values: pd.Series) -> pd.Series:
         shown = wrong.iloc[0]
         example = "空の行" if pd.isna(shown) else f"値 {shown}"
         raise ValueError(
-            f"分け方の列に、train、valid、test のどれでもない行が {len(wrong):,} "
-            f"行あります (例: {example})。{quoted_step('filter_rows')}で除くか、"
-            "値を直してください。"
+            "分け方の列の値が train、valid、test のどれでもない行が "
+            f"{len(wrong):,} 行あります (例: {example})。"
+            f"{quoted_step('filter_rows')}で除くか、値を直してください。"
         )
 
     return assigned

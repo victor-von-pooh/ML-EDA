@@ -490,8 +490,8 @@ def test_group_time_split(tmp_path: Path) -> None:
 
 def test_given_split() -> None:
     """
-    決まっている分け方の列のとおりに分け, 分割の名前でない値を断ることを
-    確かめる関数
+    列に書いた分け方のとおりに分け, 分割の名前でない値を断ることを確かめる
+    関数
 
     Parameters
     ----------

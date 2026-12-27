@@ -980,8 +980,7 @@ def describe_captures(data: Data) -> dict:
             "severity": "info", "code": "photo_items",
             "message": (
                 "フォルダ全体を 1 件の撮影として読みました。写真 1 枚とカメラの"
-                "位置を 1 件の組にする課題 (撮っていない向きの写真を描くなど) "
-                "では、データを選び直し、「読み込み」の欄で"
+                "位置を 1 件の組にする課題 (新規視点合成など) では、データを選び直し、「読み込み」の欄で"
                 f"「{LOADER_NAMES['image_folder']}」を選んでください。"
             ),
             "columns": [],

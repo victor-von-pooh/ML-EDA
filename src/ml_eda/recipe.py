@@ -2542,7 +2542,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
         raise ValueError(f"対応していない分割の方法です: {method}")
     if method == "given" and not loaded["split"].get("column"):
         raise ValueError(
-            "決まっている分け方 (given) には、train、valid、test のどれかを書いた"
+            "列に書いた分け方 (given) には、train、valid、test のどれかを書いた"
             "列 (split.column) が必要です。"
         )
     if method == "stratified_group" and task in ("regression", "forecasting"):
