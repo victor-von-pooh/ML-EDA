@@ -142,6 +142,9 @@ def value_type(column: pd.Series) -> str:
         return "float"
     if pd.api.types.is_datetime64_any_dtype(column):
         return "datetime"
+    # 全て空の文字の列の型は, pandas 3 でだけ文字と分かるので, 書き分けない
+    if column.isna().all():
+        return "other"
     found = pd.api.types.infer_dtype(column, skipna=True)
     form = TYPE_WORDS.get(found, "other")
 

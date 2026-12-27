@@ -14,7 +14,7 @@ import pandas as pd
 
 from ml_eda.arrayprep import dtype_reason
 from ml_eda.data import Data
-from ml_eda.recipe import COMPARES, apply_condition
+from ml_eda.recipe import COMPARES, apply_condition, as_text
 
 # 開発者向けのログ (読めなかった元の例外を残す)
 LOGGER = logging.getLogger(__name__)
@@ -638,7 +638,9 @@ def drop_overlaps(frames: list[pd.DataFrame]) -> tuple[pd.DataFrame,
     except TypeError:
         # リストなどハッシュを作れない値の列 (JSON の入れ子) の, 文字に
         # しての比較
-        hashed = pd.util.hash_pandas_object(joined.astype(str), index=False)
+        hashed = pd.util.hash_pandas_object(
+            joined.apply(as_text), index=False
+        )
     keys = hashed.to_numpy()
     first = pd.Series(parts).groupby(keys).transform("min").to_numpy()
     overlap = parts > first

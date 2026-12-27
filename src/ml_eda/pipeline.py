@@ -34,8 +34,8 @@ from ml_eda.price import (
 )
 from ml_eda.profile import finding, invalid_anomaly_labels, to_json
 from ml_eda.recipe import (
-    FIXED_ROLES, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS, WANT, category_key,
-    check_recipe_steps, load_recipe, resolve_columns, to_plain
+    FIXED_ROLES, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS, WANT, as_text,
+    category_key, check_recipe_steps, load_recipe, resolve_columns, to_plain
 )
 from ml_eda.audiotarget import ALIGN_STEP
 from ml_eda.segments import SEGMENT_STEP, frame_count
@@ -351,7 +351,7 @@ def assign_splits(
             raise ValueError("層化の分割には目的変数が必要です。")
         groups = [
             group.index
-            for _, group in frame.groupby(frame[target].astype(str))
+            for _, group in frame.groupby(as_text(frame[target]))
         ]
         sizes = [len(index) for index in groups]
         valid_shares = allocate(sizes, n_valid)
@@ -483,9 +483,9 @@ def group_time_splits(
     同じグループを 1 つの分割にまとめ, 現れた時刻の遅いグループを検証用
     とテスト用にする関数
 
-    グループを最初の時刻 (同じなら値の文字) の順に並べ, 行を並べた位置で
-    件数を切る. 境目をまたぐグループは, 時刻の順の分割の境目の時刻と
-    同じく後ろの分割にそろえる
+    グループを最初の時刻 (同じなら値の文字, 欠損は先頭) の順に並べ, 行を
+    並べた位置で件数を切る. 境目をまたぐグループは, 時刻の順の分割の境目の
+    時刻と同じく後ろの分割にそろえる
 
     Parameters
     ----------
@@ -523,7 +523,7 @@ def group_time_splits(
     starts = times.groupby(codes).min()
     sizes = pd.Series(codes).value_counts()
     first = pd.Series(codes).drop_duplicates()
-    names = column.iloc[first.index].astype(str).to_numpy()
+    names = as_text(column.iloc[first.index]).to_numpy()
     order = pd.DataFrame({
         "start": starts.reindex(first.to_numpy()).to_numpy(),
         "name": names, "code": first.to_numpy(),
@@ -594,14 +594,14 @@ def stratified_group_splits(
             "グループの層化の分割 (stratified_group) には目的変数が必要です。"
         )
     codes = group_codes(frame, split)
-    values = frame[target].astype(str).to_numpy()
-    distinct = len(set(values))
+    values = as_text(frame[target])
+    distinct = values.nunique(dropna=False)
     if distinct > STRATA_LIMIT and distinct > len(values) * 0.5:
         raise ValueError(
             f"目的変数 {target} の値がほぼ全て違う ({distinct} 種類) ので、"
             "グループの層を作れません (回帰の値なら group にしてください)。"
         )
-    table = pd.crosstab(codes, values)
+    table = pd.crosstab(codes, values.to_numpy())
     strata = table.idxmax(axis=1)
     sizes = pd.Series(codes).value_counts()
 

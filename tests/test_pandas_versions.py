@@ -1,11 +1,19 @@
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from ml_eda.data import Data
+from ml_eda.loaders import load_tables
 from ml_eda.pipeline import assign_splits, prepare
+from ml_eda.profile import (
+    categorical_associations, correlation_ratio, describe_column
+)
 from ml_eda.recipe import STEPS, as_text, fit_one_hot
 from ml_eda.tidy import aggregate_rows
+from ml_eda.written import value_type
 
 # pandas のバージョンで変わりやすい所を, 書いた値と比べる. CI は pandas 2 と
 # 3 の両方で流すので, どちらかで変わればここで落ちる
@@ -33,6 +41,126 @@ def test_group_split_order() -> None:
     }
     assert found == {"test": ["m04", "m11", "m24", "m27"],
                      "valid": ["m02", "m03", "m23", "m34"]}
+
+
+def test_group_time_missing() -> None:
+    """
+    グループの列に空の行があり, 始まりの日が同じグループが並んでも, 空の
+    行を先頭に並べて分割することを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    # 空の行の入った番号の列は小数になり, pandas 2 の astype(str) では空が
+    # 「nan」の文字になって最後に並ぶ
+    stores = [*range(1001, 1010), None]
+    frame = pd.DataFrame({
+        "store": np.tile(np.array(stores, dtype=float), 4),
+        "day": np.repeat(pd.date_range("2026-01-01", periods=4), 10),
+    })
+    split = {"method": "group_time", "column": "store", "valid": 0.1,
+             "test": 0.1, "seed": 0}
+    labels = assign_splits(frame, split, {"time": "day"})
+    found = {
+        name: frame["store"][labels == name].unique().tolist()
+        for name in ("test", "valid")
+    }
+    assert found == {"test": [1009.0], "valid": [1008.0]}
+
+
+def test_strata_missing() -> None:
+    """
+    目的の列に空の行がある表でも, 層に分ける分割が決まった組になることを
+    確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    # 空の行は層に入れず, 学習用に残る
+    frame = pd.DataFrame({
+        "plan": ["a", "b", None, "a"] * 10,
+        "member": [f"m{number // 4}" for number in range(40)],
+    })
+    split = {"method": "stratified", "valid": 0.2, "test": 0.2, "seed": 0}
+    labels = assign_splits(frame, split, {"target": "plan"})
+    assert set(labels[frame["plan"].isna()]) == {"train"}
+    assert labels.value_counts().to_dict() == {
+        "train": 24, "valid": 8, "test": 8
+    }
+
+    # グループの層は, 空でない行で最も多い値
+    frame["plan"] = [None, None, None, "a", "b", "b", None, "b"] * 5
+    split = {**split, "method": "stratified_group", "column": "member"}
+    labels = assign_splits(frame, split, {"target": "plan"})
+    found = {
+        name: sorted(set(frame["member"][labels == name]))
+        for name in ("test", "valid")
+    }
+    assert found == {"test": ["m4", "m9"], "valid": ["m3", "m8"]}
+
+
+def test_overlap_missing(tmp_path: Path) -> None:
+    """
+    リストの列がある JSON をつなぐときに, 項目の無い行と null の行を同じ値と
+    見て, 重なる行を外すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    first = [{"tags": [1], "note": "x"}, {"tags": [2], "note": None}]
+    second = [{"tags": [2]}, {"tags": [3], "note": "x"}]
+    for name, rows in (("a", first), ("b", second)):
+        (tmp_path / f"{name}.json").write_text(json.dumps(rows))
+    data = load_tables([tmp_path / "a.json", tmp_path / "b.json"])
+    assert data.frame["tags"].tolist() == [[1], [2], [3]]
+
+
+def test_profile_missing() -> None:
+    """
+    列の様子で, 空の行を値の 1 種類と数えないことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    # リストの列の種類の数
+    lists = pd.Series([[1], [1], None, [2], None])
+    assert describe_column(lists, {})["unique"] == 2
+
+    # 空でない行では 2 つの列の値がそろう
+    frame = pd.DataFrame({
+        "plan": ["a", "b", None, "a", "b", None] * 10,
+        "area": ["x", "y", "x", "x", "y", "y"] * 10,
+    })
+    columns = {name: describe_column(frame[name], {}) for name in frame}
+    found = categorical_associations(frame, columns)
+    assert found["cramers_v"][0][1] == pytest.approx(1.0)
+
+    # カテゴリと数値の関連も, 空でない行だけで求める
+    values = pd.Series([1.0, 2.0, 9.0, 1.0, 2.0, 5.0] * 10)
+    assert correlation_ratio(frame["plan"], values) == pytest.approx(1.0)
+
+
+def test_written_type_missing() -> None:
+    """
+    数える行で全て空になった文字の列は, 学習したときの値の記録に同じ型で
+    書くことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    names = pd.Series(["a", "b", None])
+    assert value_type(names) == "text"
+    assert value_type(names.iloc[2:]) == "other"
 
 
 def test_one_hot_order() -> None:
