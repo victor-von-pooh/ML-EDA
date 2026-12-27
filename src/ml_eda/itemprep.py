@@ -984,22 +984,8 @@ def item_notes(frame: pd.DataFrame, steps: list, kind: str) -> list[str]:
     readable = frame.dropna(subset=["width"]) if (
         kind == "image" and "width" in frame.columns
     ) else frame
-    processed = "pretrained_image_processor" in ops
-    if kind == "image" and not processed and "resize" not in ops and len(
-        readable.groupby(["width", "height"])
-    ) > 1:
-        notes.append(
-            f"画像の大きさがそろっていません。{quoted_step('resize')}を足して"
-            "ください。"
-        )
-    if kind == "image" and not processed and (
-        not ops & {"rgb", "grayscale"} and "channels" in readable.columns
-        and readable["channels"].nunique() > 1
-    ):
-        notes.append(
-            f"灰色とカラーの画像が混ざっています。{quoted_step('rgb')}か"
-            f"{quoted_step('grayscale')}を足してください。"
-        )
+    if kind == "image":
+        notes.extend(image_shape_notes(readable, ops))
     if kind == "pointcloud" and "sample_points" not in ops and (
         "points" in readable.columns and readable["points"].nunique() > 1
     ):
@@ -1009,6 +995,65 @@ def item_notes(frame: pd.DataFrame, steps: list, kind: str) -> list[str]:
         )
     if kind == "audio":
         notes.extend(audio_notes(readable, ops))
+
+    return notes
+
+
+def unaligned_image(ops: set) -> bool:
+    """
+    画像の手順に, 大きさか色の形式をそろえる手順が足りないかを返す関数
+
+    Parameters
+    ----------
+    ops: set
+        item_steps の手順の名前
+
+    Returns
+    ----------
+    unaligned: bool
+        元の画像の大きさか色の形式が違えば, 書き出しで形がそろわない手順か
+        (既製のモデルの画像の前処理器は, どちらもそろえる)
+    """
+    unaligned = "pretrained_image_processor" not in ops and (
+        "resize" not in ops or not ops & {"rgb", "grayscale"}
+    )
+
+    return unaligned
+
+
+def image_shape_notes(frame: pd.DataFrame, ops: set) -> list[str]:
+    """
+    画像の大きさと色の形式がそろわず, そろえる手順も無いことの注意を返す
+    関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        読める画像ごとの width, height, channels の行 (channels は無くても
+        よい)
+    ops: set
+        item_steps の手順の名前
+
+    Returns
+    ----------
+    notes: list[str]
+        注意
+    """
+    notes: list[str] = []
+    if not unaligned_image(ops):
+        return notes
+    if "resize" not in ops and len(frame.groupby(["width", "height"])) > 1:
+        notes.append(
+            f"画像の大きさがそろっていません。{quoted_step('resize')}を足して"
+            "ください。"
+        )
+    if not ops & {"rgb", "grayscale"} and "channels" in frame.columns and (
+        frame["channels"].nunique() > 1
+    ):
+        notes.append(
+            f"灰色とカラーの画像が混ざっています。{quoted_step('rgb')}か"
+            f"{quoted_step('grayscale')}を足してください。"
+        )
 
     return notes
 

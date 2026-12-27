@@ -24,6 +24,7 @@ from ml_eda.loaders import (
     LOADERS, Loader, describe_loaders, detect, load_data, load_tables,
     readable_as_datetime, register_loader
 )
+from ml_eda.materials import MATERIALS_FORMAT_VERSION
 from ml_eda.media import read_cloud, read_image
 from ml_eda.names import (
     ANOMALY_ROW_NAMES, DATASET_FORM_NAMES, END_NAMES, ENTRY_KIND_NAMES,
@@ -35,7 +36,7 @@ from ml_eda.place import check_place
 from ml_eda.pipeline import (
     DATASET_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS, Dataset, Prepared,
     export_dataset, frame_view, load_dataset, model_inputs, prepare, preview,
-    preview_items
+    preview_items, readable_version
 )
 from ml_eda.points import (
     describe_projection, describe_scatter, place_points, reduce_2d,
@@ -62,7 +63,7 @@ from ml_eda.written import (
     WRITTEN_FORMAT_VERSION, Written, describe_written, read_written
 )
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 __all__ = [
     "ANOMALY_ROW_NAMES", "OPTION_NAMES", "PARAM_NAMES", "SPLIT_METHOD_NAMES",
@@ -71,6 +72,7 @@ __all__ = [
     "ENTRY_KIND_NAMES", "GUARD_NAMES", "ITEMS_FORMAT_VERSIONS", "ITEM_STEPS",
     "KINDS", "KIND_NAMES", "LEARNED_FILE", "LEARNED_FORMAT_VERSION",
     "LEARNED_OVERLAP_LIMIT", "LEARNED_SPLITS", "LOADERS", "LOADER_NAMES",
+    "MATERIALS_FORMAT_VERSION",
     "NOTICE_CODES", "ORIGIN_NAMES", "PLACEMENTS", "SEGMENT_MIN_STEP",
     "SEGMENTS_COLUMN", "STEPS", "STEP_NAMES",
     "TRAJECTORY_FORMAT_VERSION", "TYPE_NAMES", "WRITTEN_FORMAT_VERSION",
@@ -98,7 +100,7 @@ __all__ = [
     "model_inputs", "normalize_capture", "original_axes",
     "prepare", "preview",
     "preview_items", "read_audio", "read_capture", "read_cloud",
-    "read_image", "read_written",
+    "read_image", "read_written", "readable_version",
     "profile", "readable_as_datetime",
     "register_loader", "register_step", "row_digests", "suggest_shape",
     "suggest_target_length", "target_tokenizer",

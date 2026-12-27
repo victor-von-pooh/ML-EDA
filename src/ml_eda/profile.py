@@ -1364,15 +1364,37 @@ def target_issues(result: dict, target: str) -> list:
             ))
 
     # 目的の列とほぼ同じ情報を持つ列 (リークの疑い)
-    for item in described["associations"]:
-        if item["strength"] >= 0.98:
-            findings.append(finding(
-                "warning", "target_leak",
-                f"{item['column']} は目的変数 {target} とほぼ同じ情報を"
-                f"持っています (関連の強さ {item['strength']:.2f})。予測の"
-                "ときに手に入らない情報 (答えから作った列など) なら、"
-                "削除してください。", [item["column"], target]
-            ))
+    findings += leak_findings(described["associations"], target)
+
+    return findings
+
+
+def leak_findings(associations: list[dict], target: str) -> list[dict]:
+    """
+    目的の列とほぼ同じ情報を持つ列 (リークの疑い) の気付きを返す関数
+
+    Parameters
+    ----------
+    associations: list[dict]
+        列 (column) と目的の列との関連の強さ (strength) の並び
+    target: str
+        目的の列
+
+    Returns
+    ----------
+    findings: list[dict]
+        関連の強さが 0.98 以上の列ごとの気付き
+    """
+    findings = [
+        finding(
+            "warning", "target_leak",
+            f"{item['column']} は目的変数 {target} とほぼ同じ情報を"
+            f"持っています (関連の強さ {item['strength']:.2f})。予測の"
+            "ときに手に入らない情報 (答えから作った列など) なら、"
+            "削除してください。", [item["column"], target]
+        )
+        for item in associations if item["strength"] >= 0.98
+    ]
 
     return findings
 
