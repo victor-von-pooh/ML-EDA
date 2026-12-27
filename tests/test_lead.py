@@ -335,8 +335,9 @@ def test_targets(tmp_path: Path) -> None:
 
     # 決まりに合わないレシピ
     cases = [
-        ({"targets": ["rain"]}, "2 つ以上"),
-        ({"targets": ["rain", "rain"]}, "2 つ以上"),
+        ({"targets": []}, "1 つ以上"),
+        ({"targets": "rain"}, "1 つ以上"),
+        ({"targets": ["rain", "rain"]}, "1 つ以上"),
         ({"target": "temp"}, "最初の列"),
         ({"task": "classification"}, "回帰と時系列の予測だけ"),
         ({"split": {"method": "none", "unlabeled": "keep"}}, "keep"),
@@ -348,6 +349,56 @@ def test_targets(tmp_path: Path) -> None:
             load_recipe({**recipe, **change})
     with pytest.raises(ValueError, match="正解の列がありません"):
         prepare(data, {**recipe, "targets": ["rain", "wind"]})
+
+
+@pytest.mark.parametrize("ahead", [False, True])
+def test_single_targets(tmp_path: Path, ahead: bool) -> None:
+    """
+    1 列だけの targets が, その列を target に書いたときと同じデータセットに
+    なることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    ahead: bool
+        正解を先の値にずらすか
+
+    Returns
+    ----------
+    None
+    """
+    data = weather(tmp_path)
+    recipe = {
+        "task": "forecasting",
+        "steps": [{"op": "lag", "columns": "auto", "lags": [1],
+                   "by": ["place"]},
+                  *([{"op": "lead", "horizon": 2, "by": ["place"]}]
+                    if ahead else []),
+                  {"op": "drop_columns", "columns": ["date", "place"]},
+                  {"op": "drop_missing"},
+                  {"op": "standardize", "columns": "auto"}],
+        "split": {"method": "random", "valid": 0.2, "seed": 0},
+    }
+    single = export_dataset(data, {**recipe, "target": "rain"},
+                            tmp_path / "single")
+    listed = export_dataset(data, {**recipe, "targets": ["rain"]},
+                            tmp_path / "listed")
+
+    # 説明の違いは名前と時刻だけで, targets は書かない
+    for info in (single, listed):
+        assert info["target"] == "rain" and "targets" not in info
+        del info["name"], info["created_at"]
+    assert listed == single
+
+    # 値も同じ. 1 件の正解は, 軸の無い値 1 つ
+    first, second = (load_dataset(tmp_path / name)
+                     for name in ("single", "listed"))
+    assert first.targets == second.targets == ["rain"]
+    assert {**first.recipe, "targets": ["rain"]} == second.recipe
+    for one, other in zip(first.arrays("train"), second.arrays("train")):
+        assert np.array_equal(one, other)
+    assert second.arrays("train")[1].ndim == 1
 
 
 def test_lead_targets(tmp_path: Path) -> None:

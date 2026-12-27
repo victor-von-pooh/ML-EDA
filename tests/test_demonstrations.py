@@ -382,6 +382,59 @@ def test_draft_is_exported(tmp_path: Path) -> None:
     ).shape == (3, *SIZE)
 
 
+@pytest.mark.parametrize("cameras", ["", "none"])
+@pytest.mark.parametrize("listed", [False, True])
+def test_single_action(tmp_path: Path, listed: bool, cameras: str) -> None:
+    """
+    行動が 1 個だけの記録も, 初めの設定と下書きのまま書き出して読み直せる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    listed: bool
+        行動を長さ 1 の配列で持つか. LeRobot は, 形が (1,) の記録を値 1 つで
+        保存する
+    cameras: str
+        使うカメラ (空なら全て)
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records")
+    for file in (root / "data").rglob("*.parquet"):
+        table = pd.read_parquet(file)
+        table["action"] = [value[:1] if listed else value[0]
+                           for value in table["action"]]
+        table.to_parquet(file, index=False)
+    info = json.loads((root / "meta/info.json").read_text(encoding="utf-8"))
+    write_info(root, "v3.0", {**info["features"], "action": {
+        "dtype": "float32", "shape": [1], "names": ["angle"]
+    }})
+    data = load_data(root, cameras=cameras)
+    assert data.kind == ("table" if cameras else "image")
+    recipe = profile(data)["demonstrations"]["recommended"]
+    assert recipe["targets"] == ["action_angle"]
+
+    # 正解は列 1 つの回帰と同じ形で, 歩ごとの行動に戻す記録も残る
+    info = export_dataset(data, recipe, tmp_path / "set")
+    assert info["target"] == "action_angle" and "targets" not in info
+    assert info["source"]["demonstrations"]["action"] == {
+        "names": ["angle"], "steps": 1
+    }
+    dataset = load_dataset(tmp_path / "set")
+    assert dataset.targets == ["action_angle"]
+    assert model_inputs(tmp_path / "set")["outputs"] == 1
+    truths = [dataset.arrays(name)[1] for name in ("train", "valid", "test")]
+    assert [truth.shape for truth in truths] == [(40,), (10,), (10,)]
+    assert np.allclose(
+        np.sort(np.concatenate(truths)),
+        np.sort(data.frame["action_angle"].to_numpy())
+    )
+
+
 def test_split_inside_episode_is_noted(tmp_path: Path) -> None:
     """
     実演ごとでない分割にすると, 注意が出ることを確かめる関数

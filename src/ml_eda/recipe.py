@@ -2377,7 +2377,8 @@ def check_demand_recipe(recipe: dict, task: str, method: str) -> None:
 def check_targets(loaded: dict, task: str, unlabeled: str) -> None:
     """
     複数の正解の列 (targets と lead の mode: range) の決まりを確かめ,
-    targets の最初の列を target にする関数
+    targets の最初の列を target にする関数 (1 列だけの targets は, その列を
+    target に書いたときと同じ意味)
 
     Parameters
     ----------
@@ -2421,11 +2422,11 @@ def check_targets(loaded: dict, task: str, unlabeled: str) -> None:
         raise ValueError(
             "targets と lead の mode: range は一緒に書けません。"
         )
-    if not isinstance(targets, list) or len(targets) < 2 or not all(
+    if not isinstance(targets, list) or not targets or not all(
         isinstance(name, str) and name for name in targets
     ) or len(set(targets)) != len(targets):
         raise ValueError(
-            "targets は、違う列の名前を 2 つ以上並べてください。"
+            "targets は、違う列の名前を 1 つ以上並べてください。"
         )
     if loaded.get("target") not in (None, targets[0]):
         raise ValueError(
@@ -2450,7 +2451,8 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
         - task: classification, regression, forecasting, anomaly,
           uplift, price, demand, none のどれか (既定 none)
         - target, targets: 目的変数の列と, 複数の正解の列の並び (targets
-          は回帰と時系列の予測だけ)
+          は回帰と時系列の予測だけ. 1 列だけ並べると, その列を target に
+          書いたときと同じ)
         - steps: 表にかける手順の並び (describe_steps)
         - item_steps: 画像, 文, 点群, 音声, 数値の配列に 1 件ずつかける
           手順の並び (describe_item_steps)
