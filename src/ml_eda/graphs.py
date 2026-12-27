@@ -16,8 +16,9 @@ from ml_eda.data import Data
 from ml_eda.demonstrations import inside
 from ml_eda.graphtables import (
     EDGE_SUFFIXES, GRAPH_NAMES, NODE_NAMES, OTHER_SUFFIXES, TEXT_SUFFIXES,
-    Table, edge_columns, first_known, holds_names, names_of, peek_table,
-    peek_text, plain_name, read_graph_table, share_names, short_names
+    Table, dividing_columns, edge_columns, first_known, holds_names,
+    named_columns, names_of, peek_table, peek_text, plain_name,
+    read_graph_table, repeated_way, share_names, short_names
 )
 from ml_eda.loaders import Loader, register_loader, unique_names
 
@@ -599,6 +600,40 @@ def group_column(table: Table, options: dict) -> Optional[str]:
     return column
 
 
+def divided_options(tables: list[Table], options: dict) -> dict:
+    """
+    グラフの番号の列が名前で決まらない表で, 値から見つけた列を足した設定を
+    返す関数
+
+    Parameters
+    ----------
+    tables: list[Table]
+        読んだ表
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    filled: dict
+        読み込みの設定 (見つかれば graph_column と node_column を足す)
+    """
+    known = [group_column(table, options) for table in tables]
+    if options.get("graph_column") or any(known):
+        return options
+    position = pick_edges(tables, options)
+    edges = tables[position]
+    found = dividing_columns(
+        edges, edge_pair(edges, options),
+        [table for table in tables if table is not edges],
+        options.get("node_column")
+    )
+    if found is None:
+        return options
+    filled = {**options, "graph_column": found[0], "node_column": found[1]}
+
+    return filled
+
+
 def end_names(table: Table, pair: tuple[str, str]) -> set[str]:
     """
     辺の表が指す頂点の名前を集める関数
@@ -662,6 +697,13 @@ def sort_tables(tables: list[Table], options: dict) -> Parts:
         elif node_column(table, ends, group, options) is not None:
             nodes.append(table)
         else:
+            # 指す名前の列はあるが, 同じ名前が何行もあるもの
+            for column, names in named_columns(table, ends).items():
+                owner = None if group is None else pd.factorize(
+                    names_of(table, group)[names.notna()]
+                )[0]
+                check_repeated_nodes(*pd.factorize(names.dropna()), table,
+                                     column, owner)
             columns = "、".join(str(name) for name in table.frame.columns)
             raise ValueError(
                 f"{table.name} のどの列 ({columns}) にも、辺の表 ({edges.name}) "
@@ -970,7 +1012,7 @@ def seen_nodes(
 
 
 def listed_nodes(
-    table: Table, codes: np.ndarray, owner: Optional[np.ndarray],
+    table: Table, column: str, codes: np.ndarray, owner: Optional[np.ndarray],
     words: np.ndarray, names: list[str], same_edges: bool
 ) -> Joined:
     """
@@ -980,6 +1022,8 @@ def listed_nodes(
     ----------
     table: Table
         頂点の表
+    column: str
+        頂点の名前の列
     codes: np.ndarray
         頂点の行ごとの, 名前の番号
     owner: Optional[np.ndarray]
@@ -996,7 +1040,7 @@ def listed_nodes(
     joined: Joined
         頂点の並び
     """
-    check_repeated_nodes(codes, owner, words, table.name)
+    check_repeated_nodes(codes, words, table, column, owner)
     placed = group_rows(owner, len(names), len(codes))
     order = placed.order
     if same_edges and placed.starts is not None:
@@ -1056,8 +1100,8 @@ def join_graphs(
         joined = seen_nodes(ends, placed.owner, words, len(names))
         frame = pd.DataFrame(index=pd.RangeIndex(len(joined.keys)))
     else:
-        joined = listed_nodes(nodes, codes[2 * size:], node_owner, words,
-                              names, placed.starts is None)
+        joined = listed_nodes(nodes, columns["node"], codes[2 * size:],
+                              node_owner, words, names, placed.starts is None)
         frame = value_frame(nodes, node_used, joined.order)
 
     # 辺の両端が頂点の並びのどこにあるか. 1 枚分の頂点の表を全てのグラフで
@@ -1091,8 +1135,8 @@ def join_graphs(
 
 
 def check_repeated_nodes(
-    codes: np.ndarray, groups: Optional[np.ndarray], words: np.ndarray,
-    file: str
+    codes: np.ndarray, words: np.ndarray, table: Table, column: str,
+    groups: Optional[np.ndarray] = None
 ) -> None:
     """
     1 枚のグラフに同じ頂点が 2 行以上あれば止める関数
@@ -1101,12 +1145,14 @@ def check_repeated_nodes(
     ----------
     codes: np.ndarray
         頂点の行ごとの, 名前の番号
-    groups: Optional[np.ndarray]
-        頂点の行ごとの, グラフの番号 (1 枚なら None)
     words: np.ndarray
         番号ごとの名前
-    file: str
-        頂点の表のファイルの名前
+    table: Table
+        頂点の表
+    column: str
+        頂点の名前の列
+    groups: Optional[np.ndarray] = None
+        頂点の行ごとの, グラフの番号 (1 枚なら None)
 
     Returns
     ----------
@@ -1121,14 +1167,15 @@ def check_repeated_nodes(
     repeated = pd.DataFrame({"graph": owner, "node": codes}).duplicated()
     if not repeated.any():
         return
-    hint = "" if groups is not None else (
-        "グラフが 2 枚以上あるなら、グラフの番号の列 (graph_id) を足してください。"
+    way = repeated_way(table, column) if groups is None else (
+        "どちらの値を使うかを決められないので、1 行にしてから、選び直してくださ"
+        "い。"
     )
+    scope = "" if groups is None else "1 枚のグラフの中に"
     raise ValueError(
-        f"頂点の表 ({file}) に、同じ頂点が 2 行以上あります (余分な行は "
-        f"{int(repeated.sum()):,} 行。例: "
-        f"{examples(words[codes[repeated.to_numpy()]])})。どちらの値を使うかを"
-        f"決められないので、1 行にしてから、選び直してください。{hint}"
+        f"頂点の表 ({table.name}) の列「{column}」では、{scope}同じ頂点が 2 行"
+        f"以上あります (余分な行は {int(repeated.sum()):,} 行。例: "
+        f"{examples(words[codes[repeated.to_numpy()]])})。{way}"
     )
 
 
@@ -1305,7 +1352,9 @@ def load_graph(path: Path, **options: Any) -> Data:
         )
     if path.is_dir():
         files = [inside(path, file.name) for file in files]
-    parts = sort_tables([read_graph_table(file) for file in files], options)
+    tables = [read_graph_table(file) for file in files]
+    options = divided_options(tables, options)
+    parts = sort_tables(tables, options)
 
     # 使う列
     edges, nodes = parts.edges, parts.nodes
@@ -1357,7 +1406,8 @@ register_loader(Loader(
         "node_column": "頂点の表の、頂点の名前の列 (省略すると、辺の表が指す"
                        "名前を含む列)",
         "graph_column": "グラフの番号の列 (2 枚以上のグラフが 1 つの表に入って"
-                        "いる場合。省略すると graph_id などの名前から決める)",
+                        "いる場合。省略すると、graph_id などの名前の列か、分ける"
+                        "と頂点の名前が重ならなくなる列に決める)",
     },
     "頂点の表と辺の表のフォルダ、または辺の表のファイル"
 ))

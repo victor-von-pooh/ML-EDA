@@ -311,6 +311,136 @@ def test_many_graphs(tmp_path: Path) -> None:
     assert "3 個" in found["graph_shared_names"]["message"]
 
 
+@pytest.mark.parametrize("suffix", ["csv", "parquet"])
+@pytest.mark.parametrize(("nodes", "edges", "column"), [
+    # グラフの番号の列が, 知っている名前でない
+    (["町", "駅", "人"], ["町", "始点", "終点"], "町"),
+    # まとめる単位の違う列もある
+    (["県", "町", "駅", "人"], ["県", "町", "始点", "終点"], "町"),
+    # どの町の番号も含む通し番号もある (1 枚と読むと, 全ての辺が初めの町を指す)
+    (["通し", "町", "駅", "人"], ["町", "始点", "終点"], "町"),
+    # 種類の列は, 分けるのに使えない
+    (["種類", "町", "駅"], ["種類", "町", "始点", "終点"], "町"),
+])
+def test_graph_column_from_values(
+    tmp_path: Path, nodes: list[str], edges: list[str], column: str,
+    suffix: str
+) -> None:
+    """
+    グラフの番号の列を, 名前で決まらなくても値から見つけることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    nodes: list[str]
+        頂点の表の列
+    edges: list[str]
+        辺の表の列
+    column: str
+        グラフの番号の列
+    suffix: str
+        表のファイルの拡張子
+
+    Returns
+    ----------
+    None
+    """
+    # 町ごとに 0 から番号を付け直した駅と, 隣どうしを結ぶ道
+    sizes = {"北": 4, "南": 2, "東": 3}
+    rows = [{"県": "A" if town != "東" else "B", "町": town, "駅": index,
+             "種類": index % 2, "人": 10 * index}
+            for town, size in sizes.items() for index in range(size)]
+    held = pd.DataFrame(rows)
+    held["通し"] = range(len(held))
+    lines = held.assign(始点=held["駅"], 終点=held["駅"] + 1)
+    lines = lines[lines["終点"] < lines["町"].map(sizes)]
+    folder = tmp_path / "towns"
+    folder.mkdir()
+    for name, table in (("nodes", held[nodes]), ("edges", lines[edges])):
+        if suffix == "csv":
+            table.to_csv(folder / f"{name}.csv", index=False)
+        else:
+            table.to_parquet(folder / f"{name}.parquet", index=False)
+    data = load_data(folder)
+
+    # どの町も, 自分の町の駅だけをつなぐ
+    assert data.frame["graph"].tolist() == list(sizes)
+    for index, size in enumerate(sizes.values()):
+        assert pairs(data, index) == [
+            (str(place), str(place + 1)) for place in range(size - 1)
+        ]
+    names = data.source["name_columns"]
+    assert (names["node_graph"], names["edge_graph"]) == (column, column)
+    assert names["node"] == "駅"
+    found = codes(data)
+    assert f"列「{column}」ごとに" in found["graph_divided"]["message"]
+
+    # 設定で選んだときと同じ. 選んだ列は伝え直さない
+    chosen = load_data(folder, "graph", graph_column=column,
+                       node_column="駅")
+    pd.testing.assert_frame_equal(chosen.frame, data.frame)
+    assert "graph_divided" not in codes(chosen)
+
+
+def test_whole_network_is_not_divided(tmp_path: Path) -> None:
+    """
+    頂点の名前が重ならない表は, 分けられる列があっても 1 枚のグラフとして
+    読み, 分けられることだけを伝えるのを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    nodes = "町,駅\n北,a\n北,b\n南,c\n南,d\n"
+    folder = write(tmp_path, "apart", nodes=nodes,
+                   edges="町,始点,終点\n北,a,b\n南,c,d\n")
+    data = load_data(folder)
+    assert (len(data.graphs), pairs(data)) == (1, [("a", "b"), ("c", "d")])
+    message = codes(data)["graph_can_divide"]["message"]
+    assert "「町」ごとの 2 枚" in message
+    data = load_data(folder, "graph", graph_column="町")
+    assert data.frame["graph"].tolist() == ["北", "南"]
+
+    # 町をまたぐ道か, 1 種類の値しか無い列では, 分けられない
+    for name, edges in (("across", "町,始点,終点\n北,a,b\n北,b,c\n南,c,d\n"),
+                        ("lines", "始点,終点\na,b\nb,c\n")):
+        data = load_data(write(tmp_path, name, nodes=nodes, edges=edges))
+        assert len(data.graphs) == 1
+        assert not {"graph_can_divide", "graph_divided"} & set(codes(data))
+
+
+def test_group_table_with_found_column(tmp_path: Path) -> None:
+    """
+    値から見つけたグラフの番号の列で, グラフごとの表もつなぐことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder = write(
+        tmp_path, "towns", towns="町,人口\n南,5\n北,9\n",
+        nodes="町,駅\n北,a\n北,b\n南,a\n南,b\n南,c\n",
+        edges="町,始点,終点\n北,a,b\n南,b,a\n南,b,c\n"
+    )
+    data = load_data(folder)
+    assert data.frame["人口"].tolist() == [9, 5]
+    assert data.source["files"]["graphs"] == "towns.csv"
+    message = codes(data)["graph_shared_names"]["message"]
+    assert "「町」と場所の名前の 2 列の表" in message
+
+
 def test_same_network_any_direction(tmp_path: Path) -> None:
     """
     辺の両端を入れ替えただけのグラフを同じ網とし, 両端の番号は表の向きのまま
@@ -748,6 +878,25 @@ def test_split_tables_keep_guide(tmp_path: Path) -> None:
      "1 本が.*「グラフ 2 の a」"),
     ({"nodes": "id,x\na,1\na,2\nb,3\n", "edges": "source,target\na,b\n"}, {},
      "同じ頂点が 2 行以上.*graph_id"),
+    # 名前は頂点の表にあるが, 何行もある. 分ける列が片方の表にだけあるとき,
+    # 名前が表ごとに違うとき, 無いとき, 選んだ列では足りないとき
+    ({"nodes": "日,駅\n1,a\n1,b\n2,a\n2,b\n", "edges": "始点,終点\na,b\n"}, {},
+     "列「駅」では、同じ頂点が.*列「日」で分けると.*graph_id にそろえて"),
+    ({"nodes": "町,駅\n北,a\n北,b\n南,a\n南,b\n",
+      "edges": "市,始点,終点\n北,a,b\n南,b,a\n"}, {},
+     "列「駅」では、同じ頂点が.*列「町」で分けると.*graph_id にそろえて"),
+    ({"nodes": "駅,人\na,1\nb,2\na,3\nb,4\n", "edges": "始点,終点\na,b\n"}, {},
+     "列「駅」では、同じ頂点が.*グラフの番号の列.*両方に足して"),
+    ({"nodes": "県,駅\nA,a\nA,b\nA,a\nB,b\n",
+      "edges": "県,始点,終点\nA,a,b\nB,b,b\n"}, {"graph_column": "県"},
+     "1 枚のグラフの中に同じ頂点が 2 行以上あります.*1 行にして"),
+    # 見つけた列で分けた後に, 1 本だけ無い頂点を指す
+    ({"nodes": "町,駅\n北,a\n北,b\n南,a\n南,b\n",
+      "edges": "町,始点,終点\n北,a,b\n南,b,a\n南,b,z\n"}, {},
+     "1 本が.*「グラフ 南 の z」"),
+    ({"nodes": "町,駅\n北,a\n北,b\n南,a\n南,\n南,\n",
+      "edges": "町,始点,終点\n北,a,b\n南,a,a\n"}, {},
+     "2 行は、列 「駅」、「町」 が空です"),
     ({"edges": "source,target\na,b\nb,\n"}, {}, "1 行は、列.*空です"),
     ({"one": "source,target\na,b\n", "two": "from,to\na,b\n"}, {},
      "2 つあります"),

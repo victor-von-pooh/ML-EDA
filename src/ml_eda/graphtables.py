@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import NamedTuple, Optional
 
+import numpy as np
 import pandas as pd
 
 from ml_eda.loaders import (
@@ -72,6 +73,11 @@ SHARED_COUNT = 3
 
 # 名前の無い列に付ける名前
 SOURCE, TARGET, NODE = "source", "target", "node"
+
+
+# 頂点の表やグラフの番号の列とみなす, 辺の表と合う割合の下限 (これより多いもの.
+# 全てとすると, 指す頂点が 1 つ抜けただけで, 抜けた頂点を伝えられなくなる)
+MATCHED = 0.5
 
 
 class Peek(NamedTuple):
@@ -455,6 +461,138 @@ def names_of(table: Table, column: str) -> pd.Series:
     names = table.frame[column].map(category_key, na_action="ignore")
 
     return names
+
+
+def named_columns(table: Table, wanted: set[str]) -> dict[str, pd.Series]:
+    """
+    表の列のうち, 名前の大半が入っているものを返す関数
+
+    Parameters
+    ----------
+    table: Table
+        読んだ表
+    wanted: set[str]
+        辺の表が指す頂点の名前
+
+    Returns
+    ----------
+    columns: dict[str, pd.Series]
+        列の名前から, 文字の名前 (表の列の順)
+    """
+    columns = {}
+    for column in table.frame.columns:
+        names = names_of(table, column)
+        if len(wanted.intersection(names.dropna())) > MATCHED * len(wanted):
+            columns[column] = names
+
+    return columns
+
+
+def dividing_columns(
+    edges: Table, pair: tuple[str, str], tables: list[Table],
+    node: Optional[str]
+) -> Optional[tuple[str, str]]:
+    """
+    グラフの番号の列を, 名前でなく値から見つける関数
+
+    頂点の表と辺の表に同じ名前である列のうち, 分けると頂点の名前が重ならず,
+    辺の両端も同じグラフに入るものを選ぶ. 分け方がいくつもあれば, 最も少ない
+    枚数にする (頂点の名前を付け直している単位が 1 枚にあたるため)
+
+    Parameters
+    ----------
+    edges: Table
+        辺の表
+    pair: tuple[str, str]
+        辺の両端の列
+    tables: list[Table]
+        辺の表を除いた表
+    node: Optional[str]
+        設定で選んだ, 頂点の名前の列
+
+    Returns
+    ----------
+    found: Optional[tuple[str, str]]
+        グラフの番号の列と, 頂点の名前の列. 分けなくても頂点の名前が重なら
+        ないときは, 1 枚のグラフかもしれないので None
+    """
+    ends = [names_of(edges, name) for name in pair]
+    wanted = {name for end in ends for name in end.dropna().unique()}
+    best, found = (MATCHED, False, 0), None
+    for table in tables:
+        shared = [name for name in table.frame.columns
+                  if name in edges.frame.columns and name not in pair]
+        columns = named_columns(table, wanted) if shared else {}
+        for column, names in columns.items():
+            if node not in (None, "", column):
+                continue
+            size, words = len(names), pd.concat([names, *ends])
+            codes, kinds = pd.factorize(words)
+            alone = not names.dropna().duplicated().any()
+            for group in shared:
+                if group == column:
+                    continue
+
+                # グラフと名前の番号の組が, 頂点の表で重ならないか. 空の値
+                # は, 表をつなぐときに行の数を伝えるので, ここでは除く
+                owner = names_of(table, group)
+                given = names_of(edges, group)
+                owners = pd.factorize(pd.concat([owner, given, given]))[0]
+                keys = np.where((owners < 0) | (codes < 0), -1,
+                                owners * len(kinds) + codes)
+                held = pd.Index(keys[:size][keys[:size] >= 0])
+                if held.has_duplicates:
+                    continue
+
+                # 両端とも同じグラフの中にある辺の割合, 分けなくても重なら
+                # ないか, 枚数の少なさの順. 同じなら左の列
+                inside = held.get_indexer(keys[size:]).reshape(2, -1) >= 0
+                rank = (float(inside.all(axis=0).mean()), alone,
+                        -owner.nunique())
+                if rank[0] > MATCHED and rank > best:
+                    best, found = rank, None if alone else (group, column)
+
+    return found
+
+
+def repeated_way(table: Table, column: str) -> str:
+    """
+    同じ頂点が何行もある頂点の表の, 直し方の文を返す関数
+
+    Parameters
+    ----------
+    table: Table
+        頂点の表
+    column: str
+        頂点の名前の列
+
+    Returns
+    ----------
+    way: str
+        直し方の文. 分けると名前が重ならなくなる列があれば, その列を挙げる
+    """
+    # 測った値の列でも, 名前と組にすれば重ならないことが多い. 1 枚に 2 つ以上の
+    # 頂点が入る列だけを挙げる
+    names, counts = names_of(table, column), {}
+    for name in table.frame.columns:
+        owner = names_of(table, name)
+        both = pd.DataFrame({"graph": owner, "node": names}).dropna()
+        if name != column and 2 * owner.nunique() <= len(owner) and (
+            not both.duplicated().any()
+        ):
+            counts[name] = owner.nunique()
+    if not counts:
+        return ("グラフが 1 枚なら、どちらの値を使うかを決められないので、同じ"
+                "頂点を 1 行にしてから、選び直してください。2 枚以上あるなら、"
+                "グラフの番号の列 (graph_id) を、頂点の表と辺の表の両方に足して"
+                "ください。")
+    group = min(counts, key=counts.get)
+    way = (f"列「{group}」で分けると、同じ頂点は 1 行ずつになります。"
+           f"「{group}」がグラフの番号なら、頂点の表と辺の表で、列の名前を "
+           "graph_id にそろえてから、選び直してください。全てのグラフで同じ辺を"
+           "使うなら、辺の表にこの列は要りません。")
+
+    return way
 
 
 def peek_table(path: Path) -> Optional[pd.DataFrame]:

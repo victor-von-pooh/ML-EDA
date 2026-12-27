@@ -15,11 +15,13 @@ from ml_eda.graphs import (
     COLUMN_ROWS, NETWORK_COLUMN, Graphs, examples
 )
 from ml_eda.graphtables import (
-    OTHER_SUFFIXES, edge_columns, share_names, short_names
+    GRAPH_NAMES, OTHER_SUFFIXES, edge_columns, first_known, share_names,
+    short_names
 )
 from ml_eda.loaders import LOADERS
-from ml_eda.names import LOADER_NAMES
+from ml_eda.names import LOADER_NAMES, OPTION_NAMES
 from ml_eda.profile import describe_column, finding
+from ml_eda.recipe import category_key
 
 
 def spread(values: np.ndarray) -> dict[str, float]:
@@ -227,7 +229,7 @@ def link_findings(graphs: Graphs, facts: dict[str, Any]) -> list[dict]:
     return findings
 
 
-def network_findings(graphs: Graphs) -> list[dict]:
+def network_findings(graphs: Graphs, group: str) -> list[dict]:
     """
     同じ網を何度も記録したグラフについての気付きを返す関数
 
@@ -235,6 +237,8 @@ def network_findings(graphs: Graphs) -> list[dict]:
     ----------
     graphs: Graphs
         グラフ
+    group: str
+        グラフの番号の列
 
     Returns
     ----------
@@ -274,8 +278,85 @@ def network_findings(graphs: Graphs) -> list[dict]:
             "info", "graph_shared_names",
             f"つながりの違う網に、同じ名前の頂点が {len(names):,} 個あります "
             f"(例: {examples(names)})。同じ場所を別の時に記録したものなら、"
-            "graph_id と場所の名前の 2 列の表をフォルダに足すと、同じ場所を"
+            f"「{group}」と場所の名前の 2 列の表をフォルダに足すと、同じ場所を"
             "まとめて分けられます。", []
+        ))
+
+    return findings
+
+
+def dividing_values(graphs: Graphs) -> Optional[tuple[str, int]]:
+    """
+    1 枚のグラフを, 辺を切らずに分けられる列を返す関数
+
+    Parameters
+    ----------
+    graphs: Graphs
+        1 枚のグラフ
+
+    Returns
+    ----------
+    found: Optional[tuple[str, int]]
+        列の名前と, 分けた枚数. 頂点の表と辺の表に同じ名前であり, どの辺の
+        値も両端の頂点の値と同じ列 (無ければ None)
+    """
+    for name in graphs.nodes.columns:
+        if name not in graphs.edges.columns:
+            continue
+        held, given = (part[name].map(category_key, na_action="ignore")
+                       for part in (graphs.nodes, graphs.edges))
+        count, given = held.nunique(), given.to_numpy(dtype=object)
+        ends = [held.to_numpy(dtype=object)[end]
+                for end in (graphs.src, graphs.dst)]
+        if count > 1 and all((end == given).all() for end in ends):
+            found = (str(name), count)
+            return found
+
+    return None
+
+
+def dividing_findings(data: Data) -> list[dict]:
+    """
+    何枚のグラフに分けて読んだかについての気付きを返す関数
+
+    Parameters
+    ----------
+    data: Data
+        グラフのデータ
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付きの並び. 名前や設定で決まった分け方なら空
+    """
+    # 1 枚に読んだが, 分けることもできる表
+    findings: list[dict] = []
+    option = OPTION_NAMES["graph_column"]
+    if len(data.graphs) == 1:
+        found = dividing_values(data.graphs)
+        if found is not None:
+            findings.append(finding(
+                "info", "graph_can_divide",
+                "全体を 1 枚のグラフとして読んでいます。どの辺も、列"
+                f"「{found[0]}」の値が同じ頂点どうしを結んでいるので、"
+                f"「{found[0]}」ごとの {found[1]:,} 枚のグラフとしても読めます。"
+                f"分けるなら、読み込みの設定の「{option}」で「{found[0]}」を選ん"
+                "で、登録し直してください。", []
+            ))
+        return findings
+
+    # 値から見つけた列で分けた表
+    used = (data.source.get("name_columns") or {}).get("edge_graph")
+    chosen = (data.source.get("options") or {}).get("graph_column")
+    if used is not None and not chosen and (
+        first_known([used], GRAPH_NAMES) is None
+    ):
+        findings.append(finding(
+            "info", "graph_divided",
+            f"列「{used}」ごとに 1 枚として、{len(data.graphs):,} 枚のグラフに"
+            f"分けて読みました。「{used}」が同じ頂点の中では、頂点の名前が重なら"
+            f"ないためです。違う列で分けるなら、読み込みの設定の「{option}」で"
+            "選んで、登録し直してください。", []
         ))
 
     return findings
@@ -328,6 +409,8 @@ def describe_graphs(data: Data, seed: int = 0) -> dict[str, Any]:
     """
     graphs = data.graphs
     facts = link_facts(graphs)
+    names = data.source.get("name_columns") or {}
+    group = names.get("node_graph") or names.get("edge_graph") or "graph_id"
     shared = [
         name for name, starts in (
             ("nodes", graphs.node_starts), ("edges", graphs.edge_starts)
@@ -344,7 +427,8 @@ def describe_graphs(data: Data, seed: int = 0) -> dict[str, Any]:
         "node_columns": value_columns(graphs.nodes, seed),
         "edge_columns": value_columns(graphs.edges, seed),
         **facts,
-        "findings": link_findings(graphs, facts) + network_findings(graphs),
+        "findings": dividing_findings(data) + link_findings(graphs, facts)
+        + network_findings(graphs, group),
     }
     item = graph_finding(data)
     result["findings"] += [] if item is None else [item]
