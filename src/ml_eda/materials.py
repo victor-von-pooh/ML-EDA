@@ -365,10 +365,13 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
     # 画像と数値の配列は, 学習のときと同じ読み方で
     from ml_eda.loaders import check_inside
     from ml_eda.media import read_image
-    from ml_eda.paired import read_paired
+    from ml_eda.paired import is_written, read_paired
 
     if not isinstance(value, (str, Path)):
         raise ValueError(f"材料 {material['name']} のファイルの場所がありません。")
+    if material["kind"] == "array" and is_written(value):
+        item = read_paired(Path(), str(value))
+        return item
     if root is None:
         raise ValueError(
             f"材料 {material['name']} のファイルを探す場所が分かりません。"

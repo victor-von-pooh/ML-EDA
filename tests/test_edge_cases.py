@@ -488,6 +488,44 @@ def test_group_time_split(tmp_path: Path) -> None:
     assert written["split"]["method"] == "group_time"
 
 
+def test_given_split() -> None:
+    """
+    列に書いた分け方のとおりに分け, 分割の名前でない値を断ることを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    frame = pd.DataFrame({
+        "part": ["Test", "train", "val", "training", "dev", " train "],
+        "x": np.arange(6.0),
+    })
+    recipe = {"split": {"method": "given", "column": "part"},
+              "steps": [{"op": "drop_columns", "columns": ["part"]}]}
+    prepared = prepare(table(frame), recipe)
+    assert {name: part["x"].tolist() for name, part in (
+        prepared.frames.items()
+    )} == {"train": [1, 3, 5], "valid": [2, 4], "test": [0]}
+    assert prepared.notes == [] and prepared.findings == []
+
+    # 分割の名前でない値, 空の行, 学習用の無い分け方, 列の無いレシピ
+    for value, message in (("other", "値 other"), (None, "空の行")):
+        wrong = frame.assign(part=[value, *frame["part"][1:]])
+        with pytest.raises(ValueError, match=message):
+            prepare(table(wrong), recipe)
+    with pytest.raises(ValueError, match="学習用の行がありません"):
+        prepare(table(frame.assign(part="test")), recipe)
+    with pytest.raises(ValueError, match="分け方の列 .* がありません: part"):
+        prepare(table(frame[["x"]]), {"split": recipe["split"]})
+    with pytest.raises(ValueError, match="列 .* が必要です"):
+        load_recipe({"split": {"method": "given"}})
+
+
 def test_stratified_group_split() -> None:
     """
     グループの層化の分割が, 同じ人を 1 つの分割にまとめ, 目的の値の割合を

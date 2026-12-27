@@ -5,8 +5,10 @@
 置き方は 3 つ. 件と同じ名前か同じ番号の .npy (隣か, 別のフォルダ), 全ての件を
 まとめた 1 つの .npy, 正解の表 metadata.csv の列に書いた .npy の場所. どれも, 件ごとの
 配列の場所を表の 1 列に入れ, 書き出しでは材料 (materials) の種類 array として読む.
-値と軸の並びは, 元のファイルのまま
+値と軸の並びは, 元のファイルのまま. transforms.json などに書いた写真ごとのカメラの
+位置 (cameras) は, 数の並びそのものを列に入れる
 """
+import json
 import keyword
 import re
 import unicodedata
@@ -19,6 +21,9 @@ import pandas as pd
 
 from ml_eda.arrayprep import (
     dtype_reason, read_array, read_header, to_float, to_single
+)
+from ml_eda.cameras import (
+    LLFF_FILE, SHAPES, SPLIT, attach_cameras, camera_findings
 )
 from ml_eda.data import Data
 from ml_eda.loaders import check_inside, error_reason
@@ -44,13 +49,17 @@ PACKED_SUFFIX = ".npz"
 # 1 件に 1 つの値の配列を, 表の列にする numpy の型の種類 (真偽値, 整数, 小数)
 VALUE_KINDS = "biuf"
 
+# 値の無い件の除き方
+KEEP_ROWS = (f"{quoted_step('filter_rows')}で列「{{column}}」に値のある行だけを"
+             "残すと、残りを書き出せます。")
+
 
 class Group(NamedTuple):
     # 表の列にする名前と, 文に書く置き場所 (フォルダ, ファイル, 表の列の名前.
     # 件の隣なら空)
     column: str
     place: str
-    # 置き方 (beside, folder, numbered, stacked, table)
+    # 置き方 (beside, folder, numbered, stacked, table. カメラの位置は camera)
     layout: str
     # 件ごとの配列の場所 (無い件は None)
     places: list[Optional[str]]
@@ -757,6 +766,45 @@ def describe_group(
     return described
 
 
+def camera_record(
+    cameras: dict, name: str, column: str, values: list[Optional[str]]
+) -> dict:
+    """
+    写真ごとのカメラの値を, ほかの配列と同じ形の記録にする関数
+
+    Parameters
+    ----------
+    cameras: dict
+        attach_cameras の記録
+    name: str
+        材料の名前
+    column: str
+        表の列の名前
+    values: list[Optional[str]]
+        行ごとの値 (無い件は None)
+
+    Returns
+    ----------
+    record: dict
+        describe_group と同じキーの記録. missing は, 位置のある写真のうち, この
+        値だけが無い件の数 (位置の列では, 位置の無い件の数)
+    """
+    count = sum(value is not None for value in values)
+    first = name == cameras["columns"][0]
+    record = {
+        "name": name, "column": column, "layout": "camera",
+        "place": cameras["files"][0], "shape": SHAPES[name],
+        "dtype": "float32", "count": count, "unsorted": False,
+        "missing": (len(values) if first else cameras["count"]) - count,
+        "missing_examples": cameras["missing_examples"] if first else [],
+    }
+    for key in ("extra", "unreadable", "odd"):
+        record[key] = 0
+        record[f"{key}_examples"] = []
+
+    return record
+
+
 def attach_arrays(
     frame: pd.DataFrame, root: Path, kind: str, items: list[str],
     columns: list[str], base: Optional[Path]
@@ -785,14 +833,23 @@ def attach_arrays(
         列を足した表と, source に足す記録. paired_arrays (describe_group の
         記録の並び), array_values (まとめた配列から足した, 1 件に 1 つの値の
         列 columns と, 先頭の件 first, unsorted), unpaired_arrays (組になら
-        なかった配列の, 理由 reason ごとの数 count と例 examples),
-        modified (配列の最も新しい更新時刻). 配列が無ければ空
+        なかった配列の, 理由 reason ごとの数 count と例 examples), cameras
+        (attach_cameras の記録), modified (配列の最も新しい更新時刻). 配列が
+        無ければ空
     """
+    # 写真ごとのカメラの位置. その配列は, ほかの配列と同じには扱わない
+    cameras = attach_cameras(frame, root, items, base) if (
+        kind == "image"
+    ) else None
+    shots = [*cameras.files, root / LLFF_FILE] if cameras else []
+
     # 正解の表が指す配列は, 名前では組にしない
     named = match_columns(root, frame, columns)
     pointed = {place for group in named for place in group.places if place}
-    files = list_files(root, (ARRAY_SUFFIX, PACKED_SUFFIX), IMAGE_LEVELS)
-    if not (named or files):
+    files = [file for file in list_files(
+        root, (ARRAY_SUFFIX, PACKED_SUFFIX), IMAGE_LEVELS
+    ) if file not in shots]
+    if not (named or files or cameras):
         return frame, {}
     found = [file.relative_to(root).as_posix() for file in files]
     groups, left = match_files(items, [
@@ -812,6 +869,16 @@ def attach_arrays(
     rows = [spots[place] for place in paths]
     records = []
     frame = frame.copy()
+    for name, written in (cameras.columns if cameras else {}).items():
+        column = free_column(name, taken)
+        records.append(camera_record(
+            cameras.record, material_name(name, used), column, written
+        ))
+        frame[column] = pd.Series(written, dtype=object)
+    if cameras is not None and cameras.splits:
+        column = free_column(SPLIT, taken)
+        cameras.record["split_column"] = column
+        frame[column] = pd.Series(cameras.splits, dtype=object)
     for group in [*named, *groups, *same, *stacked]:
         if group.layout == "table":
             places, record = describe_group(
@@ -834,8 +901,11 @@ def attach_arrays(
     unused["packed"] = [place for place in found
                         if place.lower().endswith(PACKED_SUFFIX)]
     source: dict = {"modified": max(
-        (file.stat().st_mtime for file in files if file.exists()), default=0.0
+        (file.stat().st_mtime for file in [*files, *shots] if file.exists()),
+        default=0.0
     )}
+    if cameras is not None:
+        source["cameras"] = cameras.record
     if records:
         source["paired_arrays"] = records
     if added:
@@ -874,9 +944,11 @@ def shown_place(value: str) -> str:
     Returns
     ----------
     shown: str
-        まとめた配列なら「poses.npy の 4 番目」の形 (1 から数える). ほかは
-        そのまま
+        まとめた配列なら「poses.npy の 4 番目」の形 (1 から数える). 数の並び
+        そのものなら, そのことだけ. ほかはそのまま
     """
+    if is_written(value):
+        return "表に書いた数の並び"
     packed = STACKED_PLACE.fullmatch(value)
     shown = value if packed is None else (
         f"{packed[1]} の {int(packed[2]) + 1} 番目"
@@ -894,7 +966,8 @@ def read_paired(root: Path, value: str) -> np.ndarray:
     root: Path
         場所の起点 (外を指す場所は読まない)
     value: str
-        起点からの場所. まとめた配列は poses.npy[3] の形
+        起点からの場所. まとめた配列は poses.npy[3] の形. 数の並びそのもの
+        ([[1, 0], [0, 1]] の形) でもよい
 
     Returns
     ----------
@@ -909,10 +982,13 @@ def read_paired(root: Path, value: str) -> np.ndarray:
     """
     packed = STACKED_PLACE.fullmatch(value)
     place = value if packed is None else packed[1]
-    file = check_inside(root, root / place, place)
-    if packed is None:
-        array = read_array(file)
+    if is_written(value):
+        array = written_array(value)
+    elif packed is None:
+        array = read_array(check_inside(root, root / place, place))
     else:
+        file = check_inside(root, root / place, place)
+
         # 1 件だけを読む (まとめた配列は大きいことがある)
         held = np.load(file, mmap_mode="r", allow_pickle=False)
         index = int(packed[2])
@@ -931,6 +1007,58 @@ def read_paired(root: Path, value: str) -> np.ndarray:
     return array
 
 
+def is_written(value: Any) -> bool:
+    """
+    ファイルの場所でなく, 数の並びそのものを書いた値かを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        列の値
+
+    Returns
+    ----------
+    written: bool
+        [ で始まり ] で終わる文字なら True (まとめた配列の場所は除く)
+    """
+    text = value.strip() if isinstance(value, str) else ""
+    written = text.startswith("[") and text.endswith("]") and (
+        STACKED_PLACE.fullmatch(text) is None
+    )
+
+    return written
+
+
+def written_array(value: str) -> np.ndarray:
+    """
+    文字に書いた数の並びを, 配列にする関数
+
+    Parameters
+    ----------
+    value: str
+        JSON の並び
+
+    Returns
+    ----------
+    array: np.ndarray
+        float64 の配列
+
+    Raises
+    ----------
+    ValueError
+        数の並びとして読めない場合と, 行の長さがそろわない場合
+    """
+    try:
+        array = np.array(json.loads(value), dtype=np.float64)
+    except (ValueError, TypeError) as error:
+        raise ValueError(
+            "数の並びとして読めません。[[1, 0], [0, 1]] のように、行の長さを"
+            "そろえて書いてください。"
+        ) from error
+
+    return array
+
+
 def paired_recipe(source: dict) -> Optional[dict]:
     """
     組にした配列を書き出すレシピの下書きを返す関数
@@ -943,8 +1071,9 @@ def paired_recipe(source: dict) -> Optional[dict]:
     Returns
     ----------
     recipe: Optional[dict]
-        materials (組にした配列の全て) と, 配列の無い件があれば, その行を除く
-        steps. 組にした配列が無ければ None
+        materials (組にした配列の全て). 配列の無い件があれば, その行を除く
+        steps. カメラの位置に分け方が書いてあれば, そのとおりに分ける split.
+        組にした配列が無ければ None
     """
     records = source.get("paired_arrays")
     if not records:
@@ -959,6 +1088,9 @@ def paired_recipe(source: dict) -> Optional[dict]:
     ]
     if steps:
         recipe["steps"] = steps
+    column = (source.get("cameras") or {}).get("split_column")
+    if column is not None:
+        recipe["split"] = {"method": "given", "column": column}
 
     return recipe
 
@@ -1092,8 +1224,7 @@ def group_warnings(item: dict, noun: str) -> list[tuple[str, str]]:
     examples = {key: "、".join(item[f"{key}_examples"])
                 for key in ("missing", "extra", "unreadable", "odd")}
     shape = " x ".join(map(str, item["shape"]))
-    keep = (f"{quoted_step('filter_rows')}で列「{item['column']}」に値のある行"
-            "だけを残すと、残りを書き出せます。")
+    keep = KEEP_ROWS.format(column=item["column"])
     messages = {
         "unsorted": ("paired_order", order_message(
             f"{item['place']} の中の配列", noun
@@ -1218,8 +1349,12 @@ def paired_findings(source: dict, kind: str) -> list[dict]:
         気付き (配列が無ければ空)
     """
     noun = METADATA_KINDS[kind]["noun"]
-    found: list[tuple[str, str, str, list]] = []
+    found: list[tuple[str, str, str, list]] = camera_findings(
+        source.get("cameras"), noun, KEEP_ROWS
+    )
     for item in source.get("paired_arrays") or []:
+        if item["layout"] == "camera":
+            continue
         columns = [item["column"]]
         found.append(
             ("info", "paired_arrays", group_message(item, kind), columns)

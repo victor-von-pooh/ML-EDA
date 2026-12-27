@@ -45,8 +45,9 @@ from ml_eda.price import (
 )
 from ml_eda.profile import finding, invalid_anomaly_labels, to_json
 from ml_eda.recipe import (
-    FIXED_ROLES, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS, WANT, as_text,
-    category_key, check_recipe_steps, load_recipe, resolve_columns, to_plain
+    FIXED_ROLES, GIVEN_SPLITS, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS, WANT,
+    as_text, category_key, check_recipe_steps, load_recipe, resolve_columns,
+    to_plain
 )
 from ml_eda.audiotarget import ALIGN_STEP
 from ml_eda.segments import SEGMENT_STEP, frame_count
@@ -298,8 +299,8 @@ def assign_splits(
         表
     split: dict
         method (random, stratified, time, group, group_time,
-        stratified_group, none), valid, test (割合), seed, column
-        (グループの列)
+        stratified_group, given, none), valid, test (割合), seed, column
+        (グループの列か, 分け方を書いた列)
     roles: dict
         列の役割 (target と time)
 
@@ -319,6 +320,9 @@ def assign_splits(
     test = float(split.get("test", 0.0))
     if method == "none":
         return pd.Series("train", index=frame.index)
+    if method == "given":
+        assigned = given_splits(frame[group_name(frame, split)])
+        return assigned
     if valid < 0 or test < 0 or valid + test >= 1:
         raise ValueError(
             "valid と test の割合は 0 以上にし、合計を 1 未満にしてください。"
@@ -387,6 +391,41 @@ def assign_splits(
         return assigned
     order = rng.permutation(len(frame))
     assigned = label_by_position(frame.index, order, n_valid, n_test)
+
+    return assigned
+
+
+def given_splits(values: pd.Series) -> pd.Series:
+    """
+    列に書いてある分け方のとおりに, 行を割り当てる関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        分け方の列 (train, valid, test など. GIVEN_SPLITS)
+
+    Returns
+    ----------
+    assigned: pd.Series
+        行ごとの分割の名前
+
+    Raises
+    ----------
+    ValueError
+        空の行か, 分割の名前でない値がある場合
+    """
+    assigned = values.map(
+        lambda value: GIVEN_SPLITS.get(str(value).strip().lower())
+    )
+    wrong = values[assigned.isna()]
+    if len(wrong):
+        shown = wrong.iloc[0]
+        example = "空の行" if pd.isna(shown) else f"値 {shown}"
+        raise ValueError(
+            "分け方の列の値が train、valid、test のどれでもない行が "
+            f"{len(wrong):,} 行あります (例: {example})。"
+            f"{quoted_step('filter_rows')}で除くか、値を直してください。"
+        )
 
     return assigned
 
@@ -2238,7 +2277,8 @@ def group_column(frame: pd.DataFrame, split: dict) -> Optional[str]:
     column = split.get("column")
     name = None if column is None or column == "" else str(column)
     if name is not None and name not in frame.columns:
-        raise ValueError(f"グループの列 (split.column) がありません: {name}")
+        kind = "分け方" if split.get("method") == "given" else "グループ"
+        raise ValueError(f"{kind}の列 (split.column) がありません: {name}")
 
     return name
 
