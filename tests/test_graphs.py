@@ -1,0 +1,469 @@
+"""
+頂点と辺の表の読み込みのテスト
+
+どの置き方でも, 番号に直した辺の両端を元の名前に戻すと, 表に書いた組に
+なるかを確かめる
+"""
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from ml_eda import Data, check_place, detect, load_data, prepare, profile
+
+# 駅の表 (番号は 0 で始まり, 1 つは値が空, 1 つはどこともつながらない)
+STATIONS = "id,name,riders\n001,北,300\n002,中,120\n003,南,\n010,NA,5\n"
+
+
+def write(root: Path, name: str, **tables: str) -> Path:
+    """
+    表を CSV で置いたフォルダを作る関数
+
+    Parameters
+    ----------
+    root: Path
+        作る場所
+    name: str
+        フォルダの名前
+    **tables: str
+        拡張子を除いたファイルの名前と中身
+
+    Returns
+    ----------
+    folder: Path
+        フォルダ
+    """
+    folder = root / name
+    folder.mkdir()
+    for file, text in tables.items():
+        (folder / f"{file}.csv").write_text(text, encoding="utf-8")
+
+    return folder
+
+
+def pairs(data: Data, index: int = 0) -> list[tuple[str, str]]:
+    """
+    1 枚のグラフの辺の両端を, 元の名前に戻す関数
+
+    Parameters
+    ----------
+    data: Data
+        グラフのデータ
+    index: int = 0
+        グラフの番号
+
+    Returns
+    ----------
+    found: list[tuple[str, str]]
+        辺の始まりと終わりの名前
+    """
+    graph = data.graphs.take(index)
+    names = graph["names"]
+    found = [(names[a], names[b]) for a, b in zip(graph["src"], graph["dst"])]
+
+    return found
+
+
+def codes(data: Data) -> dict[str, dict]:
+    """
+    分析の気付きを, 識別子で引けるようにする関数
+
+    Parameters
+    ----------
+    data: Data
+        データ
+
+    Returns
+    ----------
+    found: dict[str, dict]
+        識別子から気付き
+    """
+    found = {item["code"]: item for item in profile(data)["findings"]}
+
+    return found
+
+
+@pytest.mark.parametrize(("edges", "column", "expected"), [
+    ("source,target,km\n北,中,1.5\n中,南,2\n", "name", ["北", "中", "南", "NA"]),
+    ("from,to,km\n001,002,1.5\n002,003,2\n", "id",
+     ["001", "002", "003", "010"]),
+])
+def test_names_to_numbers(
+    tmp_path: Path, edges: str, column: str, expected: list[str]
+) -> None:
+    """
+    頂点の表の番号でも名前でも辺を結べて, 元の名前が文字のまま残ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    edges: str
+        辺の表
+    column: str
+        頂点の名前になる列
+    expected: list[str]
+        頂点の名前 (001 が 1 に, NA が欠損に変わらない)
+
+    Returns
+    ----------
+    None
+    """
+    folder = write(tmp_path, "rail", nodes=STATIONS, edges=edges)
+    data = load_data(folder)
+
+    assert detect(folder)[0]["loader"] == "graph"
+    assert (data.kind, len(data.frame)) == ("graph", 1)
+    assert data.source["columns"]["node"] == column
+    assert list(data.graphs.node_names) == expected
+    assert pairs(data) == [
+        (expected[0], expected[1]), (expected[1], expected[2])
+    ]
+    assert data.graphs.src.dtype == np.int64
+
+    # 値の列は数のまま残り, 両端の列は値に入らない
+    assert list(data.graphs.edges.columns) == ["km"]
+    assert data.graphs.edges["km"].tolist() == [1.5, 2.0]
+    riders = data.graphs.nodes["riders"]
+    assert riders.isna().tolist() == [False, False, True, False]
+    assert riders[0] == 300
+
+
+def test_nodes_without_values(tmp_path: Path) -> None:
+    """
+    番号だけの頂点の表と, 頂点の表の無い辺だけの表を読めることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 見出しの無い, 番号だけの表
+    folder = write(tmp_path, "grid", nodes="0\n1\n2\n3\n",
+                   edges="source,target\n2,0\n0,1\n")
+    data = load_data(folder)
+    assert data.graphs.nodes.shape == (4, 0)
+    assert list(data.graphs.node_names) == ["0", "1", "2", "3"]
+    assert pairs(data) == [("2", "0"), ("0", "1")]
+
+    # 辺だけの表. 番号は小さい順, 文字は出てきた順に並べる
+    file = tmp_path / "friends.csv"
+    file.write_text("source,target\n10,2\n2,9\n", encoding="utf-8")
+    data = load_data(file)
+    assert list(data.graphs.node_names) == ["2", "9", "10"]
+    assert pairs(data) == [("10", "2"), ("2", "9")]
+    file.write_text("source,target\n台,板\n板,ねじ\n", encoding="utf-8")
+    assert list(load_data(file).graphs.node_names) == ["台", "板", "ねじ"]
+
+
+def test_edge_list_files(tmp_path: Path) -> None:
+    """
+    注釈の付いた表, 見出しの無い表, 関係の名前の付いた 3 列の表を読める
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 注釈の最後の行に列の名前がある表
+    file = tmp_path / "roads.txt"
+    file.write_text(
+        "# Road network\n# Nodes: 3 Edges: 2\n# FromNodeId\tToNodeId\n"
+        "0\t1\n1\t5\n", encoding="utf-8"
+    )
+    assert detect(file)[0]["loader"] == "graph"
+    data = load_data(file)
+    assert pairs(data) == [("0", "1"), ("1", "5")]
+
+    # 見出しの無い, 重みの付いた表
+    file = tmp_path / "power.edges"
+    file.write_text("a b 0.5\nb c 0.25\n", encoding="utf-8")
+    data = load_data(file)
+    assert pairs(data) == [("a", "b"), ("b", "c")]
+    assert data.graphs.edges["weight"].tolist() == [0.5, 0.25]
+
+    # 始まり, 関係, 終わりの 3 列
+    file = tmp_path / "parts.tsv"
+    file.write_text("ねじ\t留める\t板\n板\t支える\t台\n台\t支える\t箱\n",
+                    encoding="utf-8")
+    data = load_data(file, "graph")
+    assert pairs(data) == [("ねじ", "板"), ("板", "台"), ("台", "箱")]
+    assert data.graphs.edges["relation"].tolist() == [
+        "留める", "支える", "支える"
+    ]
+
+
+def test_counts_without_fixing(tmp_path: Path) -> None:
+    """
+    重複した辺, 自分に戻る辺, つながっていない頂点を, 直さずに数えることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 北と中の辺は 3 行 (うち 2 行は値も同じ). 逆向きは重複に数えない
+    folder = write(
+        tmp_path, "rail", nodes=STATIONS,
+        edges="source,target,km\n北,中,1\n北,中,1\n北,中,3\n中,北,1\n南,南,0\n"
+    )
+    data = load_data(folder)
+    result = profile(data)["graphs"]
+    found = codes(data)
+
+    assert result["repeated_edges"] == {"rows": 2, "same_values": 1}
+    assert (result["self_loops"], result["both_ways"]) == (1, 4)
+    assert result["isolated_nodes"] == {"count": 2, "names": ["南", "NA"]}
+    assert result["node_columns"]["riders"]["missing"] == 1
+    assert found["graph_repeated_edges"]["severity"] == "warning"
+    assert "2 行で、うち 1 行" in found["graph_repeated_edges"]["message"]
+    assert "1 本" in found["graph_self_loops"]["message"]
+    assert "「南」、「NA」" in found["graph_isolated_nodes"]["message"]
+    assert len(data.graphs.src) == 5
+
+
+def test_many_graphs(tmp_path: Path) -> None:
+    """
+    graph_id で分かれた大きさの違うグラフを, 行の順に依らずに読み, 同じ網を
+    見つけることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 朝と夜は同じ網で, 昼は辺が 1 本多い
+    links = {
+        "朝": [("a", "b"), ("b", "c")],
+        "昼": [("a", "b"), ("b", "c"), ("c", "d")],
+        "夜": [("b", "c"), ("a", "b")],
+    }
+    held = {"朝": "abc", "昼": "abcd", "夜": "cab"}
+    nodes = [(graph, name, "西" if graph == "昼" else "東", index)
+             for graph, names in held.items()
+             for index, name in enumerate(names)]
+    edges = [(graph, *pair, index) for graph, rows in links.items()
+             for index, pair in enumerate(rows)]
+    rng = np.random.default_rng(0)
+    folder = tmp_path / "days"
+    folder.mkdir()
+    table = pd.DataFrame(nodes, columns=["graph_id", "node", "city", "load"])
+    table.to_csv(folder / "nodes.csv", index=False)
+    mixed = pd.DataFrame(
+        edges, columns=["graph_id", "source", "target", "flow"]
+    ).iloc[rng.permutation(len(edges))]
+    mixed.to_csv(folder / "edges.csv", index=False)
+    (folder / "graphs.csv").write_text(
+        "graph_id,nodes,rain\n夜,x,0\n朝,y,1\n昼,z,2\n", encoding="utf-8"
+    )
+    data = load_data(folder)
+
+    # どのグラフも, 番号を名前に戻すと元の組
+    assert data.frame["graph"].tolist() == ["朝", "昼", "夜"]
+    for index, name in enumerate(data.frame["graph"]):
+        assert sorted(pairs(data, index)) == sorted(links[name])
+        assert list(data.graphs.take(index)["names"]) == list(held[name])
+        rows = data.graphs.take(index)["nodes"]
+        assert rows["load"].tolist() == list(range(len(held[name])))
+
+    # 同じ網の番号と, グラフの表の列, グラフごとに 1 つに決まる列
+    assert data.frame["network"].tolist() == [0, 1, 0]
+    assert data.frame["nodes"].tolist() == [3, 4, 3]
+    assert data.frame["nodes.1"].tolist() == ["y", "z", "x"]
+    assert data.frame["rain"].tolist() == [1, 2, 0]
+    assert data.frame["city"].tolist() == ["東", "西", "東"]
+    assert "load" not in data.frame.columns
+    found = codes(data)
+    assert "元の網は 2 個" in found["graph_same_networks"]["message"]
+    assert "3 個" in found["graph_shared_names"]["message"]
+
+
+def test_one_table_for_every_graph(tmp_path: Path) -> None:
+    """
+    頂点か辺の表の片方にだけ graph_id があれば, もう片方を全てのグラフで
+    使うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 同じ道の速さを 2 回記録した表. 2 回目は頂点の順が違う
+    nodes = "graph_id,node,speed\n1,a,30\n1,b,40\n2,b,20\n2,a,10\n"
+    folder = write(tmp_path, "speed", nodes=nodes, edges="from,to\na,b\n")
+    data = load_data(folder)
+    assert data.graphs.edge_starts is None
+    assert [pairs(data, index) for index in range(2)] == [[("a", "b")]] * 2
+    assert data.graphs.take(1)["nodes"]["speed"].tolist() == [10, 20]
+    result = profile(data)["graphs"]
+    assert (result["networks"], result["shared"]) == (1, ["edges"])
+    assert "graph_one_network" in codes(data)
+
+    # 場所は同じで, 通れる道が日ごとに違う表
+    edges = "graph_id,source,target\n1,a,b\n2,b,c\n2,a,b\n"
+    folder = write(tmp_path, "open", nodes="node,x\na,1\nb,2\nc,3\n",
+                   edges=edges)
+    data = load_data(folder)
+    assert data.graphs.node_starts is None
+    assert pairs(data, 1) == [("b", "c"), ("a", "b")]
+    assert data.frame["network"].tolist() == [0, 1]
+    assert profile(data)["graphs"]["isolated_nodes"]["names"] == ["c"]
+    assert "graph_shared_names" in codes(data)
+
+    # グラフごとに頂点が違えば, 1 つの辺の表は使えない
+    nodes = "graph_id,node\n1,a\n1,b\n2,a\n2,c\n"
+    folder = write(tmp_path, "mixed", nodes=nodes, edges="from,to\na,b\n")
+    with pytest.raises(ValueError, match="グラフごとに違います"):
+        load_data(folder)
+
+
+def test_ordinary_tables_stay(tmp_path: Path) -> None:
+    """
+    target の列だけの表と, 翻訳の組の表は辺の表にせず, 他の列のある表は
+    普通の表を先に出して気付きで伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    file = tmp_path / "table.csv"
+    for text in (
+        "x,target\n1,2\n2,3\n3,1\n",
+        "source,target\nI like it,好きです\nHello there,こんにちは\n",
+        "source,target\n0.5,1.5\n1.5,0.5\n",
+    ):
+        file.write_text(text, encoding="utf-8")
+        assert [item["loader"] for item in detect(file)] == ["csv"]
+        assert "graph_columns" not in codes(load_data(file))
+
+    # 料金を当てる表としても, 場所のつながりとしても使える
+    file.write_text("from,to,hour,price\nA,B,1,10\nB,C,2,20\nC,A,3,30\n",
+                    encoding="utf-8")
+    assert [item["loader"] for item in detect(file)] == ["csv", "graph"]
+    data = load_data(file)
+    assert data.kind == "table"
+    assert codes(data)["graph_columns"]["columns"] == ["from", "to"]
+
+
+@pytest.mark.parametrize(("tables", "options", "message"), [
+    ({"nodes": "id\na\nb\n", "edges": "source,target\na,b\nb,c\nd,c\n"}, {},
+     r"2 本が、頂点の表 \(nodes.csv\) に無い頂点を.*「d」、「c」"),
+    ({"nodes": "graph_id,id\n1,a\n1,b\n2,b\n",
+      "edges": "graph_id,source,target\n1,a,b\n2,a,b\n"}, {},
+     "1 本が.*「グラフ 2 の a」"),
+    ({"nodes": "id,x\na,1\na,2\nb,3\n", "edges": "source,target\na,b\n"}, {},
+     "同じ頂点が 2 行以上.*graph_id"),
+    ({"edges": "source,target\na,b\nb,\n"}, {}, "1 行は、列.*空です"),
+    ({"one": "source,target\na,b\n", "two": "from,to\na,b\n"}, {},
+     "2 つあります"),
+    ({"nodes": "id\nx\ny\n", "edges": "source,target\na,b\nb,a\n"}, {},
+     "指す頂点.*がありません"),
+    ({"edges": "source,target\n"}, {}, "1 本もありません|値の行がありません"),
+    ({"edges": "p,q\na,b\n"}, {}, "「辺の始まりの列」"),
+    ({"edges": "p,q\na,b\n"}, {"from_column": "p"}, "違う列を 2 つとも"),
+    ({"nodes": "id\na\nb\n", "edges": "source,target\na,b\n"},
+     {"node_column": "z"}, "列「z」がありません"),
+    ({"a": "x\n1\n", "b": "x\n1\n", "c": "x\n1\n", "d": "x\n1\n"}, {},
+     "4 個ある"),
+])
+def test_refused_tables(
+    tmp_path: Path, tables: dict[str, str], options: dict[str, Any],
+    message: str
+) -> None:
+    """
+    読めない置き方で, 理由と直し方を伝えて止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    tables: dict[str, str]
+        ファイルの名前と中身
+    options: dict[str, Any]
+        読み込みの設定
+    message: str
+        エラーの文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    folder = write(tmp_path, "wrong", **tables)
+    with pytest.raises(ValueError, match=message):
+        load_data(folder, "graph", **options)
+
+
+def test_chosen_columns(tmp_path: Path) -> None:
+    """
+    名前で決まらない列を設定で選べることと, 選ぶ前の案内を確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder = write(
+        tmp_path, "rail", nodes="駅,番\nA,1\nB,2\nA,2\nB,1\n",
+        edges="左,右,回\nA,B,1\nB,A,2\n"
+    )
+    assert "source と target" in check_place(folder)["reason"]
+    data = load_data(
+        folder, "graph", from_column="左", to_column="右", node_column="駅",
+        graph_column="番"
+    )
+    assert data.frame["graph"].tolist() == ["1", "2"]
+    assert pairs(data, 1) == [("A", "B"), ("B", "A")]
+
+
+def test_not_exported_yet(tmp_path: Path) -> None:
+    """
+    グラフの書き出しは, まだできないと伝えて止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    file = tmp_path / "friends.csv"
+    file.write_text("source,target\na,b\nb,c\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="まだ学習用に書き出せません"):
+        prepare(load_data(file), {})

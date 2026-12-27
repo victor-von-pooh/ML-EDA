@@ -8,7 +8,7 @@ from ml_eda.audioprep import positive_number
 # データの種類
 KINDS = (
     "table", "timeseries", "image", "text", "pointcloud", "capture", "audio",
-    "array"
+    "array", "graph"
 )
 
 # 列の役割
@@ -19,7 +19,7 @@ ROLES = ("target", "time", "id", "text", "path", "label")
 class Data:
     # 種類 (KINDS のどれか)
     kind: str
-    # 1 行が 1 件 (表の 1 行, 画像の 1 枚など) の表
+    # 1 行が 1 件 (表の 1 行, 画像の 1 枚, グラフの 1 枚など) の表
     frame: pd.DataFrame
     # 読み込んだ場所, 読み込みの名前, 読み込みの設定
     source: dict = field(default_factory=dict)
@@ -32,6 +32,8 @@ class Data:
     # 正解の 1 件の中身を, 目的変数の列の値で読む関数 (音声は正解の表が
     # 指す音声の場所, 数値の配列は正解の件の名前)
     file_loader: Optional[Callable[[str], Any]] = None
+    # 頂点と辺 (graphs.py の Graphs. グラフだけ)
+    graphs: Optional[Any] = None
 
     def load_item(self, index: int, seconds: Optional[float] = None) -> Any:
         """
