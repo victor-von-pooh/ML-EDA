@@ -1195,14 +1195,15 @@ def run_item_steps(
     for name, positions in splits.items():
         arrays[name] = stack_items(
             (to_array(apply_steps(load(i), steps), kind) for i in positions),
-            len(positions), out_dir, name
+            len(positions), out_dir, name, kind
         )
 
     return arrays
 
 
 def stack_items(
-    values: Any, count: int, out_dir: Optional[Any], name: str
+    values: Any, count: int, out_dir: Optional[Any], name: str,
+    kind: Optional[str] = None
 ) -> np.ndarray:
     """
     1 件ずつの配列を, 形を確かめながら 1 つの配列に積む関数
@@ -1217,6 +1218,8 @@ def stack_items(
         書くディレクトリ (Path). None ならメモリに積む
     name: str
         分割の名前 (ファイルの名前に使う)
+    kind: Optional[str] = None
+        種類 (そろえ方の案内を選ぶ)
 
     Returns
     ----------
@@ -1242,9 +1245,14 @@ def stack_items(
                 else np.empty(shape, dtype=value.dtype)
             )
         if value.shape != stacked.shape[1:]:
+            uneven = (f"中身の形がそろいません ({stacked.shape[1:]} と "
+                      f"{value.shape})。")
+            if kind == "array":
+                raise ValueError(
+                    f"{uneven}同じ形にそろえて保存し直してください。"
+                )
             raise ValueError(
-                f"中身の形がそろいません ({stacked.shape[1:]} と "
-                f"{value.shape})。画像は{quoted_step('resize')}(と"
+                f"{uneven}画像は{quoted_step('resize')}(と"
                 f"{quoted_step('grayscale')}か{quoted_step('rgb')})、点群は"
                 f"{quoted_step('sample_points')}、音声は{quoted_step('resample')}"
                 f"{quoted_step('mix_channels')}{quoted_step('fix_length')}で形を"

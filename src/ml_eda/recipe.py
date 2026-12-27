@@ -2457,9 +2457,9 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
         - item_steps: 画像, 文, 点群, 音声, 数値の配列に 1 件ずつかける
           手順の並び (describe_item_steps)
         - materials: 足す材料の並び (1 件に材料が 2 つ以上あるときだけ).
-          要素は name (モデルの入力の名前), kind (table, text, image).
-          table は columns (使う元の列. 前処理は steps), 他は column
-          (中身か, 中身のファイルの場所を持つ列) と item_steps
+          要素は name (モデルの入力の名前), kind (table, text, image,
+          array). table は columns (使う元の列. 前処理は steps), 他は
+          column (中身か, 中身のファイルの場所を持つ列) と item_steps
         - target_steps: 正解の手順の並び (describe_target_steps. task が
           none のときだけ. align_array は regression のときだけ)
         - split: 分割のしかた. 省くと分けない. 鍵は次の通り

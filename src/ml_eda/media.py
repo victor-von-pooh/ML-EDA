@@ -59,6 +59,9 @@ SPLIT_NAMES = ("train", "training", "val", "valid", "validation", "test",
 # ラベルの表の拡張子 (選んだフォルダの直下に置いたものだけを使う)
 LABEL_TABLE_EXTENSIONS = (".csv", ".tsv")
 
+# 1 件ごとの数値の配列の拡張子
+ARRAY_SUFFIX = ".npy"
+
 # ラベルの列の名前 (小文字にして比べる. 先にあるものを使う)
 LABEL_COLUMNS = ("label", "labels", "class", "category", "target", "tag")
 
@@ -436,6 +439,47 @@ def label_column(header: list[str]) -> Optional[str]:
     return None
 
 
+def value_label(table: Path, header: list[str]) -> Optional[str]:
+    """
+    表のラベルの列を, .npy の場所を書いた列を除いて返す関数
+
+    Parameters
+    ----------
+    table: Path
+        表のファイル
+    header: list[str]
+        列の名前 (table_header)
+
+    Returns
+    ----------
+    column: Optional[str]
+        ラベルの列 (無ければ None). target などの名前でも, 値が全て数値の配列の
+        場所なら, ラベルではない
+    """
+    if label_column(header) is None:
+        return None
+
+    # 先頭の分だけを読む. 途中で切れた最後の行は見ない
+    head = read_head(table, HEADER_BYTES)
+    text = head.decode(guess_encoding(head), errors="replace")
+    delimiter = "\t" if table.suffix.lower() == ".tsv" else ","
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(head) == HEADER_BYTES and len(lines) > 2:
+        lines = lines[:-1]
+    rows = list(csv.reader(lines[1:], delimiter=delimiter))
+    names = []
+    for index, name in enumerate(header):
+        values = [row[index].strip().lower() for row in rows
+                  if len(row) > index and row[index].strip()]
+        arrays = bool(values) and all(
+            value.endswith(ARRAY_SUFFIX) for value in values
+        )
+        names.append("" if arrays else name)
+    column = label_column(names)
+
+    return column
+
+
 def label_tables(root: Path) -> list[tuple[Path, str]]:
     """
     選んだフォルダの直下にある, ラベルの表に見える csv と tsv を並べる関数
@@ -460,9 +504,10 @@ def label_tables(root: Path) -> list[tuple[Path, str]]:
             LABEL_TABLE_EXTENSIONS
         ) or not entry_is_file(entry):
             continue
-        column = label_column(table_header(Path(entry.path)))
+        table = Path(entry.path)
+        column = value_label(table, table_header(table))
         if column is not None:
-            tables.append((Path(entry.path), column))
+            tables.append((table, column))
 
     return tables
 
@@ -487,14 +532,14 @@ def image_metadata(root: Path) -> Optional[Path]:
     """
     # ラベルの列がある表はラベルの表として, 読み込みの列と重なる表は使わ
     # ない表として, 今までどおり扱う (今まで読めたフォルダを止めないため).
-    # 見出しの行だけで決める (読む前の確認でも同じ判定をするため)
+    # 表の先頭だけで決める (読む前の確認でも同じ判定をするため)
     table = root / METADATA_TABLE
     if (root / "dataset.yaml").is_file() or not table.is_file():
         return None
     header = table_header(table)
     made = set(METADATA_KINDS["image"]["made"])
-    if METADATA_FILE not in header or label_column(header) is not None or (
-        made & set(header)
+    if METADATA_FILE not in header or made & set(header) or (
+        value_label(table, header) is not None
     ):
         return None
 
@@ -844,7 +889,8 @@ def load_images(
         を使った場合は, 表に無い画像を除き, source の label_table に表の
         記録を残す. 直下の metadata.csv を正解の表として読んだ場合は
         (image_metadata), その列も足し, source の metadata に表の記録を
-        残す
+        残す. 画像と組になる .npy があれば, その場所の列も足す
+        (paired.attach_arrays)
 
     Raises
     ----------
@@ -872,8 +918,8 @@ def load_images(
     tables = label_tables(path) if (
         path.is_dir() and labels is None and label_table
     ) else []
-    every = {metadata_key(file.relative_to(root).as_posix())
-             for file in files}
+    items = [file.relative_to(root).as_posix() for file in files]
+    every = {metadata_key(place) for place in items}
     if len(tables) == 1:
         files, labels, record = table_labels(root, files, *tables[0])
 
@@ -909,6 +955,17 @@ def load_images(
         frame, metadata = attach_metadata(
             frame, read_metadata(table, "image"), "image", every
         )
+
+    # 画像と組になる数値の配列 (カメラの位置, 深度など)
+    paired: dict = {}
+    if path.is_dir():
+        # 配列の部品は, この部品を使う側なので使うときに読む
+        from ml_eda.paired import attach_arrays
+
+        frame, paired = attach_arrays(
+            frame, root, "image", items,
+            metadata["columns"] if metadata else [], base
+        )
     roles = {"path": "path"}
     if labels:
         roles["label"] = "label"
@@ -922,11 +979,15 @@ def load_images(
     if record is not None:
         data.source["label_table"] = record
     if table is not None:
-        # 表だけを書き直してもディレクトリの更新時刻は変わらないので, 新しい
-        # 方の時刻を残す (取り込んだ後の変化に気付けるように)
         data.source["metadata"] = metadata
+    changed = [paired.pop("modified")] if paired else []
+    data.source.update(paired)
+    if table is not None or changed:
+        # 表や配列だけを書き直してもディレクトリの更新時刻は変わらないので, 最も
+        # 新しい時刻を残す (取り込んだ後の変化に気付けるように)
         data.source["modified"] = max(
-            path.stat().st_mtime, table.stat().st_mtime
+            path.stat().st_mtime, *changed,
+            *([] if table is None else [table.stat().st_mtime])
         )
 
     return data
@@ -1928,6 +1989,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
         findings.extend(
             metadata_findings(data.source.get("metadata"), "image")
         )
+        add_paired(result, findings, data)
         if len(result["modes"]) > 1:
             findings.append({
                 "severity": "info", "code": "mixed_modes",
@@ -2029,6 +2091,33 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
     result["findings"] = findings
 
     return result
+
+
+def add_paired(result: dict, findings: list[dict], data: Data) -> None:
+    """
+    件と組にした数値の配列の, 気付きと前処理の下書きを足す関数
+
+    Parameters
+    ----------
+    result: dict
+        種類ごとの分析. 組にした配列があれば, recommended (レシピに足す
+        materials と steps) を足す
+    findings: list[dict]
+        気付きの並び (足す)
+    data: Data
+        画像か音声のデータ
+
+    Returns
+    ----------
+    None
+    """
+    # 配列の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.paired import paired_findings, paired_recipe
+
+    findings.extend(paired_findings(data.source, data.kind))
+    recipe = paired_recipe(data.source)
+    if recipe is not None:
+        result["recommended"] = recipe
 
 
 def table_findings(record: Optional[dict]) -> list[dict]:
