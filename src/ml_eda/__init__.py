@@ -58,8 +58,11 @@ from ml_eda.trajectory import (
     load_trajectory
 )
 from ml_eda.uplift import describe_uplift
+from ml_eda.written import (
+    WRITTEN_FORMAT_VERSION, Written, describe_written, read_written
+)
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 __all__ = [
     "ANOMALY_ROW_NAMES", "OPTION_NAMES", "PARAM_NAMES", "SPLIT_METHOD_NAMES",
@@ -70,9 +73,10 @@ __all__ = [
     "LEARNED_OVERLAP_LIMIT", "LEARNED_SPLITS", "LOADERS", "LOADER_NAMES",
     "NOTICE_CODES", "ORIGIN_NAMES", "PLACEMENTS", "SEGMENT_MIN_STEP",
     "SEGMENTS_COLUMN", "STEPS", "STEP_NAMES",
-    "TRAJECTORY_FORMAT_VERSION", "TYPE_NAMES",
+    "TRAJECTORY_FORMAT_VERSION", "TYPE_NAMES", "WRITTEN_FORMAT_VERSION",
     "Data", "Dataset", "ItemDataset", "ItemSplit", "Loader",
-    "Prepared", "Reactions", "Step", "Trajectory", "align_target_array",
+    "Prepared", "Reactions", "Step", "Trajectory", "Written",
+    "align_target_array",
     "align_target_audio",
     "capture_layout",
     "capture_shift", "check_place",
@@ -83,7 +87,7 @@ __all__ = [
     "describe_projection", "describe_scatter", "place_points", "reduce_2d",
     "suggest_pair",
     "describe_steps", "describe_target_steps", "describe_trajectory",
-    "describe_uplift", "detect",
+    "describe_uplift", "describe_written", "detect",
     "distinguishable",
     "export_dataset",
     "export_group_rows",
@@ -94,7 +98,7 @@ __all__ = [
     "model_inputs", "normalize_capture", "original_axes",
     "prepare", "preview",
     "preview_items", "read_audio", "read_capture", "read_cloud",
-    "read_image",
+    "read_image", "read_written",
     "profile", "readable_as_datetime",
     "register_loader", "register_step", "row_digests", "suggest_shape",
     "suggest_target_length", "target_tokenizer",

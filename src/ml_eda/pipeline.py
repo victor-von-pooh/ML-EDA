@@ -46,6 +46,7 @@ from ml_eda.tidy import SHAPE_STEPS, shape_count, shape_frame
 from ml_eda.uplift import (
     UPLIFT_KINDS, choose_outcome_kind, outcome_values, treatment_values
 )
+from ml_eda.written import describe_written
 
 # データセットの説明の形式のバージョン (load_dataset が読む, 1 件 = 1 行の約束.
 # ML-Inference がコピーの確認に使うので, バージョン 2 を足しても 1 のまま)
@@ -3968,6 +3969,14 @@ def export_dataset(
             info["price"] = to_plain(prepared.price)
         if prepared.demand is not None:
             info["demand"] = to_plain(prepared.demand)
+        # 学習したときの値 (書き出した後の段階が, 学習と同じ読み方で値を読む
+        # ため). 元の値が分かるのは, 元の表のある書き出しのときだけ
+        written = describe_written(
+            info, prepared.recipe, data.frame,
+            prepared.positions.get("train")
+        )
+        if written is not None:
+            info["written"] = written
         # 表と時系列は, 学習用と検証用に入った元の行の指紋 (推論で学習に
         # 使った行を見分けるため)
         if data.kind in ("table", "timeseries") and prepared.positions:
