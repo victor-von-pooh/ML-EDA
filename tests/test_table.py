@@ -1245,7 +1245,7 @@ def test_loader_options_listed() -> None:
 
     # 表の読み込みは文の列を受け取る
     for name in ("csv", "json", "parquet", "excel"):
-        assert "text_column" in listed[name]
+        assert {"text_column", "as_written"} <= set(listed[name])
     assert "encoding" in listed["json"]
 
 
@@ -1302,7 +1302,7 @@ def test_option_names_follow_keywords() -> None:
     """
     # options=options で渡す先の表の仕上げが読む名前
     assert read_option_names(keyword_reader, set()) == {
-        "text_column", "time_column", "kind"
+        "text_column", "time_column", "kind", "as_written"
     }
 
     # **options で ml_eda の外の関数に渡すとエラー
