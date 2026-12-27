@@ -2,10 +2,10 @@
 写真や音声の 1 件ごとに組にする, 数値の配列 (カメラの位置の 3 x 4, 動きの値,
 深度など)
 
-置き方は 3 つ. 件と同じ名前の .npy (隣か, 別のフォルダ), 全ての件をまとめた 1 つの
-.npy, 正解の表 metadata.csv の列に書いた .npy の場所. どれも, 件ごとの配列の場所を
-表の 1 列に入れ, 書き出しでは材料 (materials) の種類 array として読む. 値と軸の
-並びは, 元のファイルのまま
+置き方は 3 つ. 件と同じ名前か同じ番号の .npy (隣か, 別のフォルダ), 全ての件を
+まとめた 1 つの .npy, 正解の表 metadata.csv の列に書いた .npy の場所. どれも, 件ごとの
+配列の場所を表の 1 列に入れ, 書き出しでは材料 (materials) の種類 array として読む.
+値と軸の並びは, 元のファイルのまま
 """
 import keyword
 import re
@@ -49,7 +49,7 @@ class Group(NamedTuple):
     # 表の列にする名前と, 文に書く置き場所 (フォルダ, ファイル, 表の列の名前)
     column: str
     place: str
-    # 置き方 (beside, folder, stacked, table)
+    # 置き方 (beside, folder, numbered, stacked, table)
     layout: str
     # 件ごとの配列の場所 (無い件は None)
     places: list[Optional[str]]
@@ -78,6 +78,33 @@ def stem_key(place: str) -> tuple[str, ...]:
     return key
 
 
+def known_places(items: list[str]) -> tuple[set, dict]:
+    """
+    件の場所を, 配列の場所と比べる形にする関数
+
+    Parameters
+    ----------
+    items: list[str]
+        件の場所
+
+    Returns
+    ----------
+    places: tuple[set, dict]
+        全ての件の場所 (stem_key) と, 何番目のフォルダを除いたかと残りの名前の
+        組から件の場所の集まり (学習用やテスト用のフォルダは除かない)
+    """
+    known = {stem_key(place) for place in items}
+    cut: dict[tuple, set] = {}
+    for key in known:
+        for spot, folder in enumerate(key[:-1]):
+            if folder.lower() not in SPLIT_NAMES:
+                rest = key[:spot] + key[spot + 1:]
+                cut.setdefault((spot, rest), set()).add(key)
+    places = (known, cut)
+
+    return places
+
+
 def owner_of(
     key: tuple[str, ...], known: set, cut: dict
 ) -> tuple[Optional[str], Optional[tuple[str, ...]]]:
@@ -93,9 +120,9 @@ def owner_of(
     key: tuple[str, ...]
         配列の場所 (stem_key)
     known: set
-        全ての件の場所 (stem_key)
+        全ての件の場所 (known_places)
     cut: dict
-        何番目のフォルダを除いたかと残りの名前の組から, 件の場所の集まり
+        フォルダを 1 つ除いた名前からの, 件の場所の集まり (known_places)
 
     Returns
     ----------
@@ -138,15 +165,8 @@ def match_files(
         フォルダごとの組と, 組にならなかった .npy の場所. 件の数か .npy の数の
         半分に届かないフォルダは, 名前がたまたま同じだけとみて組にしない
     """
-    # 件の場所の, フォルダを 1 つ除いた名前の組
     keys = [stem_key(place) for place in items]
-    known = set(keys)
-    cut: dict[tuple, set] = {}
-    for key in known:
-        for spot, folder in enumerate(key[:-1]):
-            if folder.lower() not in SPLIT_NAMES:
-                rest = key[:spot] + key[spot + 1:]
-                cut.setdefault((spot, rest), set()).add(key)
+    known, cut = known_places(items)
 
     # 配列のフォルダごとの, 件から配列の場所
     held: dict[str, dict] = {}
@@ -182,9 +202,235 @@ def match_files(
     return matched
 
 
+def numbered(places: list[str]) -> dict[tuple, dict[tuple, list[str]]]:
+    """
+    場所を, 番号だけが違う名前の並びに分ける関数
+
+    Parameters
+    ----------
+    places: list[str]
+        ファイルの場所
+
+    Returns
+    ----------
+    series: dict[tuple, dict[tuple, list[str]]]
+        フォルダと番号を除いた名前の組から, 番号ごとの場所. 全てのファイルで
+        同じ番号 (場面の番号など) は比べない. 1 つしか無い名前は入れない
+    """
+    held: dict[tuple, list] = {}
+    for place in places:
+        *folder, stem = stem_key(place)
+        parts = re.split(r"([0-9]+)", stem)
+        held.setdefault((tuple(folder), tuple(parts[::2])), []).append(
+            (parts[1::2], place)
+        )
+    series: dict[tuple, dict[tuple, list[str]]] = {}
+    for key, entries in held.items():
+        if len(entries) < 2:
+            continue
+        spots = [spot for spot in range(len(entries[0][0]))
+                 if len({digits[spot] for digits, _ in entries}) > 1]
+        for digits, place in entries:
+            number = tuple(int(digits[spot]) for spot in spots)
+            series.setdefault(key, {}).setdefault(number, []).append(place)
+
+    return series
+
+
+def folder_between(
+    folder: tuple[str, ...], above: tuple[str, ...]
+) -> Optional[str]:
+    """
+    配列のフォルダが, 件のフォルダと 1 か所だけ違うときの名前を返す関数
+
+    Parameters
+    ----------
+    folder: tuple[str, ...]
+        配列のフォルダ
+    above: tuple[str, ...]
+        件のフォルダ
+
+    Returns
+    ----------
+    name: Optional[str]
+        違うフォルダの名前 (同じフォルダなら空の文字. 2 か所より多く違うか,
+        学習用やテスト用のフォルダが違えば None)
+    """
+    if folder == above:
+        return ""
+    for spot, name in enumerate(folder):
+        rest = folder[:spot] + folder[spot + 1:]
+        swapped = len(above) == len(folder) and (
+            above[:spot] + above[spot + 1:] == rest
+            and above[spot].lower() not in SPLIT_NAMES
+        )
+        if name.lower() not in SPLIT_NAMES and (above == rest or swapped):
+            return name
+
+    return None
+
+
+def match_numbers(
+    items: list[str], arrays: list[str]
+) -> tuple[list[Group], list[str]]:
+    """
+    名前の番号が同じ .npy を, 件と組にする関数
+
+    img_000.png と depth_000.npy のように, 番号のほかの部分が違う置き方.
+    フォルダの全ての番号が両側にあり, 1 つずつに決まるときだけ組にする
+
+    Parameters
+    ----------
+    items: list[str]
+        件の場所
+    arrays: list[str]
+        件と同じ名前で組にならなかった .npy の場所
+
+    Returns
+    ----------
+    matched: tuple[list[Group], list[str]]
+        フォルダか名前ごとの組と, 組にならなかった .npy の場所
+    """
+    shots: dict[frozenset, list] = {}
+    for (above, _), numbers in numbered(items).items():
+        shots.setdefault(frozenset(numbers), []).append((above, numbers))
+    series = numbered(arrays)
+    kinds = Counter(folder for folder, _ in series)
+    held: dict[str, dict] = {}
+    for (folder, words), numbers in series.items():
+        owners = [
+            (name, found)
+            for above, found in shots.get(frozenset(numbers), [])
+            if (name := folder_between(folder, above)) is not None
+        ]
+        every = [*numbers.values(), *(owners[0][1].values() if owners else [])]
+        if len(owners) != 1 or any(len(places) > 1 for places in every):
+            continue
+
+        # 1 つのフォルダに 2 種類の配列があれば, 番号のほかの部分を名前に
+        name, found = owners[0]
+        head = "_".join(filter(None, (word.strip("_-. ") for word in words)))
+        name = name if name and kinds[folder] == 1 else head or name or BESIDE
+        pairs = {found[number][0]: numbers[number][0] for number in numbers}
+        known = held.setdefault(name, {})
+        if not any(item in known for item in pairs):
+            known.update(pairs)
+    used = {place for pairs in held.values() for place in pairs.values()}
+    groups = [
+        Group(name, name, "numbered", [pairs.get(item) for item in items], [])
+        for name, pairs in held.items()
+    ]
+    matched = (groups, [place for place in arrays if place not in used])
+
+    return matched
+
+
+def single_items(items: list[str], arrays: list[str]) -> set[str]:
+    """
+    全ての件をまとめた配列ではなく, 1 件に 1 つの配列とみなす .npy を選ぶ関数
+
+    1 件の配列の先頭の大きさ (深度の縦の画素数など) が件数と同じだと, まとめた
+    配列と取り違えて, 誤った組を作るため
+
+    Parameters
+    ----------
+    items: list[str]
+        件の場所
+    arrays: list[str]
+        組にならなかった .npy の場所
+
+    Returns
+    ----------
+    singles: set[str]
+        件と名前が同じもの, 同じフォルダに番号だけが違う名前の .npy があるもの,
+        件 (か, 最も多いフォルダの件) と同じ数の .npy が 1 つのフォルダに並ぶもの
+    """
+    names = {stem_key(place)[-1] for place in items}
+    singles = {place for place in arrays if stem_key(place)[-1] in names}
+    for numbers in numbered(arrays).values():
+        singles |= {place for places in numbers.values() for place in places}
+    counts = Counter(stem_key(place)[:-1] for place in items)
+    sizes = {len(items), max(counts.values())}
+    folders = Counter(stem_key(place)[:-1] for place in arrays)
+    singles |= {
+        place for place in arrays
+        if (count := folders[stem_key(place)[:-1]]) > 2 and count in sizes
+    }
+
+    return singles
+
+
+def undecided(items: list[str], arrays: list[str]) -> set[str]:
+    """
+    同じ名前の件はあるのに, どの件の分か決まらない配列を選ぶ関数
+
+    Parameters
+    ----------
+    items: list[str]
+        件の場所
+    arrays: list[str]
+        組にならなかった .npy の場所
+
+    Returns
+    ----------
+    places: set[str]
+        配列の場所
+    """
+    names = {stem_key(place)[-1] for place in items}
+    known, cut = known_places(items)
+    keys = {place: stem_key(place) for place in arrays}
+    places = {place for place, key in keys.items() if key[-1] in names
+              and owner_of(key, known, cut)[1] is None}
+
+    return places
+
+
+def better_place(items: list[str], place: str) -> tuple[list[str], str]:
+    """
+    どの件の分か決まらない配列の, 組になる置き場所を返す関数
+
+    Parameters
+    ----------
+    items: list[str]
+        件の場所
+    place: str
+        配列の場所 (undecided)
+
+    Returns
+    ----------
+    better: tuple[list[str], str]
+        名前の同じ件と, その先頭の件の配列を置く場所 (組になる場所が分から
+        なければ空の文字)
+    """
+    key = stem_key(place)
+    owners = [item for item in items if stem_key(item)[-1] == key[-1]]
+    inside = [part for part in key[:-1] if part.lower() not in SPLIT_NAMES]
+    name = inside[-1] if inside else "arrays"
+
+    # 件のフォルダの最後か最初を配列のフォルダに替えるか, 上に足す. 名前の同じ
+    # 全ての件で, 組が 1 つに決まる置き方だけを使う
+    keys = [stem_key(owner) for owner in owners]
+    ways = (
+        [(*item[:-2], name, item[-1]) for item in keys],
+        [(name, *item[1:]) if len(item) > 1 else (name, *item)
+         for item in keys],
+        [(name, *item) for item in keys],
+    )
+    known, cut = known_places(items)
+    spot = next((
+        "/".join(way[0]) + ARRAY_SUFFIX for way in ways
+        if all(owner_of(there, known, cut)[1] == item
+               for there, item in zip(way, keys))
+    ), "")
+    better = (owners, spot)
+
+    return better
+
+
 def match_stacked(
-    root: Path, items: list[str], arrays: list[str], base: Optional[Path]
-) -> tuple[list[Group], dict[str, np.ndarray], list[str]]:
+    root: Path, items: list[str], arrays: list[str], base: Optional[Path],
+    noun: str
+) -> tuple[list[Group], dict[str, np.ndarray], dict[str, list[str]]]:
     """
     全ての件をまとめた 1 つの .npy を, 件の順に組にする関数
 
@@ -198,23 +444,35 @@ def match_stacked(
         .npy の場所
     base: Optional[Path]
         外を指すリンクを確かめるときのルート (None なら確かめない)
+    noun: str
+        件の呼び方 (画像か音声)
 
     Returns
     ----------
-    matched: tuple[list[Group], dict[str, np.ndarray], list[str]]
+    matched: tuple[list[Group], dict[str, np.ndarray], dict[str, list[str]]]
         先頭の数が件の数と同じ配列の組, 1 件に 1 つの値の配列 (名前から値),
-        組にならなかった .npy の, 理由を付けた場所
+        組にならなかった .npy (理由から, 場所か形の説明. 理由は folder (どの件の
+        分か決まらない), name (名前が合わない), unreadable (読めない), size (件の
+        数と合わない))
     """
-    groups, values, left = [], {}, []
-    for place in arrays[:STACKED_LIMIT]:
+    groups, values = [], {}
+    left: dict[str, list[str]] = {}
+    singles = single_items(items, arrays)
+    unsure = undecided(items, arrays)
+    for place in arrays:
+        if place in singles:
+            reason = "folder" if place in unsure else "name"
+            left.setdefault(reason, []).append(place)
+    whole = [place for place in arrays if place not in singles]
+    for place in whole[:STACKED_LIMIT]:
         shape, dtype, reason = array_form(root, place, base)
         if reason is not None:
-            left.append(f"{place} ({reason})")
+            left.setdefault("unreadable", []).append(place)
             continue
         name = PurePosixPath(place).stem
-        if len(items) < 2 or shape[:1] != (len(items),):
-            shown = " x ".join(map(str, shape)) or "1 つの数"
-            left.append(f"{place} (形 {shown})")
+        problem = size_problem(shape, len(items), noun)
+        if problem:
+            left.setdefault("size", []).append(f"{place} は{problem}")
         elif len(shape) == 1 and dtype.kind in VALUE_KINDS:
             values[name] = np.load(root / place, allow_pickle=False)
         else:
@@ -222,9 +480,47 @@ def match_stacked(
                 name, place, "stacked",
                 [f"{place}[{index}]" for index in range(len(items))], []
             ))
-    matched = (groups, values, [*left, *arrays[STACKED_LIMIT:]])
+    if whole[STACKED_LIMIT:]:
+        left.setdefault("name", []).extend(whole[STACKED_LIMIT:])
+    matched = (groups, values, left)
 
     return matched
+
+
+def size_problem(shape: tuple, count: int, noun: str) -> str:
+    """
+    全ての件をまとめた配列とみなせない理由を返す関数
+
+    Parameters
+    ----------
+    shape: tuple
+        配列の形
+    count: int
+        件の数
+    noun: str
+        件の呼び方 (画像か音声)
+
+    Returns
+    ----------
+    problem: str
+        理由 (みなせれば空の文字)
+    """
+    shown = " x ".join(map(str, shape))
+    problem = ""
+    if not shape:
+        problem = "1 つの数だけ"
+    elif shape[0] != count:
+        problem = (f"形 {shown} で、先頭の数 {shape[0]} が{noun}の件数 {count} と"
+                   "違います")
+    elif count < 2:
+        problem = (f"形 {shown} で、{noun}が 1 件だけなので、まとめた配列か"
+                   "分かりません")
+    elif shape == (count, count):
+        # カメラの内部パラメータの 3 x 3, 件どうしの距離の表など
+        problem = (f"形 {shown} で、{noun} {count} 件分を並べた配列か、1 つの行列か"
+                   "分かりません")
+
+    return problem
 
 
 def match_columns(
@@ -400,7 +696,8 @@ def describe_group(
         形), dtype (書き出す型), count (組にした件), missing, extra, unreadable,
         odd (配列の無い件, 件の無い配列, 読めない配列, 形か型の違う配列の数) と,
         それぞれの例 (<名前>_examples), unsorted (名前の数字の順と, 組にした順が
-        違うか)
+        違うか), 読めない配列があれば reason (先頭の理由), まとめた配列なら first
+        (先頭の件), 番号で組にしたなら pair (件と配列の例)
     """
     # まとめた配列は 1 つのファイルだけ. 形の先頭は件の数
     stacked = group.layout == "stacked"
@@ -415,7 +712,7 @@ def describe_group(
             )
         )
         if reason is not None:
-            broken.append(f"{place} ({reason})")
+            broken.append((place, reason))
             places[index] = None
             continue
         forms[index] = (shape, dtype, reason)
@@ -428,8 +725,8 @@ def describe_group(
         (), "float32"
     )
     odd = [
-        f"{places[index]} (形 {' x '.join(map(str, shape))}"
-        + (")" if dtype == common[1] else f"、{dtype})")
+        f"{places[index]} は {' x '.join(map(str, shape))}"
+        + ("" if dtype == common[1] else f" の {dtype}")
         for index, (shape, dtype) in kinds.items() if (shape, dtype) != common
     ]
     lost = [item for item, place in zip(items, group.places) if place is None]
@@ -440,11 +737,18 @@ def describe_group(
         "unsorted": stacked and is_unsorted(items),
     }
     for key, found in (("missing", lost), ("extra", group.extra),
-                       ("unreadable", broken), ("odd", odd)):
+                       ("unreadable", [place for place, _ in broken]),
+                       ("odd", odd)):
         record[key] = len(found)
         record[f"{key}_examples"] = found[:EXAMPLES]
+    if broken:
+        record["reason"] = broken[0][1]
     if stacked:
         record["first"] = items[0]
+    elif group.layout == "numbered":
+        record["pair"] = next(
+            [item, place] for item, place in zip(items, group.places) if place
+        )
     described = (places, record)
 
     return described
@@ -478,8 +782,8 @@ def attach_arrays(
         列を足した表と, source に足す記録. paired_arrays (describe_group の
         記録の並び), array_values (まとめた配列から足した, 1 件に 1 つの値の
         列 columns と, 先頭の件 first, unsorted), unpaired_arrays (組になら
-        なかった配列の数 count と例 examples), modified (配列の最も新しい
-        更新時刻). 配列が無ければ空
+        なかった配列の, 理由 reason ごとの数 count と例 examples),
+        modified (配列の最も新しい更新時刻). 配列が無ければ空
     """
     # 正解の表が指す配列は, 名前では組にしない
     named = match_columns(root, frame, columns)
@@ -492,7 +796,10 @@ def attach_arrays(
         place for place in found if metadata_key(place) not in pointed
         and place.lower().endswith(ARRAY_SUFFIX)
     ])
-    stacked, values, left = match_stacked(root, items, left, base)
+    same, left = match_numbers(items, left)
+    stacked, values, unused = match_stacked(
+        root, items, left, base, METADATA_KINDS[kind]["noun"]
+    )
 
     # 表の列にする. 名前は, 読み込みが作る列と正解の表の列に重ねない
     taken = {*frame.columns, *METADATA_KINDS[kind]["made"], "label"}
@@ -502,7 +809,7 @@ def attach_arrays(
     rows = [spots[place] for place in paths]
     records = []
     frame = frame.copy()
-    for group in [*named, *groups, *stacked]:
+    for group in [*named, *groups, *same, *stacked]:
         if group.layout == "table":
             places, record = describe_group(
                 root, paths, group, material_name(group.column, used), base
@@ -521,8 +828,8 @@ def attach_arrays(
     added = {free_column(name, taken): value[rows]
              for name, value in values.items()}
     frame = frame.assign(**added)
-    left += [place for place in found
-             if place.lower().endswith(PACKED_SUFFIX)]
+    unused["packed"] = [place for place in found
+                        if place.lower().endswith(PACKED_SUFFIX)]
     source: dict = {"modified": max(
         (file.stat().st_mtime for file in files if file.exists()), default=0.0
     )}
@@ -533,12 +840,46 @@ def attach_arrays(
             "columns": list(added), "first": items[0],
             "unsorted": is_unsorted(items),
         }
-    if left:
-        source["unpaired_arrays"] = {
-            "count": len(left), "examples": left[:EXAMPLES]
-        }
+    rest = [
+        {"reason": reason, "count": len(places), "item": items[0],
+         "examples": places[:EXAMPLES]}
+        for reason, places in unused.items() if places
+    ]
+    for entry in rest:
+        if entry["reason"] == "folder":
+            owners, spot = better_place(items, entry["examples"][0])
+            folders = {str(PurePosixPath(owner).parent) for owner in owners}
+            entry.update({"item": owners[0], "better": spot,
+                          "folders": sorted(folders)[:EXAMPLES]})
+        elif entry["reason"] == "unreadable":
+            entry["why"] = array_form(root, entry["examples"][0], base)[2]
+    if rest:
+        source["unpaired_arrays"] = rest
 
     return frame, source
+
+
+def shown_place(value: str) -> str:
+    """
+    件の配列の場所を, 画面の文に書く形にする関数
+
+    Parameters
+    ----------
+    value: str
+        列の値
+
+    Returns
+    ----------
+    shown: str
+        まとめた配列なら「poses.npy の 4 番目」の形 (1 から数える). ほかは
+        そのまま
+    """
+    packed = STACKED_PLACE.fullmatch(value)
+    shown = value if packed is None else (
+        f"{packed[1]} の {int(packed[2]) + 1} 番目"
+    )
+
+    return shown
 
 
 def read_paired(root: Path, value: str) -> np.ndarray:
@@ -576,12 +917,12 @@ def read_paired(root: Path, value: str) -> np.ndarray:
         if reason is not None:
             raise ValueError(f"{place} は{reason}")
         if held.ndim < 2 or index >= len(held):
-            raise ValueError(f"{place} に {index} 番目の件がありません。")
+            raise ValueError(f"{place} に {index + 1} 番目の件がありません。")
         array = np.array(to_float(held[index]))
     if not np.isfinite(to_single(array)).all():
         raise ValueError(
             "値の無い位置 (NaN) か、無限大か、大きすぎて float32 で表せない値が"
-            "あります。値を直して保存し直してください。"
+            "あります。"
         )
 
     return array
@@ -698,20 +1039,26 @@ def group_message(item: dict, kind: str) -> str:
     noun = METADATA_KINDS[kind]["noun"]
     shape = " x ".join(map(str, item["shape"]))
     ways = {
-        "beside": f"{noun}の隣にある同じ名前の .npy",
-        "folder": f"フォルダ「{item['place']}」にある同じ名前の .npy",
+        "beside": f"{noun}の隣にある同じ名前の .npy ",
+        "folder": f"フォルダ「{item['place']}」にある同じ名前の .npy ",
+        "numbered": f"「{item['place']}」の .npy ",
         "table": f"正解の表 {METADATA_TABLE} の列「{item['place']}」に場所を"
-                 "書いた .npy",
+                 "書いた .npy ",
         "stacked": f"{item['place']} の中の配列",
     }
     message = (
-        f"{ways[item['layout']]} を、{noun} {item['count']:,} 件と組にしました "
+        f"{ways[item['layout']]}を、{noun} {item['count']:,} 件と組にしました "
         f"(1 件の形は {shape})。"
     )
     if item["layout"] == "stacked":
         message += (
-            f"配列の数と{noun}の数が同じなので、ファイルの名前の順に並んで"
-            f"いるとみなしています (先頭は {item['first']} の分)。"
+            f"配列の先頭の数と{noun}の件数が同じなので、ファイルの名前の順に"
+            f"並んでいるとみなしています (先頭は {item['first']} の分)。"
+        )
+    elif item["layout"] == "numbered":
+        message += (
+            f"名前の番号が同じものを組にしています ({' と '.join(item['pair'])} "
+            "など)。"
         )
     message += (
         f"書き出しの材料に足すと、学習のコードに {item['name']} という名前で"
@@ -744,7 +1091,9 @@ def group_warnings(item: dict, noun: str) -> list[tuple[str, str]]:
     keep = (f"{quoted_step('filter_rows')}で列「{item['column']}」に値のある行"
             "だけを残すと、残りを書き出せます。")
     messages = {
-        "unsorted": ("paired_order", order_message(item["place"], noun)),
+        "unsorted": ("paired_order", order_message(
+            f"{item['place']} の中の配列", noun
+        )),
         "missing": ("paired_missing", (
             f"{noun} {item['missing']:,} 件に、組になる配列 {name} がありません "
             f"(例: {examples['missing']})。{keep}"
@@ -755,12 +1104,13 @@ def group_warnings(item: dict, noun: str) -> list[tuple[str, str]]:
         )),
         "unreadable": ("paired_unreadable", (
             f"配列 {name} のうち {item['unreadable']:,} 個を読めません "
-            f"(例: {examples['unreadable']})。{keep}"
+            f"(例: {examples['unreadable']})。先頭の理由は次のとおりです: "
+            f"{item.get('reason')}。{keep}"
         )),
         "odd": ("paired_shapes", (
-            f"配列 {name} のうち {item['odd']:,} 個は、最も多い形 {shape} か型と"
-            f"違います (例: {examples['odd']})。そろえて保存し直すまで、書き出せ"
-            "ません。"
+            f"配列 {name} のうち {item['odd']:,} 個は、形か型がほかと違います "
+            f"(最も多い形は {shape}、例: {examples['odd']})。そろえて保存し直す"
+            "まで、書き出せません。"
         )),
     }
     warnings = [message for key, message in messages.items() if item[key]]
@@ -786,9 +1136,61 @@ def order_message(place: str, noun: str) -> str:
         組にした順と, 違うときの直し方
     """
     message = (
-        f"{noun}の名前の数字の桁がそろっていないので、1、10、2 のような順で "
-        f"{place} と組にしました。1、2、10 の順で保存した配列なら、{noun}の名前"
-        "を 0001 のように桁をそろえて付け直してから、選び直してください。"
+        f"{noun}の名前の数字の桁がそろっていないので、{noun}を 1、10、2 の順に"
+        f"並べて、{place}と組にしました。配列を 1、2、10 の順で保存した場合は、"
+        f"{noun}の名前を 0001 のように桁をそろえて付け直し、データを選び直して"
+        "ください。"
+    )
+
+    return message
+
+
+def left_message(item: dict, noun: str) -> str:
+    """
+    組にならなかった配列の, 理由と直し方を伝える文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        source の unpaired_arrays の 1 つ
+    noun: str
+        件の呼び方 (画像か音声)
+
+    Returns
+    ----------
+    message: str
+        数, 例, 理由, 直し方
+    """
+    count, examples = f"{item['count']:,} 個", "、".join(item["examples"])
+    if item["reason"] == "folder":
+        folders = "、".join(item["folders"])
+        why = (
+            f"同じ名前の{noun}が複数のフォルダ ({folders}) にあるため、どの{noun}"
+            f"の分か決まりません。{noun}のフォルダごとに、配列のフォルダを分けて"
+        ) if len(item["folders"]) > 1 else (
+            f"同じ名前の{noun}とフォルダの分け方が違うため、どの{noun}の分か決まり"
+            f"ません。{noun}のフォルダに合わせて"
+        )
+        better = (f" (例: {item['item']} の分は {item['better']})"
+                  if item["better"] else "")
+        message = (
+            f"配列のファイル {count} (例: {examples}) は使っていません。{why}"
+            f"置いてください{better}。"
+        )
+        return message
+    whys = {
+        "name": f"名前の同じ{noun}がありません (番号だけが違う名前の .npy か、"
+                f"{noun}と同じ数の .npy が並ぶときは、1 件に 1 つの配列とみなし"
+                "ます)。",
+        "packed": ".npz は組にできません。",
+        "unreadable": f"先頭の理由は次のとおりです: {item.get('why')}。",
+    }
+    shot = PurePosixPath(item["item"])
+    message = (
+        f"{noun}と組にできない配列のファイルが {count}あり、使っていません "
+        f"(例: {examples})。{whys.get(item['reason'], '')}使うなら、{noun}と同じ"
+        f"名前の .npy ({shot.name} なら {shot.stem}.npy) を 1 つのフォルダに"
+        f"置くか、全ての{noun}の分を先頭の軸に並べた 1 つの .npy にしてください。"
     )
 
     return message
@@ -831,14 +1233,9 @@ def paired_findings(source: dict, kind: str) -> list[dict]:
         found.append(("warning", "paired_order", order_message(
             f"列「{names}」の値", noun
         ), values["columns"]))
-    left = source.get("unpaired_arrays")
-    if left:
-        found.append(("warning", "unpaired_arrays", (
-            f"{noun}と組にできない配列のファイルが {left['count']:,} 個あり、"
-            f"使っていません (例: {'、'.join(left['examples'])})。使うなら、"
-            f"{noun}と同じ名前の .npy を 1 つのフォルダに置くか、全ての{noun}の"
-            "分を先頭の軸に並べた 1 つの .npy にしてください。"
-        ), []))
+    found += [("warning", f"unpaired_{item['reason']}",
+               left_message(item, noun), [])
+              for item in source.get("unpaired_arrays") or []]
     findings = [
         {"severity": severity, "code": code, "message": message,
          "columns": columns} for severity, code, message, columns in found

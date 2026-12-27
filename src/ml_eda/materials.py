@@ -456,11 +456,15 @@ def material_reader(data: Data, material: dict) -> Callable[[int], Any]:
             f"材料 {material['name']} の列 {column} がデータにありません。"
         )
     values, root = data.frame[column], material_root(data.source)
+    places = data.frame.get(data.roles.get("path", ""))
 
-    return lambda index: read_row(material, values.iloc[index], root)
+    return lambda index: read_row(
+        material, values.iloc[index], root,
+        None if places is None else places.iloc[index]
+    )
 
 
-def read_row(material: dict, value: Any, root: Any) -> Any:
+def read_row(material: dict, value: Any, root: Any, item: Any = None) -> Any:
     """
     書き出しで材料の 1 件の中身を読み, 読めなければ, どの値かを添えて
     止まる関数
@@ -473,10 +477,12 @@ def read_row(material: dict, value: Any, root: Any) -> Any:
         材料の列の値
     root: Any
         ファイルの場所の起点
+    item: Any = None
+        その行の件の場所 (数値の配列のエラーの文に書く. 表のデータなら None)
 
     Returns
     ----------
-    item: Any
+    content: Any
         手順をかける前の中身
 
     Raises
@@ -488,7 +494,7 @@ def read_row(material: dict, value: Any, root: Any) -> Any:
 
     column, step = material["column"], quoted_step("filter_rows")
     try:
-        item = read_material(material, value, root)
+        content = read_material(material, value, root)
     except Exception as error:
         if pd.api.types.is_scalar(value) and (
             pd.isna(value) or not str(value).strip()
@@ -498,12 +504,21 @@ def read_row(material: dict, value: Any, root: Any) -> Any:
                 "残してください。"
             ) from error
         reason = error_reason(error).rstrip("。")
+        if material["kind"] == "array":
+            from ml_eda.paired import shown_place
+
+            owner = f"列 {column}" if item is None else item
+            raise ValueError(
+                f"{owner} の配列 ({shown_place(str(value))}) を使えません。"
+                f"{reason}。値を直して保存し直すか、{step}でその行を除いて"
+                "ください。"
+            ) from error
         raise ValueError(
             f"列 {column} の値 {value} の中身を読めません ({reason})。"
             f"ファイルを直すか、{step}でその行を除いてください。"
         ) from error
 
-    return item
+    return content
 
 
 def material_notes(data: Data, recipe: dict, rows: list[int]) -> list[str]:

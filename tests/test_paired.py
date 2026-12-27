@@ -259,16 +259,190 @@ def test_folder_rules(tmp_path: Path) -> None:
         assert got["poses"].tolist() == [value] * 2
         assert got["array"].tolist() == [-value] * 2
 
-    # 2 つのフォルダに同じ名前の写真があると, どちらの分か決まらない
-    root = tmp_path / "classes"
-    for folder in ("cat", "dog"):
-        write_items(root / folder, names=names)
-    write_arrays(root / "poses", names)
+
+@pytest.mark.parametrize("folders, wrong, better", [
+    (("cat", "dog"), "poses", "poses/cat"),
+    (("test", "train"), "poses", "poses/test"),
+    (("test/images", "train/images"), "poses", "test/poses"),
+    (("one/left", "one/right"), "poses", "poses/left"),
+    (("images/test", "images/train"), "", "arrays/test"),
+    (("images/train",), "poses", "poses/train"),
+])
+def test_undecided_folders(
+    tmp_path: Path, folders: tuple, wrong: str, better: str
+) -> None:
+    """
+    どの写真の分か決まらない配列は使わず, 伝えた置き場所に置き直すと組になる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    folders: tuple
+        写真のフォルダ
+    wrong: str
+        初めに配列を置くフォルダ
+    better: str
+        1 つ目のフォルダの写真の配列を置く場所として伝えるフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    # 配列の先頭の大きさを, 写真の枚数と同じにする
+    names = [f"{index:04}" for index in range(4)]
+    size = len(names) * len(folders)
+    for folder in folders:
+        write_items(tmp_path / folder, names=names)
+    (tmp_path / wrong).mkdir(exist_ok=True)
+    for name in names:
+        np.save(tmp_path / wrong / f"{name}.npy", np.zeros((size, 5)))
+    data = load_data(tmp_path)
+    assert "paired_arrays" not in data.source
+    message = messages(data)["unpaired_folder"]
+    assert f"の分は {better}/0000.npy" in message
+    assert ("複数のフォルダ" in message) == (len(folders) > 1)
+
+    # 伝えた置き方で, フォルダごとに分けて置き直す
+    for place in tmp_path.glob(f"{wrong}/*.npy" if wrong else "*.npy"):
+        place.unlink()
+    for shift, folder in enumerate(folders):
+        parts = better.split("/")
+        first, own = Path(folders[0]).parts, Path(folder).parts
+        spot = tmp_path / Path(*[
+            own[first.index(part)] if part in first else part
+            for part in parts
+        ])
+        spot.mkdir(parents=True, exist_ok=True)
+        for index, name in enumerate(names):
+            array = np.full((size, 5), 10 * shift + index)
+            np.save(spot / f"{name}.npy", array)
+    data = load_data(tmp_path)
+    assert "unpaired_arrays" not in data.source
+    column = data.source["paired_arrays"][0]["column"]
+    for place, held in zip(data.frame["path"], data.frame[column]):
+        shift = folders.index(str(Path(place).parent))
+        assert np.load(tmp_path / held)[0, 0] == 10 * shift + int(
+            Path(place).stem
+        )
+
+
+@pytest.mark.parametrize("photos, arrays, name", [
+    ("rgb/img_{:03}", "depth/depth_{:03}", "depth"),
+    ("scene1_{:02}_rgb", "scene1_{}_depth", "scene_depth"),
+    ("train/rgb/{}", "train/depth/d{:05}", "depth"),
+])
+def test_same_numbers(
+    tmp_path: Path, photos: str, arrays: str, name: str
+) -> None:
+    """
+    番号のほかが違う名前の配列も, 番号が全てそろえば組にし, そろわなければ
+    まとめた配列とも取り違えないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    photos: str
+        写真の名前の形
+    arrays: str
+        配列の名前の形
+    name: str
+        学習のコードに届く名前
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "data"
+    write_items(root, names=[photos.format(index) for index in range(COUNT)])
+    places = [root / f"{arrays.format(index)}.npy" for index in range(COUNT)]
+    places[0].parent.mkdir(parents=True, exist_ok=True)
+    for index, place in enumerate(places):
+        np.save(place, np.full((COUNT, 4), index))
     data = load_data(root)
-    assert "poses" not in data.frame.columns
-    assert f"{len(names)} 個あり、使っていません" in (
-        messages(data)["unpaired_arrays"]
-    )
+    assert "名前の番号が同じ" in messages(data)["paired_arrays"]
+    held = exported(data, tmp_path / "out")
+    assert len(held) == COUNT
+    for index in range(COUNT):
+        got = held[f"{photos.format(index)}.png"]
+        assert list(got) == [name]
+        assert np.array_equal(got[name], np.full((COUNT, 4), index))
+
+    # 1 つ欠けると, 番号がずれているかもしれないので組にしない
+    places[3].unlink()
+    data = load_data(root)
+    assert "paired_arrays" not in data.source
+    message = messages(data)["unpaired_name"]
+    assert "名前の同じ画像がありません" in message
+
+
+def test_two_numbered_kinds(tmp_path: Path) -> None:
+    """
+    写真の隣に番号の付いた 2 種類の配列があれば別の列にし, 同じ番号の写真が
+    2 種類あれば組にしないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    write_items(tmp_path, names=[f"rgb_{index}" for index in range(COUNT)])
+    for index in range(COUNT):
+        np.save(tmp_path / f"depth_{index}.npy", np.zeros((COUNT, 2)))
+        np.save(tmp_path / f"pose_{index}.npy", POSES[index])
+    data = load_data(tmp_path)
+    assert [item["name"] for item in data.source["paired_arrays"]] == [
+        "depth", "pose"
+    ]
+    write_items(tmp_path, names=[f"mask_{index}" for index in range(COUNT)])
+    data = load_data(tmp_path)
+    assert "paired_arrays" not in data.source
+    assert data.source["unpaired_arrays"][0]["count"] == 2 * COUNT
+
+
+@pytest.mark.parametrize("count, saved, message", [
+    (6, {"poses": (5, 3, 4)},
+     "形 5 x 3 x 4 で、先頭の数 5 が画像の件数 6 と違います"),
+    (4, {"camera": (4, 4)},
+     "画像 4 件分を並べた配列か、1 つの行列か分かりません"),
+    (8, {"layer1": (8, 3), "layer2": (8, 5)}, "番号だけが違う名前の .npy"),
+    (4, {"cat": (4, 2), "dog": (4, 2), "cow": (4, 2), "pig": (4, 2)},
+     "画像と同じ数の .npy"),
+])
+def test_not_stacked(
+    tmp_path: Path, count: int, saved: dict, message: str
+) -> None:
+    """
+    まとめた配列か決まらない配列は使わず, 理由を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    count: int
+        写真の枚数
+    saved: dict
+        配列の名前から形
+    message: str
+        気付きに入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    write_items(tmp_path, names=[f"photo{index}" for index in range(count)])
+    for name, shape in saved.items():
+        np.save(tmp_path / f"{name}.npy", np.zeros(shape))
+    data = load_data(tmp_path)
+    assert not {"paired_arrays", "array_values"} & set(data.source)
+    found = "".join(messages(data).values())
+    assert message in found and "photo0.png なら photo0.npy" in found
 
 
 def test_partial_arrays(tmp_path: Path) -> None:
@@ -292,14 +466,18 @@ def test_partial_arrays(tmp_path: Path) -> None:
     np.save(root / "poses" / "0005.npy", np.array([{}], dtype=object),
             allow_pickle=True)
     np.savez(root / "camera.npz", focal=1.0)
+    (root / "broken.npy").write_bytes(b"broken")
     np.save(root / "lens.npy", np.eye(3))
     data = load_data(root)
     found = messages(data)
     assert "images/0003.png" in found["paired_missing"]
     assert "poses/9999.npy" in found["paired_extra"]
     assert "poses/0005.npy" in found["paired_unreadable"]
-    assert "lens.npy (形 3 x 3)" in found["unpaired_arrays"]
-    assert "camera.npz" in found["unpaired_arrays"]
+    assert "先頭の数 3 が画像の件数 20 と違います" in found["unpaired_size"]
+    assert "broken.npy" in found["unpaired_unreadable"]
+    assert "壊れているか" in found["unpaired_unreadable"]
+    assert "オブジェクトの配列" in found["paired_unreadable"]
+    assert ".npz は組にできません" in found["unpaired_packed"]
     held = exported(data, tmp_path / "out")
     assert len(held) == COUNT - 2
     for place, got in held.items():
@@ -315,7 +493,7 @@ def test_partial_arrays(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("wrong, code, message", [
     (np.zeros((2, 4)), "paired_shapes", "同じ形にそろえて"),
-    (np.full((3, 4), np.nan), None, "0007.npy の中身を読めません"),
+    (np.full((3, 4), np.nan), None, r"images/0007.png の配列 \(poses/0007"),
     (np.full((3, 4), 1e300), None, "float32 で表せない"),
 ])
 def test_wrong_values(
@@ -346,7 +524,7 @@ def test_wrong_values(
     np.save(root / "poses" / "0007.npy", wrong)
     data = load_data(root)
     if code is not None:
-        assert "poses/0007.npy (形 2 x 4)" in messages(data)[code]
+        assert "poses/0007.npy は 2 x 4" in messages(data)[code]
     with pytest.raises(ValueError, match=message):
         exported(data, tmp_path / "out")
     assert not (tmp_path / "out").exists()
@@ -476,7 +654,7 @@ def test_new_item(tmp_path: Path) -> None:
     assert array.dtype == np.float32 and np.array_equal(array, POSES[2])
     with pytest.raises(ValueError):
         dataset.transform_material("pose", "../waves.npy[0]", source)
-    with pytest.raises(ValueError, match="99 番目の件がありません"):
+    with pytest.raises(ValueError, match="100 番目の件がありません"):
         dataset.transform_material(
             "pose", "waves.npy[99]", {"root": str(tmp_path)}
         )
