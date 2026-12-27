@@ -348,7 +348,6 @@ def test_missing_values_are_dropped(tmp_path: Path) -> None:
     ({"target": "mean"}, "選べる列: drag、lift、regime"),
     ({"target": "path"}, "選べる列: drag、lift、regime"),
     ({"target_steps": [{"op": "align_array"}]}, "選べる列: drag、lift"),
-    ({"task": "none"}, "目的変数でその列を選んでください"),
 ])
 def test_refused_recipes(tmp_path: Path, change: dict, message: str) -> None:
     """

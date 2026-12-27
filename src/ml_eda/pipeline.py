@@ -13,7 +13,8 @@ import yaml
 
 from ml_eda.arrayprep import array_item, is_complex
 from ml_eda.arrays import (
-    check_array_recipe, named_options, with_missing_values
+    check_array_recipe, named_options, unused_array_notes,
+    with_missing_values, without_answer
 )
 from ml_eda.data import Data
 from ml_eda.demand import (
@@ -3141,7 +3142,8 @@ def prepare(
     ----------
     ValueError
         手順の失敗, 目的の列が手順で消えた場合, 学習用の行が無い場合,
-        回帰の目的の列が数値でない場合, 数値の配列に正解が無い場合
+        回帰の目的の列が数値でない場合, 数値の配列を予測するレシピで正解が
+        無い場合
     """
     # 多視点の撮影は, 今は読み込みと分析だけ
     if data.kind == "capture":
@@ -3162,6 +3164,7 @@ def prepare(
     target_steps = recipe.get("target_steps") or []
     check_target_steps(target_steps, data.kind, recipe["item_steps"])
     check_array_recipe(data, recipe)
+    data, recipe = without_answer(data, recipe)
     anomaly = recipe["task"] == "anomaly"
     uplift = recipe["task"] == "uplift"
     priced = recipe["task"] == "price"
@@ -3342,6 +3345,7 @@ def prepare(
         notes = item_notes(rows, recipe["item_steps"], data.kind)
         notes.extend(material_notes(data, recipe, rows_kept))
         notes.extend(overlaps)
+        notes.extend(unused_array_notes(data, recipe))
         if target and recipe["task"] == "none" and not target_steps:
             notes.append(NO_TASK_NOTE)
         check_target_values(frames, str(target), target_steps)
