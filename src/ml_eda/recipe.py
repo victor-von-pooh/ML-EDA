@@ -391,6 +391,29 @@ def apply_scale(
     return result
 
 
+def as_text(column: pd.Series) -> pd.Series:
+    """
+    列の値を文字にする関数 (欠損は欠損のまま)
+
+    pandas 2 の astype(str) は欠損を「nan」や「None」の文字にし, pandas 3 は
+    欠損のまま残す. どちらでも同じ結果になるように, 欠損を残す
+
+    Parameters
+    ----------
+    column: pd.Series
+        列
+
+    Returns
+    ----------
+    text: pd.Series
+        文字の列
+    """
+    text = column.astype(str)
+    text = text.where(column.notna())
+
+    return text
+
+
 def fit_one_hot(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
     """
     ワンホットにするカテゴリを学習用のデータから求める関数
@@ -409,13 +432,17 @@ def fit_one_hot(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
     state: dict
         列ごとのカテゴリの並び
     """
-    # 列ごとに頻度の上位のカテゴリ (欠損はカテゴリにしない)
+    # 列ごとに頻度の上位のカテゴリ (欠損はカテゴリにしない). value_counts の
+    # 並べ替えは, 件数が同じカテゴリの順が pandas のバージョンで変わるので
+    # 使わない
     names = resolve_columns(frame, params.get("columns"), roles, "categorical")
     limit = int(params.get("max_categories", 20))
     categories = {
         name: [
             str(value) for value in frame[name].dropna().map(category_key)
-            .value_counts().index[:limit]
+            .value_counts(sort=False).sort_values(
+                ascending=False, kind="stable"
+            ).index[:limit]
         ]
         for name in names
     }
@@ -922,7 +949,9 @@ def apply_cast(
         elif to == "int" and result[name].isna().any():
             # 欠損を持てる整数の型
             result[name] = result[name].astype("Int64")
-        elif to in ("float", "int", "str", "category"):
+        elif to == "str":
+            result[name] = as_text(result[name])
+        elif to in ("float", "int", "category"):
             result[name] = result[name].astype(to)
         else:
             raise ValueError(f"対応していない型です: {to}")
@@ -1199,6 +1228,10 @@ def time_steps(
     if pd.isna(step) or step <= pd.Timedelta(0):
         raise ValueError("freq は正の間隔 (1D, 1h など) にしてください。")
 
+    # 日時の細かさ (秒, ミリ秒など) が違う時刻どうしは突き合わせられないので,
+    # 間隔を足した後の細かさにそろえる (型だけを見るので, 値は足さない)
+    times = times.astype((times.iloc[:0] + step).dtype)
+
     return times, step
 
 
@@ -1277,7 +1310,7 @@ def ahead_values(
     times, step = time_steps(frame, params)
     keys = [f"__lead_by{k}" for k in range(len(by))]
     base = pd.DataFrame(
-        {key: frame[name].astype(str).to_numpy() for key, name in zip(
+        {key: as_text(frame[name]).to_numpy() for key, name in zip(
             keys, by
         )}
     )
@@ -1425,7 +1458,7 @@ def apply_time_lag(
     time_key, row_key = fresh("__time"), fresh("__row")
     keys = [fresh(f"__by{k}") for k in range(len(by))]
     base = pd.DataFrame(
-        {key: frame[name].astype(str).to_numpy() for key, name in zip(
+        {key: as_text(frame[name]).to_numpy() for key, name in zip(
             keys, by
         )}, index=frame.index
     )

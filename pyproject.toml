@@ -12,7 +12,8 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
     "numpy",
-    "pandas>=2.0",
+    # 2.1 までは, 時刻でずらす移動平均に同じ時刻の行の値が混ざる
+    "pandas>=2.2",
     "pyyaml"
 ]
 

@@ -330,7 +330,11 @@ def assign_splits(
     if method == "group":
         column = group_name(frame, split)
         keys = frame[column].astype(str).where(frame[column].notna(), None)
-        sizes = keys.value_counts(dropna=False)
+        # value_counts の並べ替えは, 件数が同じグループの順が pandas の
+        # バージョンで変わるので使わない
+        sizes = keys.value_counts(dropna=False, sort=False).sort_values(
+            ascending=False, kind="stable"
+        )
         groups = list(sizes.index)
         rng.shuffle(groups)
         labels = fill_groups(groups, sizes, n_valid, n_test)
