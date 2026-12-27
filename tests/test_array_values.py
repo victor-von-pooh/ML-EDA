@@ -13,6 +13,7 @@ import yaml
 from ml_eda import (
     export_dataset, load_data, load_dataset, model_inputs, prepare, profile
 )
+from ml_eda.arrays import MISSING_TEXTS
 
 # 分割 (学習用 60%, 検証用 20%, テスト用 20%) と, 入力の標準化
 SPLIT = {"method": "random", "valid": 0.2, "test": 0.2, "seed": 0}
@@ -524,6 +525,352 @@ def test_paired_folder_is_unchanged(tmp_path: Path) -> None:
     assert read_info(tmp_path / "out")["arrays"]["target"]["name"] == (
         "targets"
     )
+
+
+def test_named_columns_stay_groups(tmp_path: Path) -> None:
+    """
+    目的の列のほかは, 正解によくある名前の列でも, グループの列に選べることを
+    確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 配列から配列の課題では, 名前によらず全て選べる
+    arrays = flow_fields()
+    runs = np.arange(20) // 2
+    path = tmp_path / "a.npz"
+    np.savez(path, x=arrays["x"], y=arrays["x"], tag=runs, label=runs // 2)
+    data = load_data(path)
+    assert profile(data)["items"]["groups"] == ["tag", "label"]
+    assert "選べる列: tag、label" in found_messages(data)["grouped_items"]
+
+    # 値を当てる課題では, 分析で選んだ列だけを除く
+    np.savez(path, x=arrays["x"], drag=arrays["drag"], category=runs)
+    data = load_data(path)
+    assert profile(data)["items"]["groups"] == []
+    assert profile(data, "drag")["items"]["groups"] == ["category"]
+
+
+def test_undecided_places(tmp_path: Path) -> None:
+    """
+    正解の配列の場所の列が 2 つあって決められないフォルダでは, 値の列を
+    黙って正解にせず, 選び方を伝え, 場所の列は値の正解に出さないことを確認
+    する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 同じ配列を, 速度と圧力の正解として 2 つのフォルダに置く
+    arrays = flow_fields()
+    columns: dict[str, list] = {"label": arrays["regime"].tolist()}
+    for name in ("velocity", "pressure"):
+        (tmp_path / "flow" / name).mkdir(parents=True)
+        columns[name] = [f"{name}/{index:04d}.npy" for index in range(20)]
+        for place, value in zip(columns[name], arrays["x"]):
+            np.save(tmp_path / "flow" / place, value)
+    root = write_fields(tmp_path / "flow", columns)
+    data = load_data(root)
+    assert "target" not in data.roles
+    items = profile(data)["items"]
+    assert items["value_columns"] == ["label"]
+    assert items["recommended"] == {"item_steps": ITEM_STEPS}
+    found = [item for item in profile(data)["findings"]
+             if item["code"] == "no_target_array"]
+    assert [item["severity"] for item in found] == ["warning"]
+    assert "選べる配列: velocity、pressure" in found[0]["message"]
+    assert "選べる列: label" in found[0]["message"]
+
+    # 場所の列を分類の正解にするレシピは, ファイルの名前がクラスになるので
+    # 止める
+    recipe = {**VALUE_RECIPE, "task": "classification", "target": "velocity"}
+    with pytest.raises(ValueError, match="正解にする配列を決められません"):
+        prepare(data, recipe)
+
+    # 設定で選べば, 配列も値も正解になる
+    data = load_data(root, target="velocity")
+    assert data.source["arrays"]["target"]["name"] == "velocity"
+    assert profile(data)["items"]["value_columns"] == ["label"]
+    assert load_data(root, target="label").roles["target"] == "label"
+
+
+def test_paired_folder_numbers(tmp_path: Path) -> None:
+    """
+    正解の配列があるフォルダで, 文字で読んだ数の列を目的変数に選ぶと, 小数に
+    変えて回帰にする前処理を勧め, そのまま書き出せることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    arrays = flow_fields()
+    drag = [f"{value:.4f}" for value in arrays["drag"]]
+    drag[3] = "N/A"
+    root = write_fields(
+        tmp_path / "flow", {
+            "drag": drag, "kind": [index % 3 for index in range(20)],
+            "regime": arrays["regime"].tolist(),
+        }, arrays["x"]
+    )
+    data = load_data(root)
+    assert data.frame["drag"].tolist() == drag
+    recommended = profile(data, "drag")["items"]["recommended"]
+    assert recommended == {
+        "task": "regression", "target": "drag", "item_steps": ITEM_STEPS,
+        "steps": [{"op": "cast", "columns": ["drag"], "to": "float"}],
+    }
+    export_dataset(data, {**recommended, "split": SPLIT}, tmp_path / "out")
+    dataset = load_dataset(tmp_path / "out")
+    assert sum(len(frame) for frame in dataset.frames.values()) == 19
+    rows = [int(name[7:11]) for name in dataset.frames["train"]["path"]]
+    np.testing.assert_allclose(
+        dataset.arrays("train")[1], arrays["drag"][rows], atol=1e-4
+    )
+
+    # 欠けた件を残すと, 1 件が正解の無い分割に入る
+    split = {**SPLIT, "unlabeled": "keep"}
+    frames = prepare(data, {**recommended, "split": split}).frames
+    assert len(frames["unlabeled"]) == 1
+
+    # 種類の少ない番号と文字は, 分類のまま
+    for name in ("kind", "regime"):
+        assert profile(data, name)["items"]["recommended"] == {
+            "task": "classification", "target": name,
+            "item_steps": ITEM_STEPS,
+        }
+
+
+def test_missing_texts(tmp_path: Path) -> None:
+    """
+    正解の表の数の列に混ざった NaN や N/A を, 表の CSV と同じく欠損として
+    読むことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 欠損の書き方の全てを 1 件ずつ混ぜる. 表の CSV の読み方との比べ
+    count = len(MISSING_TEXTS)
+    numbers = [f"{value:.4f}" for value in flow_fields(2 * count)["drag"]]
+    mixed = [*MISSING_TEXTS, *numbers[count:]]
+    root = write_fields(tmp_path / "flow", {
+        "drag": mixed, "note": ["なし", *mixed[1:]],
+    })
+    frame = load_data(root).frame
+    table = load_data(root / "metadata.csv").frame
+    assert frame["drag"].dtype == table["drag"].dtype == np.float64
+    assert frame["drag"].isna().sum() == count
+    np.testing.assert_array_equal(frame["drag"], table["drag"])
+
+    # 数でない値もある列は, 文字のまま
+    assert frame["note"].tolist()[:3] == ["なし", *mixed[1:3]]
+
+
+@pytest.mark.parametrize(("texts", "kept"), [
+    # 小数の番号. 1.10 を数にすると 1.1 と同じクラスになる
+    (["1.1", "1.10", "1.2"], True),
+    # 桁のそろった測定値と, 小数点の後の桁が違うだけの整数
+    (["0.50", "0.25", "1.00"], False),
+    (["1", "1.0", "2"], False),
+])
+def test_decimal_codes(
+    tmp_path: Path, texts: list[str], kept: bool
+) -> None:
+    """
+    数にすると違う番号が同じ値になる列は文字のまま, 小数の測定値の列は数と
+    して読むことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    texts: list[str]
+        繰り返す値
+    kept: bool
+        文字のままにするか
+
+    Returns
+    ----------
+    None
+    """
+    values = [texts[index % 3] for index in range(20)]
+    data = load_data(write_fields(tmp_path / "flow", {"label": values}))
+    assert (data.frame["label"].tolist() == values) == kept
+    assert pd.api.types.is_numeric_dtype(data.frame["label"]) != kept
+    if kept:
+        recommended = profile(data)["items"]["recommended"]
+        export_dataset(
+            data, {**recommended, "split": SPLIT}, tmp_path / "out"
+        )
+        assert read_info(tmp_path / "out")["classes"] == texts
+
+    # 件ごとに違う測定値なら, 0.5 と 0.50 が混ざっていても数
+    values = ["0.5", "0.50", *(f"{index}.5" for index in range(1, 19))]
+    data = load_data(write_fields(tmp_path / "dose", {"label": values}))
+    assert profile(data)["items"]["recommended"]["task"] == "regression"
+
+
+def test_told_target_name(tmp_path: Path) -> None:
+    """
+    正解を名前から決めたときは, ほかの列も選べることを伝え, 設定か分析で
+    選んだときは, 名前から決めたと伝えないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    arrays = flow_fields()
+    x, labels = arrays["x"], arrays["regime"]
+    path = tmp_path / "a.npz"
+    np.savez(path, x=x, mask=x, label=labels, drag=arrays["drag"])
+    told = found_messages(load_data(path))
+    assert told["named_target"] == (
+        "列の名前から、正解は label として読みました。ほかの列 (drag) を予測"
+        "する場合は、目的変数で選び直してください。"
+    )
+    assert "正解は label として読みました" in told["guessed_arrays"]
+    for told in (
+        found_messages(load_data(path), "drag"),
+        found_messages(load_data(path, target="drag")),
+    ):
+        assert "named_target" not in told
+        assert "入力は x として読みました" in told["guessed_arrays"]
+        assert "使っていない配列 mask もあります" in told["guessed_arrays"]
+
+    # フォルダも同じ. 選べる列が 1 つなら, 伝えることは無い
+    root = write_fields(tmp_path / "both", {
+        "label": labels.tolist(), "drag": arrays["drag"].tolist(),
+    })
+    assert "(drag)" in found_messages(load_data(root))["named_target"]
+    root = write_fields(tmp_path / "one", {"label": labels.tolist()})
+    assert "named_target" not in found_messages(load_data(root))
+
+    # 設定で選んだ正解が無ければ, ほかの列を名前で選ばない
+    data = load_data(path, target="lift")
+    assert "target" not in data.roles
+    assert "選んだ正解の配列 lift がありません" in (
+        found_messages(data)["no_target_array"]
+    )
+
+
+@pytest.mark.parametrize("target", ["label", "drag"])
+def test_new_file_beside_mask(tmp_path: Path, target: str) -> None:
+    """
+    値の正解の名前を読み込みの設定に残し, 正解の無い新しいファイルで, 使って
+    いない配列を正解と取り違えないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    target: str
+        目的変数 (名前から決まる列か, 分析で選ぶ列)
+
+    Returns
+    ----------
+    None
+    """
+    # 使っていない配列には NaN がある
+    arrays = flow_fields()
+    mask = np.where(arrays["x"] > 8, np.nan, arrays["x"])
+    named = {"label": arrays["regime"], "drag": arrays["drag"]}
+    np.savez(tmp_path / "a.npz", x=arrays["x"], mask=mask, **named)
+    data = load_data(tmp_path / "a.npz")
+    recommended = profile(data, target)["items"]["recommended"]
+    export_dataset(data, {**recommended, "split": SPLIT}, tmp_path / "out")
+    source = read_info(tmp_path / "out")["source"]
+    assert source["options"] == {"input": "x", "target": target}
+    np.savez(tmp_path / "new.npz", x=arrays["x"], mask=mask)
+    new = load_data(
+        tmp_path / "new.npz", source["loader"], **source["options"]
+    )
+    assert new.roles == {"path": "path"}
+    np.testing.assert_array_equal(new.load_item(0), arrays["x"][0])
+
+
+def test_told_target_folder(tmp_path: Path) -> None:
+    """
+    値の列だけのフォルダで, 値の列の選び方と, 正解の配列の置き方の両方を
+    伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = write_fields(
+        tmp_path / "flow", {"run": [index // 2 for index in range(20)]}
+    )
+    found = [item for item in profile(load_data(root))["findings"]
+             if item["code"] == "no_target_array"]
+    assert [item["severity"] for item in found] == ["info"]
+    assert "選べる列: run" in found[0]["message"]
+    assert "targets のフォルダに入力 (inputs) と同じファイル名で" in (
+        found[0]["message"]
+    )
+
+
+def test_blank_classes(tmp_path: Path) -> None:
+    """
+    .npz の文字の正解の空の値を, 空の名前のクラスにせず, 欠損として除くことを
+    確認する関数. 正解の配列があれば, 書き出す表を変えない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    arrays = flow_fields()
+    names = arrays["regime"].copy()
+    names[[1, 4]] = ["", " "]
+    path = tmp_path / "a.npz"
+    np.savez(path, x=arrays["x"], label=names)
+    data = load_data(path)
+    recommended = profile(data)["items"]["recommended"]
+    prepared = prepare(data, {**recommended, "split": SPLIT})
+    assert prepared.classes == ["laminar", "mixed", "turbulent"]
+    assert sum(len(frame) for frame in prepared.frames.values()) == 18
+    np.savez(path, x=arrays["x"], y=arrays["x"], label=names)
+    data = load_data(path)
+    assert data.frame["label"].tolist() == names.tolist()
+
+    # 値の列を正解に選べば, 正解の配列があっても除く
+    recipe = {**VALUE_RECIPE, "task": "classification", "target": "label"}
+    assert prepare(data, recipe).classes == prepared.classes
 
 
 def test_several_values_of_images(tmp_path: Path) -> None:

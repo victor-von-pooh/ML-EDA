@@ -12,7 +12,9 @@ import pandas as pd
 import yaml
 
 from ml_eda.arrayprep import array_item
-from ml_eda.arrays import check_array_recipe, named_options
+from ml_eda.arrays import (
+    check_array_recipe, named_options, with_missing_values
+)
 from ml_eda.data import Data
 from ml_eda.demand import (
     DEMAND, DEMAND_KINDS, PREVIOUS, check_demand_values, demand_periods
@@ -2054,7 +2056,8 @@ def shape_data(
 ) -> tuple[Data, list[str]]:
     """
     レシピの先頭の表を整える手順 (行の集計, 記録の無い日の 0 埋め) を
-    読み込んだ表にかけ, 整えた表を読み込んだ表とするデータを返す関数
+    読み込んだ表にかけ, 整えた表を読み込んだ表とするデータを返す関数.
+    数値の配列では, 1 件に 1 つの値の正解の列の欠損を読み直す
 
     Parameters
     ----------
@@ -2068,7 +2071,8 @@ def shape_data(
     Returns
     ----------
     shaped: Data
-        整えた表のデータ (表を整える手順が無ければ data のまま)
+        整えた表のデータ (表を整える手順も読み直す列も無ければ data の
+        まま)
     notes: list[str]
         手順ごとの文 (まとめた行の数, 埋めた日数など)
 
@@ -2079,6 +2083,7 @@ def shape_data(
         場合
     """
     # 表を整える手順の無いレシピは, 読み込んだデータのまま
+    data = with_missing_values(data, recipe)
     steps = recipe["steps"] if upto is None else recipe["steps"][:upto]
     count = shape_count(steps)
     if not count:
@@ -3832,7 +3837,7 @@ def source_name(place: Union[str, Path]) -> str:
     return name
 
 
-def shared_source(data: Data) -> dict:
+def shared_source(data: Data, value: Optional[str] = None) -> dict:
     """
     バージョン 1 の書き出しの source に書く, 手元の場所を除いたコピーを返す関数
 
@@ -3844,6 +3849,8 @@ def shared_source(data: Data) -> dict:
     ----------
     data: Data
         読み込んだデータ
+    value: Optional[str] = None
+        数値の配列で, 1 件に 1 つの値を正解にしたときの目的の列
 
     Returns
     ----------
@@ -3882,7 +3889,7 @@ def shared_source(data: Data) -> dict:
 
     # 推論で新しいファイルを読むときに, 同じ名前の配列を選ぶための設定
     if data.kind == "array":
-        shared["options"] = named_options(source)
+        shared["options"] = named_options(source, value)
 
     # 読む側が元のデータの列を知るための, 列の名前だけ (値は残さない)
     if data.kind in TABLE_KINDS:
@@ -4001,7 +4008,9 @@ def export_dataset(
                 data.roles.get("text") if data.kind == "text" else None
             ),
             "splits": splits,
-            "source": to_plain(shared_source(data)),
+            "source": to_plain(shared_source(
+                data, None if prepared.target_arrays else prepared.target
+            )),
             "recipe": "recipe.yaml",
             "notes": prepared.notes,
         }
