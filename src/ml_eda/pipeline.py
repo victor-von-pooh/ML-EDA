@@ -26,10 +26,10 @@ from ml_eda.itemprep import (
 from ml_eda.fingerprint import compared_columns, write_learned
 from ml_eda.loaders import error_reason, within
 from ml_eda.materials import (
-    MAIN_MATERIAL, MATERIALS_FORMAT_VERSION, chosen_features,
-    described_materials, described_well, last_pretrained, material_arrays,
-    material_channels, material_notes, material_root, table_material,
-    transform_material
+    MAIN_MATERIAL, MATERIALS_FORMAT_VERSION, check_answers, chosen_features,
+    described_materials, described_well, last_pretrained, leaking_columns,
+    material_arrays, material_channels, material_notes, material_root,
+    table_material, transform_material
 )
 from ml_eda.names import quoted_step
 from ml_eda.pinned import (
@@ -3043,7 +3043,8 @@ def feature_notes(
 
 
 def material_features(
-    data: Data, recipe: dict, names: list[str], features: list[str]
+    data: Data, recipe: dict, names: list[str], features: list[str],
+    answers: set
 ) -> list[str]:
     """
     材料を足したレシピの, 学習に使う列を返す関数
@@ -3058,6 +3059,8 @@ def material_features(
         前処理の後の列のうち, 役割 (目的の列など) の無い列
     features: list[str]
         材料が 1 つのときの学習に使う列
+    answers: set
+        正解の列の名前
 
     Returns
     ----------
@@ -3068,9 +3071,11 @@ def material_features(
     Raises
     ----------
     ValueError
-        先頭が表なのに表の材料を足した場合と, 選んだ列が残っていない場合
+        先頭が表なのに表の材料を足した場合, 文や画像の材料に正解の列を
+        選んだ場合と, 表の材料に選んだ列が学習に使う列に届かない場合
     """
     added = recipe["materials"]
+    check_answers(added, answers)
     columns = table_material(added)
     if data.item_loader is None:
         if columns:
@@ -3079,11 +3084,10 @@ def material_features(
             )
         held = {item["column"] for item in added}
         return [name for name in features if name not in held]
-    chosen = chosen_features(names, recipe["steps"], columns)
-    if columns and not chosen:
-        raise ValueError(
-            f"表の材料の列 {'、'.join(columns)} が、前処理の後に残っていません。"
-        )
+    chosen = chosen_features(
+        names, recipe["steps"], columns,
+        {str(name) for name in data.frame.columns}, answers
+    )
 
     return chosen
 
@@ -3260,12 +3264,20 @@ def prepare(
         name for name in result.columns
         if name not in reserved and name not in HIDDEN_COLUMNS
     ]
-    added = recipe.get("materials") or []
-    if added:
+    if recipe.get("materials"):
         features = material_features(
             data, recipe, [name for name in result.columns
-                           if name not in reserved], features
+                           if name not in reserved], features,
+            {roles.get("target"), target, *targets} - {None}
         )
+        # 画像などの分析が調べない, 足した表の列の正解の言い換え
+        if data.item_loader is not None and not target_steps:
+            leaks = leaking_columns(
+                result, features, recipe["steps"],
+                targets or [target], recipe["task"]
+            )
+            findings += leaks
+            overlaps += [item["message"] for item in leaks]
     if priced:
         features = [n for n in features if n != roles["price"]]
         features.append(roles["price"])

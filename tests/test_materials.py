@@ -101,7 +101,7 @@ def test_materials_exported(tmp_path: Path) -> None:
 
     # 読み戻した材料は同じ行の順で, 入力の並びと形が合う
     dataset = load_dataset(tmp_path / "set")
-    x, y = dataset.tensors("train")
+    x, y = dataset.arrays("train")
     inputs = model_inputs(tmp_path / "set")["inputs"]
     assert [item["name"] for item in inputs] == ["x", "columns", "text"]
     for value, item in zip(x, inputs):
@@ -115,6 +115,31 @@ def test_materials_exported(tmp_path: Path) -> None:
     learned = {word for word in step["state"]["vocabulary"]
                if word.startswith("word")}
     assert len(learned) == len(train) < COUNT
+
+
+def test_material_tensors(tmp_path: Path) -> None:
+    """
+    学習に渡すテンソルも材料の順の組で, 配列と同じ値なことを確かめる関数
+    (torch があるときだけ)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("torch")
+    data = load_data(write_goods(tmp_path), loader="image_folder")
+    export_dataset(data, goods_recipe(), tmp_path / "set")
+    dataset = load_dataset(tmp_path / "set")
+    tensors, _ = dataset.tensors("train")
+    arrays, _ = dataset.arrays("train")
+    assert len(tensors) == len(arrays) == 3
+    for tensor, array in zip(tensors, arrays):
+        assert np.array_equal(tensor.numpy(), array)
 
 
 def test_single_material_unchanged(tmp_path: Path) -> None:
@@ -289,13 +314,29 @@ def test_unreadable_photo(tmp_path: Path) -> None:
     folder = write_goods(tmp_path)
     recipe = photo_recipe([IMAGE[0], {"op": "rgb"}, IMAGE[1]])
     (folder / "item_03.png").write_bytes(b"not an image")
-    for reason in ("壊れているか", "見つかりません"):
-        with pytest.raises(ValueError, match=reason) as error:
+    for reason in ("壊れているか、読めない形式のファイルです",
+                   "ファイルが見つかりません"):
+        with pytest.raises(ValueError) as error:
             export_dataset(load_data(folder / "metadata.csv"), recipe,
                            tmp_path / "set")
-        assert "材料 photo: 列 file_name の値 item_03.png" in str(error.value)
-        assert str(tmp_path) not in str(error.value)
+        assert str(error.value) == (
+            "材料 photo: 列 file_name の値 item_03.png の中身を読めません "
+            f"({reason})。ファイルを直すか、「行の絞り込み」でその行を除いて"
+            "ください。"
+        )
         (folder / "item_03.png").unlink(missing_ok=True)
+
+    # 場所が空の行も, 直し方のとおりに行を除けば書き出せる
+    frame = pd.read_csv(folder / "metadata.csv")
+    frame.loc[3, "file_name"] = None
+    frame.to_csv(folder / "metadata.csv", index=False)
+    data = load_data(folder / "metadata.csv")
+    with pytest.raises(ValueError, match="列 file_name に空の行があります"):
+        export_dataset(data, recipe, tmp_path / "set")
+    recipe["steps"].insert(0, {"op": "filter_rows", "column": "file_name",
+                               "compare": "notna"})
+    info = export_dataset(data, recipe, tmp_path / "set")
+    assert sum(item["rows"] for item in info["splits"].values()) == COUNT - 1
 
 
 def test_new_photo_modes(tmp_path: Path) -> None:
@@ -373,7 +414,14 @@ def first_photo(dataset: Dataset, image: np.ndarray) -> np.ndarray:
 
 @pytest.mark.parametrize("material, message", [
     ({"name": "x", "kind": "text", "column": "description"}, "重なって"),
-    ({"name": "items", "kind": "text", "column": "description"}, "使えません"),
+    ({"name": "X", "kind": "text", "column": "description"}, "重なって"),
+    ({"name": "items", "kind": "text", "column": "description"}, "推論で別"),
+    ({"name": "Items", "kind": "text", "column": "description"}, "推論で別"),
+    ({"name": "target", "kind": "text", "column": "description"},
+     "正解のファイルに使う名前"),
+    ({"name": "text", "kind": "text", "column": "sold",
+      "item_steps": [{"op": "vocabulary", "length": 6}]},
+     "列 sold は正解の列"),
     ({"name": "a b", "kind": "text", "column": "description"}, "英字"),
     ({"name": "sound", "kind": "audio", "column": "description"}, "まだ"),
     ({"name": "columns", "kind": "table"}, "columns"),
@@ -404,3 +452,175 @@ def test_material_errors(
         export_dataset(data, goods_recipe(materials=[material]),
                        tmp_path / "set")
     assert not (tmp_path / "set").exists()
+
+
+def test_same_names(tmp_path: Path) -> None:
+    """
+    大文字と小文字だけが違う名前の材料を, 同じファイルに書く前に止める
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    data = load_data(write_goods(tmp_path), loader="image_folder")
+    text = {"kind": "text", "column": "description",
+            "item_steps": [{"op": "vocabulary", "length": 6}]}
+    recipe = goods_recipe(
+        steps=[], materials=[{"name": "Words", **text},
+                             {"name": "words", **text}]
+    )
+    with pytest.raises(ValueError, match="材料の名前 words が重なって"):
+        export_dataset(data, recipe, tmp_path / "set")
+
+
+def test_answers_as_material(tmp_path: Path) -> None:
+    """
+    複数の正解の列も, 足す材料に選べないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder = write_goods(tmp_path)
+    frame = pd.read_csv(folder / "metadata.csv")
+    frame["cost"] = frame["price"] / 2
+    frame.to_csv(folder / "metadata.csv", index=False)
+    recipe = goods_recipe(
+        target=None, targets=["price", "cost"], task="regression",
+        item_steps=[], split={"valid": 0.2, "test": 0.2},
+        steps=[{"op": "drop_columns", "columns": ["file_name"]}],
+        materials=[{"name": "text", "kind": "text", "column": "cost",
+                    "item_steps": [{"op": "vocabulary", "length": 6}]}]
+    )
+    data = load_data(folder / "metadata.csv")
+    with pytest.raises(ValueError, match="列 cost は正解の列"):
+        prepare(data, recipe, read_items=False)
+    recipe["materials"][0]["column"] = "description"
+    prepare(data, recipe, read_items=False)
+
+
+@pytest.mark.parametrize("name, reason", [
+    ("prise", "prise はデータにありません。"),
+    ("sold", "sold は正解の列です。"),
+    ("high", "元の列を選んでください (price)。"),
+    ("path", "path は前処理の後に残っていないか"),
+])
+def test_lost_columns(tmp_path: Path, name: str, reason: str) -> None:
+    """
+    表の材料に選んだ列の一部だけが学習に使えないときも, 列の名前を挙げて
+    止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        学習に使えない列
+    reason: str
+        エラーの文に含まれる理由
+
+    Returns
+    ----------
+    None
+    """
+    data = load_data(write_goods(tmp_path), loader="image_folder")
+    steps = goods_recipe()["steps"] + [
+        {"op": "condition", "column": "price", "compare": ">", "value": 0,
+         "name": "high"},
+        {"op": "drop_columns", "columns": ["path"]},
+    ]
+    materials = [{"name": "columns", "kind": "table",
+                  "columns": ["price", name]}]
+    with pytest.raises(ValueError) as error:
+        prepare(data, goods_recipe(steps=steps, materials=materials),
+                read_items=False)
+    assert "表の材料に使えない列があります" in str(error.value)
+    assert reason in str(error.value)
+    assert "price は" not in str(error.value)
+
+    # 元の列を選べば, 手順で作った列も材料に入る
+    materials[0]["columns"] = ["price"]
+    found = prepare(data, goods_recipe(steps=steps, materials=materials),
+                    read_items=False)
+    assert found.features == ["price", "high"]
+
+
+def test_empty_texts(tmp_path: Path) -> None:
+    """
+    足した文が空の件を注意し, 直し方のとおりに行を除けば注意が消えることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder = write_goods(tmp_path)
+    frame = pd.read_csv(folder / "metadata.csv")
+    frame.loc[[1, 4, 7], "description"] = [None, "  ", None]
+    frame.to_csv(folder / "metadata.csv", index=False)
+    data = load_data(folder, loader="image_folder")
+    notes = prepare(data, goods_recipe(), read_items=False).notes
+    assert [note for note in notes if "空の文" in note] == [
+        "材料 text: 空の文が 3 件あります。全てがパディングになるので、"
+        "「行の絞り込み」で列 description に文のある行だけを残すことを検討して"
+        "ください。"
+    ]
+    steps = [{"op": "filter_rows", "column": "description",
+              "compare": "notna"}] + goods_recipe()["steps"]
+    notes = prepare(data, goods_recipe(steps=steps), read_items=False).notes
+    assert "空の文" not in "".join(notes)
+
+
+def test_answer_in_other_words(tmp_path: Path) -> None:
+    """
+    写真に足した表の列が正解の言い換えのとき, 表のデータの分析と同じ気付き
+    を出し, 選ばない列は調べないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder = write_goods(tmp_path)
+    frame = pd.read_csv(folder / "metadata.csv")
+    frame["state"] = frame["sold"].map({"no": "shelf", "yes": "gone"})
+    frame.to_csv(folder / "metadata.csv", index=False)
+    data = load_data(folder, loader="image_folder")
+    steps = goods_recipe()["steps"] + [
+        {"op": "one_hot", "columns": ["state"]}
+    ]
+    found = {}
+    for columns in (["price"], ["price", "state"]):
+        materials = [{"name": "columns", "kind": "table",
+                      "columns": columns}]
+        prepared = prepare(
+            data, goods_recipe(steps=steps, materials=materials),
+            read_items=False
+        )
+        found[len(columns)] = [
+            item for item in prepared.findings
+            if item["code"] == "target_leak"
+        ]
+    assert not found[1] and len(found[2]) == 1
+    assert found[2][0]["columns"] == ["state", "sold"]
+    assert found[2][0]["message"] in prepared.notes

@@ -17,6 +17,8 @@ from ml_eda.itemprep import (
     PRETRAINED_STEPS, apply_steps, check_item_steps, grayscale,
     image_shape_notes, rgb, run_item_steps, to_array, unaligned_image
 )
+from ml_eda.names import quoted_step
+from ml_eda.profile import SAMPLE_ROWS, association, leak_findings
 from ml_eda.written import made_columns
 
 # 材料を 2 つ以上持つデータセットの形のバージョン (バージョン 1 に materials を
@@ -26,8 +28,14 @@ MATERIALS_FORMAT_VERSION = 4
 # 先頭の材料の名前 (材料が 1 つのときのモデルの入力の名前と同じ)
 MAIN_MATERIAL = "x"
 
-# 材料の名前に使えない名前 (推論パッケージの入力の出どころ source の値)
-RESERVED_NAMES = ("features", "items", "state", "time")
+# 材料の名前に使えない名前と, その理由 (推論パッケージの入力の出どころ source の
+# 値と, 正解の配列のファイル <分割>_target_items.npy に使う名前)
+RESERVED_NAMES = {
+    **dict.fromkeys(
+        ("features", "items", "state", "time"), "推論で別の意味に使う名前"
+    ),
+    "target": "正解のファイルに使う名前",
+}
 
 # 中身を表の列の値から読む材料の種類 (文は値がそのまま中身, 画像は値が
 # ファイルの場所)
@@ -78,13 +86,19 @@ def check_materials(recipe: dict) -> None:
             raise ValueError(
                 f"材料の名前は英字で始まる英数字と _ にしてください: {name}"
             )
-        if name in RESERVED_NAMES:
+        # 大文字と小文字を区別しない PC では, 小文字にして同じ名前は同じ
+        # ファイルになる
+        lower = name.lower()
+        if lower in RESERVED_NAMES:
             raise ValueError(
-                f"材料の名前に {name} は使えません (推論で別の意味に使う名前)。"
+                f"材料の名前に {name} は使えません ({RESERVED_NAMES[lower]})。"
             )
-        if name in names:
-            raise ValueError(f"材料の名前 {name} が重なっています。")
-        names.append(name)
+        if lower in names:
+            raise ValueError(
+                f"材料の名前 {name} が重なっています (大文字と小文字は区別しま"
+                f"せん。先頭の材料の名前は {MAIN_MATERIAL} です)。"
+            )
+        names.append(lower)
         if kind == "table":
             columns = item.get("columns")
             if not isinstance(columns, list) or not columns or (
@@ -130,8 +144,60 @@ def table_material(materials: list) -> list[str]:
     return columns
 
 
+def check_answers(materials: list, answers: set) -> None:
+    """
+    正解の列を, 文や画像の材料に選んでいないことを確かめる関数
+
+    Parameters
+    ----------
+    materials: list
+        レシピの materials
+    answers: set
+        正解の列の名前
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        正解の列を選んだ場合
+    """
+    for item in materials:
+        if item["kind"] != "table" and item["column"] in answers:
+            raise ValueError(
+                f"材料 {item['name']} の列 {item['column']} は正解の列なので"
+                "選べません (答えを見て予測することになるため)。"
+            )
+
+
+def column_origins(steps: list) -> dict[str, str]:
+    """
+    表の手順が作った列の名前から, 元の表の列の名前を返す関数
+
+    Parameters
+    ----------
+    steps: list
+        当てはめた値を含む表の手順
+
+    Returns
+    ----------
+    origins: dict[str, str]
+        作った列 (ワンホットの列など) の名前から元の表の列の名前
+    """
+    # 作った列からさらに作った列も, 元の表の列までたどる
+    origins: dict[str, str] = {}
+    for spec in steps:
+        for made, source in made_columns(spec).items():
+            origins[made] = origins.get(source, source)
+
+    return origins
+
+
 def chosen_features(
-    names: list[str], steps: list, columns: list[str]
+    names: list[str], steps: list, columns: list[str], known: set,
+    answers: set
 ) -> list[str]:
     """
     前処理の後の列から, 選んだ元の列に由来するものを返す関数
@@ -139,25 +205,132 @@ def chosen_features(
     Parameters
     ----------
     names: list[str]
-        前処理の後の列の名前
+        前処理の後の列のうち, 役割 (目的の列など) の無い列
     steps: list
         当てはめた値を含む表の手順
     columns: list[str]
-        選んだ元の列
+        表の材料に選んだ元の列
+    known: set
+        元の表の列の名前
+    answers: set
+        正解の列の名前
 
     Returns
     ----------
     features: list[str]
         選んだ列と, その列から手順が作った列 (ワンホットの列など)
+
+    Raises
+    ----------
+    ValueError
+        選んだ列のうち, 返す列に 1 つも届かない列がある場合
     """
-    # 手順が作った列を, 元の表の列までたどる
-    origin: dict[str, str] = {}
-    for spec in steps:
-        for made, source in made_columns(spec).items():
-            origin[made] = origin.get(source, source)
-    features = [name for name in names if origin.get(name, name) in columns]
+    origins = column_origins(steps)
+    features = [name for name in names if origins.get(name, name) in columns]
+    reached = {origins.get(name, name) for name in features}
+    reasons = [
+        lost_reason(name, origins, known, answers)
+        for name in columns if name not in reached
+    ]
+    if reasons:
+        raise ValueError(f"表の材料に使えない列があります。{''.join(reasons)}")
 
     return features
+
+
+def lost_reason(
+    name: str, origins: dict[str, str], known: set, answers: set
+) -> str:
+    """
+    表の材料に選んだ列が, 学習に使う列に届かない理由を返す関数
+
+    Parameters
+    ----------
+    name: str
+        選んだ列
+    origins: dict[str, str]
+        手順が作った列の名前から元の表の列の名前
+    known: set
+        元の表の列の名前
+    answers: set
+        正解の列の名前
+
+    Returns
+    ----------
+    reason: str
+        理由と, 分かるときは直し方の文
+    """
+    source = origins.get(name, name)
+    if name in answers:
+        reason = f"{name} は正解の列です。"
+    elif source != name:
+        reason = (
+            f"{name} は手順で作った列なので、元の列を選んでください ({source})。"
+        )
+    elif name not in known:
+        reason = f"{name} はデータにありません。"
+    else:
+        reason = (
+            f"{name} は前処理の後に残っていないか、id や時刻などの役割が"
+            "あります。"
+        )
+
+    return reason
+
+
+def leaking_columns(
+    frame: pd.DataFrame, features: list[str], steps: list, answers: list[str],
+    task: str
+) -> list[dict]:
+    """
+    表の材料に選んだ列のうち, 正解とほぼ同じ情報を持つ列の気付きを返す関数
+
+    画像などのデータの分析は表の列を学習に使わないものとして調べないので,
+    足した列を選んだ後に, 表のデータの分析と同じ決まりで調べる
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        前処理の後の表
+    features: list[str]
+        学習に使う列
+    steps: list
+        当てはめた値を含む表の手順
+    answers: list[str]
+        正解の列
+    task: str
+        レシピのタスク
+
+    Returns
+    ----------
+    findings: list[dict]
+        元の列と正解の列の組ごとの, target_leak の気付き
+    """
+    if task == "none":
+        return []
+    kind = "classification" if task == "classification" else "regression"
+    if len(frame) > SAMPLE_ROWS:
+        frame = frame.sample(SAMPLE_ROWS, random_state=0)
+    origins = column_origins(steps)
+    findings = []
+    for target in answers:
+        # 1 つの列から作った列は, 最も強いものだけを見る. 正解の過去の値は
+        # 予測のときに手に入るので調べない
+        strengths: dict[str, float] = {}
+        for name in features:
+            source = origins.get(name, name)
+            if source in answers or not (
+                pd.api.types.is_numeric_dtype(frame[name])
+            ):
+                continue
+            value = association(frame[name], "numeric", frame[target], kind)
+            strengths[source] = max(strengths.get(source, 0.0), value or 0.0)
+        findings += leak_findings([
+            {"column": name, "strength": value}
+            for name, value in strengths.items()
+        ], target)
+
+    return findings
 
 
 def read_material(material: dict, value: Any, root: Any = None) -> Any:
@@ -304,12 +477,21 @@ def read_row(material: dict, value: Any, root: Any) -> Any:
     """
     from ml_eda.loaders import error_reason
 
+    column, step = material["column"], quoted_step("filter_rows")
     try:
         item = read_material(material, value, root)
     except Exception as error:
+        if pd.api.types.is_scalar(value) and (
+            pd.isna(value) or not str(value).strip()
+        ):
+            raise ValueError(
+                f"列 {column} に空の行があります。{step}で、値のある行だけを"
+                "残してください。"
+            ) from error
+        reason = error_reason(error).rstrip("。")
         raise ValueError(
-            f"列 {material['column']} の値 {value} の中身を読めません "
-            f"({error_reason(error)})。"
+            f"列 {column} の値 {value} の中身を読めません ({reason})。"
+            f"ファイルを直すか、{step}でその行を除いてください。"
         ) from error
 
     return item
@@ -317,8 +499,8 @@ def read_row(material: dict, value: Any, root: Any) -> Any:
 
 def material_notes(data: Data, recipe: dict, rows: list[int]) -> list[str]:
     """
-    足した画像の大きさと色の形式がそろわず, 書き出しで失敗しそうなことを
-    挙げる関数 (先頭の材料の画像の注意と同じ決まり)
+    足した文が空の件と, 足した画像の大きさと色の形式がそろわず書き出しで
+    失敗しそうなことを挙げる関数 (先頭の材料の文と画像の注意と同じ決まり)
 
     Parameters
     ----------
@@ -332,34 +514,85 @@ def material_notes(data: Data, recipe: dict, rows: list[int]) -> list[str]:
     Returns
     ----------
     notes: list[str]
-        材料の名前を付けた注意 (そろえる手順があれば画像を調べず空)
+        材料の名前を付けた注意
+    """
+    notes: list[str] = []
+    root = material_root(data.source)
+    for material in recipe.get("materials") or []:
+        column = material.get("column")
+        if column not in data.frame.columns:
+            continue
+        values = data.frame[column].iloc[rows]
+        if material["kind"] == "text":
+            found = empty_text_notes(values)
+        elif root is not None:
+            found = photo_notes(values, material["item_steps"], root)
+        else:
+            continue
+        notes += [f"材料 {material['name']}: {note}" for note in found]
+
+    return notes
+
+
+def empty_text_notes(values: pd.Series) -> list[str]:
+    """
+    空の文の件数の注意を返す関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        文の列の, 書き出す件の値
+
+    Returns
+    ----------
+    notes: list[str]
+        注意 (空の文が無ければ空)
+    """
+    empty = int((values.fillna("").astype(str).str.strip() == "").sum())
+    if not empty:
+        return []
+    notes = [
+        f"空の文が {empty} 件あります。全てがパディングになるので、"
+        f"{quoted_step('filter_rows')}で列 {values.name} に文のある行だけを"
+        "残すことを検討してください。"
+    ]
+
+    return notes
+
+
+def photo_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
+    """
+    画像の大きさと色の形式がそろっていない注意を返す関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        画像の場所の列の, 書き出す件の値
+    steps: list
+        画像の手順
+    root: Path
+        画像の場所の起点
+
+    Returns
+    ----------
+    notes: list[str]
+        注意 (そろえる手順があれば, 画像を調べずに空)
     """
     # 読み込みの部品は, この部品を使う側なので使うときに読む
     from ml_eda.loaders import points_outside
     from ml_eda.media import image_header
 
-    notes: list[str] = []
-    root = material_root(data.source)
-    for material in recipe.get("materials") or []:
-        ops = {spec["op"] for spec in material.get("item_steps") or []}
-        if material["kind"] != "image" or not unaligned_image(ops) or (
-            root is None or material["column"] not in data.frame.columns
-        ):
-            continue
-        # 画素は読まずにヘッダーだけ. 外を指す場所と, 読めない画像は
-        # 書き出しが理由を付けて止まるので数えない
-        values = data.frame[material["column"]].iloc[rows].unique()
-        frame = pd.DataFrame([
-            image_header(root / value) for value in values
-            if isinstance(value, str) and not points_outside(
-                root, root / value
-            )
-        ], columns=["width", "height", "channels"])
-        notes += [
-            f"材料 {material['name']}: {note}" for note in image_shape_notes(
-                frame.dropna(subset=["width"]), ops
-            )
-        ]
+    ops = {spec["op"] for spec in steps}
+    if not unaligned_image(ops):
+        return []
+
+    # 画素は読まずにヘッダーだけ. 外を指す場所と, 読めない画像は書き出しが
+    # 理由を付けて止まるので数えない
+    frame = pd.DataFrame([
+        image_header(root / value) for value in values.unique()
+        if isinstance(value, str) and not points_outside(root, root / value)
+    ], columns=["width", "height", "channels"])
+    notes = image_shape_notes(frame.dropna(subset=["width"]), ops)
 
     return notes
 
