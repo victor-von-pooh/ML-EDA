@@ -4,6 +4,7 @@
 重複した辺や, どこともつながっていない頂点は, 直さずに数を伝える. 間違いか,
 意味のある記録かは, データを持つ人にしか決められないため
 """
+from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
@@ -13,12 +14,12 @@ from ml_eda.data import Data
 from ml_eda.graphs import (
     COLUMN_ROWS, NETWORK_COLUMN, Graphs, examples
 )
-from ml_eda.graphtables import edge_columns, linked
+from ml_eda.graphtables import (
+    OTHER_SUFFIXES, edge_columns, share_names, short_names
+)
+from ml_eda.loaders import LOADERS
 from ml_eda.names import LOADER_NAMES
 from ml_eda.profile import describe_column, finding
-
-# 両端の列に見えるかを決めるのに使う行の数
-CHECKED_ROWS = 1000
 
 
 def spread(values: np.ndarray) -> dict[str, float]:
@@ -110,7 +111,9 @@ def link_facts(graphs: Graphs) -> dict[str, Any]:
         repeated_edges (余分な行の数 rows と, うち値も同じ行の数
         same_values), self_loops (始まりと終わりが同じ辺の数), both_ways
         (逆向きの辺もある辺の数), neighbors (頂点ごとの辺の数の広がり),
-        isolated_nodes (つながっていない頂点の数 count と, 名前の例 names)
+        isolated_nodes (つながっていない頂点の数 count と, 名前の例 names).
+        グラフが 2 枚以上なら全ての合計で, 全てのグラフが同じ辺の表を使う
+        なら 1 枚の数
     """
     # 始まりと終わりの組を 1 つの数にして数える
     src, dst, total = joined_ends(graphs)
@@ -158,12 +161,10 @@ def shared_names(graphs: Graphs) -> list[str]:
     names: list[str]
         頂点の名前 (初めに出てきた順)
     """
-    # 全てのグラフが同じ頂点の表を使うなら, 全ての頂点
-    if graphs.networks.max() == 0:
+    # 網が 1 つなら無い. 頂点の表が全てのグラフで同じなら, 数えるまでもない
+    if graphs.networks.max() == 0 or graphs.node_starts is None:
         return []
     names = pd.Series(graphs.node_names, dtype=object).astype(str)
-    if graphs.node_starts is None:
-        return names.tolist()
     if names.str.fullmatch(r"\d+").all():
         return []
     owner = np.repeat(graphs.networks, np.diff(graphs.node_starts))
@@ -191,7 +192,10 @@ def link_findings(graphs: Graphs, facts: dict[str, Any]) -> list[dict]:
         気付きの並び
     """
     findings = []
-    total = "グラフごとに数えた合計。" if len(graphs) > 1 else ""
+    scope = "" if len(graphs) == 1 else (
+        "どのグラフも同じ辺を使うので、1 枚の数です。"
+        if graphs.edge_starts is None else "全てのグラフの合計です。"
+    )
     repeated = facts["repeated_edges"]
     if repeated["rows"]:
         findings.append(finding(
@@ -199,23 +203,23 @@ def link_findings(graphs: Graphs, facts: dict[str, Any]) -> list[dict]:
             "graph_repeated_edges",
             "同じ 2 つの頂点を同じ向きに結ぶ辺が 2 行以上あります。余分な行は "
             f"{repeated['rows']:,} 行で、うち {repeated['same_values']:,} 行は"
-            "値も同じです。そのまま残しているので、つながっている頂点の値を合計"
-            "する計算では、重ねて数えます。間違いなら、元の表から消してから"
-            "選び直してください。", []
+            f"値も同じです。{scope}そのまま残しているので、つながっている頂点の"
+            "値を合計する計算では、重ねて数えます。間違いなら、元の表から消して"
+            "から選び直してください。", []
         ))
     if facts["self_loops"]:
         findings.append(finding(
             "info", "graph_self_loops",
             f"始まりと終わりが同じ頂点の辺が {facts['self_loops']:,} 本"
-            "あります。そのまま残しています。間違いなら、元の表から消してから"
-            "選び直してください。", []
+            f"あります。{scope}そのまま残しています。間違いなら、元の表から消し"
+            "てから選び直してください。", []
         ))
     alone = facts["isolated_nodes"]
     if alone["count"]:
         findings.append(finding(
             "info", "graph_isolated_nodes",
             f"ほかの頂点とつながっていない頂点が {alone['count']:,} 個あります "
-            f"({total}例: {examples(alone['names'])})。そのまま残しています。"
+            f"(例: {examples(alone['names'])})。{scope}そのまま残しています。"
             "この頂点には、ほかの頂点の値は伝わりません。辺が抜けているなら、"
             "辺の表に足してから選び直してください。", []
         ))
@@ -259,7 +263,13 @@ def network_findings(graphs: Graphs) -> list[dict]:
             [NETWORK_COLUMN]
         ))
     names = shared_names(graphs)
-    if names:
+    if networks > 1 and graphs.node_starts is None:
+        findings.append(finding(
+            "info", "graph_same_nodes",
+            "全てのグラフが同じ頂点を使い、つながりだけが違います。学習していない"
+            "頂点でも当たるかは、このデータでは確認できません。", []
+        ))
+    elif names:
         findings.append(finding(
             "info", "graph_shared_names",
             f"つながりの違う網に、同じ名前の頂点が {len(names):,} 個あります "
@@ -336,18 +346,20 @@ def describe_graphs(data: Data, seed: int = 0) -> dict[str, Any]:
         **facts,
         "findings": link_findings(graphs, facts) + network_findings(graphs),
     }
+    item = graph_finding(data)
+    result["findings"] += [] if item is None else [item]
 
     return result
 
 
 def table_finding(frame: pd.DataFrame) -> Optional[dict]:
     """
-    普通の表として読んだ表が, 辺の表に見えるときの気付きを返す関数
+    普通の表として読んだ表が, 辺の表としても読めるときの気付きを返す関数
 
     Parameters
     ----------
     frame: pd.DataFrame
-        表
+        表 (大きな網では, 同じ頂点が離れた行に出てくるので全ての行)
 
     Returns
     ----------
@@ -355,14 +367,53 @@ def table_finding(frame: pd.DataFrame) -> Optional[dict]:
         気付き (辺の表に見えなければ None)
     """
     pair = edge_columns(list(frame.columns))
-    if pair is None or not linked(frame.head(CHECKED_ROWS), pair):
+    if pair is None:
+        return None
+    names = [short_names(frame[name]) for name in pair]
+    if names[0] is None or names[1] is None or not share_names(*names):
         return None
     item = finding(
         "info", "graph_columns",
-        f"列「{pair[0]}」と「{pair[1]}」は、つながっている 2 つの物の名前に"
-        "見えます。今は 1 行を 1 件とする表として読んでいます。つながりを使う"
-        f"課題なら、「読み込み」で「{LOADER_NAMES['graph']}」を選んで、登録し"
-        "直してください。", list(pair)
+        f"列「{pair[0]}」と「{pair[1]}」に同じ名前が出てくるので、頂点と辺の"
+        "データとしても読めます。今は 1 行を 1 件とする表として読んでいます。"
+        f"つながりを使う課題なら、「読み込み」で「{LOADER_NAMES['graph']}」を"
+        "選んで、登録し直してください。", list(pair)
+    )
+
+    return item
+
+
+def graph_finding(data: Data) -> Optional[dict]:
+    """
+    グラフとして読んだものを, 普通の表として読み直す方法の気付きを返す関数
+
+    Parameters
+    ----------
+    data: Data
+        グラフのデータ
+
+    Returns
+    ----------
+    item: Optional[dict]
+        気付き (普通の表としては読めないファイルなら None)
+    """
+    # フォルダは中の 1 つの表を選び, ファイルは読み込みを選び直す
+    if "path" not in data.source:
+        return None
+    path = Path(data.source["path"])
+    loader = OTHER_SUFFIXES.get(path.suffix.lower(), "csv")
+    if path.is_dir():
+        way = "フォルダを開いてそのファイルを選んで"
+        table = "この中の 1 つの表を、1 行を 1 件とする普通の表"
+    elif path.is_file() and LOADERS[loader].sniff(path) > 0:
+        way = f"「読み込み」で「{LOADER_NAMES[loader]}」を選んで"
+        table = "1 行を 1 件とする普通の表"
+    else:
+        return None
+    item = finding(
+        "info", "graph_as_table",
+        "頂点と辺の表として読んでいます。"
+        f"{table}として読むには、{way}、登録し直してください。", []
     )
 
     return item

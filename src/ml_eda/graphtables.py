@@ -63,8 +63,12 @@ NODE_NAMES = (
 # 頂点の名前とみなす文字の長さの上限 (これより長いものは文とみなす)
 NAME_LENGTH = 60
 
-# 両端の列が同じ頂点の集まりを指すとみなす, 重なる名前の割合の下限
+# 日付の形 (期間の始まりと終わりも from と to と書かれる)
+DATE_FORM = r"\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}.*"
+
+# 両端の列が同じ頂点の集まりを指すとみなす, 重なる名前の割合と数の下限
 SHARED_NAMES = 0.1
+SHARED_COUNT = 3
 
 # 名前の無い列に付ける名前
 SOURCE, TARGET, NODE = "source", "target", "node"
@@ -81,6 +85,8 @@ class Peek(NamedTuple):
     named: bool
     # 列の名前を, こちらで付けたか
     guessed: bool
+    # 注釈の行の付いた, 空白区切りの辺の一覧に見えるか
+    marked: bool
     # 先頭の行の値 (列の名前の行を除く)
     rows: list[list[str]]
 
@@ -259,17 +265,23 @@ def peek_text(path: Path) -> Optional[Peek]:
     notes = [line.lstrip().lstrip("".join(COMMENTS)) for line in lines[:skip]
              if line.strip()]
     noted = split_line(notes[-1].strip(), sep) if notes else []
+    titled = bool(noted) and len(noted) == len(rows[0])
     named = edge_columns(noted) or first_known(noted, NODE_NAMES)
-    if named is not None and len(noted) == len(rows[0]):
+    # 注釈の最後の行が, 辺の両端ではない列の名前なら, 測った値の表とみなす
+    marked = bool(notes) and sep in (" ", "\t") and (
+        not titled or edge_columns(noted) is not None
+    )
+    if named is not None and titled:
         peek = Peek(skip, sep, encoding, unique_names(
             [name.strip() for name in noted]
-        ), False, False, rows)
+        ), False, False, marked, rows)
     elif without_names(rows):
-        peek = Peek(skip, sep, encoding, edge_names(rows), False, True, rows)
+        peek = Peek(skip, sep, encoding, edge_names(rows), False, True, marked,
+                    rows)
     else:
         peek = Peek(skip, sep, encoding, unique_names(
             [name.strip() for name in rows[0]]
-        ), True, False, rows[1:])
+        ), True, False, marked, rows[1:])
 
     return peek
 
@@ -404,10 +416,13 @@ def names_of(table: Table, column: str) -> pd.Series:
     names: pd.Series
         文字の名前 (空の値は欠損. 整数の 1 と 1.0 は同じ名前にする)
     """
-    # 文字のファイルは書いてあるとおり
+    # 文字のファイルは書いてあるとおり. 整数の後の .0 だけは, 欠けた値のある
+    # 表を書き出したときに付くので除く (列ごとに決めると, 名前の混ざり方の
+    # 違う両端で, 同じ頂点が別の頂点になる)
     if table.texts is not None:
         names = table.texts[column]
         names = names.where(names != "")
+        names = names.str.replace(r"^(-?\d+)\.0+$", r"\1", regex=True)
         return names
     names = table.frame[column].map(category_key, na_action="ignore")
 
@@ -473,12 +488,20 @@ def short_names(column: pd.Series) -> Optional[pd.Series]:
     Returns
     ----------
     names: Optional[pd.Series]
-        文字の値. 長い文か, 全て小数の列 (測った値) か, 空の列なら None
+        異なる値の文字. 長い文, 小数 (測った値), 日付, 並び, 空の列なら None
     """
-    names = column.dropna().map(category_key)
+    # 1 つの欄に並びが入った列 (JSON のメールの宛先など) は, 名前ではない
+    try:
+        values = column.dropna().unique()
+    except TypeError:
+        return None
+    names = pd.Series(values, dtype=object).map(category_key)
     if names.empty or names.str.len().max() > NAME_LENGTH:
         return None
-    if names.str.fullmatch(r"[+-]?\d*\.\d+(?:[eE][+-]?\d+)?").all():
+    numbers = pd.to_numeric(names, errors="coerce")
+    if numbers.notna().all() and (numbers % 1 != 0).any():
+        return None
+    if names.str.fullmatch(DATE_FORM).all():
         return None
 
     return names
@@ -486,7 +509,7 @@ def short_names(column: pd.Series) -> Optional[pd.Series]:
 
 def share_names(first: pd.Series, second: pd.Series) -> bool:
     """
-    2 つの列に, 同じ名前が十分に出てくるかを返す関数
+    2 つの列に, 同じ名前が十分に出てくるかを返す関数 (異なる値で渡す)
 
     Parameters
     ----------
@@ -498,72 +521,11 @@ def share_names(first: pd.Series, second: pd.Series) -> bool:
     Returns
     ----------
     shared: bool
-        種類の少ない方の名前の 1 割以上が, もう一方にも出てくるか
+        種類の少ない方の名前の 1 割以上で, 3 つ以上が, もう一方にも出てくるか
+        (0 と 1 の正解の列は, 番号の列とたまたま重なるため)
     """
     left, right = set(first), set(second)
-    shared = len(left & right) >= SHARED_NAMES * min(len(left), len(right))
+    least = max(SHARED_NAMES * min(len(left), len(right)), SHARED_COUNT)
+    shared = len(left & right) >= least
 
     return shared
-
-
-def linked(
-    frame: pd.DataFrame, pair: tuple[str, str], numbers: bool = True
-) -> bool:
-    """
-    2 つの列が, 同じ頂点の集まりを指す名前に見えるかを返す関数
-
-    翻訳の元の文と訳文も source と target と書かれるので, 値も見る
-
-    Parameters
-    ----------
-    frame: pd.DataFrame
-        表 (先頭だけでよい)
-    pair: tuple[str, str]
-        2 つの列の名前
-    numbers: bool = True
-        整数の列は, 重なる番号が先頭に無くても頂点の番号とみなすか
-
-    Returns
-    ----------
-    linked: bool
-        整数か短い文字で, 両方の列に出てくる名前があるか
-    """
-    names = [short_names(frame[name]) for name in pair]
-    if names[0] is None or names[1] is None:
-        return False
-    whole = all(column.str.fullmatch(r"\d+").all() for column in names)
-    linked = (numbers and whole) or share_names(*names)
-
-    return linked
-
-
-def points_to(
-    frame: pd.DataFrame, pair: tuple[str, str], other: pd.DataFrame
-) -> bool:
-    """
-    辺の両端の列が, 別の表のどれかの列の名前を指すかを返す関数
-
-    Parameters
-    ----------
-    frame: pd.DataFrame
-        辺の表の先頭
-    pair: tuple[str, str]
-        辺の両端の列の名前
-    other: pd.DataFrame
-        頂点の表の先頭
-
-    Returns
-    ----------
-    found: bool
-        両端とも, 別の表の 1 つの列に出てくるか
-    """
-    ends = [short_names(frame[name]) for name in pair]
-    if ends[0] is None or ends[1] is None:
-        return False
-    columns = (short_names(other[name]) for name in other.columns)
-    found = any(
-        names is not None and all(share_names(end, names) for end in ends)
-        for names in columns
-    )
-
-    return found

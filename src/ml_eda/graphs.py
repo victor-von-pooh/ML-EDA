@@ -16,8 +16,8 @@ from ml_eda.data import Data
 from ml_eda.demonstrations import inside
 from ml_eda.graphtables import (
     EDGE_SUFFIXES, GRAPH_NAMES, NODE_NAMES, OTHER_SUFFIXES, TEXT_SUFFIXES,
-    Table, edge_columns, first_known, linked, names_of, peek_table,
-    peek_text, plain_name, points_to, read_graph_table
+    Table, edge_columns, first_known, names_of, peek_table, peek_text,
+    plain_name, read_graph_table, share_names, short_names
 )
 from ml_eda.loaders import Loader, register_loader, unique_names
 
@@ -30,9 +30,6 @@ NETWORK_COLUMN = "network"
 # フォルダの中の表の数の上限 (頂点, 辺, グラフの 3 つより多いものは, 1 枚ごとに
 # 分けたファイルか, 種類の違う頂点の表)
 MAX_TABLES = 3
-
-# 辺の値の列とみなす名前 (辺の両端の他にこれらしか無い表は, 辺の表とする)
-VALUE_NAMES = ("weight", "relation", "distance", "length", "capacity", "cost")
 
 # 列の名前の無い表を, 辺の表とみなす列の数の上限 (これより多いものは, 数を
 # 並べた行列とみなす)
@@ -182,6 +179,10 @@ def edge_score(path: Path) -> float:
     """
     ファイルが辺の表に見える確率を返す関数
 
+    source と target, from と to は, 出どころと正解, 期間の始まりと終わりなどの
+    普通の表にもある名前なので, 列の名前だけでは普通の表を先にし, 選び直せる
+    ように候補に残す
+
     Parameters
     ----------
     path: Path
@@ -190,66 +191,34 @@ def edge_score(path: Path) -> float:
     Returns
     ----------
     score: float
-        確率 (普通の表としても使えるものは, 普通の表より低くする)
+        確率 (置き方で辺の表だと分かるものだけ, 普通の表より高い)
     """
-    # 辺の両端の列があり, 同じ頂点の集まりを指すか
+    # 辺の両端の列があり, 値が名前の形か
     frame = peek_table(path)
-    if frame is None or frame.empty:
+    pair = None if frame is None else edge_columns(list(frame.columns))
+    if pair is None:
         return 0.0
-    pair = edge_columns(list(frame.columns))
+    names = [short_names(frame[name]) for name in pair]
+    if names[0] is None or names[1] is None:
+        return 0.0
+
+    # 拡張子, 注釈の付いた空白区切りの一覧, グラフの番号の列が目印. 列の名前が
+    # 無い表は, 注釈があっても, 両端に同じ名前が出てくるものだけ
     suffix = path.suffix.lower()
     peek = peek_text(path) if suffix in TEXT_SUFFIXES else None
     guessed = peek is not None and peek.guessed
-    if guessed and len(peek.names) > GUESSED_WIDTH:
-        return 0.0
-    if pair is None or not linked(frame, pair, not guessed):
-        return 0.0
-
-    # 列の名前が無い表は, 拡張子で分かるものだけを先にする
-    if guessed:
-        score = 0.95 if suffix in EDGE_SUFFIXES else 0.5
-        return score
-
-    # 他の列が辺の値だけか, グラフの番号があれば, 普通の表としては使わない.
-    # 他の列があれば, 列から列を当てる表かもしれないので後に並べる
-    rest = {plain_name(name) for name in frame.columns if name not in pair}
-    sure = (
-        rest <= set(VALUE_NAMES) or bool(rest & set(GRAPH_NAMES))
-        or plain_name(pair[0]) == "head" or suffix in EDGE_SUFFIXES
-    )
-    score = 0.95 if sure else 0.3
+    marked = peek is not None and peek.marked
+    if suffix in EDGE_SUFFIXES:
+        score = 0.95
+    elif guessed and len(peek.names) > GUESSED_WIDTH:
+        score = 0.0
+    elif guessed:
+        score = 0.95 if marked and share_names(*names) else 0.05
+    else:
+        grouped = first_known(list(frame.columns), GRAPH_NAMES) is not None
+        score = 0.95 if marked or grouped else 0.3
 
     return score
-
-
-def points_inside(files: list[Path]) -> bool:
-    """
-    どれかの表の両端の列が, 別の表の名前を指すかを返す関数
-
-    両端が違う頂点ばかりの表 (本社と支店を結ぶ辺など) は, 辺の表だけを見ても
-    翻訳の組などと見分けられないので, 頂点の表と比べる
-
-    Parameters
-    ----------
-    files: list[Path]
-        フォルダの中の表のファイル
-
-    Returns
-    ----------
-    found: bool
-        辺の表と頂点の表の組があるか
-    """
-    frames = [peek_table(file) for file in files]
-    frames = [frame for frame in frames if frame is not None]
-    for frame in frames:
-        pair = edge_columns(list(frame.columns))
-        if pair is not None and any(
-            points_to(frame, pair, other) for other in frames
-            if other is not frame
-        ):
-            return True
-
-    return False
 
 
 def sniff_graph(path: Path) -> float:
@@ -271,15 +240,12 @@ def sniff_graph(path: Path) -> float:
         score = edge_score(path)
         return score
 
-    # フォルダは, 直下の表のどれか 1 つが辺の表. 画像などもあれば後に並べる
+    # フォルダは, 直下の表の 1 つだけが辺の表. 1 つしか無い表は, フォルダを
+    # 開いて選ぶ (普通の表としても読めるため)
     files = graph_files(path)
-    if not 1 <= len(files) <= MAX_TABLES or (
-        path / "dataset.yaml"
-    ).is_file():
+    if not 2 <= len(files) <= MAX_TABLES or (path / "dataset.yaml").is_file():
         return 0.0
-    if not any(edge_score(file) > 0 for file in files) and not points_inside(
-        files
-    ):
+    if len(edge_files(files)) != 1:
         return 0.0
     others = [item for item in path.iterdir()
               if item not in files and not item.name.startswith(".")
@@ -287,6 +253,32 @@ def sniff_graph(path: Path) -> float:
     score = 0.5 if others else 0.95
 
     return score
+
+
+def edge_files(files: list[Path]) -> list[Path]:
+    """
+    辺の両端の列を持つ表のファイルを選ぶ関数
+
+    Parameters
+    ----------
+    files: list[Path]
+        表のファイル
+
+    Returns
+    ----------
+    found: list[Path]
+        辺の両端の列を持つもの (壊れていて読めないものは除く)
+    """
+    found = []
+    for file in files:
+        try:
+            frame = peek_table(file)
+        except Exception:
+            continue
+        if frame is not None and edge_columns(list(frame.columns)):
+            found.append(file)
+
+    return found
 
 
 def examples(values: Any) -> str:
@@ -401,11 +393,15 @@ def pick_edges(tables: list[Table], options: dict) -> int:
     Raises
     ----------
     ValueError
-        辺の表が無い場合と, 2 つ以上ある場合
+        辺の表が無い場合, 2 つ以上ある場合と, 辺が 1 本も無い場合
     """
     found = [index for index, table in enumerate(tables)
              if edge_pair(table, options) is not None]
     if len(found) == 1:
+        if len(tables[found[0]].frame) == 0:
+            raise ValueError(
+                f"辺の表 ({tables[found[0]].name}) に、辺が 1 本もありません。"
+            )
         return found[0]
     if found:
         names = "、".join(tables[index].name for index in found)
@@ -565,7 +561,8 @@ def sort_tables(tables: list[Table], options: dict) -> Parts:
             raise ValueError(
                 f"{table.name} のどの列 ({columns}) にも、辺の表 ({edges.name}) "
                 f"が指す頂点 ({examples(sorted(ends))}) がありません。頂点の名前を"
-                "そろえるか、関係の無い表ならフォルダから外してください。"
+                "そろえるか、関係の無い表ならフォルダから外してください。1 つの表"
+                "だけを使うなら、フォルダを開いてそのファイルを選んでください。"
             )
     if len(nodes) > 1 or len(graphs) > 1:
         names = "、".join(table.name for table in max(nodes, graphs, key=len))
@@ -718,9 +715,8 @@ def check_same_nodes(
             raise ValueError(
                 f"辺の表に graph_id の列が無いので、全てのグラフで同じ辺を使い"
                 f"ますが、頂点の表 ({name}) の頂点がグラフごとに違います "
-                f"(グラフ「{names[0]}」は {len(first):,} 個、グラフ"
-                f"「{names[index]}」は {sizes[index]:,} 個)。頂点をそろえるか、"
-                "辺の表にも graph_id の列を足してください。"
+                f"(例: グラフ「{names[0]}」と「{names[index]}」)。頂点をそろえる"
+                "か、辺の表にも graph_id の列を足してください。"
             )
 
     return placed.order[order]
@@ -1218,8 +1214,6 @@ def load_graph(path: Path, **options: Any) -> Data:
         ),
         "node_graph": groups[1],
     }
-    if len(edges.frame) == 0:
-        raise ValueError(f"辺の表 ({edges.name}) に、辺が 1 本もありません。")
     graphs = join_graphs(parts, columns, path.stem)
     data = Data(
         kind="graph", graphs=graphs,

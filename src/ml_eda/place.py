@@ -14,7 +14,7 @@ from pathlib import Path
 import yaml
 from typing import NamedTuple, Optional, Union
 
-from ml_eda.graphs import MAX_TABLES
+from ml_eda.graphs import MAX_TABLES, edge_files
 from ml_eda.loaders import detect, excel_title_reason, place_name, read_head
 from ml_eda.pipeline import ITEMS_FORMAT_VERSIONS
 from ml_eda.media import (
@@ -333,7 +333,10 @@ def unreadable_reason(
         reason = (f"{name} には表のファイルが {len(tables)} 個あり、まとめては"
                   "読めません。フォルダを開いて、読みたいファイルを 1 つだけ"
                   "選んで、入れ直してください。")
-        if len(tables) <= MAX_TABLES:
+        # 辺の両端の列が 1 つも無いときだけ, 列の名前を案内する
+        held = [file.path for file in found if file.depth == 1
+                and file.path.suffix.lower() in TABLE_EXTENSIONS]
+        if len(tables) <= MAX_TABLES and not edge_files(held):
             reason += ("頂点の表と辺の表なら、辺の両端の列の名前を source と "
                        "target にすると、1 つのグラフとして読めます。")
         return reason
