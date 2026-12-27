@@ -191,6 +191,7 @@ def test_values_to_numbers(tmp_path: Path) -> None:
     {"method": "group", "column": "area"},
     {"method": "time", "column": "day"},
     {"method": "size"},
+    {"method": "given", "column": "part"},
     {"method": "none"},
 ])
 def test_joined_matches_tables(tmp_path: Path, split: dict) -> None:
@@ -210,6 +211,7 @@ def test_joined_matches_tables(tmp_path: Path, split: dict) -> None:
     None
     """
     data = roads(tmp_path)
+    data.frame["part"] = np.resize(["Test", "train", "dev", "training"], 40)
     info = export_dataset(
         data, {"unit": "graph", "split": {"valid": 0.2, "test": 0.2, **split}},
         tmp_path / "out"
@@ -251,6 +253,14 @@ def test_joined_matches_tables(tmp_path: Path, split: dict) -> None:
         small = max(tables["train"]["nodes"].max(),
                     tables["valid"]["nodes"].max())
         assert small < tables["test"]["nodes"].min()
+    elif split["method"] == "given":
+        marks = {name: set(table["part"]) for name, table in tables.items()}
+        assert marks == {
+            "train": {"train", "training"}, "valid": {"dev"}, "test": {"Test"}
+        }
+        assert dataset.recipe["split"] == split
+        assert "part" not in {item["name"] for item in info["arrays"]}
+        assert "「part」は、分け方に使ったので" in "".join(info["notes"])
     elif split["method"] == "none":
         assert list(tables) == ["train"]
 
@@ -293,6 +303,21 @@ def test_same_network_stays_together(tmp_path: Path) -> None:
     recipe = {"unit": "graph", "split": {"same_network": "shared"}}
     assert "ではありません" in plan_graphs(data, recipe).notes[0]
 
+    # 列に書いてある分け方は, 同じ網が 2 つの分割に入っていても直さない
+    recipe = {"unit": "graph", "split": {"method": "given", "column": "part"}}
+    order = data.frame["graph"].str.split("-", expand=True).astype(int)
+    for spot, words in ((1, "ではありません"), (0, "入っています (元の網は 10")):
+        data.frame["part"] = np.where(order[spot] < 4, "test", "train")
+        plan = plan_graphs(data, recipe)
+        assert words in plan.notes[0]
+        assert {name: len(rows) for name, rows in plan.splits.items()} == {
+            "train": len(order) - (order[spot] < 4).sum(),
+            "test": (order[spot] < 4).sum()
+        }
+    data.frame["part"] = "train"
+    assert list(plan_graphs(data, recipe).splits) == ["train"]
+    assert "テストの結果" not in "".join(plan_graphs(data, recipe).notes)
+
     # 1 つの網だけの記録. 辺の表は 1 枚分だけを書く
     nodes[nodes["graph_id"].str.startswith("3-")].to_csv(
         folder / "nodes.csv", index=False
@@ -311,6 +336,46 @@ def test_same_network_stays_together(tmp_path: Path) -> None:
     values = load_dataset(tmp_path / "out").joined("train", numpy=True)
     assert values["src"][[1, 0]].tolist() == [0, 1, 2, 4, 5, 6]
     assert len(values["speed"][[1, 0]]) == 8
+
+
+def test_given_split_in_nodes(tmp_path: Path) -> None:
+    """
+    頂点の表の列に書いてある分け方も使え, その列は, 選んだときだけ学習に使う
+    値に入ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder = tmp_path / "roads"
+    folder.mkdir()
+    marks = ["train", "test", "train", "valid"]
+    (folder / "nodes.csv").write_text("graph_id,node,x,split\n" + "".join(
+        f"{at},{node},{at},{mark}\n" for at, mark in enumerate(marks)
+        for node in range(at + 2)
+    ))
+    (folder / "edges.csv").write_text("graph_id,source,target\n" + "".join(
+        f"{at},{node},{node + 1}\n" for at in range(4)
+        for node in range(at + 1)
+    ))
+    data = load_data(folder)
+    recipe = {"unit": "graph", "split": {"method": "given", "column": "split"}}
+    plan = plan_graphs(data, recipe)
+    assert {name: rows.tolist() for name, rows in plan.splits.items()} == {
+        "train": [0, 2], "valid": [3], "test": [1]
+    }
+    assert [column.name for column in plan.columns] == ["x"]
+    assert sum("分け方に使った" in note for note in plan.notes) == 1
+
+    plan = plan_graphs(data, {**recipe, "graphs": ["split"]})
+    assert [column.name for column in plan.columns] == ["x", "split"]
+    plan = plan_graphs(data, {**recipe, "nodes": ["x"], "graphs": []})
+    assert "分け方に使った" not in "".join(plan.notes)
 
 
 @pytest.mark.parametrize("count", [2, 3, 6])
@@ -408,6 +473,13 @@ def test_shared_nodes(tmp_path: Path) -> None:
      "入れるグラフがありません"),
     (True, {"unit": "graph", "split": {"method": "time", "column": "word"}},
      "日時として読めない値"),
+    (True, {"unit": "graph", "split": {"method": "given"}}, "が必要です"),
+    (True, {"unit": "graph", "split": {"method": "given", "column": "z"}},
+     "列「z」がありません"),
+    (True, {"unit": "graph", "split": {"method": "given", "column": "odd"}},
+     r"無いグラフが 2 枚、分割の名前でない値のグラフが 3 枚 \(例: other\)"),
+    (True, {"unit": "graph", "split": {"method": "given", "column": "late"}},
+     r"学習用 \(train\) のグラフがありません"),
 ])
 def test_refused_recipes(
     tmp_path: Path, many: bool, recipe: dict[str, Any], message: str
@@ -432,7 +504,9 @@ def test_refused_recipes(
     None
     """
     data = roads(tmp_path) if many else rail(tmp_path)
-    data.frame = data.frame.assign(same=1, word="朝")
+    rows = len(data.frame)
+    odd = [None, " ", "other", "other", "other", *["train"] * 40][:rows]
+    data.frame = data.frame.assign(same=1, word="朝", odd=odd, late="test")
     with pytest.raises(ValueError, match=message):
         export_dataset(data, recipe, tmp_path / "out")
     assert not (tmp_path / "out").exists()
