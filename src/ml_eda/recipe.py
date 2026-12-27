@@ -34,10 +34,15 @@ SPLIT_METHODS = (
     "stratified_group", "given", "none"
 )
 
-# 分け方の列 (split.method が given) に書ける値と, 分割の名前 (小文字で比べる)
+# 分け方の列 (split.method が given) に書ける値と, 分割の名前 (小文字で比べる).
+# eval, 評価, holdout は, 検証用の意味のデータとテスト用の意味のデータがあり, 間
+# 違えるとテスト用の件で学習の時点を選ぶことになるので読まない
 GIVEN_SPLITS = {
-    "train": "train", "training": "train", "val": "valid", "valid": "valid",
-    "validation": "valid", "dev": "valid", "test": "test", "testing": "test",
+    "train": "train", "training": "train", "学習": "train", "学習用": "train",
+    "訓練": "train", "訓練用": "train",
+    "val": "valid", "valid": "valid", "validation": "valid", "dev": "valid",
+    "検証": "valid", "検証用": "valid",
+    "test": "test", "testing": "test", "テスト": "test", "テスト用": "test",
 }
 
 # 目的の列の欠けた行の扱い (落とすか, unlabeled の分割に残すか. normal

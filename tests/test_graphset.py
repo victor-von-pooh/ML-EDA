@@ -477,7 +477,7 @@ def test_shared_nodes(tmp_path: Path) -> None:
     (True, {"unit": "graph", "split": {"method": "given", "column": "z"}},
      "列「z」がありません"),
     (True, {"unit": "graph", "split": {"method": "given", "column": "odd"}},
-     r"無いグラフが 2 枚、分割の名前でない値のグラフが 3 枚 \(例: other\)"),
+     r"無いグラフが 2 枚、分割の名前でない値のグラフが 3 枚 \(例: other\) あり"),
     (True, {"unit": "graph", "split": {"method": "given", "column": "late"}},
      r"学習用 \(train\) のグラフがありません"),
 ])

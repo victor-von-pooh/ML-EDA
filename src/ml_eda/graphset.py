@@ -990,7 +990,7 @@ def written_splits(column: pd.Series) -> np.ndarray:
     if len(wrong):
         lost.append(
             f"分割の名前でない値のグラフが {len(wrong):,} 枚 "
-            f"(例: {wrong.iloc[0]})"
+            f"(例: {wrong.iloc[0]}) "
         )
     if lost:
         raise ValueError(
