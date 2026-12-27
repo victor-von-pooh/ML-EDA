@@ -46,7 +46,8 @@ VALUE_KINDS = "biuf"
 
 
 class Group(NamedTuple):
-    # 表の列にする名前と, 文に書く置き場所 (フォルダ, ファイル, 表の列の名前)
+    # 表の列にする名前と, 文に書く置き場所 (フォルダ, ファイル, 表の列の名前.
+    # 件の隣なら空)
     column: str
     place: str
     # 置き方 (beside, folder, numbered, stacked, table)
@@ -296,7 +297,7 @@ def match_numbers(
         shots.setdefault(frozenset(numbers), []).append((above, numbers))
     series = numbered(arrays)
     kinds = Counter(folder for folder, _ in series)
-    held: dict[str, dict] = {}
+    held: dict[tuple[str, str], dict] = {}
     for (folder, words), numbers in series.items():
         owners = [
             (name, found)
@@ -308,17 +309,19 @@ def match_numbers(
             continue
 
         # 1 つのフォルダに 2 種類の配列があれば, 番号のほかの部分を名前に
-        name, found = owners[0]
+        inside, found = owners[0]
         head = "_".join(filter(None, (word.strip("_-. ") for word in words)))
-        name = name if name and kinds[folder] == 1 else head or name or BESIDE
+        name = (inside, inside) if inside and (
+            kinds[folder] == 1 or not head
+        ) else (head or BESIDE, "")
         pairs = {found[number][0]: numbers[number][0] for number in numbers}
         known = held.setdefault(name, {})
         if not any(item in known for item in pairs):
             known.update(pairs)
     used = {place for pairs in held.values() for place in pairs.values()}
     groups = [
-        Group(name, name, "numbered", [pairs.get(item) for item in items], [])
-        for name, pairs in held.items()
+        Group(name, place, "numbered", [pairs.get(item) for item in items], [])
+        for (name, place), pairs in held.items()
     ]
     matched = (groups, [place for place in arrays if place not in used])
 
@@ -508,7 +511,7 @@ def size_problem(shape: tuple, count: int, noun: str) -> str:
     shown = " x ".join(map(str, shape))
     problem = ""
     if not shape:
-        problem = "1 つの数だけ"
+        problem = " 1 つの数だけで、件ごとの値がありません"
     elif shape[0] != count:
         problem = (f"形 {shown} で、先頭の数 {shape[0]} が{noun}の件数 {count} と"
                    "違います")
@@ -1041,7 +1044,8 @@ def group_message(item: dict, kind: str) -> str:
     ways = {
         "beside": f"{noun}の隣にある同じ名前の .npy ",
         "folder": f"フォルダ「{item['place']}」にある同じ名前の .npy ",
-        "numbered": f"「{item['place']}」の .npy ",
+        "numbered": f"フォルダ「{item['place']}」の .npy " if item["place"]
+                    else f"「{item['column']}」の .npy ",
         "table": f"正解の表 {METADATA_TABLE} の列「{item['place']}」に場所を"
                  "書いた .npy ",
         "stacked": f"{item['place']} の中の配列",
@@ -1179,9 +1183,10 @@ def left_message(item: dict, noun: str) -> str:
         )
         return message
     whys = {
-        "name": f"名前の同じ{noun}がありません (番号だけが違う名前の .npy か、"
-                f"{noun}と同じ数の .npy が並ぶときは、1 件に 1 つの配列とみなし"
-                "ます)。",
+        "name": f"名前が同じ{noun}がありません。番号だけが違う .npy や、{noun}と"
+                "同じ数の .npy が並んでいるときは、1 件に 1 つの配列とみなし、"
+                "まとめた配列としては扱いません。番号で組にするには、全ての"
+                f"{noun}に同じ番号の .npy が 1 つずつ必要です。",
         "packed": ".npz は組にできません。",
         "unreadable": f"先頭の理由は次のとおりです: {item.get('why')}。",
     }

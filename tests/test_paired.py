@@ -362,7 +362,9 @@ def test_same_numbers(
     for index, place in enumerate(places):
         np.save(place, np.full((COUNT, 4), index))
     data = load_data(root)
-    assert "名前の番号が同じ" in messages(data)["paired_arrays"]
+    message = messages(data)["paired_arrays"]
+    assert "名前の番号が同じ" in message
+    assert ("フォルダ「depth」の .npy" in message) == (name == "depth")
     held = exported(data, tmp_path / "out")
     assert len(held) == COUNT
     for index in range(COUNT):
@@ -375,7 +377,7 @@ def test_same_numbers(
     data = load_data(root)
     assert "paired_arrays" not in data.source
     message = messages(data)["unpaired_name"]
-    assert "名前の同じ画像がありません" in message
+    assert "番号で組にするには、全ての画像に同じ番号の .npy" in message
 
 
 def test_two_numbered_kinds(tmp_path: Path) -> None:
@@ -400,6 +402,7 @@ def test_two_numbered_kinds(tmp_path: Path) -> None:
     assert [item["name"] for item in data.source["paired_arrays"]] == [
         "depth", "pose"
     ]
+    assert "「pose」の .npy を、" in messages(data)["paired_arrays"]
     write_items(tmp_path, names=[f"mask_{index}" for index in range(COUNT)])
     data = load_data(tmp_path)
     assert "paired_arrays" not in data.source
@@ -411,7 +414,8 @@ def test_two_numbered_kinds(tmp_path: Path) -> None:
      "形 5 x 3 x 4 で、先頭の数 5 が画像の件数 6 と違います"),
     (4, {"camera": (4, 4)},
      "画像 4 件分を並べた配列か、1 つの行列か分かりません"),
-    (8, {"layer1": (8, 3), "layer2": (8, 5)}, "番号だけが違う名前の .npy"),
+    (6, {"depth": ()}, "depth.npy は 1 つの数だけで、件ごとの値がありません"),
+    (8, {"layer1": (8, 3), "layer2": (8, 5)}, "番号だけが違う .npy"),
     (4, {"cat": (4, 2), "dog": (4, 2), "cow": (4, 2), "pig": (4, 2)},
      "画像と同じ数の .npy"),
 ])
