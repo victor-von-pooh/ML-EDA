@@ -3,15 +3,21 @@
 1 件の配列は, 元のファイルの軸の並びによらず (チャンネル, 空間...) に
 そろえて扱う. 元の並びは channel_axis に残す (None はチャンネルの軸が無い, 0 は
 1 件の配列の先頭, -1 は最後の軸がチャンネル). 値は標準化の引き算が終わるまで
-元の桁のまま (to_float) 持ち, 書き出しで float32 にする
+元の桁のまま (to_float) 持ち, 書き出しで float32 にする. 複素数の配列は,
+どの段階でも複素数のまま持ち, 書き出しで complex64 にする
 """
 from pathlib import Path
-from typing import Any, Iterable, Optional, Union
+from typing import Any, Iterable, Optional, Sequence, Union
 
 import numpy as np
 
-# 数値として読む numpy の型の種類 (真偽値, 整数, 符号なしの整数, 小数)
-NUMBER_KINDS = "biuf"
+# 数値として読む numpy の型の種類 (真偽値, 整数, 符号なしの整数, 小数,
+# 複素数)
+NUMBER_KINDS = "biufc"
+
+# 複素数の配列の説明 (dataset.yaml の arrays の input と target) に書く dtype.
+# 実数の配列の説明には dtype を書かない
+COMPLEX_DTYPE = "complex64"
 
 # float32 で表せる絶対値の上限
 FLOAT32_LIMIT = float(np.finfo(np.float32).max)
@@ -40,12 +46,6 @@ def dtype_reason(dtype: np.dtype) -> Optional[str]:
             "ください。"
         )
         return reason
-    if dtype.kind == "c":
-        reason = (
-            "複素数の配列なので読めません。実部と虚部を 2 つのチャンネルに"
-            "分けて保存し直してください。"
-        )
-        return reason
     if dtype.kind not in NUMBER_KINDS:
         reason = (
             f"数値の配列ではないので読めません (型 {dtype})。数値の型に"
@@ -56,9 +56,28 @@ def dtype_reason(dtype: np.dtype) -> Optional[str]:
     return None
 
 
-def to_float32(array: np.ndarray) -> np.ndarray:
+def is_complex(side: dict) -> bool:
     """
-    数値の配列を float32 にする関数
+    入力か正解の説明が, 複素数の配列のものかを返す関数
+
+    Parameters
+    ----------
+    side: dict
+        dataset.yaml の arrays の input か target
+
+    Returns
+    ----------
+    marked: bool
+        dtype が complex64 なら True (dtype が無ければ実数)
+    """
+    marked = side.get("dtype") == COMPLEX_DTYPE
+
+    return marked
+
+
+def to_single(array: np.ndarray) -> np.ndarray:
+    """
+    数値の配列を, 学習に渡す単精度の型にする関数
 
     Parameters
     ----------
@@ -68,13 +87,72 @@ def to_float32(array: np.ndarray) -> np.ndarray:
     Returns
     ----------
     converted: np.ndarray
-        float32 の配列 (float32 で表せない大きさの値は無限大)
+        float32 の配列 (複素数は complex64. float32 で表せない大きさの値は
+        無限大)
     """
     # 大きすぎる値は無限大になり, 無限大の確認で止まるので警告を出さない
+    values = np.asarray(array)
+    single = np.complex64 if np.iscomplexobj(values) else np.float32
     with np.errstate(over="ignore"):
-        converted = np.asarray(array, dtype=np.float32)
+        converted = np.asarray(values, dtype=single)
 
     return converted
+
+
+def magnitude(array: np.ndarray) -> np.ndarray:
+    """
+    複素数の配列の大きさ (絶対値) を, float64 で求める関数
+
+    Parameters
+    ----------
+    array: np.ndarray
+        複素数の配列
+
+    Returns
+    ----------
+    size: np.ndarray
+        同じ形の float64 の配列 (実部か虚部が NaN なら NaN, 無限大なら
+        無限大)
+    """
+    # 単精度のまま求めると, 上限に近い値の大きさが無限大になるため
+    size = np.hypot(array.real, array.imag, dtype=np.float64)
+
+    return size
+
+
+def polar_channels(
+    item: np.ndarray, channels: Sequence[str]
+) -> tuple[np.ndarray, list[str]]:
+    """
+    複素数の 1 件を, 大きさと位相の実数のチャンネルに分ける関数 (実数しか
+    描けない画面で見るため)
+
+    Parameters
+    ----------
+    item: np.ndarray
+        (チャンネル, 空間...) の配列
+    channels: Sequence[str]
+        チャンネルの名前
+
+    Returns
+    ----------
+    found: tuple[np.ndarray, list[str]]
+        (チャンネルの 2 倍の数, 空間...) の float64 の配列と, その名前.
+        元のチャンネルごとに, 大きさ, 位相 (-π から π のラジアン. 大きさが
+        0 の位置は 0) の順に並べる. 実数の配列は, 配列も名前も元のまま
+    """
+    names = [str(name) for name in channels]
+    if not np.iscomplexobj(item):
+        return item, names
+
+    # チャンネルごとに 2 つずつ並べる
+    parts = np.stack([magnitude(item), np.angle(item)], axis=1)
+    found = (
+        parts.reshape(-1, *item.shape[1:]),
+        [f"{name} の{part}" for name in names for part in ("大きさ", "位相")]
+    )
+
+    return found
 
 
 def to_float(array: np.ndarray) -> np.ndarray:
@@ -90,12 +168,17 @@ def to_float(array: np.ndarray) -> np.ndarray:
     ----------
     converted: np.ndarray
         float32 で全ての値を表せる型 (float16, float32, 16 ビットまでの整数,
-        真偽値) なら float32, 他は float64 の配列
+        真偽値) なら float32, 他は float64 の配列. 複素数は, complex64 で
+        表せる型なら complex64, 他は complex128
     """
     # 101325 Pa の周りの 0.01 Pa の揺れは, 平均を引く前に float32 にすると
     # 消えるため. float64 を超える型の大きな値は無限大
     values = np.asarray(array)
-    kept = np.float32 if np.can_cast(values.dtype, np.float32) else np.float64
+    single, double = (
+        (np.complex64, np.complex128) if np.iscomplexobj(values)
+        else (np.float32, np.float64)
+    )
+    kept = single if np.can_cast(values.dtype, single) else double
     with np.errstate(over="ignore"):
         converted = np.asarray(values, dtype=kept)
 
@@ -247,8 +330,8 @@ def array_item(
         そろえた配列 (Data.load_item の結果など) と, 元の並びに長さ 1 の
         チャンネルを足した配列も渡せる
     side: dict
-        dataset.yaml の arrays の input か target (shape と channel_axis
-        を使う)
+        dataset.yaml の arrays の input か target (shape, channel_axis,
+        dtype を使う)
 
     Returns
     ----------
@@ -258,8 +341,9 @@ def array_item(
     Raises
     ----------
     ValueError
-        数値の配列でない場合, 形が学習のときと違う場合, NaN か無限大が
-        ある場合, float32 で表せない大きさの値がある場合
+        数値の配列でない場合, 学習のときと実数か複素数かが違う場合, 形が
+        違う場合, NaN か無限大がある場合, float32 で表せない大きさの値が
+        ある場合
     """
     # 場所はファイルから読み, 配列は型を確かめる
     stored = False
@@ -271,6 +355,17 @@ def array_item(
         reason = dtype_reason(raw.dtype)
         if reason is not None:
             raise ValueError(f"渡した配列は{reason}")
+
+    # 複素数を実数にすると位相が消え, 実数を複素数にすると位相が全て 0 に
+    # なる. どちらも値は計算できてしまうので, 直さずに止める
+    if np.iscomplexobj(raw) != is_complex(side):
+        given, trained = (
+            ("複素数", "実数") if np.iscomplexobj(raw) else ("実数", "複素数")
+        )
+        raise ValueError(
+            f"渡した配列は{given}ですが、学習に使った配列は{trained}です。"
+            f"{trained}の配列を渡してください。"
+        )
 
     # 元の並びか, そろえ終えた並びのどちらかだけ. 2 つの形が同じ (軸の
     # 長さが全て同じ) なら, ファイルは元の並び, 配列はそろえ終えた並び
@@ -295,7 +390,8 @@ def array_item(
             "配列に値の無い位置 (NaN) か無限大があります。値を埋めてから"
             "渡してください。"
         )
-    if np.abs(array).max() > FLOAT32_LIMIT:
+    size = magnitude(array) if is_complex(side) else np.abs(array)
+    if size.max() > FLOAT32_LIMIT:
         raise ValueError(
             "配列に、大きすぎて学習に使う float32 で表せない値があります。"
             "学習に使った配列と同じ単位の値を渡してください。"
@@ -387,6 +483,51 @@ def channel_stats(items: Iterable[np.ndarray]) -> dict:
     return stats
 
 
+def polar_stats(items: Iterable[np.ndarray]) -> dict:
+    """
+    (チャンネル, 空間...) の複素数の配列の並びから, チャンネルごとの大きさと
+    位相の統計を求める関数
+
+    Parameters
+    ----------
+    items: Iterable[np.ndarray]
+        (チャンネル, 空間...) の複素数の配列の並び
+
+    Returns
+    ----------
+    stats: dict
+        mean, std, min, max (大きさの平均, 標準偏差, 最小, 最大),
+        phase_mean (大きさで重みを付けた平均の位相. -π から π の
+        ラジアン), phase_alignment (位相のそろい方. 全ての位置で同じ
+        位相なら 1, 打ち消し合うほどばらばらなら 0). どれもチャンネル
+        ごとの float64 の配列で, 位相の 2 つは, 値が全て 0 のチャンネルでは
+        NaN
+
+    Raises
+    ----------
+    ValueError
+        件が無い場合と, チャンネルの数がそろわない場合
+    """
+    # 大きさ, 実部, 虚部を並べて 1 度で数える. 位相は 2π で 1 周するので,
+    # 角度の平均でなく, 複素数の平均の向きと長さで見る. 大きさで重みを
+    # 付けるのは, 大きさがほぼ 0 の位置の位相が雑音で決まるため
+    found = channel_stats(
+        np.concatenate([magnitude(item), item.real, item.imag])
+        for item in items
+    )
+    parts = {key: np.split(values, 3) for key, values in found.items()}
+    stats = {key: values[0] for key, values in parts.items()}
+    _, real, imaginary = parts["mean"]
+    with np.errstate(invalid="ignore"):
+        alignment = np.minimum(np.hypot(real, imaginary) / stats["mean"], 1)
+    stats["phase_mean"] = np.where(
+        np.isnan(alignment), np.nan, np.arctan2(imaginary, real)
+    )
+    stats["phase_alignment"] = alignment
+
+    return stats
+
+
 def fit_standardize_array(items: list, params: dict) -> dict:
     """
     標準化の平均と標準偏差を, 学習用の配列からチャンネルごとに求める関数
@@ -402,8 +543,20 @@ def fit_standardize_array(items: list, params: dict) -> dict:
     ----------
     state: dict
         チャンネルごとの center (引く値. 平均) と scale (割る値. 標準偏差.
-        全て同じ値のチャンネルは 1)
+        全て同じ値のチャンネルは 1). 複素数の配列では, center は 0, scale は
+        大きさの二乗平均平方根 (全て 0 のチャンネルは 1)
     """
+    # 複素数から平均を引くと, 位相も, 大きさの比も変わる. 実数で割るだけに
+    # して, 位相を変えずに大きさだけをそろえる
+    if any(np.iscomplexobj(item) for item in items):
+        sizes = channel_stats(magnitude(item) for item in items)
+        power = np.hypot(sizes["mean"], sizes["std"])
+        state = {
+            "center": [0.0] * len(power),
+            "scale": np.where(power > 0, power, 1.0).tolist(),
+        }
+        return state
+
     # 画像の正規化と違い, 値を丸めない (0.000001 のような小さな単位の量を
     # 小数点以下 6 桁に丸めると, 標準偏差が 0 になるため)
     stats = channel_stats(items)
@@ -419,7 +572,7 @@ def standardize_array(
     item: np.ndarray, params: dict, state: dict
 ) -> np.ndarray:
     """
-    1 件の配列を, 学習用のチャンネルごとの平均と標準偏差で標準化する関数
+    1 件の配列を, 学習用の配列から求めたチャンネルごとの値で標準化する関数
 
     Parameters
     ----------
@@ -433,7 +586,7 @@ def standardize_array(
     Returns
     ----------
     standardized: np.ndarray
-        同じ形の float32 の配列
+        同じ形の float32 の配列 (複素数は complex64)
 
     Raises
     ----------
@@ -441,7 +594,10 @@ def standardize_array(
         チャンネルの数が当てはめたときと違う場合
     """
     # 引き算は float64 で行う (平均に近い値どうしの差の桁を残すため)
-    array = np.asarray(item, dtype=np.float64)
+    array = np.asarray(
+        item,
+        dtype=np.complex128 if np.iscomplexobj(item) else np.float64
+    )
     if array.shape[0] != len(state["center"]):
         raise ValueError(
             f"チャンネルの数 {array.shape[0]} が、標準化の値を求めたとき "
@@ -450,6 +606,6 @@ def standardize_array(
     sizes = (-1, *([1] * (array.ndim - 1)))
     center = np.array(state["center"], dtype=np.float64).reshape(sizes)
     scale = np.array(state["scale"], dtype=np.float64).reshape(sizes)
-    standardized = ((array - center) / scale).astype(np.float32)
+    standardized = to_single((array - center) / scale)
 
     return standardized

@@ -14,6 +14,7 @@ import pandas as pd
 
 from ml_eda.arrayprep import dtype_reason
 from ml_eda.data import Data
+from ml_eda.names import LOADER_NAMES
 from ml_eda.recipe import COMPARES, apply_condition, as_text
 
 # 開発者向けのログ (読めなかった元の例外を残す)
@@ -2768,7 +2769,7 @@ def load_npy(path: Path, **options: Any) -> Data:
     Raises
     ----------
     ValueError
-        3 次元以上の配列の場合と, Python のオブジェクトの配列の場合
+        3 次元以上の配列の場合と, Python のオブジェクトか複素数の配列の場合
     """
     # pickle を許さずに読み込み
     key = path.stem
@@ -2786,6 +2787,14 @@ def load_npy(path: Path, **options: Any) -> Data:
         raise ValueError(
             f"{path.name} の配列 {key} は{dtype_reason(np.dtype(object))}"
         ) from error
+
+    # 列の統計では虚部が黙って消え, 表のファイルにも書けない
+    if np.iscomplexobj(array):
+        raise ValueError(
+            f"{path.name} の配列 {key} は複素数なので、表の列にできません。"
+            f"読み方を「{LOADER_NAMES['array_file']}」にして、選び直して"
+            "ください。"
+        )
     if array.ndim == 1:
         array = array[:, None]
     if array.ndim != 2:

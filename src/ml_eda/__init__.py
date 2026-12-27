@@ -3,7 +3,7 @@ from ml_eda import capture  # noqa: F401 (多視点の撮影の読み込みを�
 from ml_eda import audio  # noqa: F401 (音声の読み込みを登録)
 from ml_eda import arrays  # noqa: F401 (数値の配列の読み込みを登録)
 from ml_eda import demonstrations  # noqa: F401 (実演の読み込みを登録)
-from ml_eda.arrayprep import original_axes
+from ml_eda.arrayprep import original_axes, polar_channels
 from ml_eda.arraytarget import align_target_array
 from ml_eda.audio import read_audio
 from ml_eda.audiotarget import align_target_audio
@@ -99,7 +99,7 @@ __all__ = [
     "load_dataset", "load_items", "load_reactions", "load_recipe",
     "load_tables",
     "load_trajectory",
-    "model_inputs", "normalize_capture", "original_axes",
+    "model_inputs", "normalize_capture", "original_axes", "polar_channels",
     "prepare", "preview",
     "preview_items", "read_audio", "read_capture", "read_cloud",
     "read_image", "read_written", "readable_version",

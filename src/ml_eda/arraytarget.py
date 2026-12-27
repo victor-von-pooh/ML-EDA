@@ -9,7 +9,7 @@ from typing import Any, Callable, Optional, Union
 
 import numpy as np
 
-from ml_eda.arrayprep import array_item, to_float32
+from ml_eda.arrayprep import array_item, to_single
 from ml_eda.itemprep import stack_items
 from ml_eda.names import quoted_step
 
@@ -70,16 +70,18 @@ def align_target_array(
     Returns
     ----------
     array: np.ndarray
-        (チャンネル, 空間...) の float32 の配列 (値は元の単位)
+        (チャンネル, 空間...) の float32 (複素数は complex64) の配列 (値は
+        元の単位)
 
     Raises
     ----------
     ValueError
-        数値の配列でない場合, 形が学習のときと違う場合, NaN か無限大が
-        ある場合, float32 で表せない大きさの値がある場合
+        数値の配列でない場合, 学習のときと実数か複素数かが違う場合, 形が
+        違う場合, NaN か無限大がある場合, float32 で表せない大きさの値が
+        ある場合
     """
-    # 入力と同じそろえ方. 正解は引き算をせずに書くので float32
-    array = to_float32(array_item(item, side))
+    # 入力と同じそろえ方. 正解は引き算をせずに書くので単精度
+    array = to_single(array_item(item, side))
 
     return array
 
@@ -88,7 +90,7 @@ def apply_align_array(
     item: np.ndarray, params: dict, state: dict
 ) -> np.ndarray:
     """
-    読み込みがそろえた正解の配列の 1 件を, float32 で返す関数
+    読み込みがそろえた正解の配列の 1 件を, 学習に渡す型で返す関数
 
     Parameters
     ----------
@@ -102,10 +104,10 @@ def apply_align_array(
     Returns
     ----------
     array: np.ndarray
-        同じ形と値の float32 の配列
+        同じ形と値の float32 の配列 (複素数は complex64)
     """
     # 軸の並びは読み込みがそろえ終えている
-    array = to_float32(item)
+    array = to_single(item)
 
     return array
 
@@ -126,7 +128,7 @@ def read_target_array(
     Returns
     ----------
     array: np.ndarray
-        (チャンネル, 空間...) の float32 の配列
+        (チャンネル, 空間...) の float32 の配列 (複素数は complex64)
 
     Raises
     ----------
@@ -171,6 +173,7 @@ def run_array_step(
     ----------
     arrays: dict
         分割の名前から (件数, チャンネル, 空間...) の float32 の配列
+        (複素数は complex64)
 
     Raises
     ----------

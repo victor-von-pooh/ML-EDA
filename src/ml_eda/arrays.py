@@ -17,6 +17,11 @@
   data.file_loader(data.frame["target"].iloc[i]). どちらも (チャンネル,
   空間...) で, 値は元の単位. 型は float32 (元のファイルが float32 で表せない
   桁を持つ型なら float64). 空間の軸の数は len(shape) - 1
+- 複素数の配列: 入力と正解の説明に dtype: complex64 が付き, 1 件の中身は
+  complex64 か complex128. stats の mean, std, min, max と, 件ごとの列は
+  大きさ (絶対値) の値で, stats に位相の phase_mean と phase_alignment
+  が加わる. 実数しか描けない画面では, polar_channels で大きさと位相の
+  チャンネルに分ける
 - 前処理の前と後: preview_items. after は標準化した入力
 - 書き出し: 正解が配列なら, 目的変数を列 target, タスクを regression にし,
   正解の手順に align_array を置く. 正解が 1 件に 1 つの値なら, 目的変数を
@@ -35,8 +40,9 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.arrayprep import (
-    FLOAT32_LIMIT, channel_stats, channels_first, dtype_reason, raw_shape,
-    read_array, read_header, to_float
+    COMPLEX_DTYPE, FLOAT32_LIMIT, channel_stats, channels_first,
+    dtype_reason, is_complex, magnitude, polar_stats, raw_shape, read_array,
+    read_header, to_float
 )
 from ml_eda.arraytarget import ARRAY_STEP, TARGET_COLUMN
 from ml_eda.audio import AUDIO_EXTENSIONS, pointed_keys
@@ -99,6 +105,10 @@ MEMORY_SHARE = 0.5
 
 # チャンネルごとの統計を求めるときに読む件の数の上限
 STATS_ITEMS = 200
+
+# 位相のそろい方 (phase_alignment) がこれ以上なら, 全ての位置で同じ位相と
+# みなす (丸めの分だけ 1 より小さくなるため)
+SAME_PHASE = 1 - 1e-9
 
 # .npz の 1 次元の配列のうち, 件ごとの列にする numpy の型の種類 (真偽値,
 # 整数, 小数, 文字, 日時)
@@ -181,12 +191,14 @@ def array_names(headers: dict) -> list[str]:
     Returns
     ----------
     names: list[str]
-        2 次元以上 (先頭の軸が件) で, 1 件が 2 つ以上の値を持つ数値の配列
+        2 次元以上 (先頭の軸が件) で, 1 件が 2 つ以上の値を持つ数値の配列と,
+        1 件に 1 つの複素数の配列
     """
     # 1 件に 1 つの値の配列は, 件ごとの列 (グループなど) として読む
     names = [
         name for name, (shape, dtype) in headers.items()
-        if shape and not is_single(shape) and dtype_reason(dtype) is None
+        if shape and not is_column(shape, dtype)
+        and dtype_reason(dtype) is None
     ]
 
     return names
@@ -210,6 +222,29 @@ def is_single(shape: tuple) -> bool:
     single = len(shape) >= 1 and all(size == 1 for size in shape[1:])
 
     return single
+
+
+def is_column(shape: tuple, dtype: np.dtype) -> bool:
+    """
+    1 件に 1 つの値だけを持ち, 表の列にする配列かを返す関数
+
+    Parameters
+    ----------
+    shape: tuple
+        先頭の軸が件の配列の形
+    dtype: np.dtype
+        配列の型
+
+    Returns
+    ----------
+    column: bool
+        1 件に 1 つの値なら True (複素数は False)
+    """
+    # 表のファイル (parquet と csv) の列には複素数を書けないので, 1 件に
+    # 1 つの複素数は, 長さ 1 の配列として読む
+    column = is_single(shape) and dtype.kind != "c"
+
+    return column
 
 
 def value_inputs(
@@ -237,7 +272,7 @@ def value_inputs(
     named = target == pick_named(usable, TARGET_NAMES)
     names = []
     for name, (shape, dtype) in headers.items():
-        if not is_single(shape) or dtype_reason(dtype) is not None:
+        if not is_column(shape, dtype) or dtype_reason(dtype) is not None:
             continue
         partners = [key for key in usable if headers[key][0][0] == shape[0]]
         # 1 次元の配列は格子の座標 (場の配列の軸の位置) のことが多いので,
@@ -290,8 +325,9 @@ def sniff_array_file(path: Path) -> float:
         確率
     """
     # 表としての読み込み (0.8) より先にするのは, 入力か, 名前で決まった
-    # 正解が 3 次元以上のときだけ. 表として読めた .npz (特徴の 2 次元の配列の
-    # 後に, 元の画像の 3 次元の配列を持つものなど) は, 表のまま読む
+    # 正解が 3 次元以上か, 表の列にできない複素数のときだけ. 表として読めた
+    # .npz (特徴の 2 次元の配列の後に, 元の画像の 3 次元の配列を持つもの
+    # など) は, 表のまま読む
     if not path.is_file() or path.suffix.lower() not in (".npz", ".npy"):
         return 0.0
     headers = file_headers(path)
@@ -303,7 +339,8 @@ def sniff_array_file(path: Path) -> float:
     picked = [chosen["input"]]
     if chosen["target"] and "target" not in chosen["guessed"]:
         picked.append(chosen["target"])
-    if any(len(headers[name][0]) >= 3 for name in picked):
+    if any(len(headers[name][0]) >= 3 or headers[name][1].kind == "c"
+           for name in picked):
         return 0.85
 
     # 2 次元だけの .npz は, 選び直せるように候補に残す
@@ -434,7 +471,7 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
     values = [
         key for key, (shape, dtype) in headers.items()
         if key not in (source, single) and shape[:1] == count
-        and is_single(shape) and dtype_reason(dtype) is None
+        and is_column(shape, dtype) and dtype_reason(dtype) is None
     ]
     if target is None and not others:
         # 組になる配列が無ければ, 条件の数を入力に選べるように
@@ -718,6 +755,31 @@ def describe_side(
     return side
 
 
+def mark_complex(sides: list[dict], marks: list[bool]) -> list[dict]:
+    """
+    複素数の配列の説明に, 書き出す型を足す関数
+
+    Parameters
+    ----------
+    sides: list[dict]
+        入力と, あれば正解の説明 (describe_side)
+    marks: list[bool]
+        sides の順の, 複素数の配列か
+
+    Returns
+    ----------
+    marked: list[dict]
+        複素数の配列だけに dtype を足した説明 (実数の配列の説明は, 読む側が
+        dtype の無いものを実数とみなすので変えない)
+    """
+    marked = [
+        {**side, "dtype": COMPLEX_DTYPE} if mark else side
+        for side, mark in zip(sides, marks)
+    ]
+
+    return marked
+
+
 def total_memory() -> Optional[int]:
     """
     搭載メモリのバイト数を返す関数
@@ -759,9 +821,13 @@ def check_memory(count: int, sides: list[dict]) -> None:
     ValueError
         学習に要るメモリの見込みが, 搭載メモリの半分を超える場合
     """
-    # float32 での大きさ (1 つの値が 4 バイト) の 3 倍を見込む
-    values = count * sum(int(np.prod(side["shape"])) for side in sides)
-    needed = values * 4 * MEMORY_FACTOR
+    # float32 での大きさ (1 つの値が 4 バイト. complex64 は 8 バイト) の
+    # 3 倍を見込む
+    size = sum(
+        int(np.prod(side["shape"])) * (8 if is_complex(side) else 4)
+        for side in sides
+    )
+    needed = count * size * MEMORY_FACTOR
     limit = total_memory()
     if limit is None or needed <= limit * MEMORY_SHARE:
         return
@@ -795,6 +861,37 @@ def named_examples(names: list[str]) -> str:
     return text
 
 
+def item_ranges(
+    flat: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    件ごとの最小, 最大, 平均を求める関数
+
+    Parameters
+    ----------
+    flat: np.ndarray
+        (件数, 1 件の値の数) の配列
+
+    Returns
+    ----------
+    ranges: tuple[np.ndarray, np.ndarray, np.ndarray]
+        最小, 最大, 平均 (複素数は大きさの値)
+    """
+    # 複素数は 1 件ずつ (大きさを全ての件で一度に求めると, 元の配列と同じ
+    # 量のメモリが要るため). NaN と無限大は, 後の確認で止める
+    if np.iscomplexobj(flat):
+        sizes = (magnitude(item) for item in flat)
+        low, high, mean = np.array([
+            (size.min(), size.max(), size.mean()) for size in sizes
+        ]).T
+        return low, high, mean
+    with np.errstate(invalid="ignore"):
+        ranges = (flat.min(axis=1), flat.max(axis=1),
+                  flat.mean(axis=1, dtype=np.float64))
+
+    return ranges
+
+
 def check_finite(
     names: list[str], low: np.ndarray, high: np.ndarray
 ) -> None:
@@ -806,9 +903,9 @@ def check_finite(
     names: list[str]
         件の名前
     low: np.ndarray
-        件ごとの最小値
+        件ごとの最小値 (複素数は大きさの値)
     high: np.ndarray
-        件ごとの最大値
+        件ごとの最大値 (複素数は大きさの値)
 
     Returns
     ----------
@@ -1004,8 +1101,8 @@ def load_array_file(path: Path, **options: Any) -> Data:
     Raises
     ----------
     ValueError
-        読めない配列 (オブジェクト, 複素数, NaN か無限大, 大きすぎる値),
-        入力と正解の件数の違い, 件の無い配列, メモリに載らない量, 設定の
+        読めない配列 (オブジェクト, NaN か無限大, 大きすぎる値), 入力と
+        正解の件数の違い, 件の無い配列, メモリに載らない量, 設定の
         エラーの場合と, フォルダを渡した場合
     """
     # フォルダは, 開いて失敗する前に断る (推論は学習のときの読み方で試して
@@ -1046,7 +1143,10 @@ def load_array_file(path: Path, **options: Any) -> Data:
             "target_axis": options.get("target_axis")}
     # 1 件に 1 つの値の入力は, 長さ 1 の軸を足して (件, 1) と同じに読む
     shapes = [headers[name][0][1:] or (1,) for name in names]
-    sides = describe_sides(names, shapes, axes)
+    sides = mark_complex(
+        describe_sides(names, shapes, axes),
+        [headers[name][1].kind == "c" for name in names]
+    )
     check_memory(count, sides)
 
     # 中身の読み込みと件の確認
@@ -1057,12 +1157,10 @@ def load_array_file(path: Path, **options: Any) -> Data:
     })
     for key, name, shape in zip(("path", TARGET_COLUMN), names, shapes):
         block = read_block(path, name).reshape(count, *shape)
-        flat = block.reshape(count, -1)
-        low, high = flat.min(axis=1), flat.max(axis=1)
+        low, high, mean = item_ranges(block.reshape(count, -1))
         check_finite(frame[key].tolist(), low, high)
         columns = stats_columns(
-            low, high, flat.mean(axis=1, dtype=np.float64),
-            "" if key == "path" else f"{TARGET_COLUMN}_"
+            low, high, mean, "" if key == "path" else f"{TARGET_COLUMN}_"
         )
         frame = frame.assign(**columns)
         blocks.append(block)
@@ -1729,11 +1827,12 @@ def check_stacked(root: Path, files: list[Path]) -> None:
     )
 
 
-def common_file_shape(
+def common_file_form(
     files: list[Path], places: list[str], base: Optional[Path]
-) -> tuple:
+) -> tuple[tuple, bool]:
     """
-    1 件 1 ファイルの配列の形を, 全ての件で同じことを確かめて返す関数
+    1 件 1 ファイルの配列の形と, 複素数かを, 全ての件で同じことを確かめて
+    返す関数
 
     Parameters
     ----------
@@ -1746,17 +1845,18 @@ def common_file_shape(
 
     Returns
     ----------
-    shape: tuple
-        元の軸の並びの 1 件の形 (1 つの数だけのファイルは (1,))
+    form: tuple[tuple, bool]
+        元の軸の並びの 1 件の形 (1 つの数だけのファイルは (1,)) と,
+        複素数の配列か
 
     Raises
     ----------
     ValueError
-        外を指すリンク, 読めないファイル, 数値でない配列, 形の違う件が
-        ある場合
+        外を指すリンク, 読めないファイル, 数値でない配列, 形の違う件,
+        複素数と実数の混ざった件がある場合
     """
     # 頭だけを読み, 型と形の確認
-    shapes = []
+    shapes, kinds = [], []
     for file, place in zip(files, places):
         check_inside(base, file, place)
         try:
@@ -1771,6 +1871,7 @@ def common_file_shape(
         if reason is not None:
             raise ValueError(f"{place} は{reason}")
         shapes.append(shape or (1,))
+        kinds.append("複素数" if dtype.kind == "c" else "実数")
 
     # 最も多い形と違う件を挙げる (先頭の件だけが違うときも, その件を
     # 挙げるため)
@@ -1790,7 +1891,19 @@ def common_file_shape(
             f"切り出すか、そろえて保存し直してください。{packed}"
         )
 
-    return common
+    # 実数の件を複素数とみなすと, 位相が全て 0 の件を黙って作ってしまう
+    usual = Counter(kinds).most_common(1)[0][0]
+    mixed = [f"{place} は{kind}" for place, kind in zip(places, kinds)
+             if kind != usual]
+    if mixed:
+        raise ValueError(
+            f"複素数の件と実数の件が混ざっています。{usual}でない件が "
+            f"{len(mixed)} 件あります (例: {named_examples(mixed)})。全ての"
+            "件を、複素数か実数のどちらかにそろえて保存し直してください。"
+        )
+    form = (common, usual == "複素数")
+
+    return form
 
 
 def file_stats(
@@ -1809,7 +1922,7 @@ def file_stats(
     Returns
     ----------
     stats: Iterator[tuple[float, float, float]]
-        最小, 最大, 平均
+        最小, 最大, 平均 (複素数は大きさの値)
 
     Raises
     ----------
@@ -1824,6 +1937,8 @@ def file_stats(
                 f"{place} を読めません "
                 f"({error_reason(error).removesuffix('。')})。"
             ) from error
+        if np.iscomplexobj(array):
+            array = magnitude(array)
         yield (float(array.min()), float(array.max()),
                float(array.mean(dtype=np.float64)))
 
@@ -1857,9 +1972,9 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     Raises
     ----------
     ValueError
-        組にできないファイル, 形の違う件, 読めない配列 (オブジェクト,
-        複素数, NaN か無限大, 大きすぎる値), 正解のファイルが 1 つの値だけの
-        場合, メモリに載らない量, 設定と正解の表のエラーの場合
+        組にできないファイル, 形の違う件, 複素数と実数の混ざった件, 読めない
+        配列 (オブジェクト, NaN か無限大, 大きすぎる値), 正解のファイルが
+        1 つの実数だけの場合, メモリに載らない量, 設定と正解の表のエラーの場合
     """
     # 正解の表と組. ルートは絶対パス
     root = path.absolute()
@@ -1891,16 +2006,23 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     # 頭だけで形と量を確かめてから, 中身を 1 件ずつ読んで値の確認
     axes = {"input_axis": options.get("input_axis"),
             "target_axis": options.get("target_axis")}
-    shapes = [common_file_shape(files, listed, base)
-              for files, listed in zip(pairs["files"], places)]
-    if len(shapes) > 1 and is_single((len(places[1]), *shapes[1])):
+    forms = [common_file_form(files, listed, base)
+             for files, listed in zip(pairs["files"], places)]
+    shapes = [shape for shape, _ in forms]
+    marks = [mark for _, mark in forms]
+    if len(shapes) > 1 and not marks[1] and is_single(
+        (len(places[1]), *shapes[1])
+    ):
         # 値の正解は配列でなく表の列なので, 件ごとのファイルでは読まない
+        # (複素数は表の列にできないので, 長さ 1 の配列として読む)
         raise ValueError(single_value_message(
             pairs["names"][1],
             [name for name in pairs["candidates"]
              if name != pairs["names"][1]]
         ))
-    sides = describe_sides(pairs["names"], shapes, axes)
+    sides = mark_complex(
+        describe_sides(pairs["names"], shapes, axes), marks
+    )
     check_memory(len(places[0]), sides)
     frame = pd.DataFrame(dict(zip(("path", TARGET_COLUMN), places)))
     for prefix, files, listed in zip(
@@ -2316,12 +2438,12 @@ def describe_arrays(
     ----------
     result: dict
         kind, count (件数), input と target (名前, 形, チャンネルの軸と
-        名前に, stats (チャンネルごとの name, mean, std, min, max) を
-        足したもの. 正解が無ければ target は None), stat_items (統計を
-        求めた件数), candidates (設定 input と target で選べる配列),
-        groups (グループの分割に使える列), value_columns (1 件に 1 つの値の
-        正解に選べる列), recommended (既定の前処理. レシピにそのまま足せる.
-        recommended_recipe), findings (気付き)
+        名前に, stats (side_stats) を足したもの. 正解が無ければ target は
+        None), stat_items (統計を求めた件数), candidates (設定 input と
+        target で選べる配列), groups (グループの分割に使える列),
+        value_columns (1 件に 1 つの値の正解に選べる列), recommended (既定の
+        前処理. レシピにそのまま足せる. recommended_recipe), findings
+        (気付き)
     """
     # 無作為に選んだ件での, チャンネルごとの統計
     count = len(data.frame)
@@ -2452,15 +2574,19 @@ def side_stats(side: dict, items: Iterator[np.ndarray]) -> dict:
     Returns
     ----------
     described: dict
-        stats (チャンネルごとの name, mean, std, min, max) を足した説明
+        stats (チャンネルごとの name, mean, std, min, max) を足した説明.
+        複素数の配列では大きさの値で, phase_mean と phase_alignment
+        (polar_stats. 値が全て 0 のチャンネルでは None) も足す
     """
     # 値は元の単位のまま
-    found = channel_stats(items)
+    found = polar_stats(items) if is_complex(side) else channel_stats(items)
     described = {
         **side,
         "stats": [
-            {"name": name, **{key: float(values[index])
-                              for key, values in found.items()}}
+            {"name": name, **{
+                key: None if np.isnan(values[index]) else float(values[index])
+                for key, values in found.items()
+            }}
             for index, name in enumerate(side["channels"])
         ],
     }
@@ -2512,11 +2638,11 @@ def array_findings(data: Data, result: dict) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        no_target_array, too_many_files, constant_channels,
-        unlisted_arrays, missing_arrays, item_axis, held_arrays,
-        guessed_arrays, named_target, skipped_arrays, channel_axis,
-        space_3d, grouped_items, neighbor_axes の気付き (直した方がよい
-        ものを先に)
+        no_target_array, too_many_files, constant_channels, constant_phase,
+        unlisted_arrays, missing_arrays, item_axis, complex_values,
+        held_arrays, guessed_arrays, named_target, skipped_arrays,
+        channel_axis, space_3d, grouped_items, neighbor_axes の気付き
+        (直した方がよいものを先に)
     """
     # 正解が決まらないと書き出せない
     source = data.source
@@ -2539,17 +2665,27 @@ def array_findings(data: Data, result: dict) -> list[dict]:
             "読みました。"
         ))
 
-    # 全ての件で同じ値のチャンネル
+    # 全ての件で同じ値のチャンネルと, 同じ位相のチャンネル
     for key, label in (("input", "入力"), ("target", "正解")):
         side = result[key]
-        flat = [item["name"] for item in (side or {}).get("stats", [])
-                if item["min"] == item["max"]]
+        stats = (side or {}).get("stats", [])
+        flat = [item["name"] for item in stats if is_constant(item)]
+        same = [item["name"] for item in stats
+                if has_one_phase(item) and item["name"] not in flat]
         if flat:
             findings.append(array_finding(
                 "warning", "constant_channels",
                 f"{label}のチャンネル {'、'.join(flat)} は、調べた "
                 f"{result['stat_items']} 件の全ての位置で同じ値です。"
                 "保存し間違いでないかを確認し、要らなければ除いてください。"
+            ))
+        if same:
+            # 絶対値を複素数の型で保存したときなど
+            findings.append(array_finding(
+                "warning", "constant_phase",
+                f"{label}のチャンネル {'、'.join(same)} は複素数ですが、調べた "
+                f"{result['stat_items']} 件の全ての位置で位相が同じです。"
+                "大きさだけを保存していないかを確認してください。"
             ))
     findings.extend(metadata_findings(source.get("metadata"), "array"))
     findings.extend(reading_findings(source, choice, result))
@@ -2566,6 +2702,49 @@ def array_findings(data: Data, result: dict) -> list[dict]:
     ))
 
     return findings
+
+
+def has_one_phase(stat: dict) -> bool:
+    """
+    全ての位置で同じ位相の, 複素数のチャンネルかを返す関数
+
+    Parameters
+    ----------
+    stat: dict
+        チャンネルの統計 (side_stats)
+
+    Returns
+    ----------
+    same: bool
+        位相が同じなら True (実数と, 全ての値が 0 のチャンネルは False)
+    """
+    alignment = stat.get("phase_alignment")
+    same = alignment is not None and alignment >= SAME_PHASE
+
+    return same
+
+
+def is_constant(stat: dict) -> bool:
+    """
+    全ての位置で同じ値のチャンネルかを返す関数
+
+    Parameters
+    ----------
+    stat: dict
+        チャンネルの統計 (side_stats)
+
+    Returns
+    ----------
+    constant: bool
+        最小と最大が同じで, 複素数なら位相も同じなら True
+    """
+    # 複素数は, 大きさが同じでも位相だけが違うことがある (光の位相だけを
+    # 変える板など). 位相の値が無いのは, 実数か, 全ての値が 0 のとき
+    constant = stat["min"] == stat["max"] and (
+        stat.get("phase_alignment") is None or has_one_phase(stat)
+    )
+
+    return constant
 
 
 def reading_findings(
@@ -2586,8 +2765,8 @@ def reading_findings(
     Returns
     ----------
     findings: list[dict]
-        item_axis, held_arrays, guessed_arrays, named_target,
-        skipped_arrays, channel_axis, space_3d の気付き
+        item_axis, complex_values, held_arrays, guessed_arrays,
+        named_target, skipped_arrays, channel_axis, space_3d の気付き
     """
     # 件の軸の取り違えは値からは分からないので, 読んだ形をいつも伝える
     sides = [(key, label, result[key])
@@ -2607,6 +2786,16 @@ def reading_findings(
         "info", "item_axis",
         f"{head}、{read}と読みました。{fix}保存し直してください。"
     )]
+    turned = [f"{label} {side['name']}" for _, label, side in sides
+              if is_complex(side)]
+    if turned:
+        findings.append(array_finding(
+            "info", "complex_values",
+            f"{' と'.join(turned)} は複素数の配列として読みました。実部と虚部に"
+            "分けず、複素数のまま書き出します。最小、最大、平均、標準偏差は、"
+            "大きさ (絶対値) の値です。標準化では大きさだけをそろえ、位相は"
+            "変えません。"
+        ))
     value = value_target(result)
     named = value if value == choice.get("single") and not (
         source.get("options") or {}
