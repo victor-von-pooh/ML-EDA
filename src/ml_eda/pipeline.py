@@ -25,6 +25,12 @@ from ml_eda.itemprep import (
 )
 from ml_eda.fingerprint import compared_columns, write_learned
 from ml_eda.loaders import error_reason, within
+from ml_eda.materials import (
+    MAIN_MATERIAL, MATERIALS_FORMAT_VERSION, chosen_features,
+    described_materials, described_well, last_pretrained, material_arrays,
+    material_channels, material_notes, material_root, table_material,
+    transform_material
+)
 from ml_eda.names import quoted_step
 from ml_eda.pinned import (
     drop_holder, entry_name, entry_state, make_holder, move_into,
@@ -199,6 +205,8 @@ class Prepared:
     # 分割に残った行の, 目的の列の元の値の種類 (書き出しが, 学習したときの値の
     # 記録に使うため. 分類でないか, 元の値が分からなければ None)
     target_kinds: Optional[list] = None
+    # 足した材料の名前から, 分割ごとの配列 (材料が 1 つなら空)
+    material_arrays: dict = field(default_factory=dict)
 
 
 def split_counts(count: int, valid: float, test: float) -> tuple[int, int]:
@@ -2993,6 +3001,93 @@ def unlabeled_split(
     return frame, rows
 
 
+def feature_notes(
+    features: list, result: pd.DataFrame, frames: dict
+) -> list[str]:
+    """
+    学習に使う列のうち, 数値でない列と欠損の残る列の注意を返す関数
+
+    Parameters
+    ----------
+    features: list
+        学習に使う列
+    result: pd.DataFrame
+        前処理の後の表 (全ての分割)
+    frames: dict
+        分割ごとの表
+
+    Returns
+    ----------
+    notes: list[str]
+        注意の文
+    """
+    notes = []
+    for name in features:
+        if not pd.api.types.is_numeric_dtype(result[name]):
+            notes.append(
+                f"列 {name} は数値ではありません ({result[name].dtype})。"
+                f"学習の前に{quoted_step('one_hot')}か{quoted_step('label_encode')}か"
+                f"{quoted_step('datetime_parts')}のどれかを足してください。"
+            )
+        elif result[name].isna().any():
+            notes.append(
+                f"列 {name} に欠損が残っています ({quoted_step('impute')}で埋める)。"
+            )
+        elif UNLABELED in frames and frames[UNLABELED][name].isna().any():
+            notes.append(
+                f"列 {name} の欠損が {UNLABELED} の分割にだけ残っています "
+                f"({quoted_step('impute')}で埋める)。"
+            )
+
+    return notes
+
+
+def material_features(
+    data: Data, recipe: dict, names: list[str], features: list[str]
+) -> list[str]:
+    """
+    材料を足したレシピの, 学習に使う列を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        当てはめた値を含むレシピ
+    names: list[str]
+        前処理の後の列のうち, 役割 (目的の列など) の無い列
+    features: list[str]
+        材料が 1 つのときの学習に使う列
+
+    Returns
+    ----------
+    features: list[str]
+        先頭の材料が表なら, 足した材料の中身の列を除いた列. 他は表の材料に
+        選んだ列と, その列から作った列
+
+    Raises
+    ----------
+    ValueError
+        先頭が表なのに表の材料を足した場合と, 選んだ列が残っていない場合
+    """
+    added = recipe["materials"]
+    columns = table_material(added)
+    if data.item_loader is None:
+        if columns:
+            raise ValueError(
+                "表のデータの列は先頭の材料に入るので、表の材料は足せません。"
+            )
+        held = {item["column"] for item in added}
+        return [name for name in features if name not in held]
+    chosen = chosen_features(names, recipe["steps"], columns)
+    if columns and not chosen:
+        raise ValueError(
+            f"表の材料の列 {'、'.join(columns)} が、前処理の後に残っていません。"
+        )
+
+    return chosen
+
+
 def prepare(
     data: Data, recipe: Union[str, Path, dict],
     item_dir: Optional[Path] = None, read_items: bool = True
@@ -3165,6 +3260,12 @@ def prepare(
         name for name in result.columns
         if name not in reserved and name not in HIDDEN_COLUMNS
     ]
+    added = recipe.get("materials") or []
+    if added:
+        features = material_features(
+            data, recipe, [name for name in result.columns
+                           if name not in reserved], features
+        )
     if priced:
         features = [n for n in features if n != roles["price"]]
         features.append(roles["price"])
@@ -3194,17 +3295,19 @@ def prepare(
     arrays: dict = {}
     if data.item_loader is not None:
         check_item_steps(recipe["item_steps"], data.kind)
-        rows = data.frame.iloc[result[ROW_COLUMN].tolist()]
+        rows_kept = result[ROW_COLUMN].tolist()
+        rows = data.frame.iloc[rows_kept]
         notes = item_notes(rows, recipe["item_steps"], data.kind)
+        notes.extend(material_notes(data, recipe, rows_kept))
         notes.extend(overlaps)
         if target and recipe["task"] == "none" and not target_steps:
             notes.append(NO_TASK_NOTE)
         check_target_values(frames, str(target), target_steps)
         if not read_items:
             return Prepared(
-                frames=frames, recipe=recipe, features=[], target=target,
-                classes=classes, notes=notes, findings=findings,
-                targets=targets
+                frames=frames, recipe=recipe, features=features,
+                target=target, classes=classes, notes=notes,
+                findings=findings, targets=targets
             )
         # 正解の文は既製のモデルの tokenizer で番号の並びに, 区間は刻み
         # ごとのクラスに, 正解の音声は入力と同じ形に, 正解の配列は元の単位の
@@ -3221,31 +3324,22 @@ def prepare(
             recipe["item_steps"], data.kind, item_dir,
             int(recipe["split"].get("seed", 0))
         )
+        notes.extend(feature_notes(features, result, frames))
         prepared = Prepared(
-            frames=frames, recipe=recipe, features=[], target=target,
+            frames=frames, recipe=recipe, features=features, target=target,
             classes=classes, notes=notes, arrays=arrays, findings=findings,
-            target_arrays=target_arrays, target_kinds=kinds, targets=targets
+            target_arrays=target_arrays, target_kinds=kinds, targets=targets,
+            # 表の列を足したときだけ, 列の値の記録に元の行の位置を使う
+            positions=positions if features else {},
+            material_arrays=material_arrays(
+                data, recipe, positions, item_dir
+            )
         )
         return prepared
 
     # 数値でない列の注意
-    notes = []
-    for name in features:
-        if not pd.api.types.is_numeric_dtype(result[name]):
-            notes.append(
-                f"列 {name} は数値ではありません ({result[name].dtype})。"
-                f"学習の前に{quoted_step('one_hot')}か{quoted_step('label_encode')}か"
-                f"{quoted_step('datetime_parts')}のどれかを足してください。"
-            )
-        elif result[name].isna().any():
-            notes.append(
-                f"列 {name} に欠損が残っています ({quoted_step('impute')}で埋める)。"
-            )
-        elif UNLABELED in frames and frames[UNLABELED][name].isna().any():
-            notes.append(
-                f"列 {name} の欠損が {UNLABELED} の分割にだけ残っています "
-                f"({quoted_step('impute')}で埋める)。"
-            )
+    notes = feature_notes(features, result, frames)
+    notes.extend(material_notes(data, recipe, result[ROW_COLUMN].tolist()))
     notes.extend(shaped)
     notes.extend(overlaps)
     if target and recipe["task"] == "none":
@@ -3295,7 +3389,9 @@ def prepare(
         # 需要の予測の位置は, 元の行でなく発注を決める日の窓の位置. 表を
         # 整える手順があれば, 元の行と整えた行が 1 対 1 でない
         positions={} if demanded or shape_count(recipe["steps"])
-        else positions
+        else positions,
+        material_arrays=material_arrays(data, recipe, positions, item_dir)
+        if read_items else {}
     )
 
     return prepared
@@ -3981,6 +4077,12 @@ def export_dataset(
                 splits[split]["target_shape"] = list(
                     prepared.target_arrays[split].shape
                 )
+            if prepared.material_arrays:
+                splits[split]["materials"] = {
+                    key: {"items": f"{split}_{key}_items.npy",
+                          "shape": list(arrays[split].shape)}
+                    for key, arrays in prepared.material_arrays.items()
+                }
         (target / "recipe.yaml").write_text(
             yaml.safe_dump(to_plain(prepared.recipe), allow_unicode=True,
                            sort_keys=False),
@@ -3990,8 +4092,10 @@ def export_dataset(
         # 説明
         first = next(iter(prepared.frames.values()))
         reference = prepared.frames.get("train", first)
+        materials = described_materials(data.kind, prepared.recipe)
         info = {
-            "format_version": DATASET_FORMAT_VERSION,
+            "format_version": (MATERIALS_FORMAT_VERSION if materials
+                               else DATASET_FORMAT_VERSION),
             "name": name or final.name,
             "created_at": dt.datetime.now().astimezone().isoformat(),
             "kind": data.kind,
@@ -4003,6 +4107,7 @@ def export_dataset(
                 {"name": str(c), "dtype": str(reference[c].dtype)}
                 for c in prepared.features
             ],
+            **({"materials": materials} if materials else {}),
             "classes": prepared.classes,
             "text_column": (
                 data.roles.get("text") if data.kind == "text" else None
@@ -4323,7 +4428,41 @@ class Dataset:
 
         return names
 
-    def arrays(self, split: str) -> tuple[np.ndarray, Optional[np.ndarray]]:
+    def materials(self, split: str) -> dict[str, np.ndarray]:
+        """
+        分割の材料ごとの配列を返す関数
+
+        Parameters
+        ----------
+        split: str
+            train, valid, test, unlabeled のどれか
+
+        Returns
+        ----------
+        arrays: dict[str, np.ndarray]
+            材料の名前から (件数, ...) の配列 (説明の materials の順. 材料が
+            1 つなら x だけ)
+        """
+        # 先頭の材料は, 中身の配列があればその配列, 無ければ学習に使う列.
+        # 足した表の材料は学習に使う列, 他は材料ごとの中身の配列
+        described = self.info["splits"][split]
+        listed = self.info.get("materials") or [{"name": MAIN_MATERIAL}]
+        arrays = {}
+        for index, material in enumerate(listed):
+            name = material["name"]
+            items = (described.get("items") if index == 0
+                     else (described.get("materials") or {}).get(
+                         name, {}).get("items"))
+            arrays[name] = (
+                np.load(self.path / items, allow_pickle=False, mmap_mode="r")
+                if items else self.frames[split][self.features].to_numpy(
+                    dtype=np.float32, copy=True
+                )
+            )
+
+        return arrays
+
+    def arrays(self, split: str) -> tuple[Any, Optional[np.ndarray]]:
         """
         分割の特徴量と目的の値を numpy の配列で返す関数
 
@@ -4334,7 +4473,8 @@ class Dataset:
 
         Returns
         ----------
-        x: np.ndarray
+        x: Any
+            材料が 2 つ以上なら, 材料の順の配列の組. 1 つなら次の配列 1 つ.
             表は (件数, 列の数) の float32 の配列. 画像, 文, 点群, 音声,
             数値の配列は 1 件ごとの前処理で作った配列で, 形は次の通り. 画像は
             (件数, チャンネル, 高さ, 幅). 文は (件数, 並びの長さ) の番号
@@ -4354,14 +4494,11 @@ class Dataset:
             単位)). 目的の列が無い場合と, 目的の値が全て欠けた分割
             (unlabeled) は None
         """
-        # 特徴量 (画像などは中身の配列) と目的の値を取り出す
+        # 特徴量 (画像などは中身の配列) と目的の値を取り出す. 材料が 2 つ以上
+        # なら, 材料の順の組
         frame = self.frames[split]
-        items = self.info["splits"][split].get("items")
-        x = (
-            np.load(self.path / items, allow_pickle=False, mmap_mode="r")
-            if items
-            else frame[self.features].to_numpy(dtype=np.float32, copy=True)
-        )
+        found = tuple(self.materials(split).values())
+        x = found if len(found) > 1 else found[0]
         # 正解の文の手順で番号にした正解は, 書き出した配列 (書き込める
         # 配列にする)
         target_items = self.info["splits"][split].get("target_items")
@@ -4812,6 +4949,33 @@ class Dataset:
 
         return array
 
+    def transform_material(
+        self, name: str, value: Any, source: Optional[dict] = None
+    ) -> np.ndarray:
+        """
+        新しい 1 件の足した材料の値に, 当てはめた中身の手順をかける関数
+
+        Parameters
+        ----------
+        name: str
+            材料の名前 (先頭の材料と表の材料は transform_item と transform)
+        value: Any
+            材料の列の値 (文は中身, 画像はファイルの場所)
+        source: Optional[dict] = None
+            読み込みの記録 (Data.source. ファイルの場所の起点を決める)
+
+        Returns
+        ----------
+        array: np.ndarray
+            学習のときと同じ形の配列
+        """
+        array = transform_material(
+            self.recipe, name, value, material_root(source or {}),
+            material_channels(self.info, name)
+        )
+
+        return array
+
     def tensors(self, split: str) -> tuple:
         """
         分割の特徴量と目的の値を PyTorch のテンソルで返す関数
@@ -4831,11 +4995,11 @@ class Dataset:
         import torch
 
         x, y = self.arrays(split)
-        # ファイルから読んだ配列は書き込めないので写してから渡す
-        x = np.array(x)
-        tensors = (torch.from_numpy(x),) if y is None else (
-            torch.from_numpy(x), torch.from_numpy(y)
-        )
+        # ファイルから読んだ配列は書き込めないので写してから渡す (材料が
+        # 2 つ以上なら, 材料の順のテンソルの組)
+        inputs = (tuple(torch.from_numpy(np.array(part)) for part in x)
+                  if isinstance(x, tuple) else torch.from_numpy(np.array(x)))
+        tensors = (inputs,) if y is None else (inputs, torch.from_numpy(y))
 
         return tensors
 
@@ -5102,6 +5266,89 @@ class Dataset:
         return values
 
 
+def readable_version(version: Any) -> bool:
+    """
+    1 件が表の 1 行のデータセットとして読めるバージョンかを返す関数
+
+    Parameters
+    ----------
+    version: Any
+        説明の format_version
+
+    Returns
+    ----------
+    readable: bool
+        バージョン 1 か, 材料を 2 つ以上持つバージョン 4 か
+    """
+    readable = isinstance(version, int) and (
+        version <= DATASET_FORMAT_VERSION
+        or version == MATERIALS_FORMAT_VERSION
+    )
+
+    return readable
+
+
+def material_inputs(place: "DatasetPlace", info: dict) -> list[dict]:
+    """
+    材料を 2 つ以上持つデータセットの, モデルの入力の並びを求める関数
+
+    Parameters
+    ----------
+    place: DatasetPlace
+        データセットの場所 (読み方)
+    info: dict
+        説明 (dataset.yaml)
+
+    Returns
+    ----------
+    inputs: list[dict]
+        材料の順の {name, shape, dtype, material}. 1 つの材料が 2 つの入力に
+        なるとき (既製のモデルの tokenizer) は row も. 文の番号の入力は
+        vocabulary か tokenizer も
+    """
+    recipe = yaml.safe_load(
+        place.read(info.get("recipe", "recipe.yaml")).decode("utf-8")
+    ) or {}
+    steps = {MAIN_MATERIAL: recipe.get("item_steps") or []}
+    for item in recipe.get("materials") or []:
+        steps[item["name"]] = item.get("item_steps") or []
+    inputs = []
+    for index, material in enumerate(info["materials"]):
+        # 足した材料の配列も, 先頭の材料と同じ読み方で形と型を求める
+        name = material["name"]
+        splits = info["splits"] if index == 0 else {
+            split: (item.get("materials") or {}).get(name) or {}
+            for split, item in info["splits"].items()
+        }
+        single = {"name": name, **(item_input(place, splits) or {
+            "shape": [None, len(info.get("features") or [])],
+            "dtype": "float32",
+        })}
+        single["name"] = name
+        last = last_pretrained(steps[name])
+        if last is None:
+            found = [single]
+            for step in steps[name]:
+                words = (step.get("state") or {}).get("vocabulary")
+                if step["op"] == "vocabulary" and words:
+                    single["vocabulary"] = len(words)
+        elif last["op"] == "pretrained_tokenizer":
+            found = pretrained_inputs(single, pretrained_source(last))
+        elif last["op"] == "pretrained_image_processor":
+            found = processor_inputs(single, last)
+        else:
+            found = extractor_inputs(single, last)
+        inputs += [{**item, "material": name} for item in found]
+
+    # 2 つの材料が同じ入力の名前になれば, 材料の名前を前に付けて分ける
+    names = [item["name"] for item in inputs]
+    for item in inputs:
+        if names.count(item["name"]) > 1:
+            item["name"] = f"{item['material']}_{item['name']}"
+
+    return inputs
+
+
 def load_dataset(
     path: Union[str, Path], follow_links: bool = False
 ) -> Dataset:
@@ -5145,10 +5392,15 @@ def load_dataset(
             "の組のもので、load_dataset (バージョン 1 の表) では読めません。"
             "load_items で読んでください。"
         )
-    if not isinstance(version, int) or version > DATASET_FORMAT_VERSION:
+    if not readable_version(version):
         raise ValueError(
             f"format_version {version} のデータセットは、このライブラリ (バージョン "
-            f"{DATASET_FORMAT_VERSION} まで) では読めません。"
+            f"{MATERIALS_FORMAT_VERSION} まで) では読めません。"
+        )
+    if version == MATERIALS_FORMAT_VERSION and not described_well(info):
+        raise ValueError(
+            f"format_version {version} のデータセットの説明に材料 (materials) の"
+            "並びが無いので読めません。"
         )
 
     # 分割ごとの表とレシピ
@@ -5163,6 +5415,8 @@ def load_dataset(
             place(item["items"])
         if item.get("target_items"):
             place(item["target_items"])
+        for material in (item.get("materials") or {}).values():
+            place(material["items"])
     recipe = yaml.safe_load(
         place(info.get("recipe", "recipe.yaml")).read_text(encoding="utf-8")
     )
@@ -5177,6 +5431,8 @@ def load_dataset(
         recipe.get("steps") or [], recipe.get("item_steps") or [], False,
         recipe.get("target_steps")
     )
+    for material in recipe.get("materials") or []:
+        check_recipe_steps([], material.get("item_steps") or [], False)
     dataset = Dataset(path=root, info=info, frames=frames, recipe=recipe)
 
     return dataset
@@ -5972,10 +6228,10 @@ def model_inputs(
     if version in ITEMS_FORMAT_VERSIONS:
         result = items_model_inputs(info)
         return result
-    if not isinstance(version, int) or version > DATASET_FORMAT_VERSION:
+    if not readable_version(version):
         raise ValueError(
             f"format_version {version} のデータセットは、このライブラリ (バージョン "
-            f"{DATASET_FORMAT_VERSION} まで) では読めません。"
+            f"{MATERIALS_FORMAT_VERSION} まで) では読めません。"
         )
 
     # 入力 (画像などは中身の配列, 表は学習に使う列を並べた 1 つ)
@@ -6008,6 +6264,8 @@ def model_inputs(
     task = info.get("task")
     task = None if task in (None, "none") else str(task)
     classes = list(info.get("classes") or [])
+    if info.get("materials"):
+        inputs = material_inputs(place, info)
     result = {
         "inputs": inputs or [single],
         "task": task,

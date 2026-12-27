@@ -1,0 +1,562 @@
+"""
+材料を 2 つ以上持つデータセット (1 件に画像と文, 画像と表の列など)
+
+先頭の材料は, 読み込みの種類 (Data.kind) の中身で, 今までと同じ場所
+(<分割>_items.npy か features) に書く. 足す材料はレシピの materials に書き,
+中身は <分割>_<名前>_items.npy, 表の列は features に書く
+"""
+import re
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+import numpy as np
+import pandas as pd
+
+from ml_eda.data import Data
+from ml_eda.itemprep import (
+    PRETRAINED_STEPS, apply_steps, check_item_steps, grayscale,
+    image_shape_notes, rgb, run_item_steps, to_array, unaligned_image
+)
+from ml_eda.written import made_columns
+
+# 材料を 2 つ以上持つデータセットの形のバージョン (バージョン 1 に materials を
+# 足した形. 材料を知らない読む側が, 足した材料を見落とさずに止まるように)
+MATERIALS_FORMAT_VERSION = 4
+
+# 先頭の材料の名前 (材料が 1 つのときのモデルの入力の名前と同じ)
+MAIN_MATERIAL = "x"
+
+# 材料の名前に使えない名前 (推論パッケージの入力の出どころ source の値)
+RESERVED_NAMES = ("features", "items", "state", "time")
+
+# 中身を表の列の値から読む材料の種類 (文は値がそのまま中身, 画像は値が
+# ファイルの場所)
+CONTENT_KINDS = ("text", "image")
+
+# 足す材料を持てるタスク
+MATERIAL_TASKS = ("classification", "regression", "forecasting", "none")
+
+# 材料の名前 (モデルの入力とファイルの名前に使う)
+NAME_FORM = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+
+
+def check_materials(recipe: dict) -> None:
+    """
+    レシピの足す材料 (materials) の形を確かめる関数
+
+    Parameters
+    ----------
+    recipe: dict
+        レシピ (task と materials を読む)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        並びでない, 名前が使えないか重なる, 種類に要る項目が無い場合と,
+        タスクが足す材料を持てない場合
+    """
+    materials = recipe.get("materials")
+    if materials is None:
+        return
+    if not isinstance(materials, list) or not all(
+        isinstance(item, dict) for item in materials
+    ):
+        raise ValueError("materials は材料の並び (リスト) にしてください。")
+    if materials and recipe["task"] not in MATERIAL_TASKS:
+        raise ValueError(
+            f"タスク {recipe['task']} では材料を足せません "
+            f"({'、'.join(MATERIAL_TASKS)} だけ)。"
+        )
+    names = [MAIN_MATERIAL]
+    for item in materials:
+        name, kind = item.get("name"), item.get("kind")
+        if not isinstance(name, str) or not NAME_FORM.fullmatch(name):
+            raise ValueError(
+                f"材料の名前は英字で始まる英数字と _ にしてください: {name}"
+            )
+        if name in RESERVED_NAMES:
+            raise ValueError(
+                f"材料の名前に {name} は使えません (推論で別の意味に使う名前)。"
+            )
+        if name in names:
+            raise ValueError(f"材料の名前 {name} が重なっています。")
+        names.append(name)
+        if kind == "table":
+            columns = item.get("columns")
+            if not isinstance(columns, list) or not columns or (
+                item.get("item_steps")
+            ):
+                raise ValueError(
+                    f"表の材料 {name} には、使う列 (columns) を 1 つ以上書いて"
+                    "ください (前処理は steps に書きます)。"
+                )
+            continue
+        if kind not in CONTENT_KINDS:
+            raise ValueError(
+                f"材料 {name} の種類 {kind} はまだ足せません "
+                f"(table、{'、'.join(CONTENT_KINDS)} だけ)。"
+            )
+        if not isinstance(item.get("column"), str):
+            raise ValueError(f"材料 {name} の中身の列 (column) を書いてください。")
+        item.setdefault("item_steps", [])
+        check_item_steps(item["item_steps"], kind)
+    if sum(item["kind"] == "table" for item in materials) > 1:
+        raise ValueError(
+            "表の材料は 1 つにまとめてください (列は columns に並べます)。"
+        )
+
+
+def table_material(materials: list) -> list[str]:
+    """
+    足す材料のうち, 表の材料に選んだ元の列を返す関数
+
+    Parameters
+    ----------
+    materials: list
+        レシピの materials
+
+    Returns
+    ----------
+    columns: list[str]
+        元の列の名前 (表の材料が無ければ空)
+    """
+    columns = [str(name) for item in materials if item["kind"] == "table"
+               for name in item["columns"]]
+
+    return columns
+
+
+def chosen_features(
+    names: list[str], steps: list, columns: list[str]
+) -> list[str]:
+    """
+    前処理の後の列から, 選んだ元の列に由来するものを返す関数
+
+    Parameters
+    ----------
+    names: list[str]
+        前処理の後の列の名前
+    steps: list
+        当てはめた値を含む表の手順
+    columns: list[str]
+        選んだ元の列
+
+    Returns
+    ----------
+    features: list[str]
+        選んだ列と, その列から手順が作った列 (ワンホットの列など)
+    """
+    # 手順が作った列を, 元の表の列までたどる
+    origin: dict[str, str] = {}
+    for spec in steps:
+        for made, source in made_columns(spec).items():
+            origin[made] = origin.get(source, source)
+    features = [name for name in names if origin.get(name, name) in columns]
+
+    return features
+
+
+def read_material(material: dict, value: Any, root: Any = None) -> Any:
+    """
+    材料の 1 件の中身を, 表の列の値から読む関数
+
+    Parameters
+    ----------
+    material: dict
+        材料 (kind を読む)
+    value: Any
+        材料の列 (column) の値. 文は中身そのもの, 画像はファイルの場所
+    root: Any = None
+        ファイルの場所の起点 (外を指す場所は読まない)
+
+    Returns
+    ----------
+    item: Any
+        手順をかける前の中身
+
+    Raises
+    ----------
+    ValueError
+        画像の場所が欠損の場合, 起点が分からない場合と, 起点の外を指す場合
+    """
+    if material["kind"] == "text":
+        return "" if pd.isna(value) else str(value)
+
+    # 画像は学習のときと同じ読み方で
+    from ml_eda.loaders import check_inside
+    from ml_eda.media import read_image
+
+    if not isinstance(value, (str, Path)):
+        raise ValueError(f"材料 {material['name']} のファイルの場所がありません。")
+    if root is None:
+        raise ValueError(
+            f"材料 {material['name']} のファイルを探す場所が分かりません。"
+        )
+    item = read_image(check_inside(root, root / value, str(value)))
+
+    return item
+
+
+def material_root(source: dict) -> Optional[Path]:
+    """
+    材料のファイルの場所の起点を返す関数
+
+    Parameters
+    ----------
+    source: dict
+        読み込みの記録 (Data.source)
+
+    Returns
+    ----------
+    root: Optional[Path]
+        読み込んだフォルダ. 表のファイルなら, そのファイルのあるフォルダ
+        (場所の記録が無ければ None)
+    """
+    place = source.get("root") or source.get("path")
+    root = None if place is None else Path(place)
+    if root is not None and root.is_file():
+        root = root.parent
+
+    return root
+
+
+def described_well(info: dict) -> bool:
+    """
+    データセットの説明が, 材料の並びを 2 つ以上持つかを返す関数
+
+    Parameters
+    ----------
+    info: dict
+        データセットの説明 (dataset.yaml)
+
+    Returns
+    ----------
+    well: bool
+        名前と種類を持つ材料が 2 つ以上並んでいるか
+    """
+    found = info.get("materials")
+    well = isinstance(found, list) and len(found) > 1 and all(
+        isinstance(item, dict) and {"name", "kind"} <= set(item)
+        for item in found
+    )
+
+    return well
+
+
+def material_reader(data: Data, material: dict) -> Callable[[int], Any]:
+    """
+    足す材料の中身を, 元のデータの位置で読む関数を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ (材料の列を持つ)
+    material: dict
+        レシピの materials の 1 つ
+
+    Returns
+    ----------
+    read: Callable[[int], Any]
+        位置から中身を読む関数
+
+    Raises
+    ----------
+    ValueError
+        材料の列がデータに無い場合
+    """
+    column = material["column"]
+    if column not in data.frame.columns:
+        raise ValueError(
+            f"材料 {material['name']} の列 {column} がデータにありません。"
+        )
+    values, root = data.frame[column], material_root(data.source)
+
+    return lambda index: read_row(material, values.iloc[index], root)
+
+
+def read_row(material: dict, value: Any, root: Any) -> Any:
+    """
+    書き出しで材料の 1 件の中身を読み, 読めなければ, どの値かを添えて
+    止まる関数
+
+    Parameters
+    ----------
+    material: dict
+        材料
+    value: Any
+        材料の列の値
+    root: Any
+        ファイルの場所の起点
+
+    Returns
+    ----------
+    item: Any
+        手順をかける前の中身
+
+    Raises
+    ----------
+    ValueError
+        読めない場合 (外部のライブラリが出す英語の文と手元の場所は入れない)
+    """
+    from ml_eda.loaders import error_reason
+
+    try:
+        item = read_material(material, value, root)
+    except Exception as error:
+        raise ValueError(
+            f"列 {material['column']} の値 {value} の中身を読めません "
+            f"({error_reason(error)})。"
+        ) from error
+
+    return item
+
+
+def material_notes(data: Data, recipe: dict, rows: list[int]) -> list[str]:
+    """
+    足した画像の大きさと色の形式がそろわず, 書き出しで失敗しそうなことを
+    挙げる関数 (先頭の材料の画像の注意と同じ決まり)
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        レシピ
+    rows: list[int]
+        書き出す件の, 元のデータの位置
+
+    Returns
+    ----------
+    notes: list[str]
+        材料の名前を付けた注意 (そろえる手順があれば画像を調べず空)
+    """
+    # 読み込みの部品は, この部品を使う側なので使うときに読む
+    from ml_eda.loaders import points_outside
+    from ml_eda.media import image_header
+
+    notes: list[str] = []
+    root = material_root(data.source)
+    for material in recipe.get("materials") or []:
+        ops = {spec["op"] for spec in material.get("item_steps") or []}
+        if material["kind"] != "image" or not unaligned_image(ops) or (
+            root is None or material["column"] not in data.frame.columns
+        ):
+            continue
+        # 画素は読まずにヘッダーだけ. 外を指す場所と, 読めない画像は
+        # 書き出しが理由を付けて止まるので数えない
+        values = data.frame[material["column"]].iloc[rows].unique()
+        frame = pd.DataFrame([
+            image_header(root / value) for value in values
+            if isinstance(value, str) and not points_outside(
+                root, root / value
+            )
+        ], columns=["width", "height", "channels"])
+        notes += [
+            f"材料 {material['name']}: {note}" for note in image_shape_notes(
+                frame.dropna(subset=["width"]), ops
+            )
+        ]
+
+    return notes
+
+
+def material_arrays(
+    data: Data, recipe: dict, positions: dict, item_dir: Any
+) -> dict:
+    """
+    足す材料の中身の手順を学習用の件で当てはめ, 分割ごとの配列を作る関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        レシピ (materials の手順に, 当てはめた値を書き込む)
+    positions: dict
+        分割の名前から元のデータの位置
+    item_dir: Any
+        配列を書くディレクトリ (None ならメモリに置く)
+
+    Returns
+    ----------
+    arrays: dict
+        材料の名前から, 分割の名前ごとの (件数, ...) の配列
+
+    Raises
+    ----------
+    ValueError
+        材料の中身を読めないか, 形がそろわない場合 (材料の名前を付ける)
+    """
+    arrays = {}
+    for material in recipe.get("materials") or []:
+        if material["kind"] == "table":
+            continue
+        # ファイルの名前は <分割>_<名前>_items.npy
+        name = material["name"]
+        read = material_reader(data, material)
+        try:
+            found = run_item_steps(
+                read, positions.get("train", []),
+                {f"{split}_{name}": rows
+                 for split, rows in positions.items()},
+                material["item_steps"], material["kind"], item_dir,
+                int(recipe["split"].get("seed", 0))
+            )
+        except ValueError as error:
+            raise ValueError(f"材料 {name}: {error}") from error
+        arrays[name] = {
+            split: found[f"{split}_{name}"] for split in positions
+        }
+
+    return arrays
+
+
+def described_materials(kind: str, recipe: dict) -> list[dict]:
+    """
+    dataset.yaml に書く材料の並びを作る関数
+
+    Parameters
+    ----------
+    kind: str
+        先頭の材料の種類 (データの種類)
+    recipe: dict
+        レシピ
+
+    Returns
+    ----------
+    materials: list[dict]
+        先頭の材料, 足した材料の順の名前, 種類, 列 (材料を足していなければ空)
+    """
+    added = recipe.get("materials") or []
+    if not added:
+        return []
+    materials = [{"name": MAIN_MATERIAL, "kind": kind}]
+    for item in added:
+        key = "columns" if item["kind"] == "table" else "column"
+        materials.append({
+            "name": item["name"], "kind": item["kind"], key: item[key]
+        })
+
+    return materials
+
+
+def match_channels(image: np.ndarray, channels: Optional[int]) -> np.ndarray:
+    """
+    画像の色の形式を, 学習の入力のチャンネル数にそろえる関数
+
+    推論で, 先頭の材料の画像に ML-Inference がかける扱いと同じ (透明度は
+    背景に合成せずに落とす. 灰色は 3 つ重ね, カラーは灰色にする)
+
+    Parameters
+    ----------
+    image: np.ndarray
+        (高さ, 幅) か (高さ, 幅, チャンネル) の uint8 の画像
+    channels: Optional[int]
+        学習の入力のチャンネル数 (分からなければ None)
+
+    Returns
+    ----------
+    matched: np.ndarray
+        1 なら (高さ, 幅), 3 なら (高さ, 幅, 3) の画像. 他のチャンネル数
+        では元のまま
+    """
+    # 書き出しの手順と同じ求め方
+    matched = image
+    if channels == 3:
+        matched = rgb(image, {}, {})
+    elif channels == 1:
+        matched = grayscale(image, {}, {})
+
+    return matched
+
+
+def material_channels(info: dict, name: str) -> Optional[int]:
+    """
+    足した画像の, 学習の入力のチャンネル数を返す関数
+
+    Parameters
+    ----------
+    info: dict
+        データセットの説明 (dataset.yaml)
+    name: str
+        材料の名前
+
+    Returns
+    ----------
+    channels: Optional[int]
+        書き出した配列の形 (件数, チャンネル, 高さ, 幅) のチャンネル数
+        (画像でないか, 形が分からなければ None)
+    """
+    # 分割のどれかの, 配列の形から
+    kinds = {item["name"]: item["kind"] for item in info["materials"]}
+    if kinds.get(name) != "image":
+        return None
+    for split in info["splits"].values():
+        shape = ((split.get("materials") or {}).get(name) or {}).get("shape")
+        if isinstance(shape, list) and len(shape) == 4:
+            return int(shape[1])
+
+    return None
+
+
+def transform_material(
+    recipe: dict, name: str, value: Any, root: Any = None,
+    channels: Optional[int] = None
+) -> np.ndarray:
+    """
+    新しい 1 件の材料の値に, 当てはめた中身の手順をかける関数
+
+    Parameters
+    ----------
+    recipe: dict
+        当てはめた値を含むレシピ
+    name: str
+        材料の名前
+    value: Any
+        材料の列の値
+    root: Any = None
+        ファイルの場所の起点
+    channels: Optional[int] = None
+        画像の材料の, 学習の入力のチャンネル数 (material_channels)
+
+    Returns
+    ----------
+    array: np.ndarray
+        学習のときと同じ形の配列
+    """
+    # 画像は手順の前に, 学習のチャンネル数にそろえる (透明度付きの PNG や
+    # 白黒の写真を, 先頭の材料の画像と同じく受け取るため)
+    material = next(item for item in recipe.get("materials") or []
+                    if item["name"] == name)
+    item = read_material(material, value, root)
+    if material["kind"] == "image":
+        item = match_channels(item, channels)
+    array = to_array(apply_steps(item, material["item_steps"]),
+                     material["kind"])
+
+    return array
+
+
+def last_pretrained(steps: list) -> Any:
+    """
+    中身の手順の最後が既製のモデルの前処理なら, その手順を返す関数
+
+    Parameters
+    ----------
+    steps: list
+        item_steps
+
+    Returns
+    ----------
+    step: Any
+        手順 (既製のモデルの前処理でなければ None)
+    """
+    step = steps[-1] if steps and steps[-1].get("op") in (
+        PRETRAINED_STEPS
+    ) else None
+
+    return step

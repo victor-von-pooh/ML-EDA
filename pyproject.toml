@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ml-eda"
-version = "0.1.3"
+version = "0.1.4"
 description = "機械学習に使うデータを読み込み, 分析し, 前処理して学習用に書き出すライブラリ"
 readme = "README.md"
 license = "MIT"
