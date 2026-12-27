@@ -59,7 +59,7 @@ from ml_eda.trajectory import (
 )
 from ml_eda.uplift import describe_uplift
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "ANOMALY_ROW_NAMES", "OPTION_NAMES", "PARAM_NAMES", "SPLIT_METHOD_NAMES",
