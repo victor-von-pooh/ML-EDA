@@ -346,6 +346,10 @@ def test_graph_column_from_values(
     ----------
     None
     """
+    # parquet の読み書きは extras の parquet
+    if suffix == "parquet":
+        pytest.importorskip("pyarrow")
+
     # 町ごとに 0 から番号を付け直した駅と, 隣どうしを結ぶ道
     sizes = {"北": 4, "南": 2, "東": 3}
     rows = [{"県": "A" if town != "東" else "B", "町": town, "駅": index,
