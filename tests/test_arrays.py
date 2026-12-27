@@ -495,7 +495,9 @@ def test_no_target(tmp_path: Path) -> None:
     # 候補が 2 つ残って決められないときは, 選べる配列の名前を挙げる
     write_pair(tmp_path / "c.npz", a, heat=a, flow=a)
     with pytest.raises(
-        ValueError, match=r"選べる配列: heat、flow\).*正解の配列を選んで"
+        ValueError, match=(
+            r"選べる配列: heat、flow\).*予測する課題なら、.*正解の配列を選んで"
+        )
     ):
         prepare(load_data(tmp_path / "c.npz"), recipe)
 

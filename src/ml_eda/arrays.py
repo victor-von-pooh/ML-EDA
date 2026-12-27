@@ -140,8 +140,8 @@ ARRAY_TASKS = (
 
 # 正解を使わない課題での書き出し方 (正解の配列が無いとき)
 INPUT_ONLY = (
-    "正解を使わない課題 (圧縮、生成、式から学ぶ課題など) では、タスクを"
-    "「決めない」にすると、入力の配列だけを書き出せます。"
+    "正解を使わない課題 (圧縮、生成、式から学ぶ課題など) なら、タスクを"
+    "「決めない」にすると、このまま入力だけを書き出せます。"
 )
 
 # 入力と正解を 1 つのファイルにまとめる直し方
@@ -2348,7 +2348,7 @@ def missing_target_message(source: dict, columns: list) -> str:
         head = (f"入力の配列 {side['name']} と組になる、同じ件数の正解の"
                 "配列がありません。")
     if others:
-        fix = CHOOSE_TARGET
+        fix = f"予測する課題なら、{CHOOSE_TARGET}"
     elif form == "folder" and side["name"] == INPUT_FOLDER:
         fix = (f"{ARRAY_TASKS}正解の配列を、{TARGET_FOLDER} のフォルダに"
                f"入力 ({INPUT_FOLDER}) と同じファイル名で置いてから、読み込み"
@@ -2369,9 +2369,10 @@ def missing_target_message(source: dict, columns: list) -> str:
         if choice.get("values"):
             fix += value_input_message(choice["values"], side["name"])
 
-    # 選べる正解が値の列だけなら, その選び方を先に
+    # 正解の要らない人が保存し直さないように, 入力だけの書き出し方を先に.
+    # 選べる正解が値の列だけなら, その選び方を次に
     ordered = (fix, by_column) if others or absent else (by_column, fix)
-    message = head + "".join(ordered)
+    message = head + INPUT_ONLY + "".join(ordered)
 
     return message
 
@@ -2436,9 +2437,9 @@ def without_answer(data: Data, recipe: dict) -> tuple[Data, dict]:
     return used
 
 
-def unused_answer_notes(data: Data, recipe: dict) -> list[str]:
+def unused_array_notes(data: Data, recipe: dict) -> list[str]:
     """
-    正解の配列があるのに使わない書き出しの注意を返す関数
+    入力だけの書き出しで, 書き出さない配列を伝える注意を返す関数
 
     Parameters
     ----------
@@ -2450,20 +2451,75 @@ def unused_answer_notes(data: Data, recipe: dict) -> list[str]:
     Returns
     ----------
     notes: list[str]
-        注意 (正解の配列が無いか, 正解を使うレシピか, 1 件に 1 つの値の列を
+        注意 (ほかの配列が無いか, 正解を使うレシピか, 1 件に 1 つの値の列を
         目的変数に残すレシピなら空)
     """
-    target = (data.source.get("arrays") or {}).get("target")
-    if target is None or recipe.get("target") or (
-        not is_input_only(data, recipe)
-    ):
+    if recipe.get("target") or not is_input_only(data, recipe):
         return []
+
+    # 1 件に 1 つの値の配列は, 列として表に残るので除く
+    arrays, choice = data.source["arrays"], data.source["array_choice"]
+    kept = {arrays["input"]["name"], *(choice.get("values") or [])}
+    unused = [name for name in choice["candidates"] if name not in kept]
     notes = [
-        "タスクが決まっていないので、入力の配列だけを書き出し、正解の配列 "
-        f"{target['name']} は書き出しません。"
-    ]
+        "タスクが「決めない」なので、入力の配列だけを書き出します。ほかの配列 "
+        f"({'、'.join(unused)}) は書き出しません。"
+    ] if unused else []
 
     return notes
+
+
+def check_kept_target(data: Data, recipe: dict) -> None:
+    """
+    入力だけのレシピの目的変数が, 外すか, 値を残せる列かを確かめる関数
+
+    文字の列や件の名前を残すと, 書き出しは成功しても, 学習のコードが数として
+    読む所で落ちる
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        タスクを決めず, 正解の手順も無いレシピ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        目的変数が, 正解の配列を指す列でも, 1 件に 1 つの数の列でもない場合
+    """
+    # 無い列は, 前処理が列の名前と一緒に伝える
+    target = recipe.get("target")
+    paired = (data.source.get("arrays") or {}).get("target") is not None
+    if target not in data.frame.columns or (
+        paired and target == TARGET_COLUMN
+    ):
+        return
+    columns = value_columns(data)
+    numbers = [name for name in columns
+               if pd.api.types.is_numeric_dtype(data.frame[name])
+               or as_numbers(data.frame[name]) is not None]
+    if target in numbers:
+        return
+
+    # 直し方は, 外す, 数の列を選ぶ, クラスを予測する, の順
+    choose = (
+        "値を残す場合は、数の列を選んでください (選べる列: "
+        f"{'、'.join(numbers)})。" if numbers else ""
+    )
+    predict = (
+        f"{target} のクラスを予測する場合は、タスクを分類にしてください。"
+        if target in columns else ""
+    )
+    raise ValueError(
+        f"タスクが「決めない」のときは、列 {target} を目的変数にできません。"
+        "入力の配列だけを書き出す場合は、目的変数を外してください。"
+        f"{choose}{predict}"
+    )
 
 
 def check_array_recipe(data: Data, recipe: dict) -> None:
@@ -2485,10 +2541,14 @@ def check_array_recipe(data: Data, recipe: dict) -> None:
     ----------
     ValueError
         予測するタスクで, 正解に選べるものが無い場合と, 正解の配列も 1 件に
-        1 つの値の列も目的変数にしていない場合
+        1 つの値の列も目的変数にしていない場合. タスクを決めないレシピで,
+        数として読めない列を目的変数にした場合
     """
-    # 他の種類と, 正解を使わないレシピには決まりが無い
-    if data.kind != "array" or is_input_only(data, recipe):
+    # 他の種類には決まりが無い
+    if data.kind != "array":
+        return
+    if is_input_only(data, recipe):
+        check_kept_target(data, recipe)
         return
 
     # 1 件に 1 つの値 (クラスか数) の正解は, 表の列をそのまま書く
@@ -2749,7 +2809,7 @@ def array_findings(data: Data, result: dict) -> list[dict]:
         unsure = choice.get("others") or choice.get("absent")
         findings.append(array_finding(
             "warning" if unsure else "info", "no_target_array",
-            missing_target_message(source, columns) + INPUT_ONLY, columns
+            missing_target_message(source, columns), columns
         ))
     if source.get("capped"):
         findings.append(array_finding(

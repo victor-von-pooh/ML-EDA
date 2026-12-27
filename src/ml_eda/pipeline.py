@@ -13,7 +13,7 @@ import yaml
 
 from ml_eda.arrayprep import array_item, is_complex
 from ml_eda.arrays import (
-    check_array_recipe, named_options, unused_answer_notes,
+    check_array_recipe, named_options, unused_array_notes,
     with_missing_values, without_answer
 )
 from ml_eda.data import Data
@@ -3345,7 +3345,7 @@ def prepare(
         notes = item_notes(rows, recipe["item_steps"], data.kind)
         notes.extend(material_notes(data, recipe, rows_kept))
         notes.extend(overlaps)
-        notes.extend(unused_answer_notes(data, recipe))
+        notes.extend(unused_array_notes(data, recipe))
         if target and recipe["task"] == "none" and not target_steps:
             notes.append(NO_TASK_NOTE)
         check_target_values(frames, str(target), target_steps)

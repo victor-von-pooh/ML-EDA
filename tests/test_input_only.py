@@ -182,7 +182,7 @@ def test_paired_array_is_left_out(
 ) -> None:
     """
     正解の配列があっても, 予測するものを決めないレシピでは入力だけを書き出し,
-    正解を使っていないことを伝えることを確認する関数
+    正解を書き出さないことを伝えることを確認する関数
 
     Parameters
     ----------
@@ -206,7 +206,7 @@ def test_paired_array_is_left_out(
     assert not list(out.glob("*_target_items.npy"))
     assert load_dataset(out).arrays("train")[1] is None
     assert len(info["notes"]) == 1
-    assert "正解の配列 y は書き出しません" in info["notes"][0]
+    assert "ほかの配列 (y) は書き出しません" in info["notes"][0]
 
     # 新しいファイルを読むときに, y を入力と取り違えない
     assert info["source"]["options"] == {"input": "x", "target": "y"}
@@ -302,7 +302,7 @@ def test_told_how_to_export(tmp_path: Path) -> None:
     None
     """
     values = waves("float32")
-    words = "タスクを「決めない」にすると、入力の配列だけを書き出せます"
+    words = "タスクを「決めない」にすると、このまま入力だけを書き出せます"
     np.savez(tmp_path / "x.npz", x=values)
     np.savez(tmp_path / "many.npz", x=values, heat=values, flow=values)
     for data, severity in (
@@ -312,12 +312,135 @@ def test_told_how_to_export(tmp_path: Path) -> None:
     ):
         found = told(data)
         assert found is not None and found["severity"] == severity
-        assert words in found["message"]
+
+        # 正解の要らない人が, 先に保存し直したり選び直したりしないように
+        message = found["message"]
+        assert message.count(words) == 1
+        assert message.index(words) < message.index("ください")
 
         # 伝えたとおりに書き出せる
         assert prepare(data, RECIPE).arrays["train"].shape == (12, 2, 16)
     np.savez(tmp_path / "a.npz", x=values, y=values)
     assert told(load_data(tmp_path / "a.npz")) is None
+
+
+def test_unused_arrays_are_named(tmp_path: Path) -> None:
+    """
+    書き出さない配列は, 正解の候補が決まらないときも, 検証用に分けた配列も,
+    全て挙げ, 表に残る 1 件に 1 つの値は挙げないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    x = waves("float32")
+    single = np.arange(20.0)
+    for name, more, unused in (
+        ("many", {"heat": x, "flow": x}, "heat、flow"),
+        ("mask", {"y": x, "mask": x, "drag": single}, "y、mask"),
+        ("held", {"y": x, "x_test": x[:5]}, "y、x_test"),
+        ("value", {"drag": single}, None),
+        ("label", {"y": single}, None),
+    ):
+        np.savez(tmp_path / f"{name}.npz", x=x, **more)
+        notes = prepare(load_data(tmp_path / f"{name}.npz"), RECIPE).notes
+        assert notes == ([] if unused is None else [
+            "タスクが「決めない」なので、入力の配列だけを書き出します。ほかの配列 "
+            f"({unused}) は書き出しません。"
+        ])
+
+    # 正解の場所を表に書いたフォルダ
+    root = tmp_path / "flow"
+    rows = ["file_name,velocity,pressure"]
+    for index in range(20):
+        places = [f"{name}{index:02d}.npy" for name in ("a", "v", "p")]
+        root.mkdir(exist_ok=True)
+        for place in places:
+            np.save(root / place, x[index])
+        rows.append(",".join(places))
+    (root / "metadata.csv").write_text("\n".join(rows))
+    notes = prepare(load_data(root), RECIPE).notes
+    assert len(notes) == 1 and "(velocity、pressure)" in notes[0]
+
+
+@pytest.mark.parametrize("paired", [False, True])
+def test_unreadable_target_is_refused(tmp_path: Path, paired: bool) -> None:
+    """
+    数として読めない列を目的変数に残すレシピを, 書き出した後に学習のコードが
+    落ちないように, 直し方の分かる文で止めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    paired: bool
+        正解の配列もあるか
+
+    Returns
+    ----------
+    None
+    """
+    x = waves("float32")
+    regime = np.array(["laminar", "turbulent"] * 10)
+    np.savez(tmp_path / "a.npz", x=x, drag=np.arange(20.0), regime=regime,
+             **({"y": x} if paired else {}))
+    data = load_data(tmp_path / "a.npz")
+    for target in ("path", "mean", "regime"):
+        with pytest.raises(ValueError, match=(
+            f"列 {target} を目的変数にできません.*目的変数を外してください.*"
+            r"\(選べる列: drag\)"
+        )) as error:
+            prepare(data, {**RECIPE, "target": target})
+        told_class = "タスクを分類にしてください" in str(error.value)
+        assert told_class is (target == "regime")
+    with pytest.raises(ValueError, match="目的変数 lift がありません"):
+        prepare(data, {**RECIPE, "target": "lift"})
+
+    # 選べる列が無ければ, 外す直し方だけ
+    np.save(tmp_path / "x.npy", x)
+    with pytest.raises(ValueError, match="外してください。$"):
+        prepare(load_data(tmp_path / "x.npy"), {**RECIPE, "target": "path"})
+
+
+def test_numbers_beside_folders(tmp_path: Path) -> None:
+    """
+    文字として読んだ数の列 (正解の配列もあるフォルダの表) は, 目的変数に
+    残せて, 学習のコードから数として読めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    x = waves("float32")
+    root = tmp_path / "flow"
+    for name in ("inputs", "targets"):
+        (root / name).mkdir(parents=True)
+        for index in range(20):
+            np.save(root / name / f"{index:02d}.npy", x[index])
+    (root / "metadata.csv").write_text("file_name,drag\n" + "\n".join(
+        f"inputs/{index:02d}.npy,{index}.5" for index in range(20)
+    ))
+    data = load_data(root)
+    assert data.source["arrays"]["target"]["name"] == "targets"
+    out = tmp_path / "out"
+    info = export_dataset(data, {**RECIPE, "target": "drag"}, out)
+    assert info["target"] == "drag" and info["arrays"]["target"] is None
+    dataset = load_dataset(out)
+    places = [int(Path(place).stem)
+              for place in dataset.frames["train"]["path"]]
+    np.testing.assert_array_equal(
+        dataset.arrays("train")[1], np.array(places) + 0.5
+    )
 
 
 @pytest.mark.parametrize("kind", ["image", "audio", "pointcloud"])
