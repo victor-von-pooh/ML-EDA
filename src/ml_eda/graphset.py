@@ -93,7 +93,7 @@ class Joined:
         self.into = into
 
         # numpy の番号を, 値を選べる形に直す関数
-        self.convert = convert or (lambda index: index)
+        self.convert = convert or unchanged
 
     def __len__(self) -> int:
         """
@@ -181,6 +181,25 @@ class Counts(Joined):
         counts = self.convert(sizes)
 
         return counts
+
+
+def unchanged(values: np.ndarray) -> np.ndarray:
+    """
+    渡された配列を, そのまま返す関数
+
+    名前の無い関数は pickle できず, 入れ物を別のプロセスに渡せないため
+
+    Parameters
+    ----------
+    values: np.ndarray
+        配列
+
+    Returns
+    ----------
+    values: np.ndarray
+        同じ配列
+    """
+    return values
 
 
 def picked_items(index: Any, count: int) -> np.ndarray:
@@ -542,7 +561,7 @@ def is_text(column: pd.Series) -> bool:
 
 
 def coded(
-    column: pd.Series, label: str
+    column: pd.Series, label: str, learned: Optional[np.ndarray] = None
 ) -> tuple[np.ndarray, Optional[list[str]], Optional[np.ndarray]]:
     """
     列を, 数の配列にする関数
@@ -553,12 +572,15 @@ def coded(
         列
     label: str
         エラーに書く列の呼び名
+    learned: Optional[np.ndarray] = None
+        文字の種類の一覧を作る行 (学習用の行. None は全ての行)
 
     Returns
     ----------
     result: tuple[np.ndarray, Optional[list[str]], Optional[np.ndarray]]
-        値 (数は float32, 文字は番号の int64. 欠けた値は 0), 番号ごとの文字
-        (数の列は None), 値のある行 (欠けた値が無ければ None)
+        値 (数は float32 で, 欠けた値は 0. 文字は番号の int64 で, 欠けた値と
+        一覧に無い文字は一覧の数), 番号ごとの文字 (数の列は None), 値のある行
+        (欠けた値が無ければ None)
 
     Raises
     ----------
@@ -575,15 +597,56 @@ def coded(
         raise ValueError(
             f"{label}は、数にも文字にもできない値なので書き出せません。"
         )
-    codes, kinds = pd.factorize(column, sort=True)
-    result = (np.where(codes < 0, 0, codes).astype(np.int64),
+    seen = column if learned is None else column.iloc[learned]
+    kinds = sorted(seen.dropna().unique())
+    codes = pd.Index(kinds, dtype=object).get_indexer(column.astype(object))
+    result = (np.where(codes < 0, len(kinds), codes).astype(np.int64),
               [str(kind) for kind in kinds], given)
 
     return result
 
 
+def filled_notes(column: Column, label: str) -> list[str]:
+    """
+    値の無い行と, 学習用に無い文字の行に入れた数を伝える文を作る関数
+
+    Parameters
+    ----------
+    column: Column
+        書く値
+    label: str
+        文に書く列の呼び名
+
+    Returns
+    ----------
+    notes: list[str]
+        注意の文 (どちらの行も無ければ空)
+    """
+    notes = []
+    filled = "値を 0" if column.kinds is None else (
+        f"番号を {len(column.kinds)}"
+    )
+    empty = 0 if column.known is None else int((~column.known).sum())
+    if empty:
+        notes.append(
+            f"{label}は、値の無い行が {empty:,} 行あります。{filled} にし、値が"
+            f"あるかどうか (1 か 0) を {column.name}_known に入れました。"
+        )
+    if column.kinds is None:
+        return notes
+    unseen = int((column.values == len(column.kinds)).sum()) - empty
+    if unseen:
+        notes.append(
+            f"{label}は、学習用のグラフに無い文字が {unseen:,} 行あります。学習"
+            f"用にある文字と混ざらないように、{filled} にしました。"
+        )
+
+    return notes
+
+
 def value_columns(
-    data: Data, recipe: dict, notes: list[str]
+    data: Data, recipe: dict, splits: Optional[dict[str, np.ndarray]],
+    notes: list[str]
 ) -> list[Column]:
     """
     頂点, 辺, グラフの値の列を, 名前の付いた配列にする関数
@@ -594,6 +657,8 @@ def value_columns(
         グラフのデータ
     recipe: dict
         レシピ
+    splits: Optional[dict[str, np.ndarray]]
+        分割の名前から, グラフの位置 (分けないなら None)
     notes: list[str]
         注意を足す並び
 
@@ -626,23 +691,26 @@ def value_columns(
         chosen = [item for item in chosen
                   if item[0] != "graphs" or item[1] not in held]
     names = array_names(chosen)
+
+    # 文字の種類の一覧は, 学習用のグラフの行だけから作る
+    learned = {
+        part: None if splits is None or starts is None
+        else graph_rows(starts, splits["train"])
+        for part, starts in part_starts(data.graphs).items()
+    }
     columns = []
     for (part, column, _), name in zip(chosen, names):
         label = f"{PART_LABELS[part]}の列「{column}」"
-        values, kinds, known = coded(frames[part][column], label)
+        values, kinds, known = coded(frames[part][column], label,
+                                     learned[part])
         if known is not None and f"{name}_known" in names:
             raise ValueError(
                 f"{label}の、値があるかどうかを入れる名前 {name}_known が、別の"
                 "列の名前と重なっています。レシピの列に name を書いて、違う名前を"
                 "付けてください。"
             )
-        if known is not None:
-            notes.append(
-                f"{label}は、値の無い行が {int((~known).sum()):,} 行あります。"
-                f"値を 0 にし、値があるかどうか (1 か 0) を {name}_known に"
-                "入れました。"
-            )
         columns.append(Column(name, part, str(column), values, kinds, known))
+        notes.extend(filled_notes(columns[-1], label))
 
     return columns
 
@@ -804,8 +872,8 @@ def assign_graphs(data: Data, split: dict) -> np.ndarray:
     Raises
     ----------
     ValueError
-        列が無い場合, 同じ網をまとめると分けられない場合, 大きさが全て
-        同じで, 大きいグラフをテスト用にできない場合
+        列が無い場合, 同じ網をまとめると分けられない場合, 同じ大きさのグラフが
+        多く, 大きいグラフをテスト用にできない場合
     """
     # 分けない場合と, 使う列
     frame, networks = data.frame, data.graphs.networks
@@ -845,14 +913,21 @@ def assign_graphs(data: Data, split: dict) -> np.ndarray:
     labels = np.full(len(frame), "train", dtype=object)
     rest = np.ones(len(frame), dtype=bool)
     if method == "size":
-        rest = frame["nodes"].to_numpy() <= size_limit(
-            frame["nodes"].to_numpy(), n_test
-        )
+        limit = size_limit(frame["nodes"].to_numpy(), n_test)
+        rest = frame["nodes"].to_numpy() <= limit
         labels[~rest], n_test = "test", 0
+        if valid > 0 and rest.sum() == 1:
+            raise ValueError(
+                "大きいグラフをテスト用にすると、残りが 1 枚だけになり、学習用と"
+                "検証用に分けられません。頂点の数が同じグラフは、まとめてテスト"
+                f"用に入れるためです (頂点が {limit:,} 個より多いグラフは "
+                f"{(~rest).sum():,} 枚)。検証用の割合を 0 にするか、ほかの分け方"
+                "を選んでください。"
+            )
     labels[rest] = spread_groups(
         groups[rest], {"valid": n_valid, "test": n_test}, int(split["seed"])
     )
-    check_filled(labels, split, len(np.unique(groups)))
+    check_filled(labels, split, len(np.unique(groups[rest])))
 
     return labels
 
@@ -1052,8 +1127,8 @@ def plan_graphs(data: Data, recipe: Union[str, Path, dict]) -> Plan:
     loaded = load_graph_recipe(recipe, len(graphs))
     notes = [item["message"]
              for item in link_findings(graphs, link_facts(graphs))]
-    columns = value_columns(data, loaded, notes)
     if loaded["unit"] == "whole":
+        columns = value_columns(data, loaded, None, notes)
         plan = Plan(loaded, columns, None, [
             f"「{UNIT_NAMES['whole']}」なので、1 枚のグラフを毎回全て使います。"
             "学習用、検証用、テスト用の区別はありません。", *notes
@@ -1064,10 +1139,58 @@ def plan_graphs(data: Data, recipe: Union[str, Path, dict]) -> Plan:
         name: np.flatnonzero(labels == name)
         for name in ("train", "valid", "test") if (labels == name).any()
     }
+    columns = value_columns(data, loaded, splits, notes)
     notes = split_notes(loaded["split"], labels, graphs.networks) + notes
     plan = Plan(loaded, columns, splits, notes)
 
     return plan
+
+
+def part_starts(graphs: Graphs) -> dict[str, Optional[np.ndarray]]:
+    """
+    値の種類ごとの, グラフの始まりの位置を返す関数
+
+    Parameters
+    ----------
+    graphs: Graphs
+        グラフ
+
+    Returns
+    ----------
+    starts: dict[str, Optional[np.ndarray]]
+        値の種類 (PARTS の鍵) から, 始まりの位置 (全てのグラフで同じ表は None)
+    """
+    starts = {
+        "nodes": graphs.node_starts, "edges": graphs.edge_starts,
+        "graphs": np.arange(len(graphs) + 1),
+    }
+
+    return starts
+
+
+def graph_rows(starts: np.ndarray, picked: np.ndarray) -> np.ndarray:
+    """
+    選んだグラフの, つなげた表の中の行を返す関数
+
+    Parameters
+    ----------
+    starts: np.ndarray
+        グラフごとの始まりの位置
+    picked: np.ndarray
+        グラフの位置
+
+    Returns
+    ----------
+    rows: np.ndarray
+        行の番号
+    """
+    first, sizes = spans_of(starts, picked)
+    inner = np.arange(int(sizes.sum())) - np.repeat(
+        np.cumsum(sizes) - sizes, sizes
+    )
+    rows = np.repeat(first, sizes) + inner
+
+    return rows
 
 
 class Writer:
@@ -1077,35 +1200,8 @@ class Writer:
         self.graphs = graphs
         self.plan = plan
 
-        # 値の種類ごとの, グラフの始まりの位置 (全てのグラフで同じ表は None)
-        self.starts = {
-            "nodes": graphs.node_starts, "edges": graphs.edge_starts,
-            "graphs": np.arange(len(graphs) + 1),
-        }
-
-    def rows(self, part: str, picked: np.ndarray) -> np.ndarray:
-        """
-        選んだグラフの, つなげた表の中の行を返す関数
-
-        Parameters
-        ----------
-        part: str
-            値の種類 (PARTS の鍵)
-        picked: np.ndarray
-            グラフの位置
-
-        Returns
-        ----------
-        rows: np.ndarray
-            行の番号
-        """
-        first, sizes = spans_of(self.starts[part], picked)
-        inner = np.arange(int(sizes.sum())) - np.repeat(
-            np.cumsum(sizes) - sizes, sizes
-        )
-        rows = np.repeat(first, sizes) + inner
-
-        return rows
+        # 値の種類ごとの, グラフの始まりの位置
+        self.starts = part_starts(graphs)
 
     def save(self, part: str, stem: str, values: np.ndarray) -> dict:
         """
@@ -1135,7 +1231,8 @@ class Writer:
         for split, picked in self.plan.splits.items():
             names[split] = f"{split}_{stem}.npy"
             np.save(self.target / names[split],
-                    values[self.rows(part, picked)], allow_pickle=False)
+                    values[graph_rows(self.starts[part], picked)],
+                    allow_pickle=False)
         files = {"shared": False, "files": names}
 
         return files
@@ -1244,8 +1341,9 @@ class Writer:
             )
             if self.starts["nodes"] is None:
                 continue
+            rows = graph_rows(self.starts["nodes"], picked)
             files["nodes"][split] = write_frame(
-                names.iloc[self.rows("nodes", picked)].reset_index(drop=True),
+                names.iloc[rows].reset_index(drop=True),
                 self.target / f"{split}_nodes"
             )
         if self.starts["nodes"] is None:
@@ -1523,10 +1621,11 @@ class GraphDataset:
         """
         if self.info["unit"] != "graph":
             raise NotForGraphs(f"joined() は使えません。{self.guide()}")
-        splits = self.info["splits"]
         self.check_split(split)
-        count = splits[split]["graphs"]
-        starts = {name: self.starts(name, split) for name in (NODE, "edge")}
+        count = self.info["splits"][split]["graphs"]
+        starts = {name: self.starts(name, split)
+                  for name in self.info["spans"]}
+        starts[GRAPH] = np.arange(count + 1)
         convert = converter(numpy)
         values: dict[str, Any] = {
             NODE: Joined(count, starts[NODE], convert=convert),
@@ -1538,12 +1637,13 @@ class GraphDataset:
             held = self.read(
                 item["file"] if item["shared"] else item["files"][split], numpy
             )
-            if item["per"] == GRAPH:
+            # グラフごとの値は, 番号をずらさないなら配列のまま渡す
+            if item["per"] == GRAPH and item["points_to"] is None:
                 values[item["name"]] = held
                 continue
             values[item["name"]] = Joined(
                 count, starts[item["per"]], held,
-                starts[NODE] if item["points_to"] == NODE else None, convert
+                starts.get(item["points_to"]), convert
             )
 
         return values
@@ -1574,12 +1674,12 @@ class GraphDataset:
 
     def starts(self, name: str, split: str) -> Union[np.ndarray, int]:
         """
-        分割のグラフごとの, 頂点か辺の始まりの位置を返す関数
+        分割のグラフごとの, 頂点や辺の始まりの位置を返す関数
 
         Parameters
         ----------
         name: str
-            node か edge
+            説明の spans の鍵 (node, edge)
         split: str
             分割の名前
 
@@ -1650,7 +1750,7 @@ def converter(numpy: bool) -> Callable[[np.ndarray], Any]:
         配列を直す関数
     """
     if numpy:
-        return lambda values: values
+        return unchanged
 
     # PyTorch は使うときだけ読み込む
     import torch
@@ -1683,6 +1783,37 @@ def read_frame(file: Path) -> pd.DataFrame:
     return frame
 
 
+def check_arrays(info: dict) -> None:
+    """
+    配列が何ごとの値かと, 番号が指す先を, このライブラリが読めるかを確かめる
+    関数
+
+    Parameters
+    ----------
+    info: dict
+        説明 (dataset.yaml)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        区切り (spans) の書かれていないものごとの値か, それを指す番号がある場合
+    """
+    spans = tuple(info["spans"])
+    for item in info["arrays"]:
+        per, into = item["per"], item["points_to"]
+        if per in (*spans, GRAPH) and into in (None, *spans):
+            continue
+        raise ValueError(
+            f"配列 {item['name']} (per が {per}、points_to が {into}) は、"
+            "このバージョンの ML-EDA では読めません。ML-EDA を新しくして"
+            "ください。"
+        )
+
+
 def load_graph_dataset(
     path: Path, info: dict, place: partial
 ) -> GraphDataset:
@@ -1706,13 +1837,14 @@ def load_graph_dataset(
     Raises
     ----------
     ValueError
-        1 件が何かが, このライブラリの知らないものの場合
+        1 件が何かか, 配列が何ごとの値かが, このライブラリの知らないものの場合
     """
     if info.get("unit") not in UNITS:
         raise ValueError(
             f"1 件が {info.get('unit')} のデータセットは、このバージョンの "
             "ML-EDA では読めません。ML-EDA を新しくしてください。"
         )
+    check_arrays(info)
     recipe = yaml.safe_load(
         place(info.get("recipe", "recipe.yaml")).read_text(encoding="utf-8")
     )

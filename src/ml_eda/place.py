@@ -16,7 +16,7 @@ from typing import NamedTuple, Optional, Union
 
 from ml_eda.graphs import folder_hint
 from ml_eda.loaders import detect, excel_title_reason, place_name, read_head
-from ml_eda.pipeline import ITEMS_FORMAT_VERSIONS
+from ml_eda.pipeline import GRAPHS_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS
 from ml_eda.media import (
     BINARY_PCD_FIX, IMAGE_EXTENSIONS, IMAGE_LEVELS, LABEL_COLUMNS, MAX_FILES,
     SKIP_DIRS, binary_pcd, entry_is_dir, entry_is_file, folder_classes,
@@ -172,7 +172,10 @@ def check_place(path: Union[str, Path]) -> dict:
     # 権限の無いファイルがあると, 読み込みは途中で止まるので先に断る
     reason = None
     levels = IMAGE_LEVELS if loader == "image_folder" else FOLDER_LEVELS
-    if loader is None or locked_files(files, levels):
+    if written_version(target) == GRAPHS_FORMAT_VERSION:
+        reason = ("学習用に書き出した、グラフのデータセットです。読み込むには、"
+                  "元の頂点と辺の表を選んでください。")
+    elif loader is None or locked_files(files, levels):
         reason = unreadable_reason(target, files)
     elif target.is_file() and target.suffix.lower() in LINE_TABLE_EXTENSIONS:
         reason = empty_table_reason(target)
@@ -387,6 +390,37 @@ def packed_reason(name: str, count: int) -> str:
     return reason
 
 
+def written_version(target: Path) -> Optional[int]:
+    """
+    場所が書き出したデータセットなら, dataset.yaml のバージョンを返す関数
+
+    Parameters
+    ----------
+    target: Path
+        ファイルかディレクトリ
+
+    Returns
+    ----------
+    version: Optional[int]
+        バージョン (dataset.yaml が無いか, 読めなければ None)
+    """
+    # format_version だけを見る. 調べられない場所 (権限の無いフォルダ
+    # など) は, 読めない理由の側で扱う
+    path = target / "dataset.yaml"
+    try:
+        if not path.is_file():
+            return None
+        info = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    # True == 1 などの取り違えを除く (ML-Quest の is_items と同じ)
+    version = info.get("format_version") if isinstance(info, dict) else None
+    if not isinstance(version, int) or isinstance(version, bool):
+        version = None
+
+    return version
+
+
 def is_items(target: Path) -> bool:
     """
     場所がファイルの組のデータセット (dataset.yaml のバージョンが 2 か 3
@@ -402,19 +436,7 @@ def is_items(target: Path) -> bool:
     items: bool
         ファイルの組のデータセットか (dataset.yaml が読めなければ False)
     """
-    # format_version だけを見る. 調べられない場所 (権限の無いフォルダ
-    # など) は, 読めない理由の側で扱う
-    path = target / "dataset.yaml"
-    try:
-        if not path.is_file():
-            return False
-        info = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
-        return False
-    # True == 1 などの取り違えを除く (ML-Quest の is_items と同じ)
-    version = info.get("format_version") if isinstance(info, dict) else None
-    items = (isinstance(version, int) and not isinstance(version, bool)
-             and version in ITEMS_FORMAT_VERSIONS)
+    items = written_version(target) in ITEMS_FORMAT_VERSIONS
 
     return items
 

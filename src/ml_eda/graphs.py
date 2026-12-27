@@ -62,7 +62,8 @@ class Graphs:
     dst: np.ndarray
     # グラフの元の名前
     names: list[str]
-    # グラフごとの, 元の網の番号 (頂点の名前と辺のつながりが同じなら同じ番号)
+    # グラフごとの, 元の網の番号 (頂点の名前と辺のつながりが同じなら同じ番号.
+    # 辺の向きは見ない)
     networks: np.ndarray
 
     def __len__(self) -> int:
@@ -859,14 +860,16 @@ def network_codes(
     """
     頂点の名前と辺のつながりが同じグラフに, 同じ番号を付ける関数
 
-    行の順には依らない. 頂点の番号だけを付け替えたものは, 違う網とする
+    行の順と辺の向きには依らない (向きは, 渡す側でそろえる). 頂点の番号だけを
+    付け替えたものは, 違う網とする
 
     Parameters
     ----------
     nodes: tuple[np.ndarray, Optional[np.ndarray]]
         頂点の名前の番号と, グラフごとの始まりの位置
     edges: tuple[np.ndarray, Optional[np.ndarray]]
-        辺の両端の名前の番号を 1 つにした数と, グラフごとの始まりの位置
+        辺の両端の名前の番号を, 小さい方を先にして 1 つにした数と, グラフごとの
+        始まりの位置
     count: int
         グラフの数
 
@@ -1067,7 +1070,10 @@ def join_graphs(
         check_missing_nodes(spots, [words[end] for end in ends], labels,
                             edges.name, nodes.name)
     code = joined.keys % total
-    pairs = code[spots[0]] * total + code[spots[1]]
+
+    # 同じ網の判定だけは, 辺の向きを見ない (両端の小さい番号を先にする)
+    tips = [code[spot] for spot in spots]
+    pairs = np.minimum(*tips) * total + np.maximum(*tips)
     first = 0 if joined.starts is None else joined.starts[owner]
     graphs = Graphs(
         nodes=frame, node_starts=joined.starts,

@@ -311,6 +311,38 @@ def test_many_graphs(tmp_path: Path) -> None:
     assert "3 個" in found["graph_shared_names"]["message"]
 
 
+def test_same_network_any_direction(tmp_path: Path) -> None:
+    """
+    辺の両端を入れ替えただけのグラフを同じ網とし, 両端の番号は表の向きのまま
+    残すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 朝の道と, 両端を全て入れ替えた昼の道と, つなぐ所の違う夜の道
+    links = {
+        "朝": [("a", "b"), ("b", "c"), ("c", "d")],
+        "昼": [("b", "a"), ("c", "b"), ("d", "c")],
+        "夜": [("a", "b"), ("b", "c"), ("b", "d")],
+    }
+    file = tmp_path / "links.csv"
+    file.write_text("graph_id,source,target\n" + "".join(
+        f"{name},{start},{end}\n"
+        for name, rows in links.items() for start, end in rows
+    ), encoding="utf-8")
+    data = load_data(file)
+    names = data.frame["graph"].tolist()
+    codes = dict(zip(names, data.graphs.networks))
+    assert codes["朝"] == codes["昼"] != codes["夜"]
+    assert pairs(data, names.index("昼")) == links["昼"]
+
+
 def test_one_table_for_every_graph(tmp_path: Path) -> None:
     """
     頂点か辺の表の片方にだけ graph_id があれば, もう片方を全てのグラフで

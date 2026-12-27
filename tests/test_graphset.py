@@ -4,6 +4,7 @@
 読み直して選んだグラフをつなげた値が, 元の表の値と同じになるかを, 分け方と
 選び方を変えて確かめる
 """
+import pickle
 from pathlib import Path
 from typing import Any
 
@@ -13,8 +14,8 @@ import pytest
 import yaml
 
 from ml_eda import (
-    Data, Dataset, export_dataset, graph_recipe, load_data, load_dataset,
-    model_inputs, plan_graphs, profile
+    Data, Dataset, check_place, export_dataset, graph_recipe, load_data,
+    load_dataset, load_items, model_inputs, plan_graphs, profile
 )
 
 
@@ -435,6 +436,189 @@ def test_refused_recipes(
     with pytest.raises(ValueError, match=message):
         export_dataset(data, recipe, tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+def test_words_of_training(tmp_path: Path) -> None:
+    """
+    文字の番号の一覧を学習用のグラフだけから作り, 値の無い行と, 検証用と
+    テスト用にしか無い文字の行を, 一覧にある文字と混ぜないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 頂点の多い 2 枚がテスト用になる, 6 枚の部品の網
+    sizes = [3, 3, 3, 3, 5, 5]
+    words = {0: "軸", 1: "歯車", 2: ""}
+    folder = tmp_path / "parts"
+    folder.mkdir()
+    pd.DataFrame([
+        (graph, spot, "ばね" if spot > 2 else words[spot])
+        for graph, size in enumerate(sizes) for spot in range(size)
+    ], columns=["graph_id", "node", "shape"]).to_csv(
+        folder / "nodes.csv", index=False
+    )
+    pd.DataFrame([
+        (graph, spot, spot + 1)
+        for graph, size in enumerate(sizes) for spot in range(size - 1)
+    ], columns=["graph_id", "source", "target"]).to_csv(
+        folder / "edges.csv", index=False
+    )
+    data = load_data(folder)
+    recipe = {"unit": "graph", "split": {
+        "method": "size", "valid": 0, "test": 0.3, "same_network": "shared"
+    }}
+    info = export_dataset(data, recipe, tmp_path / "out")
+    held = {item["name"]: item for item in info["arrays"]}
+    assert held["shape"]["kinds"] == ["歯車", "軸"]
+    dataset = load_dataset(tmp_path / "out")
+    values = dataset.joined("train", numpy=True)
+    assert values["shape"][0].tolist() == [1, 0, 2]
+    assert values["shape_known"][0].tolist() == [1, 1, 0]
+    values = dataset.joined("test", numpy=True)
+    assert values["shape"][0].tolist() == [1, 0, 2, 2, 2]
+    assert values["shape_known"][0].tolist() == [1, 1, 0, 1, 1]
+    notes = "".join(info["notes"])
+    assert "値の無い行が 6 行あります。番号を 2 にし" in notes
+    assert "学習用のグラフに無い文字が 4 行あります" in notes
+
+    # 全て学習用なら, 全ての文字を一覧にする
+    recipe["split"] = {"method": "none"}
+    column = plan_graphs(data, recipe).columns[0]
+    assert column.kinds == ["ばね", "歯車", "軸"]
+    assert column.values[:3].tolist() == [2, 1, 3]
+
+
+def test_new_links(tmp_path: Path) -> None:
+    """
+    後のバージョンで増えるものごとの値と, それを指す番号を, 区切りがあれば
+    正しくずらし, 無ければ読まずに止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    out = tmp_path / "out"
+    export_dataset(roads(tmp_path), {
+        "unit": "graph", "split": {"method": "none"}
+    }, out)
+    file = out / "dataset.yaml"
+    info = yaml.safe_load(file.read_text(encoding="utf-8"))
+
+    # 道順ごとの, 通る辺の番号 (1 枚に 2 行ずつ) と, 1 枚に 1 つの着く頂点
+    np.save(out / "path_starts.npy", np.arange(41) * 2)
+    np.save(out / "via.npy", np.tile([1, 0], 40))
+    np.save(out / "goal.npy", np.full(40, 2))
+    via = {"name": "via", "per": "path", "points_to": "edge", "shared": False,
+           "files": {"train": "via.npy"}}
+    goal = {"name": "goal", "per": "graph", "points_to": "node",
+            "shared": False, "files": {"train": "goal.npy"}}
+    info["spans"]["path"] = {"starts": {"train": "path_starts.npy"}}
+    known = {**info, "arrays": [*info["arrays"], via, goal]}
+    file.write_text(yaml.safe_dump(known, allow_unicode=True),
+                    encoding="utf-8")
+    values = load_dataset(out).joined("train", numpy=True)
+    edges, nodes = values["edges"][[3]][0], values["nodes"][[3]][0]
+    assert values["via"][[3, 5]].tolist() == [1, 0, edges + 1, edges]
+    assert values["goal"][[3, 5]].tolist() == [2, nodes + 2]
+
+    # 区切りの無いものごとの値と, それを指す番号
+    for change in ({"per": "face"}, {"points_to": "face"},
+                   {"points_to": "graph"}):
+        wrong = {**info, "arrays": [*info["arrays"], {**via, **change}]}
+        file.write_text(yaml.safe_dump(wrong, allow_unicode=True),
+                        encoding="utf-8")
+        with pytest.raises(ValueError, match="ML-EDA を新しくしてください"):
+            load_dataset(out)
+
+
+@pytest.mark.parametrize("sizes", [[4] + [10] * 6, [4, 10]])
+def test_same_size_graphs(tmp_path: Path, sizes: list[int]) -> None:
+    """
+    同じ大きさのグラフが多く, 大きいグラフをテスト用にすると学習用が残らない
+    ときに, その原因と選び直し方を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    sizes: list[int]
+        グラフごとの頂点の数
+
+    Returns
+    ----------
+    None
+    """
+    file = tmp_path / "links.csv"
+    pd.DataFrame([
+        (graph, f"{graph}-{spot}", f"{graph}-{spot + 1}")
+        for graph, size in enumerate(sizes) for spot in range(size - 1)
+    ], columns=["graph_id", "source", "target"]).to_csv(file, index=False)
+    data = load_data(file)
+    recipe = {"unit": "graph", "split": {
+        "method": "size", "valid": 0.15, "test": 0.15
+    }}
+    with pytest.raises(ValueError, match="頂点の数が同じグラフは、まとめて"):
+        plan_graphs(data, recipe)
+
+    # 文のとおりに検証用を 0 にすれば, 分けられる
+    recipe["split"]["valid"] = 0
+    splits = plan_graphs(data, recipe).splits
+    assert splits["train"].tolist() == [0]
+    assert len(splits["test"]) == len(sizes) - 1
+
+
+def test_joined_to_other_process(tmp_path: Path) -> None:
+    """
+    入れ物を pickle にして, 別のプロセスに渡せることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    export_dataset(roads(tmp_path), {"unit": "graph"}, tmp_path / "out")
+    values = load_dataset(tmp_path / "out").joined("train", numpy=True)
+    copied = pickle.loads(pickle.dumps(values))
+    for name, held in values.items():
+        assert np.array_equal(copied[name][[2, 0]], held[[2, 0]])
+
+
+def test_written_folder(tmp_path: Path) -> None:
+    """
+    書き出したフォルダをほかの読み方で開いたときに, 正しい開き方を伝えることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    out = tmp_path / "out"
+    export_dataset(roads(tmp_path), {"unit": "graph"}, out)
+    with pytest.raises(ValueError, match="load_dataset で読んでください"):
+        load_items(out)
+    result = check_place(out)
+    assert result["readable"] is False and result["loader"] is None
+    assert "元の頂点と辺の表を選んでください" in result["reason"]
 
 
 def test_other_datasets_keep_version(tmp_path: Path) -> None:
