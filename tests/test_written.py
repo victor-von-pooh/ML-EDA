@@ -186,6 +186,103 @@ def test_words_given_by_the_condition_are_the_names(tmp_path: Path) -> None:
     assert written.side(["要る", "不要"]) == "made"
 
 
+@pytest.mark.parametrize("before", [
+    [], [{"op": "normalize_text", "columns": ["y"]}]
+])
+def test_value_missing_from_training_is_written(
+    tmp_path: Path, before: list
+) -> None:
+    """
+    検証用にしか無い評価が -1 のクラスに書かれ, ほかのクラスの名前が元の評価の
+    ままになることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    before: list
+        番号に変える前の手順 (あっても無くても同じ記録になる)
+
+    Returns
+    ----------
+    None
+    """
+    # 6 は, 雨量の無い行にしか無いので, どの分割にも残らない
+    info = record(
+        tmp_path,
+        {"when": pd.date_range("2024-01-01", periods=12),
+         "rain": [1.0] * 10 + [None, 2.0],
+         "y": ["1", "2", "3", "4"] * 2 + ["1", "5", "6", "2"]},
+        [*before, ENCODE, {"op": "drop_missing", "columns": ["rain"]},
+         {"op": "drop_columns", "columns": ["when"]}],
+        split={"method": "time", "valid": 0.3}, roles={"time": "when"}
+    )
+    assert info["classes"] == ["-1", "0", "1", "2", "3"]
+    assert info["written"]["target"] == {
+        "type": "text", "kinds": 5,
+        "classes": [{"values": [value]} for value in "51234"]
+    }
+
+    # 画面に出す名前を答えると, その名前のクラスになる
+    written = read_written(info)
+    assert written.names == ["-1", "1", "2", "3", "4"]
+    assert [written.find(name)[0] for name in written.names] == [
+        None, 1, 2, 3, 4
+    ]
+    assert written.find("5") == (0, "5", "")
+    assert written.find("6") == (None, None, "absent")
+
+
+def test_missing_class_is_named_apart_from_minus_one() -> None:
+    # 元の値にも -1 があれば, 学習用の分割に無い値のクラスを -1 とは呼ばない
+    record = {"version": 1, "target": {
+        "type": "integer", "kinds": 4,
+        "classes": [{"values": [5, 6]}, {"values": [-1]}, {"values": [1]}]
+    }}
+    written = read_written({"classes": ["-1", "0", "1"], "written": record})
+    assert written.names == ["学習に無い値", "-1", "1"]
+    assert written.find("-1") == (1, "-1", "")
+
+
+def test_value_missing_from_training_in_a_gathered_table(
+    tmp_path: Path
+) -> None:
+    # 会員ごとの最大の評価を番号にした形. 1 は最大にならないので, どの分割にも
+    # 残らない
+    days = pd.date_range("2024-01-01", periods=10)
+    info = record(
+        tmp_path,
+        {"member": np.repeat(np.arange(10), 2), "when": days.repeat(2),
+         "x": np.arange(20.0),
+         "y": [1, 2, 1, 3] * 4 + [1, 2, 1, 5]},
+        [{"op": "aggregate_rows", "by": ["member"], "columns": ["y"],
+          "how": "max"}, ENCODE,
+         {"op": "drop_columns", "columns": ["when", "member"]}],
+        split={"method": "time", "valid": 0.2}, roles={"time": "when"}
+    )
+    assert info["written"]["target"] == {
+        "type": "integer", "kinds": 3,
+        "classes": [{"values": [5]}, {"values": [2]}, {"values": [3]}]
+    }
+    assert read_written(info).names == ["-1", "2", "3"]
+
+
+def test_reversed_flag_keeps_the_written_names(tmp_path: Path) -> None:
+    # 「続けているか」が偽なら真と分けても, 真と答えれば続けている人のクラス.
+    # 画面の名前も, 付けた値ではなく元の値にする
+    info = record(
+        tmp_path, {"x": np.arange(10.0), "y": [True, False] * 5},
+        [condition(False, "==", positive=True, negative=False)]
+    )
+    assert info["written"]["target"]["classes"] == [
+        {"values": [True], "unmatched": [False]},
+        {"values": [False], "matched": [True]}
+    ]
+    written = read_written(info)
+    assert written.names == ["True", "False"]
+    assert [written.find(name)[0] for name in written.names] == [0, 1]
+
+
 def test_spelling_is_written_beside_the_values(tmp_path: Path) -> None:
     # Yes と YES を yes にそろえたとき, どの書き方の答えも同じクラス
     info = record(
@@ -218,6 +315,38 @@ def test_many_texts_keep_only_what_decides_the_reading(
     assert written.find("1") == (1, "1", "")
     assert written.find("01") == (None, None, "merged")
     assert written.find("30") == (None, None, "unlisted")
+
+
+def test_truth_not_in_the_list_is_told_apart(tmp_path: Path) -> None:
+    # 120 種類の診断コードを 2 つに分けると, どちらのクラスも並べきれない.
+    # 学習した列をそのまま渡しても, 並べていない値か無い値かまでしか分からない
+    codes = [f"A{number:03d}" for number in range(120)]
+    info = record(tmp_path / "code", {"x": np.arange(120.0), "y": codes},
+                  [condition(codes[:60], "in")])
+    written = read_written(info)
+    assert written.side(codes) == "unlisted"
+    assert written.side(codes[:5]) == "unlisted"
+    assert written.side([0, 1]) == "made"
+
+    # 日時は範囲に入るかまで分かる
+    days = pd.date_range("2024-01-01", periods=120)
+    info = record(tmp_path / "day", {"x": np.arange(120.0), "y": days},
+                  [condition("2024-03-01")])
+    written = read_written(info)
+    assert written.side(days) == "unlisted"
+    assert written.side(["2024-02-10"]) == "unlisted"
+    assert written.side(["2030-01-01"]) == "none"
+    assert written.side(["はい", "12:30", 5]) == "none"
+    assert written.find("2024-02-10") == (None, None, "unlisted")
+    assert written.find("2030-01-01") == (None, None, "absent")
+
+
+def test_truth_read_the_same_either_way_is_written(tmp_path: Path) -> None:
+    # 日数を「1 日なら 1」と分けると, 元の 0 と 1 も付けた 0 と 1 も同じクラス.
+    # 1 は, ほかのクラスの範囲 (0 から 365) にも入る
+    info = record(tmp_path, {"x": np.arange(366.0), "y": np.arange(366)},
+                  [condition(1, "==")])
+    assert read_written(info).side([0, 1]) == "written"
 
 
 def test_gathered_target_tells_which_groups_hold_a_value(
@@ -327,6 +456,25 @@ def test_mixed_column_keeps_each_type() -> None:
     }
 
 
+def test_many_categories_are_written_as_a_range(tmp_path: Path) -> None:
+    # カテゴリの型の数と日時も, 50 種類を超えたら範囲だけ. カテゴリの順序では
+    # なく値の大小で比べる
+    ages = pd.Series(np.arange(60))
+    days = pd.Series(pd.date_range("2024-01-01", periods=60))
+    turned = pd.CategoricalDtype(ages[::-1], ordered=True)
+    info = record(
+        tmp_path,
+        {"age": ages.astype("category"), "turned": ages.astype(turned),
+         "day": days.astype("category"), "y": [0, 1] * 30}, []
+    )
+    assert info["written"]["columns"] == {
+        "age": {"type": "integer", "kinds": 60, "min": 0, "max": 59},
+        "turned": {"type": "integer", "kinds": 60, "min": 0, "max": 59},
+        "day": {"type": "datetime", "kinds": 60,
+                "min": "2024-01-01 00:00:00", "max": "2024-02-29 00:00:00"}
+    }
+
+
 def test_columns_come_from_training_rows_only(tmp_path: Path) -> None:
     # 検証用とテスト用にしか無い値は, 学習した値ではないので書かない
     info = record(
@@ -369,26 +517,81 @@ def test_columns_count_only_the_rows_left_for_training(
     }
 
 
-def test_mark_made_by_a_condition_carries_the_values(
-    tmp_path: Path
-) -> None:
-    # 条件で印の列を作って元の列を落としても, 印を通して値が届く. 空かどうかを
-    # 見るだけの印では値が届かないので, 型と種類の数だけ
+def test_marks_carry_only_numbers_and_flags(tmp_path: Path) -> None:
+    # 条件で印の列を作って元の列を落としたとき, 数と真偽は値を書き, 文字と型の
+    # 混ざった列は型と種類の数だけ. 元の列も残せば, 文字も値を書く
+    marks = [
+        {"op": "condition", "column": name, "compare": "==", "value": value,
+         "name": f"is_{name}"}
+        for name, value in (("sky", "雪"), ("age", 30), ("paid", True),
+                            ("code", "不明"), ("plan", "A"))
+    ]
     info = record(
         tmp_path,
-        {"sky": ["晴", "雨", "雪"] * 4, "memo": ["甲", "乙", None] * 4,
+        {"sky": ["晴", "雨", "雪"] * 4, "age": [20, 30, 40] * 4,
+         "paid": [True, False, False] * 4, "code": [1, "1", "不明"] * 4,
+         "plan": ["A", "B", "C"] * 4, "memo": ["甲", "乙", None] * 4,
          "y": [0, 1] * 6},
-        [{"op": "condition", "column": "sky", "compare": "==",
-          "value": "雪", "name": "snowy"},
+        [*marks,
          {"op": "condition", "column": "memo", "compare": "notna",
           "name": "noted"},
-         {"op": "drop_columns", "columns": ["sky", "memo"]}]
+         {"op": "drop_columns",
+          "columns": ["sky", "age", "paid", "code", "memo"]}]
     )
-    assert [item["name"] for item in info["features"]] == ["snowy", "noted"]
     assert info["written"]["columns"] == {
-        "sky": {"type": "text", "kinds": 3, "values": ["晴", "雨", "雪"]},
+        "sky": {"type": "text", "kinds": 3},
+        "age": {"type": "integer", "kinds": 3, "values": [20, 30, 40]},
+        "paid": {"type": "boolean", "kinds": 2, "values": [False, True]},
+        "code": {"type": "mixed", "kinds": 3},
+        "plan": {"type": "text", "kinds": 3, "values": ["A", "B", "C"]},
         "memo": {"type": "text", "kinds": 2}
     }
+
+
+@pytest.mark.parametrize("mark", [{"name": "ours"}, {}])
+def test_dropped_names_and_birthdays_leave_no_values(
+    tmp_path: Path, mark: dict
+) -> None:
+    """
+    印か月だけを残して外した担当者と生年月日が, 記録に残らないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    mark: dict
+        印の列の名前 (無ければ, 担当者の列をそのまま印に変える)
+
+    Returns
+    ----------
+    None
+    """
+    count = 30
+    staff = [f"担当{number:02d}" for number in range(count)]
+    born = [f"19{60 + number}-03-0{number % 9 + 1}" for number in range(count)]
+    dropped = [{"op": "drop_columns", "columns": ["staff"]}] if mark else []
+    info = record(
+        tmp_path,
+        {"staff": staff, "born": pd.to_datetime(born),
+         "joined": [f"{day} 09:00" for day in born], "y": [0, 1] * 15},
+        [{"op": "condition", "column": "staff", "compare": "in",
+          "value": staff[:2], **mark}, *dropped,
+         {"op": "datetime_parts", "columns": ["born", "joined"],
+          "parts": ["month"]},
+         {"op": "one_hot", "columns": ["born_month"]}]
+    )
+    assert [item["name"] for item in info["features"]] == [
+        mark.get("name", "staff"), "joined_month", "born_month=3"
+    ]
+    assert info["written"]["columns"] == {
+        "staff": {"type": "text", "kinds": count},
+        "born": {"type": "datetime", "kinds": count},
+        "joined": {"type": "text", "kinds": count}
+    }
+    text = (tmp_path / "ds" / "dataset.yaml").read_text(encoding="utf-8")
+    for value in staff + born:
+        assert value not in text
 
 
 def test_unused_columns_leave_no_values(tmp_path: Path) -> None:
@@ -476,7 +679,8 @@ def test_grouping_key_leaves_no_values(tmp_path: Path) -> None:
 
 
 def test_made_columns_lead_back_to_the_original(tmp_path: Path) -> None:
-    # 前処理で作った列だけが入力に残っても, 元の列の値が分かる
+    # 前処理で作った列だけが入力に残っても, 元の列の値が分かる. 日時の一部だけを
+    # 残した列は, 型と種類の数だけ
     count = 12
     info = record(
         tmp_path,
@@ -505,6 +709,7 @@ def test_made_columns_lead_back_to_the_original(tmp_path: Path) -> None:
     assert list(columns) == ["plan", "age", "day", "stock", "sold", "spend"]
     # 欠損かどうかだけを使う列は, 値が届かないので型と種類の数だけ
     assert columns.pop("stock") == {"type": "float", "kinds": 2}
+    assert columns.pop("day") == {"type": "datetime", "kinds": count}
     assert all("values" in entry for entry in columns.values())
 
 

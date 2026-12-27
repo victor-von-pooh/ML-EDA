@@ -194,6 +194,9 @@ class Prepared:
     positions: dict = field(default_factory=dict)
     # 正解の文の手順で番号にした, 分割ごとの正解の配列 (手順が無ければ空)
     target_arrays: dict = field(default_factory=dict)
+    # 分割に残った行の, 目的の列の元の値の種類 (書き出しが, 学習したときの値の
+    # 記録に使うため. 分類でないか, 元の値が分からなければ None)
+    target_kinds: Optional[list] = None
 
 
 def split_counts(count: int, valid: float, test: float) -> tuple[int, int]:
@@ -2862,6 +2865,38 @@ def sorted_classes(values: pd.Series) -> list[str]:
     return classes
 
 
+def left_kinds(
+    data: Data, recipe: dict, target: str, rows: list[int]
+) -> Optional[list]:
+    """
+    分割に残った行の, 前処理をかける前の目的の列の値の種類を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ (表を整える手順があれば, かけた後のもの)
+    recipe: dict
+        レシピ
+    target: str
+        目的の列
+    rows: list[int]
+        分割に残った行の, データでの位置
+
+    Returns
+    ----------
+    kinds: Optional[list]
+        値の種類 (正解を先へずらす手順があれば, 行の正解が別の行の値なので
+        None)
+    """
+    if any(spec["op"] == "lead" for spec in recipe["steps"]):
+        return None
+    place = [str(name) for name in data.frame.columns].index(target)
+    values = data.frame.iloc[rows, place]
+    kinds = values.dropna().drop_duplicates().tolist()
+
+    return kinds
+
+
 def unlabeled_split(
     data: Data, recipe: dict, target: str, features: list[str],
     columns: list[str], missing: Optional[np.ndarray] = None
@@ -3056,8 +3091,10 @@ def prepare(
     # 目的の列の形 (分類は番号, 回帰は数値. 数値の配列の目的の列は, 配列を
     # 指す件の名前なので確かめない)
     classes: list = []
+    kinds = None
     if target and recipe["task"] == "classification":
         classes = sorted_classes(result[target])
+        kinds = left_kinds(data, recipe, target, result[ROW_COLUMN].tolist())
         index = {value: number for number, value in enumerate(classes)}
         result[target] = result[target].map(category_key).map(index)
         result[target] = result[target].astype(int)
@@ -3174,7 +3211,7 @@ def prepare(
         prepared = Prepared(
             frames=frames, recipe=recipe, features=[], target=target,
             classes=classes, notes=notes, arrays=arrays, findings=findings,
-            target_arrays=target_arrays
+            target_arrays=target_arrays, target_kinds=kinds
         )
         return prepared
 
@@ -3241,6 +3278,7 @@ def prepare(
         frames=frames, recipe=recipe, features=features, target=target,
         classes=classes, notes=notes, findings=findings, anomaly=summary,
         uplift=effects, price=prices, demand=demands, targets=targets,
+        target_kinds=kinds,
         # 需要の予測の位置は, 元の行でなく発注を決める日の窓の位置. 表を
         # 整える手順があれば, 元の行と整えた行が 1 対 1 でない
         positions={} if demanded or shape_count(recipe["steps"])
@@ -3973,7 +4011,7 @@ def export_dataset(
         # ため). 元の値が分かるのは, 元の表のある書き出しのときだけ
         written = describe_written(
             info, prepared.recipe, data.frame,
-            prepared.positions.get("train")
+            prepared.positions.get("train"), prepared.target_kinds
         )
         if written is not None:
             info["written"] = written
