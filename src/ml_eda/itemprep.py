@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.arrayprep import (
-    fit_standardize_array, standardize_array, to_float32
+    fit_standardize_array, standardize_array, to_single
 )
 from ml_eda.audioprep import (
     ALIGNS, RESAMPLE_METHODS, apply_extractor, audio_array, fit_extractor,
@@ -733,7 +733,8 @@ def to_array(item: Any, kind: str) -> np.ndarray:
         場合と既製のモデルの画像の前処理の後はその値), 点群は (点の数, 3)
         の float32, 文は番号の並び, 音声は (チャンネル, サンプル数) の
         float32 (既製のモデルの特徴の抽出の後は feature extractor の入力の
-        配列のまま), 数値の配列は (チャンネル, 空間...) の float32
+        配列のまま), 数値の配列は (チャンネル, 空間...) の float32 (複素数は
+        complex64)
     """
     # 種類ごとの形にそろえる
     if kind == "pointcloud" and isinstance(item, dict):
@@ -751,7 +752,7 @@ def to_array(item: Any, kind: str) -> np.ndarray:
             return as_channels(image) / 255.0
         return image.astype(np.float32)
     if kind == "array":
-        return to_float32(item)
+        return to_single(item)
     array = np.asarray(item)
 
     return array
@@ -1499,7 +1500,8 @@ def register_builtin_item_steps() -> None:
     register_item_step(ItemStep(
         "standardize_array", "array", fit_standardize_array,
         standardize_array, {},
-        "配列を学習用の平均と標準偏差で、チャンネルごとに標準化する "
+        "配列を学習用の平均と標準偏差で、チャンネルごとに標準化する。複素数の"
+        "配列は、位相を変えずに大きさだけをそろえる "
         f"(学習用が {FIT_SAMPLE} 件を超える場合は、無作為に選んだ "
         f"{FIT_SAMPLE} 件から求める)"
     ))

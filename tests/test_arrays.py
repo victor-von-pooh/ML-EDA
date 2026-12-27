@@ -612,8 +612,6 @@ def refused_arrays() -> dict[str, tuple[dict, str]]:
             {"x": good, "y": good * 1e300},
             r"float32 で表せない件が 10 件あります \(例: y\[0\]、.*単位を変える"
         ),
-        "複素数": ({"x": good * 1j, "y": good},
-                   "配列 x は複素数の配列.*2 つのチャンネルに分けて"),
         "object 型": ({"x": ragged, "y": good},
                       "配列 x は Python のオブジェクトの配列.*同じ大きさに"),
         "文字": ({"x": good.astype(str), "y": good},

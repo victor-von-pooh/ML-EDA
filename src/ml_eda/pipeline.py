@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from ml_eda.arrayprep import array_item
+from ml_eda.arrayprep import array_item, is_complex
 from ml_eda.arrays import (
     check_array_recipe, named_options, with_missing_values
 )
@@ -4511,7 +4511,7 @@ class Dataset:
             (件数, チャンネル, 高さ, 幅). 文は (件数, 並びの長さ) の番号
             で, 既製のモデルの tokenizer では (件数, 2, 並びの長さ). 点群は
             (件数, 点の数, 3). 音声は (件数, チャンネル, サンプル数). 数値の
-            配列は (件数, チャンネル, 空間...) の float32.
+            配列は (件数, チャンネル, 空間...) の float32 (複素数は complex64).
             pretrained_feature_extractor か pretrained_image_processor
             をかけた場合は, その手順が返す形
         y: Optional[np.ndarray]
@@ -4521,9 +4521,9 @@ class Dataset:
             手順は (件数, 2, 並びの長さ) の int64, 区間の正解の手順は
             (件数, 刻みの数, クラスの数) の uint8, 正解の音声を入力に
             そろえる手順は (件数, チャンネル, サンプル数) の float32, 正解の
-            配列をそろえる手順は (件数, チャンネル, 空間...) の float32 (元の
-            単位)). 目的の列が無い場合と, 目的の値が全て欠けた分割
-            (unlabeled) は None
+            配列をそろえる手順は (件数, チャンネル, 空間...) の float32
+            (複素数は complex64. 値は元の単位)). 目的の列が無い場合と, 目的の
+            値が全て欠けた分割 (unlabeled) は None
         """
         # 特徴量 (画像などは中身の配列) と目的の値を取り出す. 材料が 2 つ以上
         # なら, 材料の順の組
@@ -6227,9 +6227,10 @@ def model_inputs(
         書き出したものは語彙の数, 区間の正解の手順で書き出したものは
         クラスの数, 正解の音声か正解の配列をそろえる手順で書き出したものは
         チャンネルの数), target_shape (正解の配列の 1 件の形 [チャンネル,
-        空間...]. 数値の配列の他は None), input_scale (入力の配列を標準化
-        したチャンネルごとの center (引いた値) と scale (割った値). 標準化
-        していなければ None) の JSON にできる辞書. ファイルの組 (バージョン
+        空間...]. 数値の配列の他は None), target_dtype (正解の配列が複素数の
+        ときだけあり, complex64), input_scale (入力の配列を標準化した
+        チャンネルごとの center (引いた値) と scale (割った値). 標準化して
+        いなければ None) の JSON にできる辞書. ファイルの組 (バージョン
         2 と 3) で入力が画像, 正解が領域なら, inputs の形は
         [None, チャンネル, 高さ, 幅] で, outputs は背景を含む領域の
         クラスの数. 入力が撮影か点群, 正解が点群なら, inputs の形は
@@ -6345,7 +6346,9 @@ def model_inputs(
         if side is not None and step is not None:
             shape = [int(size) for size in side["shape"]]
             result.update(
-                target_kind="array", outputs=shape[0], target_shape=shape
+                target_kind="array", outputs=shape[0], target_shape=shape,
+                **({"target_dtype": side["dtype"]} if is_complex(side)
+                   else {})
             )
         return result
 
