@@ -4413,8 +4413,6 @@ class Dataset:
         everything = self.apply_steps(frame)
         part = self.apply_steps(frame[known].reset_index(drop=True))
         rows = np.flatnonzero(known)
-        result = everything.copy()
-        result.iloc[rows] = part.to_numpy()
         lost = {
             row: op for row, op in everything.attrs["dropped"].items()
             if not known[row]
@@ -4422,7 +4420,6 @@ class Dataset:
         lost.update({
             int(rows[row]): op for row, op in part.attrs["dropped"].items()
         })
-        result.attrs["dropped"] = lost
         copied = {
             row: kept for row, kept in everything.attrs["copied"].items()
             if not known[row]
@@ -4431,7 +4428,14 @@ class Dataset:
             int(rows[row]): int(rows[kept])
             for row, kept in part.attrs["copied"].items()
         })
-        result.attrs["copied"] = copied
+        # 真偽や文字の列があると, 配列にした値は整数の列に入れられないので,
+        # 列の型を保ったまま合わせて, 元の並びに戻す (concat は attrs を比べ,
+        # 配列が入っていると止まるので, 外してから合わせる)
+        pieces = [everything[~known], part.set_axis(rows)]
+        for piece in pieces:
+            piece.attrs = {}
+        result = pd.concat(pieces).sort_index()
+        result.attrs = {**everything.attrs, "dropped": lost, "copied": copied}
 
         return result
 

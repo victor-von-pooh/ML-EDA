@@ -563,3 +563,88 @@ def test_copied_rows_see_blanks_and_later_steps(tmp_path: Path) -> None:
     assert dataset.transform(frame).attrs["copied"] == {5: 4}
     frame.loc[4, "temp"] = np.nan
     assert dataset.transform(frame).attrs["copied"] == {}
+
+
+@pytest.mark.parametrize("removed", [None, 6, 12])
+@pytest.mark.parametrize(("recipe", "columns", "blank"), [
+    # 1 つ目の正解の過去の値を使うモデル
+    ({"target": "sales"}, ["sales"], ["sales"]),
+    # 2 つ目の正解が空の行を除いてから, 過去の値の列を作るモデル
+    ({"target": "sales", "targets": ["sales", "guests"]}, ["temp"],
+     ["guests"]),
+    ({"target": "sales", "targets": ["sales", "guests"]}, ["temp", "sales"],
+     ["sales", "guests"]),
+], ids=["own", "second", "both"])
+def test_partly_known_targets_keep_dtypes(
+    tmp_path: Path, recipe: dict, columns: list[str], blank: list[str],
+    removed: Optional[int]
+) -> None:
+    """
+    真偽, 文字, 日付, 整数, 小数の列が混ざった表で, 正解が一部の行だけ空でも
+    推論でき, 行の並びと列の型が変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    recipe: dict
+        正解の列
+    columns: list[str]
+        過去の値を作る列
+    blank: list[str]
+        推論する表で一部の行を空にする正解の列
+    removed: Optional[int]
+        条件で落とす行の在庫の数 (6 は正解の分かる行, 12 は分からない行. 落ち
+        た行は欠損になるので, 整数と真偽の列の型は元から変わる)
+
+    Returns
+    ----------
+    None
+    """
+    count = 40
+    days = pd.date_range("2026-01-01", periods=count)
+    frame = pd.DataFrame({
+        "date": days.strftime("%Y-%m-%d"),
+        "opened": days.strftime("%Y-%m-%d"),
+        "holiday": days.day_of_week >= 5,
+        "weather": np.where(np.arange(count) % 3 == 0, "雨", "晴れ"),
+        "stock": np.arange(count) + 1,
+        "temp": np.arange(count) / 4 + 10,
+        "guests": np.arange(count) + 200.0,
+        "sales": np.arange(count) + 100.0,
+    })
+    dataset = fitted(tmp_path, frame, [
+        {"op": "drop_missing"},
+        *([{"op": "filter_rows", "column": "stock", "compare": "!=",
+            "value": removed}] if removed else []),
+        {"op": "lag", "columns": columns, "lags": [1]},
+        {"op": "datetime_parts", "columns": ["date"],
+         "parts": ["month", "dayofweek"]},
+    ], **recipe)
+    frame = load_data(tmp_path / "t.csv").frame
+    whole = dataset.transform(frame)
+    if removed is None:
+        kinds = {dtype.kind for dtype in whole.dtypes}
+        assert {"b", "i", "f", "M"} < kinds
+
+    # 途中の 2 行と最後の行の正解が空の表. 行の名前が重なり, 位置の順でない表
+    # でも, 渡した行の並びのまま
+    lost = [11, 12, count - 1]
+    part = frame.copy()
+    part.loc[lost, blank] = np.nan
+    names = np.arange(count)[::-1] // 2
+    for given in (part, part.set_axis(names)):
+        out = dataset.transform(given)
+        assert out.index.tolist() == list(range(count))
+        assert out["stock"].dropna().tolist() == [
+            value for value in range(1, count + 1) if value != removed
+        ]
+        pd.testing.assert_series_equal(out.dtypes, whole.dtypes)
+        # 過去の値の列のほかは, 正解を全て知っている表と同じ値
+        kept = [name for name in out if "_lag" not in name]
+        pd.testing.assert_frame_equal(out[kept], whole[kept])
+        assert out.attrs["dropped"] == whole.attrs["dropped"]
+
+    # 呼ぶ側が表に付けた値は, 配列でもそのまま残る
+    part.attrs["note"] = np.arange(3)
+    assert dataset.transform(part).attrs["note"].tolist() == [0, 1, 2]
