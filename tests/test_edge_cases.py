@@ -513,8 +513,19 @@ def test_given_split() -> None:
     )} == {"train": [1, 3, 5], "valid": [2, 4], "test": [0]}
     assert prepared.notes == [] and prepared.findings == []
 
-    # 分割の名前でない値, 空の行, 学習用の無い分け方, 列の無いレシピ
-    for value, message in (("other", "値 other"), (None, "空の行")):
+    # 日本語の値
+    words = ["テスト", "学習", "検証用", "訓練用", "検証", " 学習用 "]
+    prepared = prepare(table(frame.assign(part=words)), recipe)
+    assert {name: part["x"].tolist() for name, part in (
+        prepared.frames.items()
+    )} == {"train": [1, 3, 5], "valid": [2, 4], "test": [0]}
+
+    # 分割の名前でない値 (検証用かテスト用かが決まらない値も), 空の行, 学習用の
+    # 無い分け方, 列の無いレシピ
+    for value, message in (
+        ("other", "値 other"), ("eval", "値 eval"), ("評価", "値 評価"),
+        ("holdout", "値 holdout"), (None, "空の行")
+    ):
         wrong = frame.assign(part=[value, *frame["part"][1:]])
         with pytest.raises(ValueError, match=message):
             prepare(table(wrong), recipe)

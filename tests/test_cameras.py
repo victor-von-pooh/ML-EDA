@@ -381,6 +381,20 @@ def test_given_splits(tmp_path: Path) -> None:
         dataset.frames.items()
     )} == {name: sorted(places) for name, places in wanted.items()}
 
+    # 日本語の名前のファイル
+    titles = {"val": "検証", "test": "テスト"}
+    for name, title in titles.items():
+        (root / f"transforms_{name}.json").rename(
+            root / f"transforms_{title}.json"
+        )
+    assert as_images(root).frame["camera_split"].value_counts().to_dict() == {
+        "train": 8, "valid": 2, "test": 2
+    }
+    for name, title in titles.items():
+        (root / f"transforms_{title}.json").rename(
+            root / f"transforms_{name}.json"
+        )
+
     # 同じ写真が学習用とテスト用の両方にあれば, テスト用だけに使う
     write_transforms(root / "transforms_train.json", names, range(11))
     given = as_images(root).frame.set_index("path")["camera_split"]
