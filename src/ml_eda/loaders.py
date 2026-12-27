@@ -1,4 +1,5 @@
 import csv
+import datetime as dt
 import io
 import json
 import logging
@@ -437,6 +438,13 @@ def load_data(
 # 表をつなぐときに, ファイルごとの読み込みから外す設定 (つないだ後の表で
 # 1 回だけ推定するため)
 WHOLE_OPTIONS = ("time_column", "text_column")
+
+# 無い列を指定したときに, 使える列として並べる名前の数
+LISTED_COLUMNS = 20
+
+# 小数点を付けずに書く, 小数で保存された整数の大きさの上限 (これより大きい
+# と, 小数では 1 の位まで正しく表せない)
+WHOLE_LIMIT = 2 ** 53
 
 # 表をつなぐときに, 列の型を比べる区分と画面に出す名前
 TYPE_LABELS = {
@@ -981,7 +989,9 @@ def panel_of(frame: pd.DataFrame, time: str) -> Optional[str]:
     return None
 
 
-def table_kind(frame: pd.DataFrame) -> tuple[str, dict]:
+def table_kind(
+    frame: pd.DataFrame, kept: frozenset[str] = frozenset()
+) -> tuple[str, dict]:
     """
     表が時系列かを推定し, 日時の列を時刻の順に並べる関数
 
@@ -989,6 +999,8 @@ def table_kind(frame: pd.DataFrame) -> tuple[str, dict]:
     ----------
     frame: pd.DataFrame
         読み込んだ表 (日時の列は変換を試みて書き換える)
+    kept: frozenset[str] = frozenset()
+        日時に変えない列 (文字のまま読む列)
 
     Returns
     ----------
@@ -1000,6 +1012,8 @@ def table_kind(frame: pd.DataFrame) -> tuple[str, dict]:
     # 日時に変換できる列を探す (数値の列は除く)
     roles: dict = {}
     for name in frame.columns:
+        if name in kept:
+            continue
         column = frame[name]
         form = date_form(column)
         if form == "datetime":
@@ -1268,17 +1282,24 @@ def finish_table(frame: pd.DataFrame, options: dict) -> Data:
         読み込んだ表
     options: dict
         読み込みの設定 (time_column で日時の列, text_column で文の列,
-        kind: table で表として読むことを指定できる)
+        kind: table で表として読むこと, as_written で文字のまま読む列を指定
+        できる)
 
     Returns
     ----------
     data: Data
         表, 時系列, 文のデータ
     """
-    # 列の名前を重ならない文字にし, カンマ付きの数を数にする
+    # 列の名前を重ならない文字にし, カンマ付きの数を数にする (文字のまま読む
+    # 列は, 数にも日時にもしない)
+    kept = frozenset(
+        written_places(list(frame.columns), options).values()
+    )
     frame.columns = unique_names(list(frame.columns))
     for name in frame.columns:
         column = frame[name]
+        if name in kept:
+            continue
         if pd.api.types.is_object_dtype(column) or (
             pd.api.types.is_string_dtype(column)
         ):
@@ -1296,6 +1317,11 @@ def finish_table(frame: pd.DataFrame, options: dict) -> Data:
     if time_column:
         if time_column not in frame.columns:
             raise ValueError(f"日時の列 {time_column} がありません。")
+        if time_column in kept:
+            raise ValueError(
+                f"列 {time_column} が、日時の列と文字のまま読む列の両方に選ば"
+                "れています。どちらかから外してください。"
+            )
         frame[time_column] = pd.to_datetime(
             frame[time_column], errors="coerce", format="mixed", utc=True
         ) if to_datetime(frame[time_column]) is None else to_datetime(
@@ -1305,7 +1331,7 @@ def finish_table(frame: pd.DataFrame, options: dict) -> Data:
     elif options.get("kind") == "table":
         kind, roles = "table", {}
     else:
-        kind, roles = table_kind(frame)
+        kind, roles = table_kind(frame, kept)
 
     # 時系列は時刻の順に並べる
     if kind == "timeseries":
@@ -1314,6 +1340,197 @@ def finish_table(frame: pd.DataFrame, options: dict) -> Data:
     data = Data(kind=kind, frame=frame, roles=roles)
 
     return data
+
+
+def written_names(value: Any, names: list[str]) -> list[str]:
+    """
+    文字のまま読む列の設定 (as_written) を, 列の名前の並びにする関数
+
+    Parameters
+    ----------
+    value: Any
+        設定の値 (名前のリスト. 画面の欄に書いた文字は, 1 つの列の名前か,
+        カンマで区切った名前として読む. None と空は指定なし)
+    names: list[str]
+        表の列の名前
+
+    Returns
+    ----------
+    written: list[str]
+        列の名前 (表に無い名前も残す)
+
+    Raises
+    ----------
+    ValueError
+        文字列のリストでも文字列でもない場合
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        written = [value] if value in names else [
+            part.strip() for part in value.split(",") if part.strip()
+        ]
+    elif isinstance(value, (list, tuple)) and all(
+        isinstance(item, str) for item in value
+    ):
+        written = list(dict.fromkeys(value))
+    else:
+        raise ValueError(
+            "文字のまま読む列は、列の名前のリストで指定してください。"
+        )
+
+    return written
+
+
+def written_places(columns: list, options: dict) -> dict[int, str]:
+    """
+    文字のまま読む列 (as_written) の, 表の中の位置を返す関数
+
+    Parameters
+    ----------
+    columns: list
+        表の列の名前 (重なる名前に番号を付ける前でもよい)
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    places: dict[int, str]
+        列の位置から, 列の名前 (表の列の順. 指定が無ければ空)
+
+    Raises
+    ----------
+    ValueError
+        表に無い列を指定した場合
+    """
+    # 書き間違えた列を黙って飛ばすと, 数に変わった値で学習するので止める
+    names = unique_names(columns)
+    written = written_names(options.get("as_written"), names)
+    missing = [name for name in written if name not in names]
+    if missing:
+        more = (
+            f"など、全部で {len(names)} 列" if len(names) > LISTED_COLUMNS
+            else ""
+        )
+        raise ValueError(
+            f"文字のまま読む列 {'、'.join(missing)} が、表にありません。使える"
+            f"列は、{'、'.join(names[:LISTED_COLUMNS])} {more}です。"
+        )
+    places = {
+        place: name for place, name in enumerate(names) if name in written
+    }
+
+    return places
+
+
+def cell_text(
+    value: Any, words: tuple[str, str] = ("False", "True")
+) -> Union[str, float]:
+    """
+    文字でない形で保存されたセルの値を, 文字にする関数
+
+    数で保存されたセルに元の文字は無いので, 値を書く. 欠損のある整数の列は小
+    数として保存されることがあるため, 整数の値に小数点は付けない
+
+    Parameters
+    ----------
+    value: Any
+        セルの値
+    words: tuple[str, str] = ("False", "True")
+        真偽値の偽と真の書き方 (ファイルの形式ごとに違う)
+
+    Returns
+    ----------
+    text: Union[str, float]
+        文字 (空のセルなら, 普通に読んだ表と同じ欠損の値 NaN)
+    """
+    if value is None or pd.isna(value) or value == "":
+        return np.nan
+    if isinstance(value, (bool, np.bool_)):
+        text = words[int(value)]
+    elif (
+        isinstance(value, (float, np.floating)) and abs(value) < WHOLE_LIMIT
+        and float(value).is_integer()
+    ):
+        text = str(int(value))
+    elif isinstance(value, dt.datetime) and value.time() == dt.time():
+        # 日付だけのセルも, 読むと 0 時の日時になる
+        text = str(value.date())
+    else:
+        text = str(value)
+
+    return text
+
+
+def put_texts(
+    frame: pd.DataFrame, places: list[int], cells: pd.DataFrame,
+    words: tuple[str, str] = ("False", "True")
+) -> None:
+    """
+    文字のまま読む列を, セルの値から作った文字に入れ替える関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        読み込んだ表 (書き換える)
+    places: list[int]
+        入れ替える列の, 表の中の位置
+    cells: pd.DataFrame
+        型を変えずに読み直した列 (places と同じ順)
+    words: tuple[str, str] = ("False", "True")
+        真偽値の偽と真の書き方
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        1 つのセルに値の並びか辞書が入っている場合
+    """
+    for order, place in enumerate(places):
+        if any(isinstance(value, (list, tuple, dict, np.ndarray))
+               for value in cells.iloc[:, order]):
+            raise ValueError(
+                f"列 {frame.columns[place]} には、1 つのセルに値の並びが入って"
+                "いるので、文字のまま読めません。文字のまま読む列から外して"
+                "ください。"
+            )
+        texts = [cell_text(value, words) for value in cells.iloc[:, order]]
+        # pandas 3 は文字の型に, pandas 2 は object のままにする
+        frame.isetitem(place, pd.Series(
+            texts, index=frame.index, dtype=object
+        ).infer_objects())
+
+
+def csv_cells(path: Path, places: list[int], settings: dict) -> pd.DataFrame:
+    """
+    区切り文字の表の列を, 書いてある文字のまま読み直す関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+    places: list[int]
+        ファイルの中の列の位置
+    settings: dict
+        表を読んだときと同じ, pandas の read_csv の引数
+
+    Returns
+    ----------
+    cells: pd.DataFrame
+        文字の列 (places の順. 空のセルだけが欠損)
+    """
+    # None や NA と書いた答えを残すため, 欠損とみなす文字を空だけにする.
+    # pandas は usecols の順でなくファイルの順に返すので, 並べ直す
+    order = sorted(places)
+    cells = pd.read_csv(
+        path, usecols=order, dtype=str, keep_default_na=False,
+        na_values=[""], **settings
+    ).iloc[:, [order.index(place) for place in places]]
+
+    return cells
 
 
 def text_table(frame: pd.DataFrame, text_column: str) -> Data:
@@ -1987,7 +2204,7 @@ def same_text(first: str, second: str) -> bool:
 
 def read_shaped(
     path: Path, sep: str, encoding: str, options: dict[str, Any]
-) -> pd.DataFrame:
+) -> tuple[pd.DataFrame, dict, list[int]]:
     """
     説明の行がある CSV を, 列の名前の行, データの始まる行, 使う列の
     設定どおりに読む関数
@@ -2007,6 +2224,10 @@ def read_shaped(
     ----------
     frame: pd.DataFrame
         使う列だけを, 設定の順と名前で並べた表
+    settings: dict
+        表を読むのに使った, pandas の read_csv の引数
+    positions: list[int]
+        表の列ごとの, ファイルの中の位置
 
     Raises
     ----------
@@ -2028,13 +2249,14 @@ def read_shaped(
         raise ValueError(
             "データの始まる行は、列の名前の行より後にしてください。"
         )
+    settings = {
+        "sep": r"\s+" if sep == " " else sep, "encoding": encoding,
+        "header": None, "skiprows": data_start,
+        "engine": "python" if sep == " " else "c",
+        **({} if sep == " " else {"low_memory": False})
+    }
     try:
-        frame = pd.read_csv(
-            path, sep=r"\s+" if sep == " " else sep, encoding=encoding,
-            header=None, skiprows=data_start,
-            engine="python" if sep == " " else "c",
-            **({} if sep == " " else {"low_memory": False})
-        )
+        frame = pd.read_csv(path, **settings)
     except pd.errors.EmptyDataError as error:
         # 閉じない引用符の欄があると, pandas はその後を全て 1 つの欄として
         # 読み, 行が無いという的外れなエラーになる
@@ -2088,7 +2310,7 @@ def read_shaped(
     frame = frame[positions]
     frame.columns = names
 
-    return frame
+    return frame, settings, positions
 
 
 def number_value(value: Any) -> Optional[float]:
@@ -2283,13 +2505,16 @@ def only_text_column(text: str, options: dict) -> bool:
     Returns
     ----------
     only: bool
-        列の名前の行 (先頭の空でない行) が, 設定の文の列の名前だけか
+        列の名前の行 (先頭の空でない行) が, 設定の文の列か文字のまま読む列の
+        名前だけか
     """
     # 名前は引用符で囲んで書かれることもある. 前後の空白とタブは, 列の名前の
     # 一部か, 値の無い列の区切りなので取り除かない
-    name = options.get("text_column")
     first = next((line for line in split_lines(text) if line.strip()), "")
-    only = bool(name) and first in (name, f'"{name}"')
+    names = [options.get("text_column"), *written_names(
+        options.get("as_written"), [first]
+    )]
+    only = any(name and first in (name, f'"{name}"') for name in names)
 
     return only
 
@@ -2308,7 +2533,7 @@ def load_csv(path: Path, **options: Any) -> Data:
         始まる行), columns (使う列の位置), names (使う列の名前), headers
         (読み方を決めたときに列の名前の行に書かれていた文字列), derive
         (条件から作る列), time_column (日時の列), kind (table で時系列の
-        推定を止める), text_column (文の列)
+        推定を止める), text_column (文の列), as_written (文字のまま読む列)
 
     Returns
     ----------
@@ -2336,14 +2561,18 @@ def load_csv(path: Path, **options: Any) -> Data:
     for candidate in order:
         try:
             if shaped:
-                frame = read_shaped(path, sep, candidate, options)
-            else:
-                frame = pd.read_csv(
-                    path, sep=r"\s+" if sep == " " else sep,
-                    encoding=candidate, header=header,
-                    engine="python" if sep == " " else "c",
-                    **({} if sep == " " else {"low_memory": False})
+                frame, settings, positions = read_shaped(
+                    path, sep, candidate, options
                 )
+            else:
+                settings = {
+                    "sep": r"\s+" if sep == " " else sep,
+                    "encoding": candidate, "header": header,
+                    "engine": "python" if sep == " " else "c",
+                    **({} if sep == " " else {"low_memory": False})
+                }
+                frame = pd.read_csv(path, **settings)
+                positions = list(range(frame.shape[1]))
             encoding = candidate
             break
         except UnicodeDecodeError:
@@ -2366,7 +2595,14 @@ def load_csv(path: Path, **options: Any) -> Data:
         raise ValueError(short_header_message(
             path.name, head.decode(encoding, errors="replace"), sep
         ))
+
+    # 条件から作る列は, 数の列と比べられるよう, 文字に入れ替える前の値で作る
+    places = list(written_places(list(frame.columns), options))
     frame = derive_columns(frame, options.get("derive"))
+    if places:
+        put_texts(frame, places, csv_cells(
+            path, [positions[place] for place in places], settings
+        ))
     data = finish_table(frame, options)
     data.source = {"encoding": encoding, "sep": sep}
 
@@ -2412,27 +2648,71 @@ def load_json(path: Path, **options: Any) -> Data:
         ファイル
     **options: Any
         records (レコードの配列がある鍵の名前, 入れ子の場合), encoding
-        (文字コード), time_column, kind, text_column
+        (文字コード), time_column, kind, text_column, as_written (文字のまま
+        読む列. 数と真偽値も, ファイルに書いてあるとおりの文字にする)
 
     Returns
     ----------
     data: Data
         表か時系列のデータ
     """
-    # 1 行 1 レコードの形
     text = path.read_text(encoding=options.get("encoding", "utf-8-sig"))
+    lines = path.suffix.lower() in (".jsonl", ".ndjson")
+    frame = json_frame(text, lines, options.get("records"), {})
+    places = list(written_places(list(frame.columns), options))
+    if places:
+        # 5.0 や 1e3 も, 書いてある文字のまま
+        cells = json_frame(text, lines, options.get("records"), {
+            "parse_int": str, "parse_float": str
+        })
+        put_texts(
+            frame, places, cells.iloc[:, places], ("false", "true")
+        )
+    data = finish_table(frame, options)
+
+    return data
+
+
+def json_frame(
+    text: str, lines: bool, records: Optional[str], parsers: dict
+) -> pd.DataFrame:
+    """
+    JSON の文字を表にする関数
+
+    Parameters
+    ----------
+    text: str
+        ファイルの中身
+    lines: bool
+        1 行 1 レコードと決まっているか (拡張子から)
+    records: Optional[str]
+        レコードの配列がある鍵の名前
+    parsers: dict
+        json.loads に渡す, 数の読み方 (parse_int, parse_float)
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        表
+
+    Raises
+    ----------
+    ValueError
+        中身が表の形でない場合
+    """
+    # 1 行 1 レコードの形
     stripped = text.lstrip()
-    if path.suffix.lower() in (".jsonl", ".ndjson") or (
+    if lines or (
         stripped.startswith("{") and "\n{" in stripped
         and not looks_like_single_object(stripped)
     ):
-        rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+        rows = [json.loads(line, **parsers) for line in text.splitlines()
+                if line.strip()]
         frame = pd.json_normalize(rows)
-        return finish_table(frame, options)
+        return frame
 
     # レコードの配列か, 配列を持つ辞書か, 列の辞書の形
-    value = json.loads(text)
-    records = options.get("records")
+    value = json.loads(text, **parsers)
     if records:
         value = value[records]
     elif isinstance(value, dict):
@@ -2447,9 +2727,8 @@ def load_json(path: Path, **options: Any) -> Data:
         frame = pd.DataFrame(value)
     else:
         raise ValueError("JSON の中身が表の形 (配列か辞書) ではありません。")
-    data = finish_table(frame, options)
 
-    return data
+    return frame
 
 
 def looks_like_single_object(text: str) -> bool:
@@ -2507,7 +2786,8 @@ def load_parquet(path: Path, **options: Any) -> Data:
     path: Path
         ファイル
     **options: Any
-        time_column, kind, text_column
+        time_column, kind, text_column, as_written (文字のまま読む列. 数で保
+        存された列は, 値を書いた文字にする)
 
     Returns
     ----------
@@ -2521,6 +2801,14 @@ def load_parquet(path: Path, **options: Any) -> Data:
         raise ImportError(
             "parquet を読むには pyarrow が必要です (pip install pyarrow)。"
         ) from error
+    places = list(written_places(list(frame.columns), options))
+    if places:
+        # 欠損のある整数の列を小数にしない型で読み直す (大きな番号の桁を失わ
+        # ないため)
+        put_texts(frame, places, pd.read_parquet(
+            path, columns=[frame.columns[place] for place in places],
+            dtype_backend="numpy_nullable"
+        ))
     data = finish_table(frame, options)
 
     return data
@@ -2558,7 +2846,9 @@ def load_excel(path: Path, **options: Any) -> Data:
         ファイル
     **options: Any
         sheet (シートの名前か番号, 既定は最初のシート), time_column, kind,
-        text_column
+        text_column, as_written (文字のまま読む列. 文字で保存されたセルはその
+        まま, 数で保存されたセルは値を書いた文字にする. 書式で 001 と見せて
+        いる 1 は「1」, 12% は「0.12」になる)
 
     Returns
     ----------
@@ -2587,6 +2877,12 @@ def load_excel(path: Path, **options: Any) -> Data:
                     f"シート {sheet} がありません (シート: {', '.join(names)})。"
                 )
             frame = pd.read_excel(book, sheet_name=sheet)
+            places = list(written_places(list(frame.columns), options))
+            if places:
+                put_texts(frame, places, pd.read_excel(
+                    book, sheet_name=sheet, usecols=places,
+                    dtype=object, keep_default_na=False, na_values=[""]
+                ), ("FALSE", "TRUE"))
     except ImportError as error:
         raise ImportError(
             "Excel を読むには openpyxl が必要です (pip install openpyxl)。"
@@ -2829,6 +3125,8 @@ def register_builtin() -> None:
         "time_column": "日時の列 (時系列として読む。省略すると推定)",
         "kind": "table と書くと時系列の推定をしない",
         "text_column": "文の列 (1 行が 1 つの文の、文のデータとして読む)",
+        "as_written": "文字のまま読む列のリスト (数や None に見える文字も変え"
+                      "ず、空のセルだけを欠損にする)",
     }
     register_loader(Loader(
         "csv", "table", (".csv", ".tsv", ".txt", ".dat", ".data"),

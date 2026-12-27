@@ -240,6 +240,7 @@ OPTION_NAMES = {
     "derive": "条件から作る列",
     "time_column": "日時の列",
     "text_column": "文の列",
+    "as_written": "文字のまま読む列",
     "kind": "データの種類",
     "sheet": "シート",
     "records": "レコードの鍵",

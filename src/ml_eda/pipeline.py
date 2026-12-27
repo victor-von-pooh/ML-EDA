@@ -26,7 +26,7 @@ from ml_eda.itemprep import (
     run_item_steps, to_array
 )
 from ml_eda.fingerprint import compared_columns, write_learned
-from ml_eda.loaders import error_reason, within
+from ml_eda.loaders import error_reason, within, written_names
 from ml_eda.materials import (
     MAIN_MATERIAL, MATERIALS_FORMAT_VERSION, check_answers, chosen_features,
     described_materials, described_well, last_pretrained, leaking_columns,
@@ -5514,7 +5514,7 @@ def load_dataset(
         file = place(item["file"])
         frames[split] = (
             pd.read_parquet(file) if file.suffix == ".parquet"
-            else pd.read_csv(file)
+            else read_split_csv(file, info)
         )
         if item.get("items"):
             place(item["items"])
@@ -5541,6 +5541,48 @@ def load_dataset(
     dataset = Dataset(path=root, info=info, frames=frames, recipe=recipe)
 
     return dataset
+
+
+def read_split_csv(file: Path, info: dict) -> pd.DataFrame:
+    """
+    csv で書き出した分割の表を読む関数
+
+    型の残らない csv では, 文字のまま読んだ列 (読み込みの設定 as_written) も
+    数や欠損に戻るので, その列だけを文字で読み直す
+
+    Parameters
+    ----------
+    file: Path
+        分割の表 (csv)
+    info: dict
+        dataset.yaml の中身
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        表
+    """
+    frame = pd.read_csv(file)
+    options = (info.get("source") or {}).get("options") or {}
+
+    # 前処理で数に変えた列は, 文字に戻さない
+    changed = {
+        item["name"] for item in info.get("features") or []
+        if item["dtype"] not in ("object", "str", "string")
+    }
+    names = [
+        name for name in written_names(
+            options.get("as_written"), list(frame.columns)
+        )
+        if name in frame.columns and name not in changed
+    ]
+    if names:
+        frame[names] = pd.read_csv(
+            file, usecols=names, dtype=str, keep_default_na=False,
+            na_values=[""]
+        )[names]
+
+    return frame
 
 
 def item_input(place: "DatasetPlace", splits: dict) -> Optional[dict]:
