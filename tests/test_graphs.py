@@ -378,7 +378,7 @@ def test_graph_column_from_values(
     assert (names["node_graph"], names["edge_graph"]) == (column, column)
     assert names["node"] == "駅"
     found = codes(data)
-    assert f"列「{column}」ごとに" in found["graph_divided"]["message"]
+    assert f"列「{column}」の値ごとに、3 枚" in found["graph_divided"]["message"]
 
     # 設定で選んだときと同じ. 選んだ列は伝え直さない
     chosen = load_data(folder, "graph", graph_column=column,
@@ -407,7 +407,7 @@ def test_whole_network_is_not_divided(tmp_path: Path) -> None:
     data = load_data(folder)
     assert (len(data.graphs), pairs(data)) == (1, [("a", "b"), ("c", "d")])
     message = codes(data)["graph_can_divide"]["message"]
-    assert "「町」ごとの 2 枚" in message
+    assert "「町」の値ごとに分けて、2 枚" in message
     data = load_data(folder, "graph", graph_column="町")
     assert data.frame["graph"].tolist() == ["北", "南"]
 
@@ -442,7 +442,7 @@ def test_group_table_with_found_column(tmp_path: Path) -> None:
     assert data.frame["人口"].tolist() == [9, 5]
     assert data.source["files"]["graphs"] == "towns.csv"
     message = codes(data)["graph_shared_names"]["message"]
-    assert "「町」と場所の名前の 2 列の表" in message
+    assert "列「町」と、場所の名前の列がある表" in message
 
 
 def test_same_network_any_direction(tmp_path: Path) -> None:
@@ -885,15 +885,15 @@ def test_split_tables_keep_guide(tmp_path: Path) -> None:
     # 名前は頂点の表にあるが, 何行もある. 分ける列が片方の表にだけあるとき,
     # 名前が表ごとに違うとき, 無いとき, 選んだ列では足りないとき
     ({"nodes": "日,駅\n1,a\n1,b\n2,a\n2,b\n", "edges": "始点,終点\na,b\n"}, {},
-     "列「駅」では、同じ頂点が.*列「日」で分けると.*graph_id にそろえて"),
+     "列「駅」では、同じ頂点が.*列「日」で分けると.*graph_id に変えて"),
     ({"nodes": "町,駅\n北,a\n北,b\n南,a\n南,b\n",
       "edges": "市,始点,終点\n北,a,b\n南,b,a\n"}, {},
-     "列「駅」では、同じ頂点が.*列「町」で分けると.*graph_id にそろえて"),
+     "列「駅」では、同じ頂点が.*列「町」で分けると.*「町」がグラフの番号でなければ"),
     ({"nodes": "駅,人\na,1\nb,2\na,3\nb,4\n", "edges": "始点,終点\na,b\n"}, {},
      "列「駅」では、同じ頂点が.*グラフの番号の列.*両方に足して"),
     ({"nodes": "県,駅\nA,a\nA,b\nA,a\nB,b\n",
       "edges": "県,始点,終点\nA,a,b\nB,b,b\n"}, {"graph_column": "県"},
-     "1 枚のグラフの中に同じ頂点が 2 行以上あります.*1 行にして"),
+     "1 枚のグラフの中に同じ頂点が 2 行以上あります.*1 行にまとめて"),
     # 見つけた列で分けた後に, 1 本だけ無い頂点を指す
     ({"nodes": "町,駅\n北,a\n北,b\n南,a\n南,b\n",
       "edges": "町,始点,終点\n北,a,b\n南,b,a\n南,b,z\n"}, {},

@@ -602,8 +602,8 @@ def group_column(table: Table, options: dict) -> Optional[str]:
 
 def divided_options(tables: list[Table], options: dict) -> dict:
     """
-    グラフの番号の列が名前で決まらない表で, 値から見つけた列を足した設定を
-    返す関数
+    グラフの番号の列を名前から決められないときに, 値から見つけた列を設定に
+    足して返す関数
 
     Parameters
     ----------
@@ -1168,8 +1168,8 @@ def check_repeated_nodes(
     if not repeated.any():
         return
     way = repeated_way(table, column) if groups is None else (
-        "どちらの値を使うかを決められないので、1 行にしてから、選び直してくださ"
-        "い。"
+        "どちらの値を使うかを決められないので、同じ頂点を 1 行にまとめてから、"
+        "選び直してください。"
     )
     scope = "" if groups is None else "1 枚のグラフの中に"
     raise ValueError(
@@ -1406,8 +1406,9 @@ register_loader(Loader(
         "node_column": "頂点の表の、頂点の名前の列 (省略すると、辺の表が指す"
                        "名前を含む列)",
         "graph_column": "グラフの番号の列 (2 枚以上のグラフが 1 つの表に入って"
-                        "いる場合。省略すると、graph_id などの名前の列か、分ける"
-                        "と頂点の名前が重ならなくなる列に決める)",
+                        "いる場合。省略すると、graph_id のような決まった名前の列"
+                        "を使う。無ければ、分けると頂点の名前が重ならなくなる列"
+                        "を探して使う)",
     },
     "頂点の表と辺の表のフォルダ、または辺の表のファイル"
 ))

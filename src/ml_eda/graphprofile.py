@@ -278,8 +278,8 @@ def network_findings(graphs: Graphs, group: str) -> list[dict]:
             "info", "graph_shared_names",
             f"つながりの違う網に、同じ名前の頂点が {len(names):,} 個あります "
             f"(例: {examples(names)})。同じ場所を別の時に記録したものなら、"
-            f"「{group}」と場所の名前の 2 列の表をフォルダに足すと、同じ場所を"
-            "まとめて分けられます。", []
+            f"列「{group}」と、場所の名前の列がある表をフォルダに足すと、同じ"
+            "場所をまとめて分けられます。", []
         ))
 
     return findings
@@ -297,8 +297,8 @@ def dividing_values(graphs: Graphs) -> Optional[tuple[str, int]]:
     Returns
     ----------
     found: Optional[tuple[str, int]]
-        列の名前と, 分けた枚数. 頂点の表と辺の表に同じ名前であり, どの辺の
-        値も両端の頂点の値と同じ列 (無ければ None)
+        列の名前と, 分けた枚数. 頂点の表と辺の表の両方にあり, どの辺の値も
+        両端の頂点の値と同じ列 (無ければ None)
     """
     for name in graphs.nodes.columns:
         if name not in graphs.edges.columns:
@@ -327,9 +327,10 @@ def dividing_findings(data: Data) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        気付きの並び. 名前や設定で決まった分け方なら空
+        気付きの並び. 分け方が名前や設定で決まっているときと, 1 枚のグラフ
+        で, 分けられる列も無いときは空
     """
-    # 1 枚に読んだが, 分けることもできる表
+    # 1 枚として読んだが, 分けることもできる表
     findings: list[dict] = []
     option = OPTION_NAMES["graph_column"]
     if len(data.graphs) == 1:
@@ -339,9 +340,10 @@ def dividing_findings(data: Data) -> list[dict]:
                 "info", "graph_can_divide",
                 "全体を 1 枚のグラフとして読んでいます。どの辺も、列"
                 f"「{found[0]}」の値が同じ頂点どうしを結んでいるので、"
-                f"「{found[0]}」ごとの {found[1]:,} 枚のグラフとしても読めます。"
-                f"分けるなら、読み込みの設定の「{option}」で「{found[0]}」を選ん"
-                "で、登録し直してください。", []
+                f"「{found[0]}」の値ごとに分けて、{found[1]:,} 枚のグラフとして"
+                "も読めます。グラフごとに値を予測するときや、学習に使っていない"
+                f"グラフで試したいときは、読み込みの設定の「{option}」で"
+                f"「{found[0]}」を選んで、登録し直してください。", []
             ))
         return findings
 
@@ -353,10 +355,11 @@ def dividing_findings(data: Data) -> list[dict]:
     ):
         findings.append(finding(
             "info", "graph_divided",
-            f"列「{used}」ごとに 1 枚として、{len(data.graphs):,} 枚のグラフに"
-            f"分けて読みました。「{used}」が同じ頂点の中では、頂点の名前が重なら"
-            f"ないためです。違う列で分けるなら、読み込みの設定の「{option}」で"
-            "選んで、登録し直してください。", []
+            f"列「{used}」の値ごとに、{len(data.graphs):,} 枚のグラフに分けて"
+            "読みました。頂点の名前は表の全体では重なっていますが、"
+            f"「{used}」の値が同じ頂点の中では重ならないためです。違う列で分け"
+            f"るなら、読み込みの設定の「{option}」で選んで、登録し直してくださ"
+            "い。", []
         ))
 
     return findings
