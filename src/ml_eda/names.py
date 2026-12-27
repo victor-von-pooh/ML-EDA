@@ -74,6 +74,7 @@ KIND_NAMES = {
     "capture": "多視点の撮影",
     "audio": "音声",
     "array": "数値の配列",
+    "graph": "グラフ",
     "trajectory": "記録した軌跡",
     "reactions": "反応の表",
 }
@@ -124,6 +125,7 @@ LOADER_NAMES = {
     "array_file": "数値の配列のファイル",
     "array_folder": "数値の配列のフォルダ",
     "lerobot": "ロボットの実演のフォルダ (LeRobot)",
+    "graph": "頂点と辺の表 (グラフ)",
 }
 
 # 正解の出どころの名前 (キーはデータセットの説明の target.origin.type と,
@@ -254,6 +256,10 @@ OPTION_NAMES = {
     "episode_end": "実演の終わりで足りない行動",
     "every": "何行おきに使うか",
     "cameras": "使うカメラ",
+    "from_column": "辺の始まりの列",
+    "to_column": "辺の終わりの列",
+    "node_column": "頂点の名前の列",
+    "graph_column": "グラフの番号の列",
 }
 
 # 分割のしかたの名前 (キーはレシピの split.method. SPLIT_METHODS の全て)

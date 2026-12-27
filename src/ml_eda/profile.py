@@ -83,6 +83,7 @@ def profile(
           データだけ)
         - demonstrations: 実演の数, 行動の並び, レシピの下書きなど
           (ロボットの実演だけ)
+        - graphs: グラフの数, 頂点と辺の数, 重複した辺の数など (グラフだけ)
         - findings: 気付きの並び. 1 つの気付きは severity (warning か
           info), code, message, columns (関係する列) の辞書
 
@@ -211,6 +212,20 @@ def profile(
         result["findings"] = shown + (
             result["demonstrations"].pop("findings")
         )
+    if data.kind == "graph":
+        from ml_eda.graphprofile import describe_graphs
+
+        # 1 枚を 1 行にした表の列 (頂点と辺の数) の気付きは出さない
+        result["graphs"] = describe_graphs(data, seed)
+        result["findings"] = result["graphs"].pop("findings")
+    elif data.kind in ("table", "timeseries") and not data.source.get(
+        "demonstrations"
+    ):
+        from ml_eda.graphprofile import table_finding
+
+        # 大きな網は, 見本の行だけでは同じ頂点が 2 度出てこない
+        item = table_finding(data.frame)
+        result["findings"] += [] if item is None else [item]
     result = to_json(result)
 
     return result

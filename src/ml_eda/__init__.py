@@ -3,6 +3,7 @@ from ml_eda import capture  # noqa: F401 (多視点の撮影の読み込みを�
 from ml_eda import audio  # noqa: F401 (音声の読み込みを登録)
 from ml_eda import arrays  # noqa: F401 (数値の配列の読み込みを登録)
 from ml_eda import demonstrations  # noqa: F401 (実演の読み込みを登録)
+from ml_eda import graphs  # noqa: F401 (グラフの読み込みを登録)
 from ml_eda.arrayprep import original_axes, polar_channels
 from ml_eda.arraytarget import align_target_array
 from ml_eda.audio import read_audio
@@ -15,6 +16,7 @@ from ml_eda.fingerprint import (
     LEARNED_FILE, LEARNED_FORMAT_VERSION, LEARNED_OVERLAP_LIMIT,
     LEARNED_SPLITS, distinguishable, row_digests
 )
+from ml_eda.graphs import Graphs
 from ml_eda.groups import describe_groups, export_group_rows
 from ml_eda.itemprep import ITEM_STEPS, describe_item_steps
 from ml_eda.items import (
@@ -78,7 +80,7 @@ __all__ = [
     "NOTICE_CODES", "ORIGIN_NAMES", "PLACEMENTS", "SEGMENT_MIN_STEP",
     "SEGMENTS_COLUMN", "STEPS", "STEP_NAMES",
     "TRAJECTORY_FORMAT_VERSION", "TYPE_NAMES", "WRITTEN_FORMAT_VERSION",
-    "Data", "Dataset", "ItemDataset", "ItemSplit", "Loader",
+    "Data", "Dataset", "Graphs", "ItemDataset", "ItemSplit", "Loader",
     "Prepared", "Reactions", "Step", "Trajectory", "Written",
     "align_target_array",
     "align_target_audio",
