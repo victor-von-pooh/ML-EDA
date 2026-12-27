@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.data import Data
+from ml_eda.frames import frame_of, read_cell, read_video, video_header
 from ml_eda.loaders import (
     FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, guess_encoding,
     option_flag, outside_message, points_outside, read_head, register_loader
@@ -703,7 +704,7 @@ def image_header(path: Path) -> dict:
     Parameters
     ----------
     path: Path
-        画像のファイル
+        画像のファイルか, 動画のコマなどを指す場所 (frames.py)
 
     Returns
     ----------
@@ -715,7 +716,12 @@ def image_header(path: Path) -> dict:
     from PIL import Image
 
     try:
-        with Image.open(path) as image:
+        frame = frame_of(path)
+        if frame is not None and frame.seconds is not None:
+            return dict(video_header(
+                frame.file, frame.file.stat().st_mtime_ns
+            ))
+        with Image.open(path if frame is None else read_cell(frame)) as image:
             mode = image.mode
             channels = len(image.getbands())
             width, height = image.width, image.height
@@ -775,7 +781,7 @@ def read_image(path: Path) -> np.ndarray:
     Parameters
     ----------
     path: Path
-        画像のファイル
+        画像のファイルか, 動画のコマなどを指す場所 (frames.py)
 
     Returns
     ----------
@@ -783,11 +789,17 @@ def read_image(path: Path) -> np.ndarray:
         (高さ, 幅) か (高さ, 幅, チャンネル) の uint8 の配列 (書き込める
         コピー. Pillow の画像の配列は書き込めないため)
     """
+    # 動画のコマは, 動画から 1 枚だけを取り出す
+    frame = frame_of(path)
+    if frame is not None and frame.seconds is not None:
+        array = read_video(frame)
+        return array
+
     # EXIF の向きを直し, パレットは RGB, 16 ビットと浮動小数は値の範囲を
     # 0 から 255 に縮めた 1 チャンネル, 2 値は 0 と 255 の uint8 にそろえる
     from PIL import Image, ImageOps
 
-    with Image.open(path) as opened:
+    with Image.open(path if frame is None else read_cell(frame)) as opened:
         image = ImageOps.exif_transpose(opened)
         if image.mode.startswith("I") or image.mode == "F":
             values = np.asarray(image, dtype=np.float64)
@@ -1813,7 +1825,8 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
     frame = data.frame
     result: dict = {"kind": data.kind, "count": int(len(frame))}
     findings = []
-    if len(frame) >= MAX_FILES:
+    # (ロボットの実演は, 件がファイルでなく時刻なので切らない)
+    if len(frame) >= MAX_FILES and "demonstrations" not in data.source:
         findings.append({
             "severity": "warning", "code": "too_many_files",
             "message": (

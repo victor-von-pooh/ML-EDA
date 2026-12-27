@@ -15,6 +15,9 @@ from ml_eda.recipe import as_text
 # 分析に使う行の上限 (超える場合は無作為に選んだ見本を使う)
 SAMPLE_ROWS = 100_000
 
+# ロボットの実演で, 明るさを見るために読む画像の数
+DEMO_SAMPLE = 32
+
 # ヒストグラムの区間の数と, カテゴリの頻度を返す数
 BINS = 20
 TOP_VALUES = 20
@@ -75,6 +78,8 @@ def profile(
           anomaly でなければ None)
         - items: 画像, 文, 点群, 撮影, 音声の中身の分析 (中身を持つ
           データだけ)
+        - demonstrations: 実演の数, 行動の並び, レシピの下書きなど
+          (ロボットの実演だけ)
         - findings: 気付きの並び. 1 つの気付きは severity (warning か
           info), code, message, columns (関係する列) の辞書
 
@@ -179,6 +184,9 @@ def profile(
             result["items"] = describe_audio(data, seed)
         elif data.kind == "array":
             result["items"] = describe_arrays(data, seed, target)
+        elif data.source.get("demonstrations"):
+            # 動画は離れたコマを読むのに時間がかかるので, 見本を減らす
+            result["items"] = describe_items(data, seed, DEMO_SAMPLE)
         else:
             result["items"] = describe_items(data, seed)
         # 読み込みの表の列 (場所, 幅, 点の範囲など) は学習に使わない (中身を
@@ -190,6 +198,16 @@ def profile(
                 item["code"] == "mixed_forms" and target in item["columns"]
             )
         ]
+    if data.source.get("demonstrations"):
+        from ml_eda.demonstrations import describe_demonstrations
+
+        # 状態と行動, 隣の歩の行動どうしは, ほとんど同じ値になるのが普通なので,
+        # カメラの無い表でも, 外れ値や相関など列ごとの気付きは出さない
+        result["demonstrations"] = describe_demonstrations(data, seed)
+        shown = result["findings"] if data.item_loader is not None else []
+        result["findings"] = shown + (
+            result["demonstrations"].pop("findings")
+        )
     result = to_json(result)
 
     return result

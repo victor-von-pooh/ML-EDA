@@ -1,0 +1,664 @@
+import io
+import json
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from ml_eda import (
+    demonstration_recipe, detect, export_dataset, load_data, load_dataset,
+    model_inputs, prepare, profile, read_image
+)
+from ml_eda.demonstrations import draft_ratios, draft_size
+from ml_eda.frames import cell_frame, frame_of, video_frame
+
+pytest.importorskip("pyarrow")
+Image = pytest.importorskip("PIL.Image")
+
+# 実演の数, 1 本の行の数, 1 秒の行の数, 画像の高さと幅
+EPISODES, STEPS, FPS, SIZE = 6, 10, 10, (32, 48)
+
+# 指示の文 (実演ごとに交互)
+TASKS = ("move the box right", "move the box left")
+
+# カメラの名前
+CAMERAS = ("top", "wrist")
+
+
+def scene(episode: int, step: int, camera: str) -> np.ndarray:
+    """
+    どの実演の何番目かを明るさで表した画像を作る関数
+
+    Parameters
+    ----------
+    episode: int
+        実演の番号
+    step: int
+        実演の中の番号
+    camera: str
+        カメラの名前
+
+    Returns
+    ----------
+    image: np.ndarray
+        左半分が実演, 右半分が時刻で明るくなる灰色の画像. 2 台目は明暗が逆
+    """
+    # 動画の圧縮で変わる明るさ (2 ほど) より, 隣との差を大きくする
+    image = np.full((*SIZE, 3), 5 + 40 * episode, dtype=np.uint8)
+    image[:, SIZE[1] // 2:] = 5 + 24 * step
+    image = image if camera == CAMERAS[0] else 255 - image
+
+    return image
+
+
+def write_video(
+    path: Path, images: list, start: int = 0, rate: int = FPS,
+    skip: tuple = ()
+) -> None:
+    """
+    画像の並びを動画に書く関数
+
+    Parameters
+    ----------
+    path: Path
+        書く場所
+    images: list
+        画像の並び
+    start: int = 0
+        初めのコマの時刻 (コマの数で数える)
+    rate: int = FPS
+        1 秒のコマの数
+    skip: tuple = ()
+        時刻だけを空けて, 書かないコマの番号
+
+    Returns
+    ----------
+    None
+    """
+    av = pytest.importorskip("av")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with av.open(str(path), "w") as container:
+        stream = container.add_stream("mpeg4", rate=rate)
+        codec = stream.codec_context
+        codec.height, codec.width = SIZE
+        codec.pix_fmt, codec.bit_rate = "yuv420p", 4_000_000
+        for number, image in enumerate(images):
+            if number in skip:
+                continue
+            frame = av.VideoFrame.from_ndarray(image, format="rgb24")
+            frame.pts = start + number
+            for packet in stream.encode(frame):
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+
+
+def write_records(
+    root: Path, version: str = "v3.0", store: str = "image",
+    cameras: tuple = CAMERAS
+) -> Path:
+    """
+    小さな LeRobot の形のフォルダを作る関数
+
+    Parameters
+    ----------
+    root: Path
+        作る場所
+    version: str = "v3.0"
+        形のバージョン. v3 は 4 本ずつ, v2 は 1 本ずつのファイルにする
+    store: str = "image"
+        画像の持ち方 (image は parquet の中, video は動画)
+    cameras: tuple = CAMERAS
+        カメラの名前
+
+    Returns
+    ----------
+    root: Path
+        作った場所
+    """
+    keys = {name: f"observation.images.{name}" for name in cameras}
+    rows = []
+    for episode in range(EPISODES):
+        for step in range(STEPS):
+            row = {
+                "observation.state": [float(episode), float(step)],
+                "action": [episode + step / 100, float(-step)],
+                "timestamp": step / FPS, "frame_index": step,
+                "episode_index": episode, "task_index": episode % 2,
+                "next.done": step == STEPS - 1,
+            }
+            for name, key in keys.items():
+                if store == "image":
+                    stream = io.BytesIO()
+                    Image.fromarray(scene(episode, step, name)).save(
+                        stream, "PNG"
+                    )
+                    row[key] = {"bytes": stream.getvalue(), "path": None}
+            rows.append(row)
+    table = pd.DataFrame(rows)
+
+    # 実演をファイルに分ける. 行の並びと, 塊 (row group) の境目もばらばら
+    latest = version.startswith("v3")
+    groups = [range(0, 4), range(4, 6)] if latest else [
+        [episode] for episode in range(EPISODES)
+    ]
+    layout = "chunk-000/{key}file-{number:03d}" if latest else (
+        "chunk-000/{key}episode_{number:06d}"
+    )
+    entries = []
+    for number, group in enumerate(groups):
+        place = layout.format(key="", number=number)
+        file = root / "data" / f"{place}.parquet"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        part = table[table["episode_index"].isin(group)]
+        part[::-1].to_parquet(file, row_group_size=7, index=False)
+        for name, key in keys.items():
+            if store == "video":
+                place = (f"{key}/chunk-000/file-{number:03d}" if latest else
+                         layout.format(key=f"{key}/", number=number))
+                write_video(root / "videos" / f"{place}.mp4", [
+                    scene(episode, step, name) for episode in group
+                    for step in range(STEPS)
+                ])
+        for order, episode in enumerate(group):
+            entries.append({"episode_index": episode, **{
+                f"videos/{key}/{field}": value for key in keys.values()
+                for field, value in (
+                    ("chunk_index", 0), ("file_index", number),
+                    ("from_timestamp", order * STEPS / FPS)
+                )
+            }})
+
+    # 形の説明, 指示の文と, 実演の一覧
+    meta = root / "meta"
+    meta.mkdir()
+    if latest:
+        (meta / "episodes").mkdir()
+        pd.DataFrame(entries).to_parquet(meta / "episodes/file-000.parquet")
+        pd.DataFrame({"task_index": [0, 1]}, index=list(TASKS)).to_parquet(
+            meta / "tasks.parquet"
+        )
+    else:
+        (meta / "tasks.jsonl").write_text("\n".join(
+            json.dumps({"task_index": number, "task": task})
+            for number, task in enumerate(TASKS)
+        ), encoding="utf-8")
+    write_info(root, version, {
+        "observation.state": {"dtype": "float32", "shape": [2],
+                              "names": ["x.pos", "y.pos"]},
+        "action": {"dtype": "float32", "shape": [2],
+                   "names": {"motors": ["dx", "dy"]}},
+        **{key: {"dtype": store, "shape": [*SIZE, 3],
+                 "names": ["height", "width", "channel"]}
+           for key in keys.values()},
+        "next.done": {"dtype": "bool", "shape": [1], "names": None},
+    })
+
+    return root
+
+
+def write_info(root: Path, version: str, features: dict) -> None:
+    """
+    形の説明 (meta/info.json) を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        フォルダ
+    version: str
+        形のバージョン
+    features: dict
+        記録の一覧
+
+    Returns
+    ----------
+    None
+    """
+    place = "{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}" if (
+        version.startswith("v3")
+    ) else "chunk-{episode_chunk:03d}/{video_key}/episode_{episode_index:06d}"
+    (root / "meta/info.json").write_text(json.dumps({
+        "codebase_version": version, "fps": FPS, "chunks_size": 1000,
+        "video_path": f"videos/{place}.mp4", "features": features,
+    }), encoding="utf-8")
+
+
+def check_scenes(root: Path, frame: pd.DataFrame) -> None:
+    """
+    前後に飛んで読んでも, どの行にも行の時刻の画像が付くことを確かめる関数
+
+    Parameters
+    ----------
+    root: Path
+        フォルダ
+    frame: pd.DataFrame
+        読み込んだ表
+
+    Returns
+    ----------
+    None
+    """
+    for index in np.random.default_rng(0).permutation(len(frame)):
+        row = frame.iloc[index]
+        for camera in CAMERAS:
+            image = read_image(root / row[f"camera_{camera}"])
+            wanted = scene(row["episode"], row["frame"], camera)
+            # 動画は圧縮で少し変わる
+            assert image.shape == wanted.shape
+            assert abs(image.astype(int) - wanted).mean() < 5
+
+
+@pytest.mark.parametrize("version", ["v3.0", "v2.1"])
+@pytest.mark.parametrize("store", ["image", "video"])
+def test_rows_are_time_steps(
+    tmp_path: Path, version: str, store: str
+) -> None:
+    """
+    1 行が 1 時刻になり, どのカメラも同じ時刻の画像を指すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    version: str
+        形のバージョン
+    store: str
+        画像の持ち方
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records", version, store)
+    assert detect(root)[0]["loader"] == "lerobot"
+    data = load_data(root)
+    frame = data.frame
+    assert data.kind == "image" and len(frame) == EPISODES * STEPS
+    assert frame["episode"].tolist() == sorted(frame["episode"])
+    assert frame["frame"].tolist() == list(range(STEPS)) * EPISODES
+    assert frame["task"].tolist()[::STEPS] == list(TASKS) * 3
+    assert (frame["state_x.pos"] == frame["episode"]).all()
+    assert (frame["state_y.pos"] == frame["frame"]).all()
+    assert (frame["action_dy"] == -frame["frame"]).all()
+    assert set(frame["width"]) == {SIZE[1]}
+
+    check_scenes(root, frame)
+    assert (data.load_item(3) == read_image(
+        root / frame["camera_top"].iloc[3]
+    )).all()
+
+
+def test_actions_stay_in_episode(tmp_path: Path) -> None:
+    """
+    まとめた行動に次の実演の行動が混ざらず, 終わりの扱いを選べることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records")
+    frame = load_data(root, chunk="3").frame
+    names = [f"action_{step}_dy" for step in range(3)]
+    assert (frame.filter(like="dx").round().T == frame["episode"]).all(
+        axis=None
+    )
+    assert frame.query("frame == 4")[names].to_numpy().tolist() == [
+        [-4, -5, -6]
+    ] * EPISODES
+    assert frame.query("frame == 8")[names].to_numpy().tolist() == [
+        [-8, -9, -9]
+    ] * EPISODES
+
+    # 足りない行を除く場合と, 行を間引く場合 (行動は元の間隔のまま)
+    dropped = load_data(root, chunk=3, episode_end="drop").frame
+    assert dropped["frame"].max() == STEPS - 3
+    thinned = load_data(root, chunk=3, every="4").frame
+    assert thinned["frame"].tolist() == [0, 4, 8] * EPISODES
+    assert thinned[names].iloc[1].tolist() == [-4, -5, -6]
+
+
+def test_draft_is_exported(tmp_path: Path) -> None:
+    """
+    分析が返すレシピの下書きのまま, 実演ごとに分けて書き出せることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    data = load_data(write_records(tmp_path / "records"), chunk=2)
+    result = profile(data)
+    found = result["demonstrations"]
+    assert found["episodes"] == EPISODES and found["length"]["max"] == STEPS
+    assert {item["task"]: item["episodes"] for item in found["tasks"]} == (
+        dict.fromkeys(TASKS, 3)
+    )
+    assert [item["code"] for item in result["findings"]] == ["unused_features"]
+    assert demonstration_recipe(data) == found["recommended"]
+
+    # 入力は 1 台目の画像, 状態, 2 台目の画像と指示の文, 正解は 2 歩の行動.
+    # 状態が行動とほぼ同じ値でも, 正解の言い換えとは言わない
+    info = export_dataset(data, found["recommended"], tmp_path / "set")
+    assert info["notes"] == []
+    assert info["targets"] == [
+        "action_0_dx", "action_0_dy", "action_1_dx", "action_1_dy"
+    ]
+    assert info["source"]["demonstrations"]["action"] == {
+        "names": ["dx", "dy"], "steps": 2
+    }
+    shapes = {item["name"]: item["shape"][1:]
+              for item in model_inputs(tmp_path / "set")["inputs"]}
+    length = shapes.pop("instruction")
+    assert shapes == {"x": [3, *SIZE], "robot_state": [2],
+                      "camera_wrist": [3, *SIZE]}
+    assert len(length) == 1
+
+    # 同じ実演は 1 つの分割だけに入る
+    dataset = load_dataset(tmp_path / "set")
+    kept = [set(dataset.frames[name]["action_0_dx"].round())
+            for name in ("train", "valid", "test")]
+    assert [len(episodes) for episodes in kept] == [4, 1, 1]
+    assert len(set.union(*kept)) == EPISODES
+
+    # 足した材料の新しい 1 件も, 同じ場所の書き方で読める
+    place = data.frame["camera_wrist"].iloc[0]
+    assert dataset.transform_material(
+        "camera_wrist", place, data.source
+    ).shape == (3, *SIZE)
+
+
+def test_split_inside_episode_is_noted(tmp_path: Path) -> None:
+    """
+    実演ごとでない分割にすると, 注意が出ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    data = load_data(write_records(tmp_path / "records"))
+    recipe = profile(data)["demonstrations"]["recommended"]
+    recipe["split"] = {"method": "random", "valid": 0.3, "seed": 0}
+    notes = prepare(data, recipe, read_items=False).notes
+    assert len(notes) == 1 and "本の実演の行が" in notes[0]
+
+
+def test_state_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    動画を読むライブラリが無ければ直し方を伝えて止まり, カメラを使わなければ
+    状態だけの表として進めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        ライブラリが無い状態を作る
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records", store="video", cameras=())
+    info = json.loads((root / "meta/info.json").read_text(encoding="utf-8"))
+    write_info(root, "v3.0", {**info["features"], "observation.image": {
+        "dtype": "video", "shape": [*SIZE, 3], "names": None
+    }})
+    monkeypatch.setitem(sys.modules, "av", None)
+    with pytest.raises(ImportError, match=r"pip install av.*none"):
+        load_data(root)
+    data = load_data(root, cameras="none")
+    assert data.kind == "table"
+
+    # 実演の番号や時刻は, 学習に使う列に入れない
+    recipe = profile(data)["demonstrations"]["recommended"]
+    prepared = prepare(data, recipe)
+    assert prepared.features == ["state_x.pos", "state_y.pos"]
+
+
+def test_unreadable_videos(tmp_path: Path) -> None:
+    """
+    動画の無い実演を除いて知らせ, 全て無ければ止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records", store="video")
+    videos = root / "videos/observation.images.wrist/chunk-000"
+    (videos / "file-001.mp4").write_text("version https://git-lfs", "utf-8")
+    data = load_data(root)
+    assert set(data.frame["episode"]) == {0, 1, 2, 3}
+    codes = [item["code"] for item in profile(data)["findings"]]
+    assert "missing_frames" in codes
+    (videos / "file-000.mp4").unlink()
+    with pytest.raises(ValueError, match="カメラの画像のある行がありません"):
+        load_data(root)
+    assert set(load_data(root, cameras="top").frame["episode"]) == set(
+        range(EPISODES)
+    )
+
+
+@pytest.mark.parametrize("video, rows, codes", [
+    # コマと行の数が同じなら, 初めの時刻や fps が違っても順に合わせる
+    ({"start": 1}, 10, ["video_times"]),
+    ({"rate": 9}, 10, ["video_times"]),
+    # 数が違うなら, 時刻の同じコマだけを使い, 近くの違うコマは使わない
+    ({"skip": (4,)}, 9, ["missing_frames", "video_counts"]),
+    ({"skip": (7, 8, 9)}, 7, ["missing_frames", "video_counts"]),
+    # 数も時刻も違えば, どのコマがどの行か決められない
+    ({"start": 1, "skip": (9,)}, 0, ["missing_frames"]),
+    ({"rate": 9, "skip": (9,)}, 0, ["missing_frames"]),
+])
+def test_wrong_time_is_never_used(
+    tmp_path: Path, video: dict[str, Any], rows: int, codes: list[str]
+) -> None:
+    """
+    記録と時刻の合わない動画でも, 違う時刻の画像が行に付かず, 気付きが出る
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    video: dict[str, Any]
+        動画の書き方 (write_video の引数)
+    rows: int
+        残る行の数
+    codes: list[str]
+        出る気付き
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records", "v2.1", "video")
+    write_video(
+        root / "videos/chunk-000/observation.images.top/episode_000001.mp4",
+        [scene(1, step, "top") for step in range(STEPS)], **video
+    )
+    data = load_data(root, chunk=2)
+    frame = data.frame
+    assert (frame["episode"] == 1).sum() == rows
+    assert len(frame) == (EPISODES - 1) * STEPS + rows
+    check_scenes(root, frame)
+
+    # 除いた行があっても, まとめる行動は元の記録の並び
+    ahead = np.minimum(frame["frame"] + 1, STEPS - 1)
+    assert (frame["action_1_dy"] == -ahead).all()
+    found = [item["code"] for item in profile(data)["findings"]]
+    assert found == [*codes, "unused_features"]
+
+
+@pytest.mark.parametrize("change", ["no column", "empty", "same"])
+def test_unknown_episode_start(tmp_path: Path, change: str) -> None:
+    """
+    動画の中で実演が始まる時刻が分からなければ, 理由を伝えて止まることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    change: str
+        始まりの時刻の列の変え方 (無い, 空, 全て同じ)
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records", store="video")
+    file = root / "meta/episodes/file-000.parquet"
+    entries = pd.read_parquet(file)
+    column = "videos/observation.images.top/from_timestamp"
+    entries[column] = 0.0 if change == "same" else np.nan
+    if change == "no column":
+        entries = entries.drop(columns=column)
+    entries.to_parquet(file)
+    with pytest.raises(ValueError, match="始まる時刻|決められません"):
+        load_data(root)
+
+
+def test_outside_file_is_refused(tmp_path: Path) -> None:
+    """
+    フォルダの外を指すファイルを読まないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records")
+    file = root / "data/chunk-000/file-000.parquet"
+    shutil.move(file, tmp_path / "outside.parquet")
+    file.symlink_to(tmp_path / "outside.parquet")
+    with pytest.raises(ValueError, match="フォルダの外"):
+        load_data(root)
+
+
+@pytest.mark.parametrize("options, message", [
+    ({"chunk": "0"}, "まとめて出す行動の歩数"),
+    ({"chunk": 1001}, "1000 以下"),
+    ({"every": "x"}, "何行おきに使うか"),
+    ({"episode_end": "zero"}, "repeat"),
+    ({"cameras": "side"}, "top、wrist"),
+    ({"chunk": 11, "episode_end": "drop"}, "11 歩の行動がそろう"),
+])
+def test_settings_are_checked(
+    tmp_path: Path, options: dict[str, Any], message: str
+) -> None:
+    """
+    合わない読み込みの設定で, 直し方を伝えて止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    options: dict[str, Any]
+        読み込みの設定
+    message: str
+        エラーの文に入る文字
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records")
+    with pytest.raises(ValueError, match=message):
+        load_data(root, **options)
+
+
+def test_unknown_forms(tmp_path: Path) -> None:
+    """
+    行動の無い記録と古い形を, 理由を伝えて断ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    (tmp_path / "meta").mkdir()
+    write_info(tmp_path, "v3.0", {})
+    with pytest.raises(ValueError, match="行動の記録"):
+        load_data(tmp_path)
+    write_info(tmp_path, "v1.6", {})
+    with pytest.raises(ValueError, match="v1.6"):
+        load_data(tmp_path)
+
+
+def test_frame_places(tmp_path: Path) -> None:
+    """
+    コマを指す場所だけを分け, 名前に # のある画像はそのまま読むことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    video = frame_of(video_frame("a/b.mp4", 1.5))
+    cell = frame_of(cell_frame("a/b.parquet", "観測.x&row=1", 12))
+    assert (video.file, video.seconds) == (Path("a/b.mp4"), 1.5)
+    assert (cell.column, cell.row) == ("観測.x&row=1", 12)
+    image = tmp_path / "a#t=1.png"
+    Image.fromarray(scene(0, 0, "top")).save(image)
+    assert frame_of(image) is None
+    assert read_image(image).shape == (*SIZE, 3)
+
+
+def test_draft_values() -> None:
+    """
+    下書きの画像の大きさと, 実演が少ないときの割合を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert draft_size(640, 480) == (128, 96)
+    assert draft_size(480, 640) == (96, 128)
+    assert draft_size(64, 48) == (64, 48)
+    many = pd.Series(np.repeat(np.arange(20), 5))
+    assert draft_ratios(many) == {"valid": 0.15, "test": 0.15}
+    three = pd.Series([0, 0, 1, 1, 2, 2])
+    assert draft_ratios(three) == {"valid": 0.34, "test": 0.34}
+    assert draft_ratios(three[:4]) == {"valid": 0.5, "test": 0.0}

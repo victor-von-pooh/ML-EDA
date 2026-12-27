@@ -123,6 +123,7 @@ LOADER_NAMES = {
     "audio_folder": "音声のフォルダ",
     "array_file": "数値の配列のファイル",
     "array_folder": "数値の配列のフォルダ",
+    "lerobot": "ロボットの実演のフォルダ (LeRobot)",
 }
 
 # 正解の出どころの名前 (キーはデータセットの説明の target.origin.type と,
@@ -249,6 +250,10 @@ OPTION_NAMES = {
     "target": "正解の配列",
     "input_axis": "入力のチャンネルの軸",
     "target_axis": "正解のチャンネルの軸",
+    "chunk": "まとめて出す行動の歩数",
+    "episode_end": "実演の終わりで足りない行動",
+    "every": "何行おきに使うか",
+    "cameras": "使うカメラ",
 }
 
 # 分割のしかたの名前 (キーはレシピの split.method. SPLIT_METHODS の全て)
