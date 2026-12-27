@@ -3191,9 +3191,11 @@ def prepare(
         raise ValueError(f"目的変数 {target} が手順で消えました。")
 
     # 複数の正解の列 (range の lead は目的の列 (今の値) を落とし, 最初の
-    # 先の値の列を target にする)
+    # 先の値の列を target にする. 1 列だけの targets は, target に書いた
+    # ときと同じ形で書き出す)
     ranged = lead_labels(recipe["steps"], target)
-    targets = list(recipe.get("targets") or ranged)
+    named = recipe.get("targets") or []
+    targets = list(named) if len(named) > 1 else ranged
     if ranged:
         result = result.drop(columns=[target])
         target = ranged[0]
