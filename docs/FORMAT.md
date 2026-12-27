@@ -104,6 +104,7 @@ ML-EDA の読む関数が受け付けるバージョンは次のとおり.
 | `price` | 辞書 | `task` が `price` の場合 | 価格の最適化の説明 (下の「price」) |
 | `demand` | 辞書 | `task` が `demand` の場合 | 需要の予測の説明 (下の「demand」) |
 | `arrays` | 辞書 | 種類が `array` の場合 | 入力と正解の配列の説明 (下の「arrays」) |
+| `written` | 辞書 | `task` が `classification` の場合と, 種類が `table` か `timeseries` の場合 | 学習したときの値の記録 (下の「written」) |
 
 #### splits
 
@@ -223,6 +224,64 @@ arrays:
 | `unlabeled` | 文字 | 先の期間の合計が分からない行の扱い. `drop` か `keep` |
 | `skipped` | 辞書 | 落とした行数. `previous` (前の期間が揃わない発注を決める日の行), `boundary` (先の期間が分割の境目をまたぐ行) |
 | `splits` | 辞書 | 分割の名前から, `rows` (行数), `products` (商品数), `date_min` と `date_max` (発注を決める日の範囲. `YYYY-MM-DD`), `demand_mean` (`demand` の列の平均. `unlabeled` の分割では null), `previous_mean` (`demand_previous` の列の平均), `stockout` (先の期間に在庫が 0 の日がある行数. 在庫の列が無ければ null) |
+
+#### written
+
+前処理をかける前の表に, どんな値が書いてあったかの記録. 前処理が目的の列を番号や 0 と 1 に変えても, 後の段階が学習と同じ読み方で答えと正解の列を読めるように残す. ML-EDA では `read_written` で読む. 次の例は, 1 と 2 の目的の列を「2 以上なら 1, ほかは 0」と分けたもの.
+
+```yaml
+classes: ['0', '1']
+written:
+  version: 1
+  target:
+    type: integer
+    kinds: 2
+    classes:
+    - values: [1]
+      unmatched: [0]
+    - values: [2]
+      matched: [1]
+  columns:
+    age: {type: integer, kinds: 63, min: 18, max: 80}
+    plan: {type: text, missing: true, kinds: 3, values: [A, B, C]}
+    member: {type: text, kinds: 1200}
+```
+
+| キー | 型 | いつあるか | 中身 |
+| --- | --- | --- | --- |
+| `version` | 整数 | 常に | この項目の形のバージョン (1). `read_written` は, 知らないバージョンなら記録が無いものとして扱う |
+| `target.type` | 文字 | `task` が `classification` の場合 | 目的の列の, 元の値の型 (下の「型」) |
+| `target.kinds` | 整数 | 同上 | 元の値の種類の数. 目的の列の値を変えていないか, 初めに番号に変えた場合は, クラスか番号になった値と, 下の「学習用の分割に無い値」だけを数える |
+| `target.gathered_kinds` | 整数 | 行の集計 (`aggregate_rows`) で目的の列を合計, 平均, 行の数にした場合だけ | 集計した後の値の種類の数 |
+| `target.classes` | 辞書のリスト | `task` が `classification` の場合 | 説明の `classes` と同じ順の, クラスごとの元の値 (次の表) |
+| `columns` | 辞書 | 種類が `table` か `timeseries` の場合 | モデルが使う元の列の名前から, 列の型と値 (下の「入力の列」) |
+
+クラスごとの辞書の中身.
+
+| キー | いつあるか | 中身 |
+| --- | --- | --- |
+| `values` | 50 種類まで. 超えたら, 答えの読み方に要る値だけ (下の「並べきれない値」) | このクラスになった元の値の並び |
+| `kinds` | 50 種類を超えた場合だけ | 値の種類の数. これがあれば `values` は全てではない |
+| `min`, `max` | `kinds` があり, 数か日時の場合だけ | 値の範囲 |
+| `spelled` | 書き方をそろえる手順 (`normalize_text`, `cast`) で, 元の値と違う値になった場合だけ | そろえた後の値. 中身は `values`, `kinds`, `min`, `max` で, このクラスの辞書と同じ形 |
+| `matched`, `unmatched` | 目的の列を条件 (`condition`) で分け, 付けた値がこのクラスになった場合だけ | 条件に合う行 (`matched`) と合わない行 (`unmatched`) に付けた値の並び. 条件の手順がいくつかあれば手順の順 |
+| `common` | `gathered_kinds` があり, 0 でない値が 10 種類を超える場合だけ | このクラスのまとまりの全てに, その値の行がある値 |
+| `missing` | `gathered_kinds` があり, 元の値に 0 が無い場合だけ | true. 値が全て欠損のまとまりも, このクラスになった |
+
+- **型**: `integer`, `float`, `boolean`, `text`, `datetime`, `mixed` (型の混ざった列), `other` のどれか. 整数の列に欠損があると, 読み込んだときに小数になるので `float`
+- **値の書き方**: 読み込んだ後の値を型を残して書く (数の 1 と文字の `'1'` は別). 日時は `2024-01-31 00:00:00` の形の文字. 小さい順に並べる. 欠損は並びに入れない
+- **目的の列**: 元の表の全ての行の値を書く. 記録の無い日を 0 で埋める手順 (`fill_dates`) を目的の列にかけた場合は, 0 も元の値に数える
+- **学習用の分割に無い値**: 目的の列を番号に変えると, 検証用とテスト用にしか無い値は `-1` になる. 分割に残った行にあるものを, `classes` の `-1` のクラスの `values` に書く. 除いた行にしか無い値は書かない. ただし, 条件で分けてから番号に変えた場合と, 正解を先へずらす手順 (`lead`) がある場合は, 除いた行の値も入ることがある
+- **行の集計をした目的の列**: 同じ値の行のあるまとまりが, いくつかのクラスに分かれることがあり, その値はどのクラスにも書く. 0 は, 0 だけのまとまりがあるクラスにだけ書く
+- **並べきれない値**: `kinds` のあるクラスの `values` には, 条件で付けた値と同じ数の値 (1 に対する 1, 01, 1.0), 0 で始まる番号の 1 つ, どれかのクラスの `common` にある値だけを書く. この 3 つが分かれば, 当たりのクラスの答えをどのクラスと読むかは, 全ての値を並べたときと同じに決まる
+- **入力の列**: `columns` に値を書くのは, 値がモデルの入力 (`features`) まで届く列だけ. ワンホットや過去の値など, 前処理で作った列だけが入力に残った場合も, 元の列の値を書く. 条件 (`condition`) の印だけが残った場合は, 数と真偽の列だけ書く. 値は, 前処理を全て終えて学習用の分割に残った行から取る. 正解が空の行や, 行を選ぶ手順で除いた行にしか無い値は, 学習していないので書かない. 書くのは `type`, `missing` (欠損があるときだけ true), `kinds` (種類の数), `values` (50 種類まで) か `min` と `max`. 100 文字を超える値のある列は `values` を書かない
+- **値を書かない列**: 次の列は `type` と `kinds` だけ. `missing` が無ければ欠損も無いと読めるのは, 値 (`values` か `min` と `max`) を書いた列だけ
+  - 行を選ぶ, 並べる, まとめるためだけに読む列と, 欠損かどうかだけがモデルの入力に届く列
+  - 条件の印か, 日時から取り出した年や月など (`datetime_parts`) だけがモデルの入力に届く, 文字, 日時, 型の混ざった列. 外した列の氏名や生年月日が, 人に渡すデータセットに残らないようにするため
+- **学習用の元の行が決まらない場合**: 表を整える手順 (`aggregate_rows`, `fill_dates`) がある場合と需要の予測では, 入力の列は `type` だけ. 上の「値を書かない列」の `kinds` は, 元の表の全ての行で数える
+- **入れない列**: 使わない列 (前処理で外す列, 分割だけに使う列, 行の id など) は `columns` に入れない. データセットは人に渡すことがあるので, 使わない列の値が残らないようにするため. `register_step` で足した手順が作った列も, 元の列が分からないので書かない
+
+`read_written` が返す `Written` は, 当たりのクラスの答えからクラスを決める `find`, クラスの順の画面に出す名前 `names`, 正解の列が元の値か分けた後の値かを見分ける `side`, 入力の列の `columns` を持つ. `names` は, `find` に渡すと別のクラスになる名前を避けて選ぶ (選べなければ `classes` のまま). 並べきれない値のある列では, `find` の理由も `side` も, 並べていない値か無い値かまでしか分からないときに `unlisted` を返す. 決め方は docstring にある. 記録の無いデータセットでは, 元の表があれば `describe_written` で同じ記録を作れる.
 
 ### learned.npz
 
@@ -404,6 +463,7 @@ arrays:
 | `uplift` | ML-Quest の学習のスクリプト (`id`, `treatment`, `outcome`), ML-CreateArchitecture (`id`, `treatment`. モデルの入力に数えない列), ML-Fathom (中身を全て) |
 | `price` | ML-Quest の学習のスクリプト (`id`, `price`, `cost`, `product`), ML-CreateArchitecture (同じ 4 つ), ML-Fathom (中身を全て) |
 | `demand` | ML-Quest の学習のスクリプト (`id`, `product`, `date`, `units`, `stock`, `target`, `horizon`, `interval`, `splits.train` の `rows`, `products`, `demand_mean`), ML-CreateArchitecture (`id`, `product`, `date`, `units`, `stock`), ML-Fathom (中身を全て) |
+| `written` | 読む段階はまだ無い. 読むときは, キーを直接取り出さずに ML-EDA の `read_written` を使う (答えの読み方を, どの段階でも同じにするため) |
 
 ML-CreateArchitecture は, 課題ごとのキーの値が null なら「その列は無い」とし, キーが無ければ問題の設定の答えを使う.
 

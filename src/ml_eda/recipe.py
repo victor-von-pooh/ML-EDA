@@ -115,6 +115,9 @@ LEAD_MODES = ("point", "range")
 # 行を絞る手順と条件から列を作る手順の比べ方
 COMPARES = ("==", "!=", "<", "<=", ">", ">=", "in", "notna", "isna")
 
+# 日時を分ける手順 (datetime_parts) が作る部分の既定
+DATE_PARTS = ("year", "month", "day", "weekday", "hour")
+
 # columns が auto のときに選ぶ列の型 (書いていない手順は数値の列)
 WANT = {
     "one_hot": "categorical", "label_encode": "categorical",
@@ -982,7 +985,7 @@ def apply_datetime_parts(
     """
     # 日時の列ごとに部分の列を足す
     result = frame.copy()
-    parts = params.get("parts", ["year", "month", "day", "weekday", "hour"])
+    parts = params.get("parts", DATE_PARTS)
     names = resolve_columns(frame, params.get("columns"), {}, "datetime")
     for name in names:
         values = pd.to_datetime(result[name])
