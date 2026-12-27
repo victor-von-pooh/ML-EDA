@@ -31,6 +31,9 @@ SERIES_POINTS = 500
 # 整数の列をカテゴリとみなす異なる値の数の上限
 CATEGORY_LIMIT = 10
 
+# 番号の列によくある名前 (全角の英字は半角に直してから比べる)
+ID_NAME = re.compile(r"(^|_)id$|Id$|ID$|番号$|コード$|(^|[^A-Za-z])No\.?$")
+
 # 文とみなす平均の文字数
 TEXT_LENGTH = 40
 
@@ -294,7 +297,8 @@ def infer_type(column: pd.Series, roles: dict) -> str:
     if unique == 1:
         return "constant"
 
-    # 数値の列 (整数で値の少ないものはカテゴリ, 連番は ID)
+    # 数値の列 (整数で値の少ないものはカテゴリ. 全て異なり, 順に並ぶか名前が
+    # 番号の列らしいものは ID)
     if pd.api.types.is_numeric_dtype(column):
         integer = pd.api.types.is_integer_dtype(column) or bool(
             np.all(np.mod(values.to_numpy(dtype=float), 1) == 0)
@@ -303,7 +307,9 @@ def infer_type(column: pd.Series, roles: dict) -> str:
             return "boolean"
         if integer and unique <= CATEGORY_LIMIT and len(values) > 2 * unique:
             return "categorical"
-        id_name = re.search(r"(^|_)id$|Id$|ID$", name) is not None
+        id_name = ID_NAME.search(
+            unicodedata.normalize("NFKC", name).strip()
+        ) is not None
         if integer and unique == len(values) and len(values) > 20 and (
             values.is_monotonic_increasing or id_name
         ):

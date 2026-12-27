@@ -147,6 +147,46 @@ def test_profile_findings(tmp_path: Path) -> None:
     assert result["findings"][0]["severity"] == "warning"
 
 
+@pytest.mark.parametrize(("name", "kind"), [
+    ("会員番号", "id"), ("商品コード", "id"), ("顧客ＩＤ", "id"),
+    ("受付No.", "id"), ("member_id", "id"),
+    # 番号の列らしくない名前は, 全て異なっても値として扱う
+    ("番号札の枚数", "numeric"), ("年収", "numeric"), ("piano", "numeric"),
+])
+def test_shuffled_numbers(tmp_path: Path, name: str, kind: str) -> None:
+    """
+    行が番号の順に並んでいない表でも, 名前から番号の列と分かれば ID とみなし,
+    学習に使わないよう知らせることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    name: str
+        列の名前
+    kind: str
+        求める型
+
+    Returns
+    ----------
+    None
+    """
+    numbers = np.random.default_rng(0).permutation(np.arange(1000, 1200))
+    frame = pd.DataFrame({name: numbers, "値": np.linspace(0, 1, 200)})
+    frame.to_csv(tmp_path / "t.csv", index=False)
+    result = profile(load_data(tmp_path / "t.csv"))
+    assert result["columns"][name]["type"] == kind
+    noticed = [item["columns"] for item in result["findings"]
+               if item["code"] == "id_like"]
+    assert noticed == ([[name]] if kind == "id" else [])
+
+    # 同じ番号の行が 2 つある列は, 今までどおり値として扱う
+    frame.loc[0, name] = frame.loc[1, name]
+    frame.to_csv(tmp_path / "twice.csv", index=False)
+    twice = profile(load_data(tmp_path / "twice.csv"))
+    assert twice["columns"][name]["type"] == "numeric"
+
+
 def test_timeseries(tmp_path: Path) -> None:
     """
     日時の列から時系列と推定し, 間隔, 抜け, 周期を求めることを確かめる
