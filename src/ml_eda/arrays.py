@@ -1,6 +1,7 @@
 """
 数値の配列の読み込みと分析. 1 件が決まった形の数値の配列のデータ (計算の
-結果や, 温度や流れの場の観測など) を, 入力と正解の組として読む
+結果や, 温度や流れの場の観測など) を, 入力と正解の組として読む. 正解は,
+入力と組の配列か, 1 件に 1 つの値 (クラスか数) の列
 
 画面 (ML-Fathom) が使う入り口は次の通り.
 
@@ -10,14 +11,16 @@
 - 選べる配列と推定の結果: profile(data)["items"]. candidates が設定 input と
   target の選択肢, input と target が読んだ配列の説明 (name, shape,
   channel_axis, channels と, チャンネルごとの stats), groups がグループの
-  分割に使える列, recommended が既定の前処理 (レシピにそのまま足せる)
+  分割に使える列, value_columns が 1 件に 1 つの値の正解に選べる列,
+  recommended が既定の前処理 (レシピにそのまま足せる)
 - 1 件の中身: 入力は data.load_item(i), 正解は
   data.file_loader(data.frame["target"].iloc[i]). どちらも (チャンネル,
   空間...) で, 値は元の単位. 型は float32 (元のファイルが float32 で表せない
   桁を持つ型なら float64). 空間の軸の数は len(shape) - 1
 - 前処理の前と後: preview_items. after は標準化した入力
-- 書き出し: 目的変数を列 target, タスクを regression にし, 正解の手順に
-  align_array を置く
+- 書き出し: 正解が配列なら, 目的変数を列 target, タスクを regression にし,
+  正解の手順に align_array を置く. 正解が 1 件に 1 つの値なら, 目的変数を
+  その列, タスクを classification か regression にし, 正解の手順は置かない
 """
 import os
 import re
@@ -85,6 +88,9 @@ STACKED_FILES = 4
 # 1 件に 1 つの値 (クラスか数) の正解とみなす配列の名前
 SINGLE_NAMES = (*TARGET_NAMES, *LABEL_COLUMNS)
 
+# 1 件に 1 つの値の列を正解にできるタスク
+VALUE_TASKS = ("classification", "regression")
+
 # 学習に要るメモリの見込み (float32 での大きさの倍数) と, 使ってよい
 # 搭載メモリの割合
 MEMORY_FACTOR = 3
@@ -106,9 +112,9 @@ CHOOSE_TARGET = (
     "ください。"
 )
 
-# 書き出せる課題の説明 (正解の配列が無いときと, レシピが合わないとき)
+# 配列を予測する課題の説明 (正解の配列が無いとき)
 ARRAY_TASKS = (
-    "数値の配列のデータで書き出せるのは、正解も数値の配列の課題だけです。"
+    "数値の配列を予測する課題には、入力の配列ごとに正解の配列が要ります。"
 )
 
 # 入力と正解を 1 つのファイルにまとめる直し方
@@ -343,9 +349,9 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
         入る), guessed (名前でも設定でもなく, 並びの順と件数で決めたもの.
         input と target の並び), missed (設定にあるがファイルに無い入力の
         名前. 1 つだけの配列を使ったとき), absent (設定にあるがファイルに無い
-        正解の名前), others (正解に選べる, 入力と件数の同じ配列), single (正解の
-        名前を持つが, 1 件に 1 つの値なので使わない配列), left (設定で
-        選んでいない入力と正解のどちらより軸の多い, 使っていない配列), unused
+        正解の名前), others (正解に選べる, 入力と件数の同じ配列), single (設定か
+        名前で決めた, 1 件に 1 つの値の正解. 配列でなく表の列になる), left
+        (設定で選んでいない入力と正解のどちらより軸の多い, 使っていない配列), unused
         (入力と件数の同じ, 使っていない配列), held (検証用かテスト用に
         分けた, 使っていない配列), values (入力と件数の同じ, 1 件に 1 つの
         値の数値の列). left と unused は held を除き, values は single を除く
@@ -353,8 +359,8 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
     Raises
     ----------
     ValueError
-        入力にできる配列が無い場合, 入力の配列を決められない場合, 正解に
-        選んだ配列が 1 件に 1 つの値の場合, 入力と正解が同じ配列の場合
+        入力にできる配列が無い場合, 入力の配列を決められない場合, 入力と
+        正解が同じ配列の場合
     """
     # 名前で探すときだけ, 読めない型の配列も選ぶ (黙って別の配列を使わずに,
     # 型の直し方を伝えて止めるため)
@@ -387,11 +393,12 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
     if absent is not None:
         target = None
     elif target is not None and target != source and (
-        is_single(headers[target][0]) and not headers[target][1].hasobject
+        is_single(headers[target][0])
+        and headers[target][1].kind in COLUMN_KINDS
+        and headers[target][0][:1] == count
     ):
-        raise ValueError(single_value_message(
-            target, headers[source][0][1:], others
-        ))
+        # 1 件に 1 つの値 (クラスか数) は, 配列でなく表の列の正解
+        single, target = target, None
     elif target is None:
         target = pick_named(
             rest + [key for key in broken if key != source], TARGET_NAMES
@@ -873,8 +880,8 @@ def column_arrays(
     used: list
         入力と正解に使った配列の名前
     single: Optional[str]
-        1 件に 1 つの値の正解の名前 (読み込みが作る列と名前が重なれば,
-        止めずに列にしない)
+        1 件に 1 つの値の正解の名前 (正解の配列もあり, 読み込みが作る列と
+        名前が重なれば, 止めずに列にしない)
 
     Returns
     ----------
@@ -887,11 +894,12 @@ def column_arrays(
         読み込みが作る列と名前が重なる場合と, 文字を読めない場合
     """
     # 件ごとの値だけ. 長さの違うもの (座標の軸など) は読まない
-    made = METADATA_KINDS["array"]["made"]
+    paired = len(used) > 1
+    made = made_columns(paired)
     names = [
         name for name, (shape, dtype) in headers.items()
         if shape[:1] == (count,) and is_single(shape) and name not in used
-        and not (name == single and name in made)
+        and not (paired and name == single and name in made)
     ]
     skipped = [name for name in names if headers[name][1].hasobject]
     names = [name for name in names
@@ -959,8 +967,9 @@ def load_array_file(path: Path, **options: Any) -> Data:
     path: Path
         .npz (先頭の軸が件. 入力と正解の配列を持つ) か, 入力だけの .npy
     **options: Any
-        input, target (入力と正解の配列の名前. 配列が 1 つだけの .npy では
-        使わず, .npz に使える配列が 1 つだけなら名前が違っても入力にする),
+        input, target (入力と正解の配列の名前. 正解は 1 件に 1 つの値の
+        配列でもよい. 配列が 1 つだけの .npy では使わず, .npz に使える
+        配列が 1 つだけなら名前が違っても入力にする),
         input_axis, target_axis (チャンネルの軸. none, first, last). 省くと
         推定する
 
@@ -1047,7 +1056,8 @@ def load_array_file(path: Path, **options: Any) -> Data:
 
     # 入力は行の位置, 正解は列 target の値 (y[3] など) で読む
     data = Data(
-        kind="array", frame=frame, roles=array_roles(names),
+        kind="array", frame=frame,
+        roles=array_roles(names, chosen["single"], tuple(frame.columns)),
         item_loader=lambda i: channels_first(
             blocks[0][i], sides[0]["channel_axis"]
         ),
@@ -1182,7 +1192,52 @@ def place_index(place: str, count: int) -> int:
     return index
 
 
-def array_roles(names: list) -> dict:
+def made_columns(paired: bool) -> tuple:
+    """
+    読み込みが作る列の名前を返す関数
+
+    Parameters
+    ----------
+    paired: bool
+        正解の配列があるか
+
+    Returns
+    ----------
+    made: tuple
+        列の名前 (正解の配列が無ければ, 正解の件の名前と統計の列を除く)
+    """
+    made = tuple(
+        name for name in METADATA_KINDS["array"]["made"]
+        if paired or not name.startswith(TARGET_COLUMN)
+    )
+
+    return made
+
+
+def value_columns(data: Data) -> list[str]:
+    """
+    1 件に 1 つの値の正解に選べる列を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        数値の配列のデータ
+
+    Returns
+    ----------
+    names: list[str]
+        読み込みが作った列 (件の名前と統計) を除く列
+    """
+    paired = (data.source.get("arrays") or {}).get("target") is not None
+    made = made_columns(paired)
+    names = [str(name) for name in data.frame.columns if name not in made]
+
+    return names
+
+
+def array_roles(
+    names: list, single: Optional[str] = None, columns: tuple = ()
+) -> dict:
     """
     数値の配列の表の, 列の役割を返す関数
 
@@ -1190,16 +1245,22 @@ def array_roles(names: list) -> dict:
     ----------
     names: list
         入力と, あれば正解の配列の名前
+    single: Optional[str] = None
+        設定か名前で決まった, 1 件に 1 つの値の正解の名前
+    columns: tuple = ()
+        表の列の名前
 
     Returns
     ----------
     roles: dict
         path (件の名前の列) と, 正解があれば target
     """
-    # 目的変数の列は, 正解の件の名前の列
+    # 目的変数の列は, 正解の件の名前の列か, 1 件に 1 つの値の列
     roles = {"path": "path"}
     if len(names) > 1:
         roles["target"] = TARGET_COLUMN
+    elif single is not None and single in columns:
+        roles["target"] = single
 
     return roles
 
@@ -1527,8 +1588,9 @@ def folder_pairs(
         files (入力と, あれば正解のファイルの並び), names (入力と, あれば
         正解の名前), column (正解に使った表の列. 使わなければ None),
         candidates (正解に選べる表の列と, あれば targets のフォルダ),
-        absent (設定にあるが選べない名前), capped (読むファイルの数の
-        上限に達したか)
+        absent (設定にあるが選べない名前), single (設定か名前で決めた,
+        1 件に 1 つの値の正解の表の列), capped (読むファイルの数の上限に
+        達したか)
 
     Raises
     ----------
@@ -1571,6 +1633,15 @@ def folder_pairs(
         column = pick_named(columns, TARGET_NAMES) or (
             columns[0] if len(columns) == 1 else None
         )
+
+    # 正解の配列を使わなければ, 値の列から. 名前の決まりは .npz と同じ
+    values = [] if table is None or foldered or column is not None else [
+        str(name) for name in table.columns
+        if name != METADATA_FILE and name not in columns
+    ]
+    single = pick_named(values, SINGLE_NAMES) if given is None else (
+        given if given in values else None
+    )
     pairs: dict = {
         "files": [list(inputs.values())],
         "names": [INPUT_FOLDER if inside else INPUT_LABEL],
@@ -1578,7 +1649,8 @@ def folder_pairs(
         "candidates": columns + (
             [TARGET_FOLDER] if inside and targets else []
         ),
-        "absent": None if foldered or given == column else given,
+        "absent": None if foldered or given in (column, single) else given,
+        "single": single,
         "capped": MAX_FILES <= (
             max(len(inside), len(targets)) if inside else len(every)
         ),
@@ -1740,7 +1812,7 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         ディレクトリか, 1 件だけの .npy のファイル (フォルダで学習した後の
         推論の入力)
     **options: Any
-        target (正解の場所を書いた正解の表の列), input_axis, target_axis
+        target (正解の場所か値を書いた正解の表の列), input_axis, target_axis
         (チャンネルの軸. none, first, last), follow_links (既定 False.
         True なら外を指すリンクの先も読む)
 
@@ -1750,14 +1822,15 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         1 行が 1 件の数値の配列のデータ. 列は path (入力の場所), target
         (正解の場所. 正解があるときだけ. 表の列の名前によらず target に
         そろえる), 件ごとの最小, 最大, 平均と, 正解の表の残りの列
-        (グループなど). 中身の読み方は load_array_file と同じ
+        (グループや, 1 件に 1 つの値の正解など). 中身の読み方は
+        load_array_file と同じ
 
     Raises
     ----------
     ValueError
         組にできないファイル, 形の違う件, 読めない配列 (オブジェクト,
-        複素数, NaN か無限大, 大きすぎる値), 1 件に 1 つの値の正解,
-        メモリに載らない量, 設定と正解の表のエラーの場合
+        複素数, NaN か無限大, 大きすぎる値), 正解のファイルが 1 つの値だけの
+        場合, メモリに載らない量, 設定と正解の表のエラーの場合
     """
     # 正解の表と組. ルートは絶対パス
     root = path.absolute()
@@ -1773,7 +1846,7 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         pairs = {
             "files": [[root]], "names": [INPUT_LABEL], "column": None,
             "candidates": [], "absent": options.get("target") or None,
-            "capped": False,
+            "single": None, "capped": False,
         }
         root = root.parent
     else:
@@ -1792,9 +1865,9 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     shapes = [common_file_shape(files, listed, base)
               for files, listed in zip(pairs["files"], places)]
     if len(shapes) > 1 and is_single((len(places[1]), *shapes[1])):
-        # 1 つのファイルの配列と同じく, 1 件に 1 つの値の正解は書き出せない
+        # 値の正解は配列でなく表の列なので, 件ごとのファイルでは読まない
         raise ValueError(single_value_message(
-            pairs["names"][1], shapes[0],
+            pairs["names"][1],
             [name for name in pairs["candidates"]
              if name != pairs["names"][1]]
         ))
@@ -1815,12 +1888,20 @@ def load_array_folder(path: Path, **options: Any) -> Data:
                           else [])
         frame, record = attach_metadata(
             frame, rest, "array",
-            {metadata_key(place) for listed in places for place in listed}
+            {metadata_key(place) for listed in places for place in listed},
+            made_columns(len(sides) > 1)
         )
+        # 正解の配列があれば, 書き出す表の型とグループの分割を変えない
+        # ように文字のまま
+        if len(sides) < 2:
+            frame = numbered(frame, record["columns"])
 
     # 1 件はファイルから毎回読む (全てをメモリに置かない)
     data = Data(
-        kind="array", frame=frame, roles=array_roles(pairs["names"]),
+        kind="array", frame=frame,
+        roles=array_roles(
+            pairs["names"], pairs["single"], tuple(frame.columns)
+        ),
         item_loader=lambda i: read_place(
             root, frame["path"].iloc[i], base, sides[0]
         ),
@@ -1834,7 +1915,8 @@ def load_array_folder(path: Path, **options: Any) -> Data:
             "candidates": pairs["candidates"], "absent": pairs["absent"],
             "others": [name for name in pairs["candidates"]
                        if name not in pairs["names"]],
-            "form": "folder", "files": len(places[0]),
+            "single": pairs["single"], "form": "folder",
+            "files": len(places[0]),
         }),
     }
     if record is not None:
@@ -1845,6 +1927,39 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         )
 
     return data
+
+
+def numbered(frame: pd.DataFrame, columns: list) -> pd.DataFrame:
+    """
+    正解の表の列のうち, 空でない値が全て数の列を, 数の型にする関数
+
+    正解の表は全ての列を文字で読むので, そのままでは値の正解にできない
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        読み込みの行
+    columns: list
+        正解の表から足した列
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        数の列を数の型にした行. 数にすると元の文字に戻せない番号 (001 の
+        ように 0 で始まるものと, 小数の型で区別できない 16 桁以上のもの) を
+        持つ列は文字のまま
+    """
+    # 空の値は欠損のまま
+    for name in columns:
+        given = frame[name].dropna().astype(str).str.strip()
+        values = pd.to_numeric(given, errors="coerce")
+        codes = given.str.match(r"[+-]?(0[0-9]|[0-9]{16})")
+        if len(given) and np.isfinite(values).all() and not codes.any():
+            frame = frame.assign(**{
+                name: pd.to_numeric(frame[name], errors="coerce")
+            })
+
+    return frame
 
 
 def read_place(
@@ -1877,7 +1992,7 @@ def read_place(
     return item
 
 
-def single_value_message(name: str, shape: tuple, others: list) -> str:
+def single_value_message(name: str, others: list) -> str:
     """
     正解が 1 件に 1 つの値のときの, 起きたことと次にすることの文を返す関数
 
@@ -1885,8 +2000,6 @@ def single_value_message(name: str, shape: tuple, others: list) -> str:
     ----------
     name: str
         正解の配列の名前
-    shape: tuple
-        入力の元の軸の並びの 1 件の形
     others: list
         正解に選べる他の配列の名前
 
@@ -1895,12 +2008,10 @@ def single_value_message(name: str, shape: tuple, others: list) -> str:
     message: str
         起きたことと直し方
     """
-    # 1 件が 1 軸なら表, 他は画像の場合だけ, 今ある読み方で学習できる
+    # 件ごとのファイルでなく, 正解の表の列に書けば読める
     how = (
-        "1 行を 1 件にした CSV に、入力の値の列と正解の列を並べて保存し直す"
-        "と、表の分類や回帰として読めます。" if len(shape) == 1 else
-        "クラスを予測する画像なら、png で保存し直してクラスごとのフォルダに"
-        "分けると、画像の分類として読めます。"
+        f"フォルダの直下の {METADATA_TABLE} に、入力の場所の列 {METADATA_FILE} "
+        "と正解の値の列を書いて、読み込み直してください。"
     )
     choose = (
         "他の配列を正解にする場合は、読み込みの設定の"
@@ -1908,14 +2019,38 @@ def single_value_message(name: str, shape: tuple, others: list) -> str:
         f"{'、'.join(others)})。" if others else ""
     )
     message = (
-        f"正解 {name} は 1 件に 1 つの値 (クラスか数) です。数値の配列から "
-        f"1 つの値を予測する課題は、まだ書き出せません。{how}{choose}"
+        f"正解 {name} は 1 件に 1 つの値 (クラスか数) です。{how}{choose}"
     )
 
     return message
 
 
-def missing_target_message(source: dict) -> str:
+def value_input_message(values: list, name: str) -> str:
+    """
+    条件の数 1 つから場を予測する課題で, 入力の選び方の文を返す関数
+
+    Parameters
+    ----------
+    values: list
+        1 件に 1 つの値の配列の名前
+    name: str
+        今の入力の配列の名前
+
+    Returns
+    ----------
+    message: str
+        読み込みの設定の選び方
+    """
+    message = (
+        f"1 件に 1 つの値の配列 {' か '.join(values)} から {name} を予測する"
+        f"場合は、読み込みの設定の「{OPTION_NAMES['input']}」で、その配列を"
+        "選んでください。"
+    )
+
+    return message
+
+
+def missing_target_message(source: dict, columns: list) -> str:
     """
     正解の配列が決まらないことと, 次にすることの文を返す関数
 
@@ -1923,22 +2058,30 @@ def missing_target_message(source: dict) -> str:
     ----------
     source: dict
         読み込みの記録 (Data.source. array_choice を持つ)
+    columns: list
+        1 件に 1 つの値の正解に選べる列 (value_columns)
 
     Returns
     ----------
     message: str
         起きたことと直し方
     """
-    # 選べる配列があれば選び方, 入力だけなら正解の足し方 (置き方ごと)
+    # 値の列だけなら, その列の選び方
     choice = source.get("array_choice") or {}
     side = source["arrays"]["input"]
     others = choice.get("others") or []
     absent, form = choice.get("absent"), choice.get("form")
-    if choice.get("single") and not absent:
-        message = single_value_message(
-            choice["single"], raw_shape(side), others
-        )
+    by_column = (
+        "1 件に 1 つの値 (クラスか数) を予測する課題なら、目的変数でその列を"
+        f"選んでください (選べる列: {'、'.join(columns)})。"
+    ) if columns else ""
+    if columns and not others and not absent:
+        message = f"正解の配列はありません。{by_column}"
+        if choice.get("values"):
+            message += value_input_message(choice["values"], side["name"])
         return message
+
+    # 選べる配列があれば選び方, 入力だけなら正解の足し方 (置き方ごと)
     listed = f" (選べる配列: {'、'.join(others)})" if others else ""
     if absent:
         head = (f"読み込みの設定で選んだ正解の配列 {absent} がありません"
@@ -1968,11 +2111,8 @@ def missing_target_message(source: dict) -> str:
         fix = (f"{ARRAY_TASKS}入力と同じ件数の正解の配列をファイルに足して"
                "から、読み込み直してください。")
         if choice.get("values"):
-            # 条件の数 1 つから場を予測する課題で, 名前から分からないもの
-            fix += (f"1 件に 1 つの値の配列 {' か '.join(choice['values'])} から "
-                    f"{side['name']} を予測する場合は、読み込みの設定の"
-                    f"「{OPTION_NAMES['input']}」で、その配列を選んでください。")
-    message = head + fix
+            fix += value_input_message(choice["values"], side["name"])
+    message = head + fix + by_column
 
     return message
 
@@ -1995,26 +2135,42 @@ def check_array_recipe(data: Data, recipe: dict) -> None:
     Raises
     ----------
     ValueError
-        正解の配列が無い場合と, 正解の配列を出すレシピでない場合
+        正解に選べるものが無い場合と, 正解の配列も 1 件に 1 つの値の列も
+        予測しないレシピの場合
     """
     # 他の種類には決まりが無い
     if data.kind != "array":
         return
-    if (data.source.get("arrays") or {}).get("target") is None:
-        raise ValueError(missing_target_message(data.source))
 
-    # 後の段階が読めるのは, 正解も配列のデータセットだけ (クラスや 1 つの
-    # 数を出す課題は, 読む側の形が決まっていない)
+    # 1 件に 1 つの値 (クラスか数) の正解は, 表の列をそのまま書く
     steps = recipe.get("target_steps") or []
+    columns = value_columns(data)
+    asked = recipe.get("targets") or [recipe.get("target")]
+    if not steps and recipe.get("task") in VALUE_TASKS and all(
+        name in columns for name in asked
+    ):
+        return
+    if (data.source.get("arrays") or {}).get("target") is None:
+        raise ValueError(missing_target_message(data.source, columns))
+
+    # 残りは, 正解も配列の課題
     aligned = bool(steps) and steps[-1].get("op") == ARRAY_STEP
     if not aligned or recipe.get("target") != TARGET_COLUMN:
+        by_column = (
+            "1 件に 1 つの値 (クラスか数) を予測する場合は、タスクを分類か回帰、"
+            f"目的変数をその列 (選べる列: {'、'.join(columns)}) にし、正解の"
+            "手順は置かないでください。"
+        ) if columns else ""
         raise ValueError(
-            f"{ARRAY_TASKS}目的変数を列 {TARGET_COLUMN} にし、正解の手順に"
-            f"{quoted_step(ARRAY_STEP)}を置いてください。"
+            f"正解の配列を予測する場合は、目的変数を列 {TARGET_COLUMN} にし、"
+            f"正解の手順に{quoted_step(ARRAY_STEP)}を置いてください。"
+            f"{by_column}"
         )
 
 
-def describe_arrays(data: Data, seed: int = 0) -> dict:
+def describe_arrays(
+    data: Data, seed: int = 0, target: Optional[str] = None
+) -> dict:
     """
     数値の配列の種類の分析と気付きを求める関数 (profile の items)
 
@@ -2024,6 +2180,8 @@ def describe_arrays(data: Data, seed: int = 0) -> dict:
         数値の配列のデータ
     seed: int = 0
         統計を求める件を選ぶ乱数のシード
+    target: Optional[str] = None
+        分析で選んだ目的の列 (None は読み込みで決まった列)
 
     Returns
     ----------
@@ -2032,9 +2190,9 @@ def describe_arrays(data: Data, seed: int = 0) -> dict:
         名前に, stats (チャンネルごとの name, mean, std, min, max) を
         足したもの. 正解が無ければ target は None), stat_items (統計を
         求めた件数), candidates (設定 input と target で選べる配列),
-        groups (グループの分割に使える列), recommended (既定の前処理.
-        レシピの task, target, item_steps, target_steps. 正解が無ければ
-        None), findings (気付き)
+        groups (グループの分割に使える列), value_columns (1 件に 1 つの値の
+        正解に選べる列), recommended (既定の前処理. レシピにそのまま足せる.
+        recommended_recipe), findings (気付き)
     """
     # 無作為に選んだ件での, チャンネルごとの統計
     count = len(data.frame)
@@ -2058,9 +2216,8 @@ def describe_arrays(data: Data, seed: int = 0) -> dict:
     # 正解が 1 件に 1 つの値 (クラスなど) だけなら, その列は件の元の計算では
     # ない
     choice = data.source.get("array_choice") or {}
-    unused = set(METADATA_KINDS["array"]["made"])
-    if arrays["target"] is None and choice.get("single"):
-        unused.add(choice["single"])
+    unused = set(made_columns(arrays["target"] is not None))
+    unused |= {choice.get("single"), target}
     groups = [
         str(name) for name in data.frame.columns
         if name not in unused
@@ -2071,15 +2228,71 @@ def describe_arrays(data: Data, seed: int = 0) -> dict:
         "stat_items": len(chosen),
         "candidates": list(choice.get("candidates") or []),
         "groups": groups,
-        "recommended": None if arrays["target"] is None else {
-            "task": "regression", "target": TARGET_COLUMN,
-            "item_steps": [{"op": "standardize_array"}],
-            "target_steps": [{"op": ARRAY_STEP}],
-        },
+        "value_columns": value_columns(data),
+        "recommended": recommended_recipe(data, target),
     }
     result["findings"] = array_findings(data, result)
 
     return result
+
+
+def recommended_recipe(
+    data: Data, target: Optional[str] = None
+) -> Optional[dict]:
+    """
+    数値の配列の既定の前処理を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        数値の配列のデータ
+    target: Optional[str] = None
+        分析で選んだ目的の列 (None は読み込みで決まった列)
+
+    Returns
+    ----------
+    recipe: Optional[dict]
+        レシピの item_steps と, 目的の列が決まっていれば task と target,
+        正解が配列なら target_steps. 正解に選べるものが無ければ None
+    """
+    from ml_eda.profile import guess_task, infer_type
+
+    # 入力の標準化は, 正解の種類によらない
+    recipe: Optional[dict] = None
+    steps = [{"op": "standardize_array"}]
+    columns = value_columns(data)
+    named = target or data.roles.get("target")
+    if named in columns:
+        task = guess_task({"type": infer_type(data.frame[named], data.roles)})
+        recipe = {"task": task, "target": named, "item_steps": steps}
+    elif data.source["arrays"]["target"] is not None:
+        recipe = {"task": "regression", "target": TARGET_COLUMN,
+                  "item_steps": steps, "target_steps": [{"op": ARRAY_STEP}]}
+    elif columns:
+        # 目的の列が決まるまで, task と target は入れない
+        recipe = {"item_steps": steps}
+
+    return recipe
+
+
+def value_target(result: dict) -> Optional[str]:
+    """
+    1 件に 1 つの値の正解に決まった列を返す関数
+
+    Parameters
+    ----------
+    result: dict
+        describe_arrays の集計
+
+    Returns
+    ----------
+    name: Optional[str]
+        列の名前 (正解の配列があるか, 目的の列が決まっていなければ None)
+    """
+    recipe = result["recommended"] or {}
+    name = recipe.get("target") if result["target"] is None else None
+
+    return name
 
 
 def side_stats(side: dict, items: Iterator[np.ndarray]) -> dict:
@@ -2165,9 +2378,11 @@ def array_findings(data: Data, result: dict) -> list[dict]:
     source = data.source
     choice = source.get("array_choice") or {}
     findings = []
-    if result["target"] is None:
+    if result["target"] is None and value_target(result) is None:
+        columns = result["value_columns"]
         findings.append(array_finding(
-            "warning", "no_target_array", missing_target_message(source)
+            "info" if columns else "warning", "no_target_array",
+            missing_target_message(source, columns), columns
         ))
     if source.get("capped"):
         findings.append(array_finding(
@@ -2192,7 +2407,10 @@ def array_findings(data: Data, result: dict) -> list[dict]:
     findings.extend(reading_findings(source, choice, result))
 
     # 分け方と並びの前提
-    findings.append(group_finding(data, result["groups"]))
+    findings.append(group_finding(
+        data, result["groups"],
+        (result["recommended"] or {}).get("task") == "classification"
+    ))
     findings.append(array_finding(
         "info", "neighbor_axes",
         "隣り合う要素を、隣どうしの位置として扱います。球面や不規則な格子の"
@@ -2241,7 +2459,7 @@ def reading_findings(
         "info", "item_axis",
         f"{head}、{read}と読みました。{fix}保存し直してください。"
     )]
-    findings.extend(choice_findings(choice, sides))
+    findings.extend(choice_findings(choice, sides, value_target(result)))
     if choice.get("skipped"):
         findings.append(array_finding(
             "info", "skipped_arrays",
@@ -2277,7 +2495,9 @@ def reading_findings(
     return findings
 
 
-def choice_findings(choice: dict, sides: list[tuple]) -> list[dict]:
+def choice_findings(
+    choice: dict, sides: list[tuple], value: Optional[str] = None
+) -> list[dict]:
     """
     推定で決めた配列の気付きを返す関数
 
@@ -2287,6 +2507,8 @@ def choice_findings(choice: dict, sides: list[tuple]) -> list[dict]:
         配列の選び方の記録
     sides: list[tuple]
         入力と, あれば正解の, 鍵, 画面の呼び方, 説明の組
+    value: Optional[str] = None
+        1 件に 1 つの値の正解の列 (正解が配列か, 決まっていなければ None)
 
     Returns
     ----------
@@ -2294,21 +2516,24 @@ def choice_findings(choice: dict, sides: list[tuple]) -> list[dict]:
         guessed_arrays (設定か名前で決まり, 使っていない配列も無ければ
         出さない) と, held_arrays (検証用とテスト用に分けた配列) の気付き
     """
-    read = "、".join(f"{label}は {side['name']}" for _, label, side in sides)
+    named = [(label, side["name"]) for _, label, side in sides]
+    if value is not None:
+        named.append(("正解", value))
+    read = "、".join(f"{label}は {name}" for label, name in named)
     left, guessed = choice.get("left"), choice.get("guessed")
     findings: list[dict] = []
-    if choice.get("held") and len(sides) > 1:
+    if choice.get("held") and len(named) > 1:
         findings.append(array_finding(
             "info", "held_arrays",
             f"検証用やテスト用に分けた配列 {'、'.join(choice['held'])} は使って"
-            f"いません。検証用とテスト用の件は、{sides[0][2]['name']} と "
-            f"{sides[1][2]['name']} から分割の設定で取り分けます。分けた配列の"
+            f"いません。検証用とテスト用の件は、{named[0][1]} と "
+            f"{named[1][1]} から分割の設定で取り分けます。分けた配列の"
             "件も使う場合は、先頭の軸でつないで 1 つの配列にし、保存し直して"
             "ください。"
         ))
 
     # 正解が決まらないときは, 選べる配列を no_target_array で伝えている
-    unused = choice.get("unused") if len(sides) > 1 else []
+    unused = choice.get("unused") if len(named) > 1 else []
     if not left and not guessed and not unused:
         return findings
     again = (f"読み込みの設定の「{OPTION_NAMES['input']}」と"
@@ -2338,7 +2563,9 @@ def choice_findings(choice: dict, sides: list[tuple]) -> list[dict]:
     return findings
 
 
-def group_finding(data: Data, groups: list[str]) -> dict:
+def group_finding(
+    data: Data, groups: list[str], classified: bool = False
+) -> dict:
     """
     同じ計算や対象から取った件を, 同じ分割に入れるかを問う気付きを返す
     関数
@@ -2349,6 +2576,8 @@ def group_finding(data: Data, groups: list[str]) -> dict:
         数値の配列のデータ
     groups: list[str]
         グループの分割に使える列
+    classified: bool = False
+        クラスを予測する課題か (例に挙げる指標が変わる)
 
     Returns
     ----------
@@ -2366,11 +2595,14 @@ def group_finding(data: Data, groups: list[str]) -> dict:
     else:
         how = ("件ごとに、どの計算から取ったかの番号を並べた 1 次元の配列を "
                f".npz に足し、分割を「{method}」にしてください。")
+    metric = "accuracy が実際より高く" if classified else (
+        "RMSE が実際より小さく"
+    )
     found = array_finding(
         "info", "grouped_items",
         "同じ計算や同じ対象から取った件はありますか。ある場合に無作為に"
-        "分けると、よく似た件が学習用とテスト用の両方に入り、RMSE が実際より"
-        f"小さく出ます。{how}",
+        f"分けると、よく似た件が学習用とテスト用の両方に入り、{metric}"
+        f"出ます。{how}",
         groups
     )
 
@@ -2402,20 +2634,23 @@ def register_arrays() -> None:
         {"input": "入力にする配列の名前 (省略すると x や input などの名前か、"
                   "最初の配列)",
          "target": "正解にする配列の名前 (省略すると y や target などの"
-                   "名前か、入力と件数の同じ残りの配列)",
+                   "名前か、入力と件数の同じ残りの配列。1 件に 1 つの値の"
+                   "配列も選べる)",
          **axes},
         "数値の配列 (先頭の軸に件を並べた配列を、入力と正解の 2 つ入れた "
-        ".npz。件数と同じ長さの 1 次元の配列は、グループなどの列として読む)"
+        ".npz。件数と同じ長さの 1 次元の配列は、グループや、1 件に 1 つの値の"
+        "正解などの列として読む)"
     ))
     register_loader(Loader(
         "array_folder", "array", ARRAY_EXTENSIONS, sniff_array_folder,
         load_array_folder,
-        {"target": "正解の配列の場所を書いた metadata.csv の列 (省略すると "
-                   "y や target などの名前の列か、1 つだけの列)",
+        {"target": "正解の配列の場所か、正解の値を書いた metadata.csv の列 "
+                   "(省略すると y や target などの名前の列か、場所を書いた"
+                   "1 つだけの列)",
          **axes, "follow_links": FOLLOW_LINKS_HELP},
         f"数値の配列のフォルダ ({INPUT_FOLDER} と {TARGET_FOLDER} に、1 件 "
         "1 ファイルの .npy を同じファイル名で置く。直下の metadata.csv の列 "
-        "file_name に入力、別の列に正解の場所を書いてもよい)"
+        "file_name に入力の場所、別の列に正解の場所か値を書いてもよい)"
     ))
 
 

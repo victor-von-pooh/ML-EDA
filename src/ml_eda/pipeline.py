@@ -2381,8 +2381,11 @@ def overlap_findings(
                 [str(target)]
             ))
 
-    # 同じ正解の配列 (1 つの正解に違う観測を組にした件など)
-    if data.kind == "array" and target in source.columns and target != group:
+    # 同じ正解の配列 (1 つの正解に違う観測を組にした件など. 1 件に 1 つの
+    # 値の正解は, 違う件でも同じ値になるので数えない)
+    if data.kind == "array" and recipe.get("target_steps") and (
+        target in source.columns and target != group
+    ):
         keys = source[target].iloc[rows].reset_index(drop=True)
         overlap = count_overlap(keys, splits)
         if overlap["values"]:
@@ -3014,7 +3017,7 @@ def prepare(
     ----------
     ValueError
         手順の失敗, 目的の列が手順で消えた場合, 学習用の行が無い場合,
-        回帰の目的の列が数値でない場合, 数値の配列に正解の配列が無い場合
+        回帰の目的の列が数値でない場合, 数値の配列に正解が無い場合
     """
     # 多視点の撮影は, 今は読み込みと分析だけ
     if data.kind == "capture":
@@ -3092,8 +3095,8 @@ def prepare(
             "行を残すため)。"
         )
 
-    # 目的の列の形 (分類は番号, 回帰は数値. 数値の配列の目的の列は, 配列を
-    # 指す件の名前なので確かめない)
+    # 目的の列の形 (分類は番号, 回帰は数値. 正解が数値の配列なら, 目的の
+    # 列は配列を指す件の名前なので確かめない)
     classes: list = []
     kinds = None
     if target and recipe["task"] == "classification":
@@ -3102,8 +3105,8 @@ def prepare(
         index = {value: number for number, value in enumerate(classes)}
         result[target] = result[target].map(category_key).map(index)
         result[target] = result[target].astype(int)
-    elif target and data.kind != "array" and recipe["task"] in (
-        "regression", "forecasting"
+    elif target and recipe["task"] in ("regression", "forecasting") and not (
+        data.kind == "array" and target_steps
     ):
         if not pd.api.types.is_numeric_dtype(result[target]):
             raise ValueError(
@@ -3195,7 +3198,8 @@ def prepare(
         if not read_items:
             return Prepared(
                 frames=frames, recipe=recipe, features=[], target=target,
-                classes=classes, notes=notes, findings=findings
+                classes=classes, notes=notes, findings=findings,
+                targets=targets
             )
         # 正解の文は既製のモデルの tokenizer で番号の並びに, 区間は刻み
         # ごとのクラスに, 正解の音声は入力と同じ形に, 正解の配列は元の単位の
@@ -3215,7 +3219,7 @@ def prepare(
         prepared = Prepared(
             frames=frames, recipe=recipe, features=[], target=target,
             classes=classes, notes=notes, arrays=arrays, findings=findings,
-            target_arrays=target_arrays, target_kinds=kinds
+            target_arrays=target_arrays, target_kinds=kinds, targets=targets
         )
         return prepared
 
@@ -4002,7 +4006,11 @@ def export_dataset(
             "notes": prepared.notes,
         }
         if data.kind == "array":
-            info["arrays"] = to_plain(data.source["arrays"])
+            # 正解が 1 件に 1 つの値なら, 正解の配列は使っていない
+            info["arrays"] = to_plain({
+                **data.source["arrays"],
+                **({} if prepared.target_arrays else {"target": None}),
+            })
         if prepared.anomaly is not None:
             info["anomaly"] = to_plain(prepared.anomaly)
         if prepared.uplift is not None:
