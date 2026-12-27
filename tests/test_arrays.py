@@ -507,8 +507,9 @@ def test_no_target(tmp_path: Path) -> None:
 
 def test_recipe_must_align(tmp_path: Path) -> None:
     """
-    正解の配列をそろえないレシピと, 数値の配列でないデータでの
-    align_array を止めることを確認する関数
+    正解の配列をそろえないレシピ, 1 件に 1 つの値の列に align_array を置いた
+    レシピ, 数値の配列でないデータでの align_array を止めることを確認する
+    関数
 
     Parameters
     ----------
@@ -519,15 +520,15 @@ def test_recipe_must_align(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 1 つの数を正解にする課題は, 読む側の形が決まっていない
+    # 正解の配列と, 1 件に 1 つの値の両方の置き方を伝える
     a = np.random.default_rng(0).normal(size=(10, 16, 16))
     data = load_data(write_pair(tmp_path / "a.npz", a, a, load=a[:, 0, 0]))
     for recipe in (
-        {**RECIPE, "target_steps": []},
-        {**RECIPE, "target": "load"},
-        {**RECIPE, "target": "load", "target_steps": []},
+        {**RECIPE, "target_steps": []}, {**RECIPE, "target": "load"}
     ):
-        with pytest.raises(ValueError, match="正解も数値の配列の課題だけ"):
+        with pytest.raises(
+            ValueError, match=r"目的変数を列 target にし.*選べる列: load\)"
+        ):
             prepare(data, recipe)
 
     # 回帰でないレシピ, 2 つの標準化, 表のデータ
@@ -1712,8 +1713,8 @@ def test_detect_tables(tmp_path: Path) -> None:
 
 def test_single_value_target(tmp_path: Path) -> None:
     """
-    クラスや 1 つの数が正解の .npz で, 別の配列を正解と取り違えず, 次に
-    することを伝えることを確認する関数
+    クラスや 1 つの数が正解の .npz で, 別の配列を正解と取り違えず, その列を
+    目的変数にして書き出せることを確認する関数
 
     Parameters
     ----------
@@ -1727,7 +1728,6 @@ def test_single_value_target(tmp_path: Path) -> None:
     # 正解が (件,) の mnist の形と, (件, 1) の cifar の形
     rng = np.random.default_rng(0)
     x, label = rng.normal(size=(20, 8, 8)), np.arange(20) % 4
-    recipe = {"task": "none", "item_steps": [{"op": "standardize_array"}]}
     for index, y in enumerate((label, label[:, None])):
         path = tmp_path / f"{index}.npz"
         np.savez(path, x_test=x[:5], x_train=x, y_train=y)
@@ -1736,29 +1736,30 @@ def test_single_value_target(tmp_path: Path) -> None:
         assert items["input"]["name"] == "x_train"
         assert items["target"] is None and items["groups"] == []
         assert items["candidates"] == ["x_test", "x_train"]
-        with pytest.raises(ValueError) as caught:
-            prepare(data, recipe)
-        assert "正解 y_train は 1 件に 1 つの値" in str(caught.value)
-        assert "クラスごとのフォルダに分けると" in str(caught.value)
-        assert "x_test" not in str(caught.value)
-        with pytest.raises(ValueError, match="正解 y_train は 1 件に 1 つ"):
-            load_data(path, target="y_train")
+        assert data.roles["target"] == "y_train"
+        assert load_data(path, target="y_train").roles == data.roles
+        prepared = prepare(data, items["recommended"])
+        assert prepared.classes == ["0", "1", "2", "3"]
+        assert "no_target_array" not in messages(data)
 
-    # 正解の候補が残っていても推定せず, 選び方を伝える. target という名前
-    # でも, 読み込みが作る列と重なるエラーにしない
+    # 正解の候補の配列が残っていれば, 使っていないことを伝える. target と
+    # いう名前でも, 読み込みが作る列と重なるエラーにしない
     np.savez(tmp_path / "a.npz", images=x, target=label, mask=x)
     data = load_data(tmp_path / "a.npz")
     assert data.source["arrays"]["target"] is None
-    assert "target" not in data.frame.columns
-    assert "選べる配列: mask" in messages(data)["no_target_array"]
+    assert data.frame["target"].tolist() == label.tolist()
+    assert "使っていない配列 mask もあります" in (
+        messages(data)["guessed_arrays"]
+    )
     data = load_data(tmp_path / "a.npz", target="mask")
-    assert "no_target_array" not in messages(data)
+    assert data.frame["target"].iloc[3] == "mask[3]"
+    assert "guessed_arrays" in messages(data)
 
-    # 1 件が 1 軸なら表の案内
+    # 1 件が 1 軸の波形も同じ
     path = write_pair(tmp_path / "b.npz", x[:, 0], label)
-    assert "CSV に" in messages(load_data(path, "array_file"))[
-        "no_target_array"
-    ]
+    data = load_data(path, "array_file")
+    assert data.load_item(0).shape == (1, 8)
+    assert data.roles["target"] == "y"
 
 
 def test_told_places(tmp_path: Path) -> None:

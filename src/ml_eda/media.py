@@ -1125,7 +1125,7 @@ def metadata_key(value: Any) -> str:
 
 def attach_metadata(
     frame: pd.DataFrame, table: pd.DataFrame, kind: str,
-    present: Optional[set] = None
+    present: Optional[set] = None, reserved: Optional[tuple] = None
 ) -> tuple[pd.DataFrame, dict]:
     """
     正解の表の列を, 同じ場所のファイルの行に足す関数
@@ -1141,6 +1141,8 @@ def attach_metadata(
     present: Optional[set] = None
         読み込みの行の他に, ファイルがあるとみなす場所 (画像のラベルの表で
         除いた画像. 表の行をファイルの無い行に数えないため)
+    reserved: Optional[tuple] = None
+        読み込みが作る列の名前 (None なら METADATA_KINDS の made)
 
     Returns
     ----------
@@ -1158,7 +1160,7 @@ def attach_metadata(
     # の label) と重なれば, 作る列を挙げて止める (黙って名前を替えると,
     # 目的変数に選ぶ列を取り違えるため)
     noun = METADATA_KINDS[kind]["noun"]
-    made = [*METADATA_KINDS[kind]["made"],
+    made = [*(reserved or METADATA_KINDS[kind]["made"]),
             *(["label"] if "label" in frame.columns else [])]
     columns = [name for name in table.columns if name != METADATA_FILE]
     clashes = [name for name in columns

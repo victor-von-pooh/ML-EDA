@@ -62,7 +62,7 @@ from ml_eda.written import (
     WRITTEN_FORMAT_VERSION, Written, describe_written, read_written
 )
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 __all__ = [
     "ANOMALY_ROW_NAMES", "OPTION_NAMES", "PARAM_NAMES", "SPLIT_METHOD_NAMES",
