@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.data import Data
+from ml_eda.frames import frame_file
 from ml_eda.itemprep import (
     PRETRAINED_STEPS, apply_steps, check_item_steps, grayscale,
     image_shape_notes, rgb, run_item_steps, to_array, unaligned_image
@@ -369,7 +370,9 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
         raise ValueError(
             f"材料 {material['name']} のファイルを探す場所が分かりません。"
         )
-    item = read_image(check_inside(root, root / value, str(value)))
+    place = root / value
+    check_inside(root, frame_file(place), str(value))
+    item = read_image(place)
 
     return item
 
@@ -590,7 +593,8 @@ def photo_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
     # 理由を付けて止まるので数えない
     frame = pd.DataFrame([
         image_header(root / value) for value in values.unique()
-        if isinstance(value, str) and not points_outside(root, root / value)
+        if isinstance(value, str)
+        and not points_outside(root, frame_file(root / value))
     ], columns=["width", "height", "channels"])
     notes = image_shape_notes(frame.dropna(subset=["width"]), ops)
 

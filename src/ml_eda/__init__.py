@@ -2,6 +2,7 @@ from ml_eda import media  # noqa: F401 (画像, 文, 点群の読み込みを登
 from ml_eda import capture  # noqa: F401 (多視点の撮影の読み込みを登録)
 from ml_eda import audio  # noqa: F401 (音声の読み込みを登録)
 from ml_eda import arrays  # noqa: F401 (数値の配列の読み込みを登録)
+from ml_eda import demonstrations  # noqa: F401 (実演の読み込みを登録)
 from ml_eda.arrayprep import original_axes
 from ml_eda.arraytarget import align_target_array
 from ml_eda.audio import read_audio

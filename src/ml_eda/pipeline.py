@@ -19,6 +19,7 @@ from ml_eda.data import Data
 from ml_eda.demand import (
     DEMAND, DEMAND_KINDS, PREVIOUS, check_demand_values, demand_periods
 )
+from ml_eda.demonstrations import EPISODE_COLUMN, split_episodes
 from ml_eda.itemprep import (
     apply_steps, check_item_steps, fit_item_steps, item_notes,
     run_item_steps, to_array
@@ -2353,7 +2354,9 @@ def overlap_findings(
 
     # グループの列の同じ値
     group = group_column(source, recipe["split"])
-    if group:
+    if group and not (
+        group == EPISODE_COLUMN and data.source.get("demonstrations")
+    ):
         keys = source[group].iloc[rows].reset_index(drop=True)
         overlap = count_overlap(keys, splits)
         if overlap["values"]:
@@ -2374,6 +2377,17 @@ def overlap_findings(
                 f"{advice} (column: {group}) にしてください。",
                 [group]
             ))
+
+    # 同じ実演の行 (隣の時刻どうしは, 画像も行動もほとんど同じ)
+    divided = split_episodes(data, rows, splits)
+    if divided:
+        findings.append(finding(
+            "warning", "group_overlap",
+            f"{divided} 本の実演の行が、学習用と検証用などに分かれています。"
+            "同じ実演の隣の時刻はほとんど同じなので、新しい場面での動きを実際"
+            "より良く測ってしまいます。分割を group (column: "
+            f"{EPISODE_COLUMN}) にしてください。", [EPISODE_COLUMN]
+        ))
 
     # 同じ正解の音声 (1 つの正解の音声に違う雑音を足した件など)
     target = recipe.get("target")
@@ -3271,7 +3285,10 @@ def prepare(
             {roles.get("target"), target, *targets} - {None}
         )
         # 画像などの分析が調べない, 足した表の列の正解の言い換え
-        if data.item_loader is not None and not target_steps:
+        # (ロボットの実演の状態は, 行動とほぼ同じ値でも, 予測のときに分かる)
+        if data.item_loader is not None and not target_steps and not (
+            data.source.get("demonstrations")
+        ):
             leaks = leaking_columns(
                 result, features, recipe["steps"],
                 targets or [target], recipe["task"]
@@ -3527,7 +3544,9 @@ def item_reader(data: Data) -> Any:
             item = data.load_item(index)
         except Exception as error:
             row = data.frame.iloc[index]
-            where = row.get("path", row.get("file", index))
+            where = row.get(
+                data.roles.get("path", "path"), row.get("file", index)
+            )
             raise ValueError(
                 f"{where} を読めません "
                 f"({error_reason(error).removesuffix('。')})。"
