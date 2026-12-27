@@ -25,7 +25,9 @@
 - 前処理の前と後: preview_items. after は標準化した入力
 - 書き出し: 正解が配列なら, 目的変数を列 target, タスクを regression にし,
   正解の手順に align_array を置く. 正解が 1 件に 1 つの値なら, 目的変数を
-  その列, タスクを classification か regression にし, 正解の手順は置かない
+  その列, タスクを classification か regression にし, 正解の手順は置かない.
+  正解を使わない (圧縮, 生成, 式から学ぶ課題など) なら, タスクを none にし,
+  目的変数と正解の手順は置かない. 入力の配列だけを書く
 """
 import os
 import re
@@ -134,6 +136,12 @@ CHOOSE_TARGET = (
 # 配列を予測する課題の説明 (正解の配列が無いとき)
 ARRAY_TASKS = (
     "数値の配列を予測する課題には、入力の配列ごとに正解の配列が要ります。"
+)
+
+# 正解を使わない課題での書き出し方 (正解の配列が無いとき)
+INPUT_ONLY = (
+    "正解を使わない課題 (圧縮、生成、式から学ぶ課題など) では、タスクを"
+    "「決めない」にすると、入力の配列だけを書き出せます。"
 )
 
 # 入力と正解を 1 つのファイルにまとめる直し方
@@ -2368,6 +2376,96 @@ def missing_target_message(source: dict, columns: list) -> str:
     return message
 
 
+def is_input_only(data: Data, recipe: dict) -> bool:
+    """
+    数値の配列の入力だけを書き出し, 正解を使わないレシピかを返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        読み込んだレシピ
+
+    Returns
+    ----------
+    alone: bool
+        タスクを決めず, 正解の手順も置かないなら True
+    """
+    alone = data.kind == "array" and recipe.get("task") == "none" and (
+        not recipe.get("target_steps")
+    )
+
+    return alone
+
+
+def without_answer(data: Data, recipe: dict) -> tuple[Data, dict]:
+    """
+    正解を使わないレシピなら, 数値の配列のデータとレシピから目的変数を外す
+    関数
+
+    読み込みは, 組の配列や名前から正解を推定して目的変数の役割を付ける.
+    そのままだと, 使わない正解が書き出しの目的変数になる
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        読み込んだレシピ
+
+    Returns
+    ----------
+    used: tuple[Data, dict]
+        目的変数の役割を外したデータと, 正解の配列を指す目的変数を外した
+        レシピ (正解を使うレシピなら, どちらも渡したもの). 1 件に 1 つの値の
+        列をレシピの目的変数に書いたときは, 他の種類と同じく値を残すので
+        外さない
+    """
+    if not is_input_only(data, recipe):
+        return data, recipe
+
+    # 正解の配列を指す列の値は件の名前なので, 残しても学習には使えない
+    paired = (data.source.get("arrays") or {}).get("target") is not None
+    kept = dict(recipe)
+    if paired and kept.get("target") == TARGET_COLUMN:
+        del kept["target"]
+    roles = {key: name for key, name in data.roles.items() if key != "target"}
+    used = (replace(data, roles=roles), kept)
+
+    return used
+
+
+def unused_answer_notes(data: Data, recipe: dict) -> list[str]:
+    """
+    正解の配列があるのに使わない書き出しの注意を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        without_answer で目的変数を外したレシピ
+
+    Returns
+    ----------
+    notes: list[str]
+        注意 (正解の配列が無いか, 正解を使うレシピか, 1 件に 1 つの値の列を
+        目的変数に残すレシピなら空)
+    """
+    target = (data.source.get("arrays") or {}).get("target")
+    if target is None or recipe.get("target") or (
+        not is_input_only(data, recipe)
+    ):
+        return []
+    notes = [
+        "タスクが決まっていないので、入力の配列だけを書き出し、正解の配列 "
+        f"{target['name']} は書き出しません。"
+    ]
+
+    return notes
+
+
 def check_array_recipe(data: Data, recipe: dict) -> None:
     """
     数値の配列のデータに合うレシピかを, 中身を読まずに確かめる関数
@@ -2386,11 +2484,11 @@ def check_array_recipe(data: Data, recipe: dict) -> None:
     Raises
     ----------
     ValueError
-        正解に選べるものが無い場合と, 正解の配列も 1 件に 1 つの値の列も
-        予測しないレシピの場合
+        予測するタスクで, 正解に選べるものが無い場合と, 正解の配列も 1 件に
+        1 つの値の列も目的変数にしていない場合
     """
-    # 他の種類には決まりが無い
-    if data.kind != "array":
+    # 他の種類と, 正解を使わないレシピには決まりが無い
+    if data.kind != "array" or is_input_only(data, recipe):
         return
 
     # 1 件に 1 つの値 (クラスか数) の正解は, 表の列をそのまま書く
@@ -2486,9 +2584,7 @@ def describe_arrays(
     return result
 
 
-def recommended_recipe(
-    data: Data, target: Optional[str] = None
-) -> Optional[dict]:
+def recommended_recipe(data: Data, target: Optional[str] = None) -> dict:
     """
     数値の配列の既定の前処理を返す関数
 
@@ -2501,16 +2597,17 @@ def recommended_recipe(
 
     Returns
     ----------
-    recipe: Optional[dict]
+    recipe: dict
         レシピの item_steps と, 目的の列が決まっていれば task と target,
         正解が配列なら target_steps, 正解が文字で読んだ数の列なら steps
-        (小数への型の変換). 正解に選べるものが無ければ None
+        (小数への型の変換)
     """
     from ml_eda.profile import guess_task, infer_type
 
-    # 入力の標準化は, 正解の種類によらない
-    recipe: Optional[dict] = None
+    # 入力の標準化は, 正解の種類によらない. 目的の列が決まるまで, task と
+    # target は入れない
     steps = [{"op": "standardize_array"}]
+    recipe: dict[str, Any] = {"item_steps": steps}
     columns = value_columns(data)
     named = target or data.roles.get("target")
     if named in columns:
@@ -2533,9 +2630,6 @@ def recommended_recipe(
     elif data.source["arrays"]["target"] is not None:
         recipe = {"task": "regression", "target": TARGET_COLUMN,
                   "item_steps": steps, "target_steps": [{"op": ARRAY_STEP}]}
-    elif columns:
-        # 目的の列が決まるまで, task と target は入れない
-        recipe = {"item_steps": steps}
 
     return recipe
 
@@ -2554,8 +2648,8 @@ def value_target(result: dict) -> Optional[str]:
     name: Optional[str]
         列の名前 (正解の配列があるか, 目的の列が決まっていなければ None)
     """
-    recipe = result["recommended"] or {}
-    name = recipe.get("target") if result["target"] is None else None
+    name = (result["recommended"].get("target")
+            if result["target"] is None else None)
 
     return name
 
@@ -2644,19 +2738,18 @@ def array_findings(data: Data, result: dict) -> list[dict]:
         channel_axis, space_3d, grouped_items, neighbor_axes の気付き
         (直した方がよいものを先に)
     """
-    # 正解が決まらないと書き出せない
+    # 正解が決まっていないと, 予測する課題では書き出せない
     source = data.source
     choice = source.get("array_choice") or {}
     findings = []
     if result["target"] is None and value_target(result) is None:
+        # 入力だけのデータは, 正解を使わない課題ならそのままでよい. 正解の
+        # 配列を選び直すときだけ警告にする
         columns = result["value_columns"]
-        # 値の列を目的変数に選ぶだけでよいときのほかは, 読み込み直しが要る
-        chosen = columns and not choice.get("others") and (
-            not choice.get("absent")
-        )
+        unsure = choice.get("others") or choice.get("absent")
         findings.append(array_finding(
-            "info" if chosen else "warning", "no_target_array",
-            missing_target_message(source, columns), columns
+            "warning" if unsure else "info", "no_target_array",
+            missing_target_message(source, columns) + INPUT_ONLY, columns
         ))
     if source.get("capped"):
         findings.append(array_finding(
@@ -2693,7 +2786,7 @@ def array_findings(data: Data, result: dict) -> list[dict]:
     # 分け方と並びの前提
     findings.append(group_finding(
         data, result["groups"],
-        (result["recommended"] or {}).get("task") == "classification"
+        result["recommended"].get("task") == "classification"
     ))
     findings.append(array_finding(
         "info", "neighbor_axes",

@@ -467,8 +467,8 @@ def test_choose_arrays(tmp_path: Path) -> None:
 
 def test_no_target(tmp_path: Path) -> None:
     """
-    正解の配列が決まらないデータは, 読み込みと分析はでき, 書き出しは次に
-    することの分かる文で止まることを確認する関数
+    正解の配列が決まらないデータは, 読み込みと分析はでき, 予測する課題の
+    書き出しは次にすることの分かる文で止まることを確認する関数
 
     Parameters
     ----------
@@ -485,9 +485,10 @@ def test_no_target(tmp_path: Path) -> None:
     assert data.source["arrays"]["target"] is None
     assert "target" not in data.roles and data.file_loader is None
     items = profile(data)["items"]
-    assert items["target"] is None and items["recommended"] is None
+    recipe = {"item_steps": [{"op": "standardize_array"}]}
+    assert items["target"] is None and items["recommended"] == recipe
     assert "no_target_array" in codes(data)
-    recipe = {"task": "none", "item_steps": [{"op": "standardize_array"}]}
+    recipe["task"] = "regression"
     with pytest.raises(ValueError, match="正解の配列をファイルに足して"):
         prepare(data, recipe)
 
