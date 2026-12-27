@@ -10,11 +10,13 @@ from ml_eda import (
 )
 from ml_eda.groups import CATEGORY_KIND, NUMBER_KIND
 from ml_eda.items import ORIGIN_TYPES
+from ml_eda.graphset import GRAPH_SPLIT_METHODS
 from ml_eda.itemprep import describe_item_steps
 from ml_eda.loaders import describe_loaders
 from ml_eda.names import (
-    ANOMALY_ROW_NAMES, OPTION_NAMES, PARAM_NAMES, SPLIT_METHOD_NAMES,
-    STEP_PARAM_NAMES, UNLABELED_NAMES, param_name, quoted_step
+    ANOMALY_ROW_NAMES, GRAPH_SPLIT_NAMES, OPTION_NAMES, PARAM_NAMES,
+    SPLIT_METHOD_NAMES, STEP_PARAM_NAMES, UNLABELED_NAMES, param_name,
+    quoted_step
 )
 from ml_eda.recipe import SPLIT_METHODS, UNLABELED_MODES, describe_steps
 from ml_eda.profile import infer_type
@@ -268,6 +270,7 @@ def test_split_names() -> None:
     None
     """
     assert list(SPLIT_METHOD_NAMES) == list(SPLIT_METHODS)
+    assert list(GRAPH_SPLIT_NAMES) == list(GRAPH_SPLIT_METHODS)
     assert list(UNLABELED_NAMES) == list(UNLABELED_MODES)
     assert list(ANOMALY_ROW_NAMES) == [
         "normal", "presumed", "anomaly", "unlabeled"

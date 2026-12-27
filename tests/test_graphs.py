@@ -117,7 +117,7 @@ def test_names_to_numbers(
 
     assert detect(folder)[0]["loader"] == "graph"
     assert (data.kind, len(data.frame)) == ("graph", 1)
-    assert data.source["columns"]["node"] == column
+    assert data.source["name_columns"]["node"] == column
     assert list(data.graphs.node_names) == expected
     assert pairs(data) == [
         (expected[0], expected[1]), (expected[1], expected[2])
@@ -680,9 +680,9 @@ def test_chosen_columns(tmp_path: Path) -> None:
     assert pairs(data, 1) == [("A", "B"), ("B", "A")]
 
 
-def test_not_exported_yet(tmp_path: Path) -> None:
+def test_no_table_steps(tmp_path: Path) -> None:
     """
-    グラフの書き出しは, まだできないと伝えて止まることを確かめる関数
+    表の前処理は, グラフには使えないと伝えて止まることを確かめる関数
 
     Parameters
     ----------
@@ -695,5 +695,5 @@ def test_not_exported_yet(tmp_path: Path) -> None:
     """
     file = tmp_path / "friends.csv"
     file.write_text("source,target\na,b\nb,c\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="まだ学習用に書き出せません"):
+    with pytest.raises(ValueError, match="表の前処理は使えません"):
         prepare(load_data(file, "graph"), {})

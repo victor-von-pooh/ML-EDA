@@ -321,7 +321,7 @@ def describe_graphs(data: Data, seed: int = 0) -> dict[str, Any]:
     ----------
     result: dict[str, Any]
         count (グラフの数), networks (元の網の数), files (頂点, 辺, グラフの
-        表のファイル), columns (両端などに使った列), shared (全てのグラフで
+        表のファイル), name_columns (両端などに使った列), shared (全てのグラフで
         同じ表を使うもの. nodes か edges), nodes と edges (グラフごとの数の
         広がり), node_columns と edge_columns (値の列ごとの統計), link_facts の
         数, findings (気付き)
@@ -337,7 +337,7 @@ def describe_graphs(data: Data, seed: int = 0) -> dict[str, Any]:
         "count": len(graphs),
         "networks": int(graphs.networks.max()) + 1,
         "files": data.source.get("files"),
-        "columns": data.source.get("columns"),
+        "name_columns": data.source.get("name_columns"),
         "shared": shared,
         "nodes": spread(sizes_of(graphs, "nodes")),
         "edges": spread(sizes_of(graphs, "edges")),

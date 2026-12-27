@@ -1224,8 +1224,8 @@ def load_graph(path: Path, **options: Any) -> Data:
                 name: table.name for name, table in parts._asdict().items()
                 if table is not None
             },
-            "columns": {name: column for name, column in columns.items()
-                        if column is not None},
+            "name_columns": {name: column for name, column in columns.items()
+                             if column is not None},
         }
     )
     if path.is_dir():

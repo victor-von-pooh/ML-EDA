@@ -214,9 +214,11 @@ def profile(
         )
     if data.kind == "graph":
         from ml_eda.graphprofile import describe_graphs
+        from ml_eda.graphset import graph_recipe
 
         # 1 枚を 1 行にした表の列 (頂点と辺の数) の気付きは出さない
         result["graphs"] = describe_graphs(data, seed)
+        result["graphs"]["recommended"] = graph_recipe(data, seed)
         result["findings"] = result["graphs"].pop("findings")
     elif data.kind in ("table", "timeseries") and not data.source.get(
         "demonstrations"

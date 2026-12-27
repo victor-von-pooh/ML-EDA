@@ -273,6 +273,28 @@ SPLIT_METHOD_NAMES = {
     "none": "分けない",
 }
 
+# グラフの 1 件が何かの名前 (キーはレシピとデータセットの説明の unit)
+UNIT_NAMES = {
+    "whole": "分けない",
+    "graph": "グラフ",
+}
+
+# グラフの分け方の名前 (キーはグラフのレシピの split.method)
+GRAPH_SPLIT_NAMES = {
+    "random": "無作為",
+    "group": "グループごと",
+    "time": "時刻の順",
+    "size": "大きいグラフをテスト用",
+    "none": "全て学習用",
+}
+
+# 同じ網を何度も記録したグラフの扱いの名前 (キーはグラフのレシピの
+# split.same_network)
+SAME_NETWORK_NAMES = {
+    "separate": "同じ分割にまとめる",
+    "shared": "別の分割に入ってもよい",
+}
+
 # 正解の欠けた行の扱いの名前 (キーはレシピの split.unlabeled.
 # UNLABELED_MODES の全て. normal は異常の検知だけ)
 UNLABELED_NAMES = {
