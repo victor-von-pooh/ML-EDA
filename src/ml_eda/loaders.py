@@ -1488,16 +1488,17 @@ def put_texts(
     Raises
     ----------
     ValueError
-        1 つのセルに, 会話でない値の並びか辞書が入っている場合
+        値の並びか辞書が入っている列に, 会話が 1 つも無い場合
     """
     nested = (list, tuple, dict, np.ndarray)
     for order, place in enumerate(places):
         column = cells.iloc[:, order]
         if any(isinstance(value, nested) for value in column):
             # 会話の中の数は, 型を変えて読み直す前の値を使う. 会話でない並び
-            # まで文字にすると, かっこや引用符を文として学んでしまう
+            # の列まで文字にすると, かっこや引用符を文として学んでしまう. 会
+            # 話の列に混ざった読めない行は, read_conversation が理由を返す
             column = frame.iloc[:, place]
-            if not all(is_conversation(value) for value in column
+            if not any(is_conversation(value) for value in column
                        if isinstance(value, nested)):
                 raise ValueError(
                     f"列 {frame.columns[place]} には、1 つのセルに値の並びが入"

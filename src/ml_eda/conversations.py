@@ -186,11 +186,10 @@ def read_conversation(value: Any) -> Conversation:
         役割の名前をそろえた発言と, 使えない理由. 最後に残った user の発言は,
         学ぶ答えが無いので除く
     """
-    found = messages_of(value)
+    found = parts_of(value)
     if found is None:
         return Conversation([], "form", False)
-    roles = [role_of(message) for message in found]
-    texts = [text_of(message) for message in found]
+    roles, texts = [role for role, _ in found], [text for _, text in found]
     last = max((place for place, role in enumerate(roles)
                 if role == "assistant"), default=-1)
     kept, cut = roles[:last + 1], False
@@ -216,6 +215,36 @@ def read_conversation(value: Any) -> Conversation:
     return conversation
 
 
+def parts_of(
+    value: Any
+) -> Optional[list[tuple[Optional[str], Optional[str]]]]:
+    """
+    セルの値から, 発言ごとの役割と文を取り出す関数
+
+    Parameters
+    ----------
+    value: Any
+        セルの値
+
+    Returns
+    ----------
+    parts: Optional[list[tuple[Optional[str], Optional[str]]]]
+        role_of と text_of の値の組 (発言の並びでなければ None). 中身が空の
+        system の発言は, 全ての行に付いているデータが多く, 何も伝えないので,
+        無いものとして除く
+    """
+    found = messages_of(value)
+    if found is None:
+        return None
+    parts = [(role_of(message), text_of(message)) for message in found]
+    parts = [
+        (role, text) for role, text in parts
+        if role != "system" or text is None or text.strip()
+    ]
+
+    return parts
+
+
 def role_of(message: dict) -> Optional[str]:
     """
     発言の役割の, そろえた名前を返す関数
@@ -231,12 +260,33 @@ def role_of(message: dict) -> Optional[str]:
         system, user, assistant, tool (知らない名前なら None). 道具を呼ぶ発言
         は tool
     """
-    if any(message.get(key) for key in CALL_KEYS):
+    if any(is_filled(message.get(key)) for key in CALL_KEYS):
         return "tool"
     name = str(value_of(message, ROLE_KEYS)).strip().lower()
     role = ROLES.get(name)
 
     return role
+
+
+def is_filled(value: Any) -> bool:
+    """
+    発言のキーに, 中身が書いてあるかを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        キーの値 (parquet から読むと, 並びは配列になる)
+
+    Returns
+    ----------
+    filled: bool
+        欠損でも, 空の並びでもなければ True
+    """
+    filled = not is_empty(value) and bool(
+        len(value) if hasattr(value, "__len__") else value
+    )
+
+    return filled
 
 
 def value_of(message: dict, keys: tuple[str, ...]) -> Any:

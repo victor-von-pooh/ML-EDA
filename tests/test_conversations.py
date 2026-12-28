@@ -186,6 +186,47 @@ def test_other_lists_stop(tmp_path: Path, cell: Any) -> None:
         load_data(path, as_written=[name])
 
 
+@pytest.mark.parametrize("name", ["a.jsonl", "a.parquet"])
+@pytest.mark.parametrize("broken", [
+    [], [{"role": None, "content": "x"}, {"role": "assistant", "content": "y"}]
+])
+def test_broken_rows_do_not_stop_reading(
+    tmp_path: Path, name: str, broken: list
+) -> None:
+    """
+    会話の形でない行が混ざっていても列を読み, その行を理由 form に数えること
+    を確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        ファイルの名前
+    broken: list
+        会話の形でない行
+
+    Returns
+    ----------
+    None
+    """
+    rows, path = [talk("x", "y"), broken, talk("z", "w")], tmp_path / name
+    if name.endswith("jsonl"):
+        path.write_text("\n".join(
+            json.dumps({"messages": item}) for item in rows
+        ), encoding="utf-8")
+    else:
+        pytest.importorskip("pyarrow")
+        pd.DataFrame({"messages": rows}).to_parquet(path)
+    column = load_data(path, as_written=["messages"]).frame["messages"]
+    assert all(isinstance(value, str) for value in column)
+    assert json.loads(column[1]) == broken
+    result = describe_conversations(column)
+    assert (result["rows"], result["usable"]) == (3, 2)
+    assert [(item["fault"], item["rows"], item["example"])
+            for item in result["faults"]] == [("form", 1, 1)]
+
+
 @pytest.mark.parametrize("value, found", [
     (talk("x", "y"), True), (shared(talk("x", "y")), True),
     (np.array(talk("x", "y"), dtype=object), True),
@@ -223,6 +264,7 @@ def test_conversations_are_told_from_texts(value: Any, found: bool) -> None:
     (talk("x"), "answer"), (talk(first="s"), "answer"),
     (talk("x", " "), "empty"), (talk("x", "y")[::-1], "order"),
     ([*talk("x", "y"), *talk(first="s"), *talk("x", "y")], "order"),
+    ([*talk("x", "y"), *talk(first=" ")], None), (talk(first=""), "answer"),
     ([*talk("x"), *talk("x", "y")], "order"),
     ([{"role": "customer", "content": "x"}, *talk("x", "y")], "role"),
     ([*talk("x", "y"), {"role": "tool", "content": "1"}], "tool"),
@@ -253,6 +295,50 @@ def test_unusable_conversations_have_reasons(
     assert conversation.fault == fault
     assert bool(conversation.messages) is (fault is None)
     assert fault is None or fault in CONVERSATION_FAULTS
+
+
+def test_empty_system_is_left_out() -> None:
+    """
+    中身が空の system の発言は, 無いものとして扱うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for first in ("", " \n"):
+        assert read_conversation(talk("x", "y", first=first)) == (
+            talk("x", "y"), None, False
+        )
+
+
+@pytest.mark.parametrize("calls, fault", [
+    ([], None), ([{"id": 1}], "tool"), ([{"id": 1}, {"id": 2}], "tool")
+])
+def test_arrays_of_calls_are_read(calls: list, fault: Optional[str]) -> None:
+    """
+    parquet を読んだままのセルでは, 道具の呼び出しも配列になるので, その長さ
+    で見分けることを確かめる関数
+
+    Parameters
+    ----------
+    calls: list
+        道具の呼び出し
+    fault: Optional[str]
+        理由
+
+    Returns
+    ----------
+    None
+    """
+    messages = np.array([
+        {**item, "tool_calls": np.array(calls, dtype=object)}
+        for item in talk("x", "y")
+    ], dtype=object)
+    assert read_conversation(messages).fault == fault
 
 
 def test_waiting_user_is_cut() -> None:
