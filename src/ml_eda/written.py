@@ -49,7 +49,7 @@ TYPE_WORDS = {
 # 行は, 前処理の前に除かれる), 下は値の書き方をそろえるか行を選ぶだけのもの
 UNTOUCHED_STEPS = (
     "datetime_parts", "drop_duplicates", "drop_missing", "impute", "lag",
-    "lead"
+    "lead", "neighbor_rows"
 )
 SPELLING_STEPS = ("cast", "filter_rows", "normalize_text")
 
@@ -58,7 +58,7 @@ ROW_KEYS = {
     "filter_rows": ("column",), "drop_missing": ("columns",),
     "drop_duplicates": ("columns",), "lag": ("by", "time"),
     "lead": ("by", "time"), "aggregate_rows": ("by", "time"),
-    "fill_dates": ("by", "time")
+    "fill_dates": ("by", "time"), "neighbor_rows": ("by", "time")
 }
 
 # 学習用の分割に無い値をまとめたクラスの名前 (-1 が元の値にもあって使えない
