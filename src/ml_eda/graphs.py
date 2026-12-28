@@ -5,9 +5,10 @@
 グラフの大きさはそろえず, 全てのグラフの頂点と辺をつなげた表と, グラフの
 区切りの位置で持つ
 """
+import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -20,7 +21,9 @@ from ml_eda.graphtables import (
     named_columns, names_of, peek_table, peek_text, plain_name,
     read_graph_table, repeated_way, share_names, short_names
 )
-from ml_eda.loaders import Loader, register_loader, unique_names
+from ml_eda.loaders import (
+    Loader, json_frame, place_name, read_head, register_loader, unique_names
+)
 
 # 1 枚を 1 行にした表の列の名前
 GRAPH_COLUMN = "graph"
@@ -223,7 +226,9 @@ def edge_score(path: Path) -> float:
     return score
 
 
-def sniff_graph(path: Path) -> float:
+def sniff_graph(
+    path: Path, from_column: Any = None, to_column: Any = None
+) -> float:
     """
     頂点と辺の表として読めるかの確率を返す関数
 
@@ -231,12 +236,21 @@ def sniff_graph(path: Path) -> float:
     ----------
     path: Path
         ファイルかフォルダ
+    from_column: Any = None
+        選んだ, 辺の始まりの列
+    to_column: Any = None
+        選んだ, 辺の終わりの列
 
     Returns
     ----------
     score: float
-        確率
+        確率 (辺の両端の列を選んでいれば 1. 選び間違いは, 読むときに直し方と一
+        緒に伝える)
     """
+    if from_column or to_column:
+        score = float(bool(table_files(path)))
+        return score
+
     # ファイルは辺の表だけ
     if path.is_file():
         score = edge_score(path)
@@ -256,6 +270,107 @@ def sniff_graph(path: Path) -> float:
     score = 0.5 if others else 0.95
 
     return score
+
+
+def table_files(path: Path) -> list[Path]:
+    """
+    頂点と辺の表として読むかもしれない, 表のファイルを返す関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイルかフォルダ
+
+    Returns
+    ----------
+    files: list[Path]
+        表のファイル (書き出したデータセットのフォルダなら空)
+    """
+    if path.is_file():
+        known = path.suffix.lower() in TEXT_SUFFIXES + tuple(OTHER_SUFFIXES)
+        files = [path] if known else []
+        return files
+    files = [] if (path / "dataset.yaml").is_file() else graph_files(path)
+
+    return files
+
+
+def graph_tables(path: Union[str, Path]) -> dict[str, list[str]]:
+    """
+    頂点と辺の表として読むときに選べる列を, 表ごとに返す関数
+
+    大きな表でもすぐに返るように, 表の先頭だけを読む
+
+    Parameters
+    ----------
+    path: Union[str, Path]
+        ファイルかフォルダ
+
+    Returns
+    ----------
+    tables: dict[str, list[str]]
+        表のファイルの名前から, 列の名前 (先頭だけでは列の分からない表は空の並
+        び). 表が無いか, 多すぎてグラフとして読めないフォルダなら空
+
+    Raises
+    ----------
+    FileNotFoundError
+        場所が無い場合
+    """
+    target = Path(path).expanduser()
+    if not target.exists():
+        raise FileNotFoundError(f"{place_name(target)} がありません。")
+    files = table_files(target)
+    tables = {
+        file.name: record_names(file) if OTHER_SUFFIXES.get(
+            file.suffix.lower()
+        ) == "json" else columns_in(file) for file in files
+    } if len(files) <= MAX_TABLES else {}
+
+    return tables
+
+
+def record_names(file: Path) -> list[str]:
+    """
+    JSON の列の名前を, 先頭だけを読んで返す関数
+
+    Parameters
+    ----------
+    file: Path
+        JSON のファイル
+
+    Returns
+    ----------
+    names: list[str]
+        列の名前 (壊れていて読めないものと, 大きくて先頭にレコードが並んでいな
+        いものは空)
+    """
+    # 小さいファイルは, 読み込みと同じ読み方
+    head = read_head(file)
+    text = head.decode("utf-8-sig", errors="ignore").strip()
+    if len(head) == file.stat().st_size:
+        lines = file.suffix.lower() in (".jsonl", ".ndjson")
+        try:
+            frame = json_frame(text, lines, None, {})
+        except Exception:
+            return []
+        names = [str(name) for name in frame.columns]
+        return names
+
+    # 大きいファイルは, 先頭で切れていないレコードだけ
+    text, decoder, rows = text.removeprefix("["), json.JSONDecoder(), []
+    while text := text.lstrip(", \t\r\n"):
+        try:
+            row, end = decoder.raw_decode(text)
+        except json.JSONDecodeError:
+            break
+        if not isinstance(row, dict):
+            return []
+        rows.append(row)
+        text = text[end:]
+    names = [str(name) for name in pd.json_normalize(rows).columns]
+
+    return names
 
 
 def columns_in(file: Path) -> list[str]:
@@ -378,7 +493,8 @@ def folder_hint(files: list[Path]) -> str:
         return ""
     if not edges:
         return ("頂点の表と辺の表なら、辺の両端の列の名前を source と target に"
-                "すると、1 つのグラフとして読めます。")
+                "するか、読み込みの設定で「辺の始まりの列」と「辺の終わりの列」"
+                "を選ぶと、1 つのグラフとして読めます。")
     if not part_files(edges[0], files):
         return ""
     hint = (f"頂点の表と辺の表なら、{edges[0].name} の両端の名前を、頂点の表の"
@@ -509,8 +625,16 @@ def pick_edges(tables: list[Table], options: dict) -> int:
                 f"辺の表 ({tables[found[0]].name}) に、辺が 1 本もありません。"
             )
         return found[0]
+    chosen = [options.get("from_column"), options.get("to_column")]
+    picked = f"選んだ列「{chosen[0]}」と「{chosen[1]}」"
+    names = "、".join(tables[index].name for index in found)
+    if found and all(chosen):
+        raise ValueError(
+            f"{picked}のある表が {len(found)} つあり ({names})、どれが辺の表か"
+            "を決められません。辺の表だけにある列を選び直すか、使わない表を"
+            "フォルダから外してください。"
+        )
     if found:
-        names = "、".join(tables[index].name for index in found)
         raise ValueError(
             f"辺の両端の列を持つ表が {len(found)} つあります ({names})。1 つの"
             "表にまとめ、辺の種類かグラフの番号 (graph_id) の列を足してから、"
@@ -520,6 +644,12 @@ def pick_edges(tables: list[Table], options: dict) -> int:
         f"{table.name}: {', '.join(str(name) for name in table.frame.columns)}"
         for table in tables
     )
+    if all(chosen):
+        raise ValueError(
+            f"{picked}の両方がある表がありません ({columns})。読み込みの設定の"
+            "「辺の始まりの列」と「辺の終わりの列」で、辺の表の 2 つの列を選び"
+            "直してください。"
+        )
     raise ValueError(
         f"辺の両端の頂点を書いた 2 つの列が見つかりません ({columns})。列の"
         "名前を source と target にするか、読み込みの設定で「辺の始まりの列」と"
@@ -1410,5 +1540,6 @@ register_loader(Loader(
                         "を使う。無ければ、分けると頂点の名前が重ならなくなる列"
                         "を探して使う)",
     },
-    "頂点の表と辺の表のフォルダ、または辺の表のファイル"
+    "頂点の表と辺の表のフォルダ、または辺の表のファイル",
+    sniff_options=("from_column", "to_column")
 ))
