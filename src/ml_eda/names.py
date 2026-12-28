@@ -28,6 +28,7 @@ STEP_NAMES = {
     "datetime_parts": "日時の分解",
     "lag": "ラグと移動平均",
     "lead": "目的変数を先へずらす",
+    "neighbor_rows": "前後の行の値を並べる",
     "condition": "条件で列を作る",
     # 1 件ごとの前処理
     "resize": "画像のリサイズ",
@@ -190,7 +191,9 @@ PARAM_NAMES = {
     "mode": "正解の作り方",
     "name": "作る列の名前",
     "positive": "合う行の値",
+    "run": "回の番号を入れる列",
     "negative": "合わない行の値",
+    "offsets": "行のずれ",
     "parts": "取り出す部分",
     "strategy": "埋め方",
     "time": "時刻の列",
@@ -226,6 +229,7 @@ STEP_PARAM_NAMES = {
         "by": "まとめる列", "columns": "集計する列", "time": "日にそろえる列"
     },
     "fill_dates": {"columns": "0 で埋める列", "time": "日付の列"},
+    "neighbor_rows": {"by": "回を分ける列"},
 }
 
 # 読み込みの設定の名前 (キーは読み込みに渡す options の名前)
