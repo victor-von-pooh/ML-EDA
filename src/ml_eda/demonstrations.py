@@ -40,6 +40,9 @@ HEADER_COLUMNS = ("width", "height", "channels", "mode", "format")
 INDEX_FEATURES = ("episode_index", "frame_index", "timestamp", "index",
                   "task_index")
 
+# 行動の後の結果の記録から, 表の列の名前. 報酬や成功から動き方を学ぶ課題で使う
+OUTCOME_FEATURES = {"next.reward": "reward", "next.success": "success"}
+
 # カメラの記録の型
 CAMERA_TYPES = ("video", "image")
 
@@ -114,12 +117,15 @@ class Layout(NamedTuple):
         行動の 1 つずつの名前
     cameras: dict[str, str]
         表の列の名前から, 使うカメラの記録の名前
+    outcomes: dict[str, str]
+        行動の後の結果 (報酬と成功) の記録の名前から, 表の列の名前
     unused: list[str]
         使わない記録の名前
     """
     states: dict[str, list[str]]
     actions: list[str]
     cameras: dict[str, str]
+    outcomes: dict[str, str]
     unused: list[str]
 
 
@@ -133,7 +139,7 @@ class Record(NamedTuple):
         実演の番号, 実演の中の番号, 時刻, 指示の番号, 行のある parquet の
         場所 (file) と, その中の行 (row)
     values: dict[str, np.ndarray]
-        状態と行動の記録の名前から (行, 数) の配列
+        状態と行動と結果の記録の名前から (行, 数) の配列
     """
     index: pd.DataFrame
     values: dict[str, np.ndarray]
@@ -485,6 +491,7 @@ def plan_layout(info: dict, wanted: Optional[list[str]]) -> Layout:
     used = {EPISODE_COLUMN, FRAME_COLUMN, TIME_COLUMN, TASK_COLUMN,
             *HEADER_COLUMNS}
     states: dict[str, list[str]] = {}
+    outcomes: dict[str, str] = {}
     found: dict[str, str] = {}
     unused: list[str] = []
     for key, feature in features.items():
@@ -499,6 +506,10 @@ def plan_layout(info: dict, wanted: Optional[list[str]]) -> Layout:
                             used)
                 for name in names
             ]
+        elif key in OUTCOME_FEATURES and is_vector(feature) and (
+            feature["shape"][0] == 1
+        ):
+            outcomes[key] = unique_name(OUTCOME_FEATURES[key], used)
         elif feature.get("dtype") in CAMERA_TYPES and not is_depth(feature):
             word = re.sub(r"[^A-Za-z0-9_]+", "_",
                           short.removeprefix("images."))
@@ -514,7 +525,7 @@ def plan_layout(info: dict, wanted: Optional[list[str]]) -> Layout:
             "を見直してください。"
         )
     layout = Layout(states=states, actions=value_names(features["action"]),
-                    cameras=cameras, unused=unused)
+                    cameras=cameras, outcomes=outcomes, unused=unused)
 
     return layout
 
@@ -654,7 +665,7 @@ def number_array(table: Any, key: str, count: int, file: str) -> np.ndarray:
 
 def read_record(root: Path, info: dict, layout: Layout) -> Record:
     """
-    全ての parquet から, 状態と行動を実演と時刻の順に読む関数
+    全ての parquet から, 状態と行動と結果を, 実演と時刻の順に読む関数
 
     画像の列は大きいので読まない (場所だけを持ち, 1 枚ずつ後で読む)
 
@@ -687,7 +698,7 @@ def read_record(root: Path, info: dict, layout: Layout) -> Record:
             "ダウンロードし直してください。"
         )
     counts = {key: int(info["features"][key]["shape"][0])
-              for key in (*layout.states, "action")}
+              for key in (*layout.states, "action", *layout.outcomes)}
     parts, arrays = [], {key: [] for key in counts}
     for file in files:
         table = read_table(root, file, [*INDEX_FEATURES, *counts])
@@ -1161,7 +1172,9 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
         pd.DataFrame(
             ahead_actions(record.values["action"], last, settings.chunk)[keep],
             columns=targets
-        )
+        ),
+        pd.DataFrame({column: record.values[key][keep, 0]
+                      for key, column in layout.outcomes.items()})
     ], axis=1)
 
     # 画像は, 使うときに 1 枚ずつ読む
@@ -1186,6 +1199,7 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
             "state": [name for names in layout.states.values()
                       for name in names],
             "action": {"names": layout.actions, "steps": settings.chunk},
+            "outcomes": list(layout.outcomes.values()),
             "episode_end": settings.end, "every": settings.every,
             "unused": layout.unused,
             "missing": {"rows": int(lost.sum()),

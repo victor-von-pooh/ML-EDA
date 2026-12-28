@@ -488,6 +488,55 @@ def test_state_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert prepared.features == ["state_x.pos", "state_y.pos"]
 
 
+def test_outcomes_are_kept(tmp_path: Path) -> None:
+    """
+    報酬と成功の記録は, 実演と時刻の順に表の列として残り, 実演をまねる下書きの
+    入力にも正解にも入らないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records", cameras=())
+    for file in (root / "data").rglob("*.parquet"):
+        table = pd.read_parquet(file)
+        table["next.reward"] = table["episode_index"] - table["frame_index"]
+        table["next.success"] = table["frame_index"] > 2
+        table.to_parquet(file, index=False)
+    info = json.loads((root / "meta/info.json").read_text(encoding="utf-8"))
+    one = {"shape": [1], "names": None}
+    write_info(root, "v3.0", {
+        **info["features"], "next.reward": {"dtype": "float32", **one},
+        "next.success": {"dtype": "bool", **one}
+    })
+    data = load_data(root, chunk=2, every=2)
+    frame = data.frame
+    assert frame["reward"].tolist() == (
+        frame["episode"] - frame["frame"]
+    ).tolist()
+    assert frame["success"].tolist() == (
+        frame["frame"] > 2
+    ).astype(float).tolist()
+    found = data.source["demonstrations"]
+    assert found["outcomes"] == ["reward", "success"]
+    assert found["unused"] == ["next.done"]
+    prepared = prepare(data, demonstration_recipe(data))
+    assert prepared.features == ["state_x.pos", "state_y.pos"]
+
+    # 報酬の無い記録と, 1 行にいくつもの報酬がある記録では, 列を足さない
+    write_info(root, "v3.0", {**info["features"], "next.reward": {
+        "dtype": "float32", "shape": [2], "names": None
+    }})
+    data = load_data(root)
+    assert "reward" not in data.frame
+    assert data.source["demonstrations"]["outcomes"] == []
+
+
 def test_unreadable_videos(tmp_path: Path) -> None:
     """
     動画の無い実演を除いて知らせ, 全て無ければ止まることを確かめる関数
