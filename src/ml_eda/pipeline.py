@@ -16,6 +16,7 @@ from ml_eda.arrays import (
     check_array_recipe, named_options, unused_array_notes,
     with_missing_values, without_answer
 )
+from ml_eda.conversations import conversation_start
 from ml_eda.data import Data
 from ml_eda.demand import (
     DEMAND, DEMAND_KINDS, PREVIOUS, check_demand_values, demand_periods
@@ -355,8 +356,7 @@ def assign_splits(
 
     # グループごとに同じ分割にする (行の件数が割合に近くなるまで加える)
     if method == "group":
-        column = group_name(frame, split)
-        keys = frame[column].astype(str).where(frame[column].notna(), None)
+        keys = group_keys(frame[group_name(frame, split)])
         # value_counts の並べ替えは, 件数が同じグループの順が pandas の
         # バージョンで変わるので使わない
         sizes = keys.value_counts(dropna=False, sort=False).sort_values(
@@ -483,6 +483,34 @@ def group_name(frame: pd.DataFrame, split: dict) -> str:
     return column
 
 
+def group_keys(values: pd.Series) -> pd.Series:
+    """
+    グループの列の値を, 同じグループなら同じ文字になる鍵にする関数
+
+    値は型に依らない文字にそろえる. 会話 (発言の並び) の列では, 初めの user の
+    発言までを鍵にする. 続きだけが違う会話を別のグループにすると, 学習に使っ
+    た会話の始まりが検証用にも入り, 覚えた答えを書けるかを確かめることになる
+
+    Parameters
+    ----------
+    values: pd.Series
+        グループの列
+
+    Returns
+    ----------
+    keys: pd.Series
+        行ごとの鍵 (欠損の行は None)
+    """
+    keys = values.astype(str).where(values.notna(), None)
+    starts = [conversation_start(value) for value in values]
+    if any(start is not None for start in starts):
+        keys = pd.Series([
+            key if start is None else start for key, start in zip(keys, starts)
+        ], index=values.index, dtype=object)
+
+    return keys
+
+
 def group_codes(frame: pd.DataFrame, split: dict) -> np.ndarray:
     """
     グループの列の値を, グループの番号にする関数
@@ -504,9 +532,8 @@ def group_codes(frame: pd.DataFrame, split: dict) -> np.ndarray:
     ValueError
         グループの列が無い場合
     """
-    # 値は型に依らない文字にそろえ, 欠損も 1 つの番号にする
-    column = group_name(frame, split)
-    keys = frame[column].astype(str).where(frame[column].notna(), None)
+    # 欠損も 1 つの番号にする
+    keys = group_keys(frame[group_name(frame, split)])
     codes, _ = pd.factorize(keys, use_na_sentinel=False)
 
     return codes
