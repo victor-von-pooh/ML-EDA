@@ -19,7 +19,7 @@ from ml_eda.fingerprint import (
     LEARNED_FILE, LEARNED_FORMAT_VERSION, LEARNED_OVERLAP_LIMIT,
     LEARNED_SPLITS, distinguishable, row_digests
 )
-from ml_eda.graphs import Graphs
+from ml_eda.graphs import Graphs, graph_tables
 from ml_eda.graphset import (
     GRAPH_SPLIT_METHODS, GraphDataset, graph_recipe, plan_graphs
 )
@@ -108,8 +108,8 @@ __all__ = [
     "distinguishable",
     "export_dataset",
     "export_group_rows",
-    "frame_view", "graph_recipe", "is_conversation", "load_data",
-    "load_dataset", "load_items", "load_reactions", "load_recipe",
+    "frame_view", "graph_recipe", "graph_tables", "is_conversation",
+    "load_data", "load_dataset", "load_items", "load_reactions", "load_recipe",
     "load_tables",
     "load_trajectory",
     "model_inputs", "normalize_capture", "original_axes", "plan_graphs",

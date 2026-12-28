@@ -4,6 +4,7 @@
 どの置き方でも, 番号に直した辺の両端を元の名前に戻すと, 表に書いた組に
 なるかを確かめる
 """
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ml_eda import Data, check_place, detect, load_data, prepare, profile
+from ml_eda import (
+    Data, check_place, detect, graph_tables, load_data, prepare, profile
+)
 
 # 駅の表 (番号は 0 で始まり, 1 つは値が空, 1 つはどこともつながらない)
 STATIONS = "id,name,riders\n001,北,300\n002,中,120\n003,南,\n010,NA,5\n"
@@ -876,7 +879,7 @@ def test_split_tables_keep_guide(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("tables", "options", "message"), [
     ({"nodes": "id\na\nb\n", "edges": "source,target\na,b\nb,c\nd,c\n"}, {},
-     r"2 本が、頂点の表 \(nodes.csv\) に無い頂点を.*「d」、「c」"),
+     r"2 本が、頂点の表 \(nodes.csv\) に無い頂点を.*「d」、「c」.*その辺を消し"),
     ({"nodes": "graph_id,id\n1,a\n1,b\n2,b\n",
       "edges": "graph_id,source,target\n1,a,b\n2,a,b\n"}, {},
      "1 本が.*「グラフ 2 の a」"),
@@ -967,6 +970,162 @@ def test_chosen_columns(tmp_path: Path) -> None:
     )
     assert data.frame["graph"].tolist() == ["1", "2"]
     assert pairs(data, 1) == [("A", "B"), ("B", "A")]
+
+
+def test_chosen_ends_are_enough(tmp_path: Path) -> None:
+    """
+    辺の両端の列を選べば, 読み込みの種類を言わなくても, 決まった名前でない列の
+    表をグラフとして読めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    ends = {"from_column": "どこから", "to_column": "どこまで"}
+    folder = write(
+        tmp_path, "roads", nodes="交差点,高さ\nA,1\nB,2\nC,3\n",
+        edges="どこから,どこまで,長さ\nA,B,1\nB,C,2\n"
+    )
+    assert detect(folder) == []
+    assert "「辺の始まりの列」と「辺の終わりの列」" in str(
+        check_place(folder)["reason"]
+    )
+    data = load_data(folder, **ends)
+    assert pairs(data) == [("A", "B"), ("B", "C")]
+    assert data.source["loader"] == "graph"
+
+    # 辺の表だけのファイルも, 選ばなければ普通の表
+    file = folder / "edges.csv"
+    assert load_data(file).kind == "table"
+    assert pairs(load_data(file, **ends)) == [("A", "B"), ("B", "C")]
+
+
+@pytest.mark.parametrize(("options", "message"), [
+    ({"from_column": "出"}, "違う列を 2 つとも選んで"),
+    ({"to_column": "着"}, "違う列を 2 つとも選んで"),
+    ({"from_column": "出", "to_column": "無い列"},
+     "「出」と「無い列」の両方がある表がありません .*edges.csv: 出, 着, 町"),
+    ({"from_column": "町", "to_column": "駅"},
+     "「町」と「駅」の両方がある表がありません"),
+    ({"from_column": "町", "to_column": "色"},
+     "「町」と「色」のある表が 2 つあり .*辺の表だけにある列を選び直すか"),
+    # 頂点でない列
+    ({"from_column": "出", "to_column": "色"},
+     "1 本が、.*に無い頂点を.*「辺の終わりの列」を選び直して.*列が合っているなら"),
+])
+def test_wrong_ends_are_told(
+    tmp_path: Path, options: dict[str, str], message: str
+) -> None:
+    """
+    辺の両端の列を選び間違えたら, 直し方の分かる文で止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    options: dict[str, str]
+        選んだ列
+    message: str
+        エラーの文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    folder = write(tmp_path, "rail", nodes="町,駅名,色\nX,A,赤\nX,B,青\n",
+                   edges="出,着,町,色\nA,B,X,赤\n")
+    with pytest.raises(ValueError, match=message):
+        load_data(folder, **options)
+
+
+def test_columns_to_choose(tmp_path: Path) -> None:
+    """
+    選べる列の一覧を, CSV と JSON の先頭だけを読んで返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder = write(tmp_path, "roads", nodes="交差点,高さ\nA,1\n",
+                   edges="どこから,どこまで\nA,B\n")
+    (folder / "README.txt").write_text("説明", encoding="utf-8")
+    assert graph_tables(folder) == {
+        "edges.csv": ["どこから", "どこまで"], "nodes.csv": ["交差点", "高さ"]
+    }
+    assert graph_tables(str(folder / "nodes.csv")) == {
+        "nodes.csv": ["交差点", "高さ"]
+    }
+
+    # 先頭に入りきらない大きさの表と, 小さい表
+    names = ["どこから", "どこまで", "長さ"]
+    for count in (3, 5000):
+        frame = pd.DataFrame({name: range(count) for name in names})
+        frame.to_csv(tmp_path / "a.csv", index=False)
+        frame.to_json(tmp_path / "a.json", orient="records")
+        frame.to_json(tmp_path / "a.jsonl", orient="records", lines=True)
+        for suffix in ("csv", "json", "jsonl"):
+            file = tmp_path / f"a.{suffix}"
+            assert graph_tables(file) == {file.name: names}, (suffix, count)
+    (tmp_path / "a.json").write_text("[" + "1, " * 40_000, encoding="utf-8")
+    (tmp_path / "a.jsonl").write_text("{", encoding="utf-8")
+    assert graph_tables(tmp_path / "a.json") == {"a.json": []}
+    assert graph_tables(tmp_path / "a.jsonl") == {"a.jsonl": []}
+
+    # グラフとして読めない場所
+    write(folder, "many", **{name: "a,b\n1,2\n" for name in "pqrs"})
+    assert graph_tables(folder / "many") == {}
+    (folder / "dataset.yaml").write_text("", encoding="utf-8")
+    assert graph_tables(folder) == {}
+    with pytest.raises(FileNotFoundError):
+        graph_tables(tmp_path / "無い場所")
+
+
+@pytest.mark.parametrize(("suffix", "library"), [
+    ("parquet", "pyarrow"), ("xlsx", "openpyxl")
+])
+def test_columns_to_choose_need_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suffix: str,
+    library: str
+) -> None:
+    """
+    parquet と Excel からも選べる列を返し, 読むライブラリが無ければ空の並びを
+    返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        ライブラリを隠す道具
+    suffix: str
+        拡張子
+    library: str
+        読むのに要るライブラリ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip(library)
+    file = tmp_path / f"a.{suffix}"
+    frame = pd.DataFrame({"どこから": ["A"], "どこまで": ["B"]})
+    if suffix == "parquet":
+        frame.to_parquet(file)
+    else:
+        frame.to_excel(file, index=False)
+    assert graph_tables(file) == {file.name: ["どこから", "どこまで"]}
+    monkeypatch.setitem(sys.modules, library, None)
+    assert graph_tables(file) == {file.name: []}
 
 
 def test_no_table_steps(tmp_path: Path) -> None:
