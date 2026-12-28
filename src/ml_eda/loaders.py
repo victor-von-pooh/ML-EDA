@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.arrayprep import dtype_reason
+from ml_eda.conversations import conversation_text, is_conversation
 from ml_eda.data import Data
 from ml_eda.names import LOADER_NAMES
 from ml_eda.recipe import COMPARES, apply_condition, as_text
@@ -1487,17 +1488,25 @@ def put_texts(
     Raises
     ----------
     ValueError
-        1 つのセルに値の並びか辞書が入っている場合
+        1 つのセルに, 会話でない値の並びか辞書が入っている場合
     """
+    nested = (list, tuple, dict, np.ndarray)
     for order, place in enumerate(places):
-        if any(isinstance(value, (list, tuple, dict, np.ndarray))
-               for value in cells.iloc[:, order]):
-            raise ValueError(
-                f"列 {frame.columns[place]} には、1 つのセルに値の並びが入って"
-                "いるので、文字のまま読めません。文字のまま読む列から外して"
-                "ください。"
-            )
-        texts = [cell_text(value, words) for value in cells.iloc[:, order]]
+        column = cells.iloc[:, order]
+        if any(isinstance(value, nested) for value in column):
+            # 会話の中の数は, 型を変えて読み直す前の値を使う. 会話でない並び
+            # まで文字にすると, かっこや引用符を文として学んでしまう
+            column = frame.iloc[:, place]
+            if not all(is_conversation(value) for value in column
+                       if isinstance(value, nested)):
+                raise ValueError(
+                    f"列 {frame.columns[place]} には、1 つのセルに値の並びが入"
+                    "っているので、文字のまま読めません。文字のまま読む列から"
+                    "外してください。"
+                )
+            column = [conversation_text(value) if isinstance(value, nested)
+                      else value for value in column]
+        texts = [cell_text(value, words) for value in column]
         # pandas 3 は文字の型に, pandas 2 は object のままにする
         frame.isetitem(place, pd.Series(
             texts, index=frame.index, dtype=object
