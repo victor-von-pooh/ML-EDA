@@ -705,7 +705,7 @@ def load_audio(path: Path, **options: Any) -> Data:
     # ファイルの一覧. ルートは絶対パス
     path = path.absolute()
     root = path if path.is_dir() else path.parent
-    way = folder_way(options)
+    way = folder_way(options.get("folders"))
     files = audio_files(path, way) if path.is_dir() else [path]
     if not files:
         raise ValueError(f"{path.name} に音声のファイルがありません。")

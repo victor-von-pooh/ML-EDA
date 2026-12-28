@@ -13,7 +13,7 @@ import re
 import struct
 from collections import Counter
 from pathlib import Path, PurePosixPath
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -84,26 +84,26 @@ class Parts(NamedTuple):
     outside: list[str]
 
 
-def folder_way(options: dict) -> str:
+def folder_way(chosen: Optional[str]) -> str:
     """
     読み込みの設定 folders の値を確かめて返す関数
 
     Parameters
     ----------
-    options: dict
-        読み込みの設定
+    chosen: Optional[str]
+        設定の値
 
     Returns
     ----------
     way: str
-        FOLDER_WAYS のキー (省略すると class)
+        FOLDER_WAYS のキー (無ければ class)
 
     Raises
     ----------
     ValueError
         知らない値の場合
     """
-    way = options.get("folders") or "class"
+    way = chosen or "class"
     if way not in FOLDER_WAYS:
         raise ValueError(
             f"読み込みの設定「{OPTION_NAMES['folders']}」は "
@@ -339,14 +339,14 @@ def choose_parts(places: list[str], kind: str) -> Parts:
     return parts
 
 
-def guess_pairs(path: Path, kind: str) -> Optional[dict]:
+def guess_pairs(path: Union[str, Path], kind: str) -> Optional[dict]:
     """
     フォルダの中のファイルが, 名前の 1 か所だけが違う組に見えるかを, 読み込む
     前に調べる関数
 
     Parameters
     ----------
-    path: Path
+    path: Union[str, Path]
         ディレクトリ
     kind: str
         image か audio
@@ -354,10 +354,13 @@ def guess_pairs(path: Path, kind: str) -> Optional[dict]:
     Returns
     ----------
     guess: Optional[dict]
-        main (件にする側の名前), others (相手の名前), way (名前の違う所),
-        count (組の数), alike (同じ組どうしの中身が, ほかの組より似ているか.
-        組が少なくて分からなければ None). 組の形でなければ None
+        main (件にする側の名前), others (相手の名前), names (組として読んだと
+        きの相手の材料の名前. ほかの列と重なれば変わる), way (名前の違う所),
+        count (相手のそろった組の数), alike (同じ組どうしの中身が, ほかの組より
+        似ているか. 組が少なくて分からなければ None). 組の形でないか, 相手の
+        欠けた件があって中身が似ていなければ None
     """
+    path = Path(path)
     if not path.is_dir():
         return None
     files = list_files(path, extensions_of(kind), IMAGE_LEVELS)
@@ -388,15 +391,45 @@ def described_guess(
     guess: Optional[dict]
         guess_pairs の記録
     """
-    parts = find_parts(places)
+    # 相手の欠けた件があれば, 中身も似ているときだけ組とみなす (枚数の違うクラスの
+    # フォルダに, 同じ番号を付けたデータが多いため)
+    whole = find_parts(places)
+    parts = whole or find_parts(places, whole=False)
     if parts is None:
         return None
+    alike = is_alike(root, kind, parts)
+    if whole is None and not alike:
+        return None
+    used: set[str] = set()
+    names = [material_name(name, used, KIND_WORDS[kind]["base"])
+             for name in parts.others]
     guess = {
-        "main": parts.main, "others": parts.others, "way": parts.way,
-        "count": len(parts.places), "alike": is_alike(root, kind, parts)
+        "main": parts.main, "others": parts.others, "names": names,
+        "way": parts.way,
+        "count": len(full_pairs(parts)), "alike": alike
     }
 
     return guess
+
+
+def full_pairs(parts: Parts) -> list[tuple[str, dict[str, str]]]:
+    """
+    全ての相手がそろった件を並べる関数
+
+    Parameters
+    ----------
+    parts: Parts
+        分け方
+
+    Returns
+    ----------
+    pairs: list[tuple[str, dict[str, str]]]
+        件の場所と, 相手の名前ごとの場所
+    """
+    pairs = [(place, held) for place, held in parts.places.items()
+             if len(held) == len(parts.others)]
+
+    return pairs
 
 
 def extensions_of(kind: str) -> tuple:
@@ -443,7 +476,7 @@ def is_alike(root: Path, kind: str, parts: Parts) -> Optional[bool]:
         どれかの相手で, 半分より多くの件の一番似た相手が同じ組なら True (読める
         組が ALIKE_LEAST より少なければ None)
     """
-    places = list(parts.places.items())
+    places = full_pairs(parts)
     step = max(len(places) // ALIKE_LIMIT, 1)
     chosen = places[::step][:ALIKE_LIMIT]
     try:
@@ -971,11 +1004,14 @@ def class_findings(data: Data) -> list[dict]:
     ----------
     findings: list[dict]
         読んだとおりの読み方と, 組として読む選び方の気付き (組の形でないか,
-        もう組にしているか, ファイルの列から相手を指していれば空)
+        もう組にしているか, クラスとして読むことを設定で選んでいるか, ラベルの
+        表を使っているか, 件がファイルでない実演のデータなら空)
     """
     source = data.source
     if source.get("paired_files") or not source.get("root") or (
         "label_table" in source or len(data.frame) < 2
+        or "path" not in data.frame
+        or (source.get("options") or {}).get("folders")
     ):
         return []
     guess = described_guess(
@@ -990,16 +1026,17 @@ def class_findings(data: Data) -> list[dict]:
     labels = set(data.frame.get("label", pd.Series(dtype=object)))
     if labels == {guess["main"], *guess["others"]}:
         head = (f"フォルダの名前{names}を、{noun}のクラスとして読みました。どの"
-                f"フォルダにも、名前か番号が同じ{noun}が {guess['count']:,} 件ず"
-                "つあります。")
+                f"フォルダにもある、名前か番号が同じ{noun}が "
+                f"{guess['count']:,} 組あります。")
     else:
-        head = (f"名前の{names}の所だけが違う{noun}が {guess['count']:,} 件ずつ"
-                f"ありますが、1 つずつ別のデータとして読みました。")
+        head = (f"名前の{names}の所だけが違う{noun}が {guess['count']:,} 組あり"
+                "ますが、1 つずつ別のデータとして読みました。")
     look = "その中身がよく似ているので、" if guess["alike"] else ""
     message = (
         f"{head}{look}{KIND_WORDS[data.kind]['example']}のような組なら、読み込み"
         f"の設定「{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['pair']}」にして"
-        f"ください。{guess['count']:,} 件の組として読み直します。"
+        "ください。片方を 1 件ずつのデータ、もう片方をその相手として読み直し"
+        "ます。"
     )
     findings = [{
         "severity": "warning" if guess["alike"] else "info",

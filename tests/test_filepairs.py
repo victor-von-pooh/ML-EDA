@@ -222,6 +222,8 @@ def test_pairs_stay_together(tmp_path: Path, layout: str) -> None:
     assert "label" not in data.frame.columns
     assert "pairable_files" not in found_codes(data)
     assert "sharp" in found_codes(data)["paired_files"]["message"]
+    partner = data.file_loader(data.frame["sharp"].iloc[3])
+    assert partner.max() == data.load_item(3).max() + 100
     arrays = written(data, tmp_path / "out")
     first, second = (np.round(arrays[name][:, 0, 0, 0] * 255)
                      for name in ("x", "sharp"))
@@ -268,12 +270,50 @@ def test_folders_are_classes_unless_chosen(tmp_path: Path) -> None:
     assert "「フォルダの分け方」を「組」" in notice["message"]
     assert found_codes(apart)["pairable_files"]["severity"] == "info"
 
+    # クラスと決めた後は, もう聞かない
+    chosen = load_data(tmp_path / "a", folders="class")
+    assert set(chosen.frame["label"]) == {"blur", "sharp"}
+    assert "pairable_files" not in found_codes(chosen)
+
     # 読み込む前にも, 同じ見分け方ができる
     assert guess_pairs(tmp_path / "a", "image") == {
-        "main": "blur", "others": ["sharp"], "way": "folder", "count": COUNT,
-        "alike": True,
+        "main": "blur", "others": ["sharp"], "names": ["sharp"],
+        "way": "folder", "count": COUNT, "alike": True,
     }
     assert guess_pairs(tmp_path / "b", "image")["alike"] is False
+
+
+def test_guess_tells_material_names(tmp_path: Path) -> None:
+    """
+    読み込む前に, 材料に使えないフォルダの名前を付け替えた後の名前も分かるか
+    """
+    for index in range(3):
+        for number, name in enumerate(("input", "target")):
+            write_picture(tmp_path / f"{name}/{index}.png",
+                          np.full((8, 8, 3), index * 40 + number))
+    names = guess_pairs(tmp_path, "image")["names"]
+    data = load_data(tmp_path, folders="pair")
+    assert names == ["target_picture"]
+    assert names == [item["name"] for item in data.source["paired_files"]]
+
+
+def test_notice_with_missing_partners(tmp_path: Path) -> None:
+    """
+    相手の欠けた件があっても, 中身が似ていれば伝え, 似ていなければ伝えないか
+    """
+    rng = np.random.default_rng(0)
+    for index in range(COUNT):
+        pixels = rng.integers(0, 200, (8, 8, 3))
+        write_picture(tmp_path / f"a/blur/{index}.png", pixels)
+        write_picture(tmp_path / f"b/river/{index}.png", pixels)
+        if index > 2:
+            write_picture(tmp_path / f"a/sharp/{index}.png", pixels + 50)
+            write_picture(tmp_path / f"b/tower/{index}.png",
+                          rng.integers(0, 256, (8, 8, 3)))
+    notice = found_codes(load_data(tmp_path / "a"))["pairable_files"]
+    assert "17 組" in notice["message"] and notice["severity"] == "warning"
+    assert guess_pairs(str(tmp_path / "a"), "image")["count"] == COUNT - 3
+    assert "pairable_files" not in found_codes(load_data(tmp_path / "b"))
 
 
 def test_plain_folders_have_no_notice(tmp_path: Path) -> None:

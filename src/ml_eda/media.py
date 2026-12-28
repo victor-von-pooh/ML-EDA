@@ -901,8 +901,8 @@ def load_images(
         (image_metadata), その列も足し, source の metadata に表の記録を
         残す. 画像と組になる .npy があればその場所の列, 画像ごとのカメラの
         位置を書いたファイルがあればその値の列も足す (paired.attach_arrays).
-        組の相手の画像は行にせず, その場所の列を足す
-        (filepairs.attach_files)
+        組の相手の画像は行にせず, その場所の列を足す (file_loader で読める.
+        filepairs.attach_files)
 
     Raises
     ----------
@@ -939,7 +939,7 @@ def load_images(
         written = read_metadata(table, "image")
         files, pointed = split_pointed(written, root, files)
     parts = None
-    if folder_way(options) == "pair" and path.is_dir():
+    if folder_way(options.get("folders")) == "pair" and path.is_dir():
         files, parts = main_files(root, files, "image", bool(pointed))
 
     # ラベルは, クラスのフォルダで決まればフォルダ (今まで読めた置き方の
@@ -1006,6 +1006,9 @@ def load_images(
         kind="image", frame=frame, roles=roles,
         item_loader=lambda i: read_image(check_inside(
             base, root / frame["path"].iloc[i], frame["path"].iloc[i]
+        )),
+        file_loader=lambda place: read_image(check_inside(
+            base, root / place, place
         ))
     )
     data.source = {"root": str(root)}
