@@ -12,6 +12,7 @@ from ml_eda.arraytarget import ARRAY_STEP
 from ml_eda.audioprep import whole_number
 from ml_eda.itemprep import ITEM_STEPS
 from ml_eda.names import quoted_step
+from ml_eda.neighbors import NEIGHBOR_STEP, apply_neighbor_rows
 from ml_eda.segments import segment_step
 from ml_eda.targetprep import TARGET_STEPS
 from ml_eda.tidy import (
@@ -1664,6 +1665,17 @@ def register_builtin_steps() -> None:
                   "exact (同じ時刻だけ)"},
         "時系列のラグと移動平均の列を加える (系列を分ける列ごとに、時刻の列に"
         "沿って求める)"
+    ))
+    register_step(Step(
+        NEIGHBOR_STEP, None, apply_neighbor_rows,
+        {"columns": columns,
+         "offsets": "行のずれの並び (1 が次の行、-1 が前の行。既定は次の行)",
+         "by": "回を分ける列の並び (実験の番号など。省略すると全体で 1 回)",
+         "time": "時刻の列。書くと、時刻が戻った所と長く空いた所でも回を"
+                 "分ける",
+         "run": "回の番号を入れる列の名前 (省略すると作らない)"},
+        "続けて記録した表の行に、同じ回の前後の行の値を並べる (無い所は欠損に"
+        f"なるので、後に{quoted_step('drop_missing')}を置く)"
     ))
     register_step(Step(
         "lead", None, apply_lead,

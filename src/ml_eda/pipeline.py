@@ -51,6 +51,7 @@ from ml_eda.recipe import (
     to_plain
 )
 from ml_eda.audiotarget import ALIGN_STEP
+from ml_eda.neighbors import check_neighbor_steps, made_runs
 from ml_eda.segments import SEGMENT_STEP, frame_count
 from ml_eda.targetprep import (
     TARGET_STEPS, check_target_steps, check_target_values, run_target_steps
@@ -2298,7 +2299,7 @@ def split_time_column(
     return name
 
 
-def group_column(frame: pd.DataFrame, split: dict) -> Optional[str]:
+def group_column(frame: pd.DataFrame, recipe: dict) -> Optional[str]:
     """
     レシピの分割に書いたグループの列の名前を返す関数
 
@@ -2306,8 +2307,9 @@ def group_column(frame: pd.DataFrame, split: dict) -> Optional[str]:
     ----------
     frame: pd.DataFrame
         手順をかける前の表 (列の名前は文字)
-    split: dict
-        レシピの分割 (column がグループの列)
+    recipe: dict
+        レシピ (split.column がグループの列. 前後の行の値を並べる手順が作る,
+        回の番号の列でもよい)
 
     Returns
     ----------
@@ -2320,9 +2322,11 @@ def group_column(frame: pd.DataFrame, split: dict) -> Optional[str]:
         書いた列が表に無い場合
     """
     # 空の文字は書いていないものと同じ扱い (画面で選び直した場合など)
+    split = recipe["split"]
     column = split.get("column")
     name = None if column is None or column == "" else str(column)
-    if name is not None and name not in frame.columns:
+    known = [*frame.columns, *made_runs(recipe["steps"])]
+    if name is not None and name not in known:
         kind = "分け方" if split.get("method") == "given" else "グループ"
         raise ValueError(f"{kind}の列 (split.column) がありません: {name}")
 
@@ -2447,8 +2451,8 @@ def overlap_findings(
         return findings
 
     # グループの列の同じ値
-    group = group_column(source, recipe["split"])
-    if group and not (
+    group = group_column(source, recipe)
+    if group in source.columns and not (
         group == EPISODE_COLUMN and data.source.get("demonstrations")
     ):
         keys = source[group].iloc[rows].reset_index(drop=True)
@@ -2902,10 +2906,11 @@ def apply_recipe(
     )
     if time and time in frame.columns:
         frame[TIME_COLUMN] = frame[time]
-    group = group_column(frame, recipe["split"])
-    if group:
+    group = group_column(frame, recipe)
+    if group in frame.columns:
         frame[GROUP_COLUMN] = frame[group]
     head = first_fit(steps)
+    check_neighbor_steps(steps, target, head)
     for number, spec in enumerate(steps[:head], 1):
         frame = run_step(frame, spec, roles, number, None)
     if demanded:
@@ -2927,6 +2932,14 @@ def apply_recipe(
         if group in frame.columns:
             frame[GROUP_COLUMN] = frame[group]
         split = {**split, "column": GROUP_COLUMN}
+        if GROUP_COLUMN not in frame.columns:
+            # 途中の手順までの様子を見るときは, 回の番号がまだ無い
+            if group in made_runs(steps):
+                raise ValueError(
+                    f"分割に使う列 {group} が、分割の前に無くなっています。"
+                    f"{quoted_step('drop_columns')}の列から外してください。"
+                )
+            split = {"method": "none"}
     if anomaly:
         frame[SPLIT_COLUMN] = anomaly_splits(frame, split, target)
     elif uplift:
