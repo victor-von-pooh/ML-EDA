@@ -9,6 +9,9 @@ from ml_eda.arraytarget import align_target_array
 from ml_eda.audio import read_audio
 from ml_eda.audiotarget import align_target_audio
 from ml_eda.capture import capture_layout
+from ml_eda.conversations import (
+    describe_conversations, is_conversation, read_conversation
+)
 from ml_eda.data import KINDS, Data
 from ml_eda.demand import describe_demand
 from ml_eda.demonstrations import demonstration_recipe
@@ -94,7 +97,7 @@ __all__ = [
     "align_target_audio",
     "capture_layout",
     "capture_shift", "check_place",
-    "compare_tokenizers", "describe_groups",
+    "compare_tokenizers", "describe_conversations", "describe_groups",
     "describe_item_steps", "describe_reactions", "export_capture_clouds",
     "export_image_masks",
     "describe_demand", "describe_loaders", "describe_price",
@@ -105,7 +108,7 @@ __all__ = [
     "distinguishable",
     "export_dataset",
     "export_group_rows",
-    "frame_view", "graph_recipe", "load_data",
+    "frame_view", "graph_recipe", "is_conversation", "load_data",
     "load_dataset", "load_items", "load_reactions", "load_recipe",
     "load_tables",
     "load_trajectory",
@@ -113,7 +116,7 @@ __all__ = [
     "polar_channels",
     "prepare", "preview",
     "preview_items", "read_audio", "read_capture", "read_cloud",
-    "read_image", "read_written", "readable_version",
+    "read_conversation", "read_image", "read_written", "readable_version",
     "profile", "readable_as_datetime",
     "register_loader", "register_step", "row_digests", "suggest_shape",
     "suggest_target_length", "target_tokenizer",
