@@ -14,7 +14,8 @@ from ml_eda import (
     describe_conversations, export_dataset, is_conversation, load_data,
     load_dataset, profile, read_conversation
 )
-from ml_eda.conversations import CONVERSATION_FAULTS
+from ml_eda.conversations import CONVERSATION_FAULTS, conversation_start
+from ml_eda.pipeline import group_keys
 
 
 def talk(*texts: str, first: Optional[str] = None) -> list[dict]:
@@ -385,3 +386,95 @@ def test_counts_by_reason() -> None:
         ("answer", 2, 1), ("empty", 1, 3)
     ]
     assert result["faults"][0]["label"] == "assistant の発言が無い"
+
+
+@pytest.mark.parametrize("written", [True, False])
+@pytest.mark.parametrize("method", ["group", "group_time"])
+def test_same_beginnings_stay_together(
+    tmp_path: Path, written: bool, method: str
+) -> None:
+    """
+    初めの user の発言までが同じ会話は, 書き方や続きが違っても同じ分割に入り,
+    system だけが同じ会話は分かれることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    written: bool
+        文字のまま読むか
+    method: str
+        分割のしかた
+
+    Returns
+    ----------
+    None
+    """
+    column = []
+    for place in range(40):
+        asked = f"q{place}"
+        column += [talk(asked, "a", first="s"),
+                   shared(talk(f" {asked}", "b", "c", "d", first="s"))]
+    path = tmp_path / "a.jsonl"
+    path.write_text("\n".join(
+        json.dumps({"messages": item, "day": f"2024-01-{1 + place // 4:02}"})
+        for place, item in enumerate(column)
+    ), encoding="utf-8")
+    data = load_data(path, time_column="day", kind="table",
+                     as_written=["messages"] if written else None)
+    export_dataset(data, {
+        "format_version": 1, "task": "none", "steps": [], "split": {
+            "method": method, "column": "messages", "valid": 0.2,
+            "test": 0.2, "seed": 0
+        }
+    }, tmp_path / "dataset")
+    starts = {
+        split: [read_conversation(value).messages[1]["content"].strip()
+                for value in frame["messages"]]
+        for split, frame in load_dataset(tmp_path / "dataset").frames.items()
+    }
+    assert all(starts[split] for split in ("train", "valid", "test"))
+    assert all(names.count(name) == 2 for names in starts.values()
+               for name in names)
+
+
+def test_other_groups_do_not_change() -> None:
+    """
+    会話でない列のグループの鍵は, 今までと同じ (値の文字. 欠損は None) こと
+    を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for values in (["b", None, "[x]", "{"], [1, None, 2]):
+        column = pd.Series(values)
+        pd.testing.assert_series_equal(
+            group_keys(column), column.astype(str).where(column.notna(), None)
+        )
+    assert conversation_start("ただの文") is None
+    assert conversation_start(talk("x", "y", first="s")) != (
+        conversation_start(talk("x", "y", first="t"))
+    )
+
+
+def test_empty_system_does_not_change_beginning() -> None:
+    """
+    中身が空の system のある会話と, system の無い会話が, 同じ始まりになること
+    を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert conversation_start(talk("x", "y", first="")) == (
+        conversation_start(talk("x", "z"))
+    )

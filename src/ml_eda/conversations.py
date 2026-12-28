@@ -215,6 +215,34 @@ def read_conversation(value: Any) -> Conversation:
     return conversation
 
 
+def conversation_start(value: Any) -> Optional[str]:
+    """
+    会話の, 初めの user の発言までを文字にする関数
+
+    Parameters
+    ----------
+    value: Any
+        セルの値
+
+    Returns
+    ----------
+    start: Optional[str]
+        同じ始まりの会話で同じになる文字. 発言のキーと役割の書き方, 前後の空白
+        の違いは区別しない. system の発言が違えば, 違う始まりとする (会話でな
+        ければ None)
+    """
+    found = parts_of(value)
+    if found is None:
+        return None
+    last = next((place for place, (role, _) in enumerate(found)
+                 if role == "user"), len(found))
+    start = json.dumps([
+        [role, (text or "").strip()] for role, text in found[:last + 1]
+    ], ensure_ascii=False)
+
+    return start
+
+
 def parts_of(
     value: Any
 ) -> Optional[list[tuple[Optional[str], Optional[str]]]]:
