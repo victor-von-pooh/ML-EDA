@@ -15,6 +15,7 @@ from ml_eda.conversations import (
 from ml_eda.data import KINDS, Data
 from ml_eda.demand import describe_demand
 from ml_eda.demonstrations import demonstration_recipe
+from ml_eda.filepairs import FOLDER_WAYS, guess_pairs
 from ml_eda.fingerprint import (
     LEARNED_FILE, LEARNED_FORMAT_VERSION, LEARNED_OVERLAP_LIMIT,
     LEARNED_SPLITS, distinguishable, row_digests
@@ -80,7 +81,8 @@ __all__ = [
     "ANOMALY_ROW_NAMES", "OPTION_NAMES", "PARAM_NAMES", "SPLIT_METHOD_NAMES",
     "STEP_PARAM_NAMES", "UNLABELED_NAMES", "param_name",
     "DATASET_FORM_NAMES", "DATASET_FORMAT_VERSION", "END_NAMES",
-    "ENTRY_KIND_NAMES", "GRAPHS_FORMAT_VERSION", "GRAPH_SPLIT_METHODS",
+    "ENTRY_KIND_NAMES", "FOLDER_WAYS", "GRAPHS_FORMAT_VERSION",
+    "GRAPH_SPLIT_METHODS",
     "GRAPH_SPLIT_NAMES", "GUARD_NAMES", "ITEMS_FORMAT_VERSIONS",
     "ITEM_STEPS", "KINDS", "KIND_NAMES", "LEARNED_FILE",
     "LEARNED_FORMAT_VERSION",
@@ -108,7 +110,8 @@ __all__ = [
     "distinguishable",
     "export_dataset",
     "export_group_rows",
-    "frame_view", "graph_recipe", "graph_tables", "is_conversation",
+    "frame_view", "graph_recipe", "graph_tables", "guess_pairs",
+    "is_conversation",
     "load_data", "load_dataset", "load_items", "load_reactions", "load_recipe",
     "load_tables",
     "load_trajectory",

@@ -108,6 +108,13 @@ METADATA_KINDS = {
     },
 }
 
+# 読み込みの設定 folders の説明 (画像と音声)
+FOLDERS_HELP = (
+    "フォルダの分け方 (既定 class。class はフォルダの名前をクラスにする。pair "
+    "は、blur/001.png と sharp/001.png のように名前の 1 か所だけが違うファイル"
+    "を組にし、片方を 1 件ずつのデータ、もう片方をその相手にする)"
+)
+
 # 種類ごとの写真の数の下限 (索引と問いの両方に 1 枚ずつ配れる数)
 SPARSE_CLASS = 2
 
@@ -441,7 +448,7 @@ def label_column(header: list[str]) -> Optional[str]:
 
 def value_label(table: Path, header: list[str]) -> Optional[str]:
     """
-    表のラベルの列を, .npy の場所を書いた列を除いて返す関数
+    表のラベルの列を, .npy か画像の場所を書いた列を除いて返す関数
 
     Parameters
     ----------
@@ -453,8 +460,8 @@ def value_label(table: Path, header: list[str]) -> Optional[str]:
     Returns
     ----------
     column: Optional[str]
-        ラベルの列 (無ければ None). target などの名前でも, 値が全て数値の配列の
-        場所なら, ラベルではない
+        ラベルの列 (無ければ None). target などの名前でも, 値が全て数値の配列か
+        画像の場所なら, ラベルではない
     """
     if label_column(header) is None:
         return None
@@ -471,10 +478,11 @@ def value_label(table: Path, header: list[str]) -> Optional[str]:
     for index, name in enumerate(header):
         values = [row[index].strip().lower() for row in rows
                   if len(row) > index and row[index].strip()]
-        arrays = bool(values) and all(
-            value.endswith(ARRAY_SUFFIX) for value in values
+        places = bool(values) and any(
+            all(value.endswith(tails) for value in values)
+            for tails in (ARRAY_SUFFIX, IMAGE_EXTENSIONS)
         )
-        names.append("" if arrays else name)
+        names.append("" if places else name)
     column = label_column(names)
 
     return column
@@ -879,7 +887,9 @@ def load_images(
     **options: Any
         digest (既定 True. False なら中身の hash を求めない. 大きな
         フォルダで全てのファイルを読む時間を省くため), follow_links
-        (既定 False. True なら外を指すリンクの先も読む)
+        (既定 False. True なら外を指すリンクの先も読む), folders (既定
+        class. pair なら, 名前の 1 か所だけが違う画像を組にし, 片方だけを
+        行にする)
 
     Returns
     ----------
@@ -890,13 +900,21 @@ def load_images(
         記録を残す. 直下の metadata.csv を正解の表として読んだ場合は
         (image_metadata), その列も足し, source の metadata に表の記録を
         残す. 画像と組になる .npy があればその場所の列, 画像ごとのカメラの
-        位置を書いたファイルがあればその値の列も足す (paired.attach_arrays)
+        位置を書いたファイルがあればその値の列も足す (paired.attach_arrays).
+        組の相手の画像は行にせず, その場所の列を足す
+        (filepairs.attach_files)
 
     Raises
     ----------
     ValueError
-        画像が無い場合と, ラベルの表か正解の表を使えない場合
+        画像が無い場合, folders の値を知らないか, pair なのに組にできる画像が
+        無い場合と, ラベルの表か正解の表を使えない場合
     """
+    # 組の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.filepairs import (
+        attach_files, folder_way, main_files, pair_labels, split_pointed
+    )
+
     # ファイルの一覧 (無い場合は置き方を案内). ルートは絶対パス
     path = path.absolute()
     root = path if path.is_dir() else path.parent
@@ -908,24 +926,38 @@ def load_images(
             "ありません。画像のあるフォルダを選び直してください。"
         )
 
+    # 直下の正解の表が組の相手として指す画像と, 名前で決まる組の相手の, 件
+    # からの除外. クラスのフォルダも外した後の画像での決定
+    base = link_base(path, options)
+    every = {metadata_key(file.relative_to(root).as_posix())
+             for file in files}
+    table = image_metadata(path) if path.is_dir() else None
+    written = None
+    pointed: dict = {}
+    if table is not None:
+        check_inside(base, table, METADATA_TABLE)
+        written = read_metadata(table, "image")
+        files, pointed = split_pointed(written, root, files)
+    parts = None
+    if folder_way(options) == "pair" and path.is_dir():
+        files, parts = main_files(root, files, "image", bool(pointed))
+
     # ラベルは, クラスのフォルダで決まればフォルダ (今まで読めた置き方の
     # ラベルを変えないため), 決まらず直下のラベルの表が 1 つならその表.
     # ファイル 1 枚 (推論の入力) には付けない
     labels: Optional[list[str]] = None
     record = None
     if path.is_dir():
-        labels = labels_of(root, files, splits=True)
+        labels = pair_labels(root, files, parts, splits=True)
     tables = label_tables(path) if (
         path.is_dir() and labels is None and label_table
     ) else []
     items = [file.relative_to(root).as_posix() for file in files]
-    every = {metadata_key(place) for place in items}
     if len(tables) == 1:
         files, labels, record = table_labels(root, files, *tables[0])
 
     # ヘッダーから大きさとモード (外を指すリンクは読まずに理由を残す)
     hashing = option_flag(options, "digest", True)
-    base = link_base(path, options)
     rows = []
     for index, file in enumerate(files):
         row = {"path": file.relative_to(root).as_posix()}
@@ -949,12 +981,8 @@ def load_images(
     # 直下の正解の表の列 (画像の説明文など) の, 画像の行への追加. ラベル
     # の表で除いた画像の行は, 画像の無い行に数えない
     metadata = None
-    table = image_metadata(path) if path.is_dir() else None
-    if table is not None:
-        check_inside(base, table, METADATA_TABLE)
-        frame, metadata = attach_metadata(
-            frame, read_metadata(table, "image"), "image", every
-        )
+    if written is not None:
+        frame, metadata = attach_metadata(frame, written, "image", every)
 
     # 画像と組になる数値の配列 (カメラの位置, 深度など)
     paired: dict = {}
@@ -965,6 +993,11 @@ def load_images(
         frame, paired = attach_arrays(
             frame, root, "image", items,
             metadata["columns"] if metadata else [], base
+        )
+        # 組の相手の画像
+        frame = attach_files(
+            frame, root, "image", parts,
+            metadata["columns"] if metadata else [], pointed, base, paired
         )
     roles = {"path": "path"}
     if labels:
@@ -980,7 +1013,7 @@ def load_images(
         data.source["label_table"] = record
     if table is not None:
         data.source["metadata"] = metadata
-    changed = [paired.pop("modified")] if paired else []
+    changed = [paired.pop("modified")] if "modified" in paired else []
     data.source.update(paired)
     if table is not None or changed:
         # 表や配列だけを書き直してもディレクトリの更新時刻は変わらないので, 最も
@@ -2095,12 +2128,12 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
 
 def add_paired(result: dict, findings: list[dict], data: Data) -> None:
     """
-    件と組にした数値の配列の, 気付きと前処理の下書きを足す関数
+    件と組にした数値の配列, 画像, 音声の, 気付きと前処理の下書きを足す関数
 
     Parameters
     ----------
     result: dict
-        種類ごとの分析. 組にした配列があれば, recommended (レシピに足す
+        種類ごとの分析. 組にしたものがあれば, recommended (レシピに足す
         materials と steps) を足す
     findings: list[dict]
         気付きの並び (足す)
@@ -2111,10 +2144,13 @@ def add_paired(result: dict, findings: list[dict], data: Data) -> None:
     ----------
     None
     """
-    # 配列の部品は, この部品を使う側なので使うときに読む
+    # 組の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.filepairs import class_findings, file_findings
     from ml_eda.paired import paired_findings, paired_recipe
 
     findings.extend(paired_findings(data.source, data.kind))
+    findings.extend(file_findings(data.source, data.kind))
+    findings.extend(class_findings(data))
     recipe = paired_recipe(data.source)
     if recipe is not None:
         result["recommended"] = recipe
@@ -2186,9 +2222,10 @@ def register_collections() -> None:
         {"digest": "中身のハッシュを求めるか (既定 true。false で、大きな"
                    "フォルダの全てのファイルを読む時間を省く。同じ画像の"
                    "気付きは出ない)",
-         "follow_links": FOLLOW_LINKS_HELP},
+         "follow_links": FOLLOW_LINKS_HELP, "folders": FOLDERS_HELP},
         "画像 (1 枚か、<クラス>/<画像> のディレクトリか、ラベルの表を直下に"
-        "置いたディレクトリ。直下に列 file_name を持ち、ラベルの列を持たない"
+        "置いたディレクトリか、ぼけた画像ときれいな画像のような画像の組の"
+        "ディレクトリ。直下に列 file_name を持ち、ラベルの列を持たない"
         " metadata.csv があれば、その列も画像ごとに読む。画像と同じ名前の"
         " .npy と、transforms.json、COLMAP、LLFF のカメラの位置も、画像ごとに"
         "読む。Pillow が必要)"

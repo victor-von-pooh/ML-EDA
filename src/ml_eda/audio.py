@@ -11,9 +11,10 @@ from ml_eda.loaders import (
     FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, register_loader
 )
 from ml_eda.media import (
-    EXAMPLES, METADATA_FILE, METADATA_KINDS, METADATA_TABLE, MAX_FILES,
-    add_paired, attach_metadata, count_files, labels_of, link_base,
-    list_files, metadata_findings, metadata_key, read_metadata
+    EXAMPLES, FOLDERS_HELP, IMAGE_EXTENSIONS, IMAGE_LEVELS, METADATA_FILE,
+    METADATA_KINDS, METADATA_TABLE, MAX_FILES, add_paired, attach_metadata,
+    count_files, link_base, list_files, metadata_findings, metadata_key,
+    read_metadata
 )
 from ml_eda.segments import (
     SEGMENTS_TABLE, attach_segments, read_segments, segments_findings
@@ -414,13 +415,36 @@ def sniff_audio(path: Path) -> float:
         except (ValueError, OSError, struct.error):
             return 0.2
         return 0.8
-    files = list_files(path, AUDIO_EXTENSIONS)
+    files = audio_files(path)
     every = count_files(path)
     if not files:
         return 0.0
     score = 0.9 if len(files) >= 0.5 * max(every, 1) else 0.4
 
     return score
+
+
+def audio_files(path: Path, way: str = "class") -> list[Path]:
+    """
+    ディレクトリの下の音声を並べる関数
+
+    Parameters
+    ----------
+    path: Path
+        ディレクトリ
+    way: str = "class"
+        読み込みの設定 folders の値 (pair なら, 学習用とテスト用やクラスの
+        フォルダの下に組のフォルダを置けるように, 画像と同じ深さまで探す)
+
+    Returns
+    ----------
+    files: list[Path]
+        名前の順の音声 (2 段下までに 1 つも無ければ, もっと深い所も探す)
+    """
+    files = [] if way == "pair" else list_files(path, AUDIO_EXTENSIONS)
+    files = files or list_files(path, AUDIO_EXTENSIONS, IMAGE_LEVELS)
+
+    return files
 
 
 def pointed_keys(table: pd.DataFrame, name: str) -> list[str]:
@@ -450,24 +474,31 @@ def pointed_keys(table: pd.DataFrame, name: str) -> list[str]:
     return keys
 
 
-def target_audio_columns(table: pd.DataFrame) -> list[str]:
+def target_audio_columns(
+    table: pd.DataFrame, kind: str = "audio"
+) -> list[str]:
     """
-    正解の表のうち, 正解の音声の場所を書いた列を返す関数
+    正解の表のうち, 正解の音声か, 組の相手の画像の場所を書いた列を返す関数
 
     Parameters
     ----------
     table: pd.DataFrame
         正解の表 (全ての列は文字)
+    kind: str = "audio"
+        読むデータの種類 (audio か image)
 
     Returns
     ----------
     columns: list[str]
         file_name と読み込みが作る列の他で, 自分を指さない値が 1 つ以上
-        あり, 空でない値が全て音声の拡張子で終わる列 (表の列の順)
+        あり, 空でない値が全てその種類の拡張子で終わる列 (表の列の順)
     """
     # 読み込みが作る列と名前の重なる列は, 正解の表を読むときのエラーに
-    # 任せて見分けない
-    made = {*METADATA_KINDS["audio"]["made"], "label"}
+    # 任せて見分けない. 画像の列 label は, 画像の場所ならラベルの表とみなさ
+    # ないので (media.value_label), ここで見分ける
+    made = {*METADATA_KINDS[kind]["made"],
+            *(["label"] if kind == "audio" else [])}
+    extensions = AUDIO_EXTENSIONS if kind == "audio" else IMAGE_EXTENSIONS
     columns = []
     for name in table.columns:
         if name == METADATA_FILE or name in made:
@@ -475,7 +506,7 @@ def target_audio_columns(table: pd.DataFrame) -> list[str]:
         given = [metadata_key(value) for value in table[name]]
         given = [key for key in given if key]
         if any(pointed_keys(table, name)) and all(
-            Path(key).suffix.lower() in AUDIO_EXTENSIONS for key in given
+            Path(key).suffix.lower() in extensions for key in given
         ):
             columns.append(str(name))
 
@@ -483,10 +514,10 @@ def target_audio_columns(table: pd.DataFrame) -> list[str]:
 
 
 def split_target_audio(
-    table: pd.DataFrame, root: Path, files: list[Path]
+    table: pd.DataFrame, root: Path, files: list[Path], kind: str = "audio"
 ) -> tuple[list[Path], dict]:
     """
-    読む音声のうち, 正解の表が正解として指す音声を入力の件から外す関数
+    読む音声か画像のうち, 正解の表が相手として指すものを入力の件から外す関数
 
     Parameters
     ----------
@@ -495,7 +526,9 @@ def split_target_audio(
     root: Path
         読むディレクトリ
     files: list[Path]
-        読むディレクトリの音声
+        読むディレクトリの音声か画像
+    kind: str = "audio"
+        読むデータの種類 (audio か image)
 
     Returns
     ----------
@@ -506,7 +539,7 @@ def split_target_audio(
         そのままで記録は空の辞書
     """
     # 正解の音声の列が無ければそのまま
-    columns = target_audio_columns(table)
+    columns = target_audio_columns(table, kind)
     if not columns:
         found: tuple[list[Path], dict] = (files, {})
         return found
@@ -640,7 +673,9 @@ def load_audio(path: Path, **options: Any) -> Data:
     path: Path
         ファイルかディレクトリ
     **options: Any
-        follow_links (既定 False. True なら外を指すリンクの先も読む)
+        follow_links (既定 False. True なら外を指すリンクの先も読む),
+        folders (既定 class. pair なら, 名前の 1 か所だけが違う音声を組にし,
+        片方だけを行にする)
 
     Returns
     ----------
@@ -650,20 +685,28 @@ def load_audio(path: Path, **options: Any) -> Data:
         正解の表があればその列を, 区間の表があれば区間の並びの列 segments
         を足す. 正解の表が正解として指す音声は行にせず, その列の値を
         音声の場所にそろえる (file_loader で読める). 音声と組になる .npy が
-        あれば, その場所の列も足す (paired.attach_arrays)
+        あれば, その場所の列も足す (paired.attach_arrays). 組の相手の音声の
+        場所の列も足す (filepairs.attach_files)
 
     Raises
     ----------
     ValueError
-        音声のファイルが無い場合, 全ての音声が正解の音声の場合と, 正解の
-        表か区間の表を読めない場合
+        音声のファイルが無い場合, 全ての音声が正解の音声の場合, folders の
+        値を知らないか, pair なのに組にできる音声が無い場合と, 正解の表か
+        区間の表を読めない場合
     ImportError
         全てのファイルが soundfile で読む形式で, soundfile が無い場合
     """
+    # 組の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.filepairs import (
+        attach_files, folder_way, main_files, pair_labels
+    )
+
     # ファイルの一覧. ルートは絶対パス
     path = path.absolute()
     root = path if path.is_dir() else path.parent
-    files = list_files(path, AUDIO_EXTENSIONS) if path.is_dir() else [path]
+    way = folder_way(options)
+    files = audio_files(path, way) if path.is_dir() else [path]
     if not files:
         raise ValueError(f"{path.name} に音声のファイルがありません。")
     capped = len(files) >= MAX_FILES
@@ -688,7 +731,10 @@ def load_audio(path: Path, **options: Any) -> Data:
                    "フォルダに置くか、件数を減らしてください。" if capped
                    else "入力の音声を置いてから、選び直してください。")
             )
-    labels = labels_of(root, files) if path.is_dir() else None
+    parts = None
+    if path.is_dir() and way == "pair":
+        files, parts = main_files(root, files, "audio", bool(targets))
+    labels = pair_labels(root, files, parts) if path.is_dir() else None
 
     # ファイルごとのヘッダー (soundfile が無くて読めない件は数える. 外を
     # 指すリンクは読まずに理由を残す)
@@ -748,6 +794,11 @@ def load_audio(path: Path, **options: Any) -> Data:
             frame, root, "audio", frame["path"].tolist(),
             record["columns"] if record else [], base
         )
+        # 組の相手の音声
+        frame = attach_files(
+            frame, root, "audio", parts, record["columns"] if record else [],
+            dict(targets.get("places") or {}), base, paired
+        )
     roles = {"path": "path"}
     if labels:
         roles["label"] = "label"
@@ -770,7 +821,7 @@ def load_audio(path: Path, **options: Any) -> Data:
         data.source["metadata"] = record
     if spans is not None:
         data.source["segments"] = spans
-    changed = [paired.pop("modified")] if paired else []
+    changed = [paired.pop("modified")] if "modified" in paired else []
     data.source.update(paired)
     if record is not None or spans is not None or changed:
         # 表や配列だけを書き直してもディレクトリの更新時刻は変わらないので, 最も
@@ -1048,10 +1099,11 @@ def register_audio() -> None:
     # WAVE は標準ライブラリと numpy, 他の形式は soundfile で読む
     register_loader(Loader(
         "audio_folder", "audio", AUDIO_EXTENSIONS, sniff_audio, load_audio,
-        {"follow_links": FOLLOW_LINKS_HELP},
+        {"follow_links": FOLLOW_LINKS_HELP, "folders": FOLDERS_HELP},
         "音声 (.wav の PCM と 32 bit の浮動小数。.flac, .mp3, .ogg, .opus, "
         ".aif, .aiff は soundfile が必要。1 つか、<クラス>/<音声> の"
-        "ディレクトリ。直下に metadata.csv があれば、その列も音声ごとに読み"
+        "ディレクトリか、混ざった音と元の音のような音声の組のディレクトリ。"
+        "直下に metadata.csv があれば、その列も音声ごとに読み"
         " (音声の場所を書いた列の音声は正解の音声とし、入力にしない)、"
         "segments.csv があれば、区間を音声ごとの列 segments に読む)"
     ))

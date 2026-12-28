@@ -1,0 +1,1074 @@
+"""
+画像どうし, 音声どうしのファイルの組 (ぼけた画像ときれいな画像, 混ざった音と
+元の音, 続きの 2 枚の画像など)
+
+組の相手は, 名前の 1 か所だけが違うファイル (blur/001.png と sharp/001.png,
+001_blur.png と 001_sharp.png, 001/mix.wav と 001/voice.wav) か, 正解の表
+metadata.csv の列に場所を書いたファイル. 片方を件とし, 相手の場所を表の列に
+入れて, 書き出しでは材料 (materials) の種類 image か audio として読む.
+同じ名前のファイルがそろうフォルダは, クラスごとのフォルダのこともあるので,
+読み込みの設定 folders を pair にしたときだけ組にし, ほかでは気付きで伝える
+"""
+import re
+import struct
+from collections import Counter
+from pathlib import Path, PurePosixPath
+from typing import Any, NamedTuple, Optional
+
+import numpy as np
+import pandas as pd
+
+from ml_eda.data import Data
+from ml_eda.loaders import check_inside, error_reason
+from ml_eda.media import (
+    EXAMPLES, IMAGE_EXTENSIONS, IMAGE_LEVELS, METADATA_FILE, METADATA_KINDS,
+    METADATA_TABLE, SPLIT_NAMES, image_header, labels_of, list_files,
+    metadata_key, read_image
+)
+from ml_eda.names import OPTION_NAMES, quoted_step
+from ml_eda.paired import (
+    KEEP_ROWS, Group, describe_group, free_column, group_warnings,
+    material_name, numbered, stem_key
+)
+
+# 読み込みの設定 folders の値 (フォルダの名前をクラスにするか, 同じ名前の
+# ファイルを組にするか) と, 画面に出す名前
+FOLDER_WAYS = {"class": "クラス", "pair": "組"}
+
+# 組にする名前の数の上限 (これより多ければ, クラスか場面の名前とみる)
+PART_LIMIT = 8
+
+# 件にする側 (モデルの入力になることが多い側) の名前. 先に書いた語を優先する
+MAIN_WORDS = (
+    "input", "inputs", "x", "source", "src", "mix", "mixture", "mixed",
+    "noisy", "noise", "blur", "blurred", "blurry", "degraded", "corrupted",
+    "masked", "hazy", "rainy", "lr", "lq", "low", "before", "first", "left",
+    "image", "images", "photo", "photos", "rgb", "入力", "混ざ", "混合",
+    "雑音", "ノイズ", "ぼけ", "ぼか", "前",
+)
+
+# 相手の側 (正解になることが多い側) の名前
+ANSWER_WORDS = (
+    "target", "targets", "y", "output", "outputs", "gt", "truth", "label",
+    "labels", "clean", "sharp", "hr", "hq", "high", "after", "second", "next",
+    "right", "original", "正解", "出力", "元", "きれい", "後",
+)
+
+# 件と相手が似ているかを調べる組の数の上限と, 似ていると言うのに要る組の数
+ALIKE_LIMIT = 24
+ALIKE_LEAST = 6
+
+# 似ているかを調べるときの, 画像の縦横と, 音声から取る点の数と秒
+THUMB_SIDE = 16
+WAVE_POINTS = 4096
+WAVE_SECONDS = 10.0
+
+# 名前が使えないときの材料の名前と, 気付きの例
+KIND_WORDS = {
+    "image": {"base": "picture", "example": "ぼけた画像ときれいな画像"},
+    "audio": {"base": "sound", "example": "混ざった音と元の音"},
+}
+
+
+class Parts(NamedTuple):
+    # 件にする側の名前と, 相手の名前
+    main: str
+    others: list[str]
+    # 名前の違う所. folder (フォルダ), name (ファイルの名前の一部), inside
+    # (件ごとのフォルダの中のファイルの名前)
+    way: str
+    # 件の場所から, 相手の名前ごとの場所
+    places: dict[str, dict[str, str]]
+    # 件の無い相手の場所 (相手の名前ごと) と, 組に関わらないファイル
+    extra: dict[str, list[str]]
+    outside: list[str]
+
+
+def folder_way(options: dict) -> str:
+    """
+    読み込みの設定 folders の値を確かめて返す関数
+
+    Parameters
+    ----------
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    way: str
+        FOLDER_WAYS のキー (省略すると class)
+
+    Raises
+    ----------
+    ValueError
+        知らない値の場合
+    """
+    way = options.get("folders") or "class"
+    if way not in FOLDER_WAYS:
+        raise ValueError(
+            f"読み込みの設定「{OPTION_NAMES['folders']}」は "
+            f"{'、'.join(FOLDER_WAYS)} のどれかにしてください: {way}"
+        )
+
+    return str(way)
+
+
+def is_known(name: str, words: tuple[str, ...]) -> list[int]:
+    """
+    名前に入っている語の, 一覧の中での順番を返す関数
+
+    Parameters
+    ----------
+    name: str
+        フォルダかファイルの名前
+    words: tuple[str, ...]
+        MAIN_WORDS か ANSWER_WORDS
+
+    Returns
+    ----------
+    found: list[int]
+        順番 (英字の語は, 区切られた語として入っているものだけ. 無ければ空)
+    """
+    tokens = re.findall(r"[a-z]+", name.lower())
+    found = [index for index, word in enumerate(words)
+             if (word in tokens if word.isascii() else word in name)]
+
+    return found
+
+
+def main_part(names: list[str]) -> str:
+    """
+    組の名前のうち, 件にする側を選ぶ関数
+
+    Parameters
+    ----------
+    names: list[str]
+        名前 (番号の順)
+
+    Returns
+    ----------
+    main: str
+        入力によく使う名前か, 正解によく使う名前でない最初の名前
+    """
+    ranks = [(found[0], place) for place, name in enumerate(names)
+             if (found := is_known(name, MAIN_WORDS))]
+    if ranks:
+        main = names[min(ranks)[1]]
+        return main
+    plain = [name for name in names if not is_known(name, ANSWER_WORDS)]
+    main = (plain or names)[0]
+
+    return main
+
+
+def natural_key(name: str) -> list[tuple[int, str]]:
+    """
+    名前の中の数を数として並べるための鍵を返す関数
+
+    Parameters
+    ----------
+    name: str
+        名前
+
+    Returns
+    ----------
+    key: list[tuple[int, str]]
+        数の部分は数, ほかは文字の並び
+    """
+    key = [(int(part), "") if part.isdecimal() else (-1, part)
+           for part in re.split(r"([0-9]+)", name)]
+
+    return key
+
+
+def divisions(places: list[str]) -> list[tuple[str, dict]]:
+    """
+    ファイルの場所を, 名前の 1 か所とその残りに分ける分け方を並べる関数
+
+    Parameters
+    ----------
+    places: list[str]
+        読むディレクトリからの場所
+
+    Returns
+    ----------
+    ways: list[tuple[str, dict]]
+        違う所 (Parts の way) と, 残りの名前から, その 1 か所の名前ごとの場所
+        への辞書. 同じ名前が 2 つあれば, 先のものだけを入れる
+    """
+    keys = {place: stem_key(place) for place in places}
+    depth = max((len(key) for key in keys.values()), default=1) - 1
+    ways: list[tuple[str, dict]] = []
+
+    # フォルダの 1 つが違い, ファイルの名前は同じ
+    for spot in range(depth):
+        groups: dict[Any, dict[str, str]] = {}
+        for place, key in keys.items():
+            if len(key) - 1 > spot:
+                rest = key[:spot] + key[spot + 1:]
+                groups.setdefault(rest, {}).setdefault(key[spot], place)
+        ways.append(("folder", groups))
+
+    # フォルダの 1 つが違い, ファイルの名前は番号だけが同じ
+    # (blur/blur_001.png と sharp/sharp_001.png)
+    series = numbered(places)
+    for spot in range(depth):
+        groups = {}
+        for (folder, _), numbers in series.items():
+            for number, found in numbers.items():
+                if len(folder) > spot:
+                    rest = (folder[:spot] + folder[spot + 1:], number)
+                    groups.setdefault(rest, {}).setdefault(
+                        folder[spot], found[0]
+                    )
+        ways.append(("folder", groups))
+
+    # 同じフォルダにあり, 番号のほかの部分が違う (001_blur.png と
+    # 001_sharp.png)
+    groups = {}
+    for (folder, words), numbers in series.items():
+        name = "_".join(filter(None, (word.strip("_-. ") for word in words)))
+        for number, found in numbers.items():
+            groups.setdefault((folder, number), {}).setdefault(name, found[0])
+    ways.append(("name", groups))
+
+    # 件ごとのフォルダの中で, ファイルの名前が違う (001/mix.wav と
+    # 001/voice.wav)
+    groups = {}
+    for place, key in keys.items():
+        if len(key) > 1:
+            groups.setdefault(key[:-1], {}).setdefault(key[-1], place)
+    ways.append(("inside", groups))
+
+    return ways
+
+
+def find_parts(places: list[str], whole: bool = True) -> Optional[Parts]:
+    """
+    ファイルの場所から, 組にできる名前の分け方を 1 つ選ぶ関数
+
+    Parameters
+    ----------
+    places: list[str]
+        読むディレクトリからの場所
+    whole: bool = True
+        全てのファイルが, 欠けの無い組になる分け方だけを選ぶか. False なら,
+        相手の無い件や, 組に関わらないファイルがあってもよい
+
+    Returns
+    ----------
+    parts: Optional[Parts]
+        分け方 (無ければ None). 学習用やテスト用のフォルダの違いは組にしない
+    """
+    best, chosen = (False, 0), None
+    for way, groups in divisions(places):
+        names = sorted({name for held in groups.values() for name in held},
+                       key=natural_key)
+        if not 2 <= len(names) <= PART_LIMIT or "" in names or any(
+            name.lower() in SPLIT_NAMES for name in names
+        ):
+            continue
+        main = main_part(names)
+        owners = [held for held in groups.values() if main in held]
+        full = sum(len(held) == len(names) for held in owners)
+        if whole:
+            fits = full >= 2 and full * len(names) == len(places)
+        else:
+            joined = sum(len(held) > 1 for held in owners)
+            fits = joined >= 1 and 2 * joined >= len(owners)
+
+        # 組の名前によく使う語のある分け方を先に. 次に, 組の数の多いもの
+        known = any(is_known(name, MAIN_WORDS + ANSWER_WORDS)
+                    for name in names)
+        if fits and (known, full) > best:
+            best, chosen = (known, full), (way, groups, names, main)
+    if chosen is None:
+        return None
+    way, groups, names, main = chosen
+    others = [name for name in names if name != main]
+    extra: dict[str, list[str]] = {}
+    for held in groups.values():
+        for name, place in held.items():
+            if main not in held:
+                extra.setdefault(name, []).append(place)
+    inside = {place for held in groups.values() for place in held.values()}
+    parts = Parts(
+        main, others, way,
+        {held[main]: {name: held[name] for name in others if name in held}
+         for held in groups.values() if main in held},
+        extra, [place for place in places if place not in inside]
+    )
+
+    return parts
+
+
+def choose_parts(places: list[str], kind: str) -> Parts:
+    """
+    読み込みの設定で組を選んだフォルダの, 名前の分け方を返す関数
+
+    Parameters
+    ----------
+    places: list[str]
+        ファイルの場所
+    kind: str
+        image か audio
+
+    Returns
+    ----------
+    parts: Parts
+        分け方
+
+    Raises
+    ----------
+    ValueError
+        組にできるファイルが無い場合
+    """
+    parts = find_parts(places, whole=False)
+    if parts is None:
+        noun = METADATA_KINDS[kind]["noun"]
+        tail = PurePosixPath(places[0]).suffix
+        raise ValueError(
+            f"組にできる{noun}が見つかりません。組にする{noun}を、a/001{tail} "
+            f"と b/001{tail} のように、フォルダを分けて同じ名前で置くか、"
+            f"001_a{tail} と 001_b{tail} のように、同じ番号の名前で置いてくだ"
+            "さい。クラスごとのフォルダなら、読み込みの設定「"
+            f"{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['class']}」にしてくだ"
+            "さい。"
+        )
+
+    return parts
+
+
+def guess_pairs(path: Path, kind: str) -> Optional[dict]:
+    """
+    フォルダの中のファイルが, 名前の 1 か所だけが違う組に見えるかを, 読み込む
+    前に調べる関数
+
+    Parameters
+    ----------
+    path: Path
+        ディレクトリ
+    kind: str
+        image か audio
+
+    Returns
+    ----------
+    guess: Optional[dict]
+        main (件にする側の名前), others (相手の名前), way (名前の違う所),
+        count (組の数), alike (同じ組どうしの中身が, ほかの組より似ているか.
+        組が少なくて分からなければ None). 組の形でなければ None
+    """
+    if not path.is_dir():
+        return None
+    files = list_files(path, extensions_of(kind), IMAGE_LEVELS)
+    guess = described_guess(
+        path, kind, [file.relative_to(path).as_posix() for file in files]
+    )
+
+    return guess
+
+
+def described_guess(
+    root: Path, kind: str, places: list[str]
+) -> Optional[dict]:
+    """
+    ファイルの場所から, 組に見えるかの記録を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    kind: str
+        image か audio
+    places: list[str]
+        ファイルの場所
+
+    Returns
+    ----------
+    guess: Optional[dict]
+        guess_pairs の記録
+    """
+    parts = find_parts(places)
+    if parts is None:
+        return None
+    guess = {
+        "main": parts.main, "others": parts.others, "way": parts.way,
+        "count": len(parts.places), "alike": is_alike(root, kind, parts)
+    }
+
+    return guess
+
+
+def extensions_of(kind: str) -> tuple:
+    """
+    組にするファイルの拡張子を返す関数
+
+    Parameters
+    ----------
+    kind: str
+        image か audio
+
+    Returns
+    ----------
+    extensions: tuple
+        小文字の拡張子
+    """
+    # 音声の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.audio import AUDIO_EXTENSIONS
+
+    extensions = IMAGE_EXTENSIONS if kind == "image" else AUDIO_EXTENSIONS
+
+    return extensions
+
+
+def is_alike(root: Path, kind: str, parts: Parts) -> Optional[bool]:
+    """
+    同じ組の件と相手が, ほかの組の相手よりも似ているかを返す関数
+
+    クラスごとのフォルダに 001.png から同じ番号を付けたデータも, 名前だけでは
+    組に見える. 組なら, 中身の大まかな形が, 同じ番号どうしだけ似る
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    kind: str
+        image か audio
+    parts: Parts
+        分け方
+
+    Returns
+    ----------
+    alike: Optional[bool]
+        どれかの相手で, 半分より多くの件の一番似た相手が同じ組なら True (読める
+        組が ALIKE_LEAST より少なければ None)
+    """
+    places = list(parts.places.items())
+    step = max(len(places) // ALIKE_LIMIT, 1)
+    chosen = places[::step][:ALIKE_LIMIT]
+    try:
+        shown = {name: np.stack([
+            outline(check_inside(root, root / place, place), kind)
+            for place in ([item for item, _ in chosen] if name == parts.main
+                          else [held[name] for _, held in chosen])
+        ]) for name in (parts.main, *parts.others)}
+    except Exception:
+        # 1 つでも読めなければ, 似ているかは分からない
+        return None
+    if len(chosen) < ALIKE_LEAST:
+        return None
+
+    # 全ての件に共通の部分 (同じ背景など) を引いてから, 向きの近さで比べる
+    units = {}
+    for name, rows in shown.items():
+        moved = rows - rows.mean(axis=0)
+        size = np.linalg.norm(moved, axis=1, keepdims=True)
+        units[name] = moved / np.maximum(size, 1e-12)
+    order = np.arange(len(chosen))
+    alike = any(
+        2 * int((
+            np.abs(units[parts.main] @ units[name].T).argmax(axis=1) == order
+        ).sum()) > len(chosen)
+        for name in parts.others
+    )
+
+    return alike
+
+
+def outline(path: Path, kind: str) -> np.ndarray:
+    """
+    似ているかを比べるための, 中身の大まかな形を読む関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+    kind: str
+        image か audio
+
+    Returns
+    ----------
+    values: np.ndarray
+        画像は小さな灰色の画素, 音声は先頭の決まった秒から取った点の並び
+    """
+    if kind == "image":
+        from PIL import Image
+
+        image = Image.fromarray(read_image(path)).convert("L")
+        values = np.asarray(
+            image.resize((THUMB_SIDE, THUMB_SIDE), Image.BILINEAR),
+            dtype=np.float64
+        ).reshape(-1)
+        return values
+    from ml_eda.audio import read_audio
+
+    # 周波数が違っても, 同じ時刻の値を比べる
+    audio = read_audio(path, WAVE_SECONDS)
+    mono = audio["samples"].astype(np.float64).mean(axis=1)
+    times = np.linspace(0, len(mono) / audio["sample_rate"], WAVE_POINTS,
+                        endpoint=False)
+    values = np.interp(times * audio["sample_rate"], np.arange(len(mono)),
+                       mono)
+
+    return values
+
+
+def file_head(root: Path, place: str, kind: str, base: Optional[Path]) -> dict:
+    """
+    組の相手の 1 件の形を, 中身を読まずに調べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    place: str
+        読むディレクトリからの場所
+    kind: str
+        image か audio
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    head: dict
+        shape (画像は色の数, 高さ, 幅. 音声はチャンネルの数, サンプルの数),
+        rate (音声のサンプリング周波数. 画像は None), reason (読めない理由.
+        読めれば None)
+    """
+    head: dict = {"shape": (), "rate": None, "reason": None}
+    try:
+        file = check_inside(base, root / place, place)
+        if kind == "image":
+            info = image_header(file)
+            if info["width"] is None:
+                raise ValueError("壊れているか、読めない形式の画像です。")
+            head["shape"] = (info["channels"], info["height"], info["width"])
+        else:
+            from ml_eda.audio import audio_chunks
+
+            chunks = audio_chunks(file)
+            head.update({"shape": (chunks["channels"], chunks["frames"]),
+                         "rate": chunks["sample_rate"]})
+    except (ValueError, OSError, ImportError, struct.error) as error:
+        head["reason"] = error_reason(error).removesuffix("。")
+
+    return head
+
+
+def table_groups(
+    root: Path, frame: pd.DataFrame, kind: str, columns: list[str],
+    found: dict[str, str]
+) -> list[Group]:
+    """
+    正解の表の列のうち, 組の相手の場所を書いたものを組にする関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    frame: pd.DataFrame
+        1 行が 1 件の表
+    kind: str
+        image か audio
+    columns: list[str]
+        正解の表から足した列
+    found: dict[str, str]
+        metadata_key でそろえた場所から, ファイルの場所
+
+    Returns
+    ----------
+    groups: list[Group]
+        値のある行が全て, 同じ種類のファイルの場所の列の組 (見つからない
+        ファイルの件は None. 1 つも見つからない列は組にしない)
+    """
+    groups = []
+    for name in columns:
+        keys = [metadata_key(value) for value in frame[name]]
+        given = [key for key in keys if key]
+        if not given or not all(
+            Path(key).suffix.lower() in extensions_of(kind) for key in given
+        ):
+            continue
+        places = [found.get(key) for key in keys]
+        if any(places):
+            groups.append(Group(name, name, "table", places, []))
+
+    return groups
+
+
+def attach_files(
+    frame: pd.DataFrame, root: Path, kind: str, parts: Optional[Parts],
+    columns: list[str], found: dict[str, str], base: Optional[Path],
+    source: dict
+) -> pd.DataFrame:
+    """
+    件と組になる画像か音声の場所を, 表の列に足す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        1 行が 1 件の表 (列 path を持つ)
+    root: Path
+        読むディレクトリ
+    kind: str
+        image か audio
+    parts: Optional[Parts]
+        名前で決めた組 (組にしない読み方なら None)
+    columns: list[str]
+        正解の表から足した列
+    found: dict[str, str]
+        正解の表が指すファイルの, metadata_key でそろえた場所から, 場所
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+    source: dict
+        読み込みの記録に足すもの (attach_arrays が返した記録. 組があれば
+        paired_files を, 組の置き方に合わないファイルがあれば unpaired_files
+        を足す). paired_files の要素は, describe_group のキーのほかに, kind,
+        main (件にした側の名前. 正解の表なら空), steps (色の数が混ざっていれば
+        そろえる手順. 無ければ空), 音声なら rate (最も多いサンプリング周波数)
+        と rates (件と周波数が違う組の数)
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        列を足した表
+    """
+    paths = frame["path"].tolist()
+    groups = table_groups(root, frame, kind, columns, found)
+    if parts is not None:
+        groups += [Group(
+            name, name, parts.way,
+            [parts.places[path].get(name) for path in paths],
+            parts.extra.get(name, [])
+        ) for name in parts.others]
+    if not groups:
+        return frame
+
+    # 名前は, 読み込みが作る列, 正解の表の列, 組にした配列に重ねない
+    taken = {*frame.columns, *METADATA_KINDS[kind]["made"], "label"}
+    used = {item["name"].lower() for item in source.get("paired_arrays") or []}
+    records, frame = [], frame.copy()
+    for group in groups:
+        heads = {place: file_head(root, place, kind, base)
+                 for place in group.places if place is not None}
+        if group.layout != "table":
+            group = group._replace(column=free_column(group.column, taken))
+        places, record = describe_group(
+            root, paths, group,
+            material_name(group.column, used, KIND_WORDS[kind]["base"]), base,
+            lambda _, place, __: (heads[place]["shape"], np.dtype("float32"),
+                                  heads[place]["reason"])
+        )
+        read = [head for head in heads.values() if head["reason"] is None]
+        record.update({
+            "kind": kind, "main": "" if parts is None or (
+                group.layout == "table"
+            ) else parts.main,
+            "steps": [{"op": "rgb"}] if kind == "image" and len(
+                {head["shape"][0] for head in read}
+            ) > 1 else [],
+        })
+        if kind == "audio":
+            rates = Counter(head["rate"] for head in read)
+            own = frame["sample_rate"].tolist()
+            record.update({
+                "rate": rates.most_common(1)[0][0] if rates else None,
+                "rates": sum(
+                    place is not None and pd.notna(rate)
+                    and heads[place]["rate"] != rate
+                    for place, rate in zip(places, own)
+                ),
+            })
+        frame[group.column] = pd.Series(places, dtype=object)
+        records.append(record)
+    source["paired_files"] = records
+    if parts is not None and parts.outside:
+        source["unpaired_files"] = {
+            "count": len(parts.outside), "examples": parts.outside[:EXAMPLES]
+        }
+
+    return frame
+
+
+def main_files(
+    root: Path, files: list[Path], kind: str, joined: bool
+) -> tuple[list[Path], Optional[Parts]]:
+    """
+    名前で組を決め, 件にする側のファイルだけを返す関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    files: list[Path]
+        読むディレクトリのファイル
+    kind: str
+        image か audio
+    joined: bool
+        正解の表が, 組の相手をもう指しているか (True なら, 名前で決まらなくても
+        止めない)
+
+    Returns
+    ----------
+    found: tuple[list[Path], Optional[Parts]]
+        件にするファイルと, 分け方 (名前で決まらなければ, ファイルはそのままで
+        None)
+
+    Raises
+    ----------
+    ValueError
+        組にできるファイルが無い場合
+    """
+    places = [file.relative_to(root).as_posix() for file in files]
+    parts = (find_parts(places, whole=False) if joined
+             else choose_parts(places, kind))
+    if parts is None:
+        return files, None
+    kept = [file for file, place in zip(files, places)
+            if place in parts.places]
+
+    return kept, parts
+
+
+def pair_labels(
+    root: Path, files: list[Path], parts: Optional[Parts],
+    splits: bool = False
+) -> Optional[list[str]]:
+    """
+    フォルダの名前から, 件ごとのクラスを返す関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    files: list[Path]
+        件にするファイル
+    parts: Optional[Parts]
+        名前で決めた組 (組にしない読み方なら None)
+    splits: bool = False
+        分割の名前だけが並ぶ段を飛ばすか
+
+    Returns
+    ----------
+    labels: Optional[list[str]]
+        クラス (決まらなければ None). 件ごとのフォルダ (001/mix.wav) の名前は,
+        件の番号なのでクラスにしない
+    """
+    if parts is not None and parts.way == "inside":
+        files = [file.parent for file in files]
+    labels = labels_of(root, files, splits=splits)
+
+    return labels
+
+
+def split_pointed(
+    table: pd.DataFrame, root: Path, files: list[Path]
+) -> tuple[list[Path], dict[str, str]]:
+    """
+    読む画像のうち, 正解の表の列が組の相手として指す画像を, 件から外す関数
+
+    Parameters
+    ----------
+    table: pd.DataFrame
+        正解の表 (file_name を持つ)
+    root: Path
+        読むディレクトリ
+    files: list[Path]
+        読むディレクトリの画像
+
+    Returns
+    ----------
+    split: tuple[list[Path], dict[str, str]]
+        件にする画像と, 指された画像の, metadata_key でそろえた場所から場所
+        (相手を指す列が無ければ, 画像はそのままで空の辞書). 表に自分の行も
+        ある画像 (続きの画像を指す表の 2 枚目など) は, 件にも残す
+    """
+    # 音声の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.audio import split_target_audio
+
+    _, record = split_target_audio(table, root, files, "image")
+    places = dict(record.get("places") or {})
+    left = {*places} - {metadata_key(value) for value in table[METADATA_FILE]}
+    kept = [file for file in files if metadata_key(
+        file.relative_to(root).as_posix()
+    ) not in left]
+    split = (kept, places) if kept else (files, {})
+
+    return split
+
+
+def files_recipe(source: dict) -> list[dict]:
+    """
+    組にした画像と音声を書き出す, 材料の下書きを返す関数
+
+    Parameters
+    ----------
+    source: dict
+        読み込みの記録 (Data.source)
+
+    Returns
+    ----------
+    materials: list[dict]
+        レシピの materials の要素 (先頭の材料と大きさをそろえる align を付ける).
+        正解の表が指す音声は, 目的変数にもできるので入れない
+    """
+    materials = [
+        {"name": item["name"], "kind": item["kind"],
+         "column": item["column"], "align": True,
+         "item_steps": [dict(step) for step in item["steps"]]}
+        for item in source.get("paired_files") or [] if not is_answer(item)
+    ]
+
+    return materials
+
+
+def is_answer(item: dict) -> bool:
+    """
+    正解の表が指す音声 (目的変数に選ぶと, 正解の音声として書き出すもの) かを
+    返す関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ
+
+    Returns
+    ----------
+    answer: bool
+        正解の音声にできるか
+    """
+    answer = item["kind"] == "audio" and item["layout"] == "table"
+
+    return answer
+
+
+def pair_message(item: dict) -> str:
+    """
+    画像か音声をどう組にしたかを伝える文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ
+
+    Returns
+    ----------
+    message: str
+        組にした理由, 形, 学習のコードでの名前
+    """
+    noun = METADATA_KINDS[item["kind"]]["noun"]
+    shape = " x ".join(map(str, item["shape"]))
+    main, place, count = item["main"], item["place"], f"{item['count']:,}"
+    ways = {
+        "folder": f"フォルダ「{main}」の{noun}を 1 件ずつのデータとし、フォルダ"
+                  f"「{place}」の名前か番号が同じ{noun} {count} 件と組にしま"
+                  "した",
+        "name": f"名前に「{main}」の付く{noun}を 1 件ずつのデータとし、番号が"
+                f"同じで名前に「{place}」の付く{noun} {count} 件と組にしました",
+        "inside": f"名前が「{main}」の{noun}を 1 件ずつのデータとし、同じフォル"
+                  f"ダの「{place}」の{noun} {count} 件と組にしました",
+        "table": f"正解の表 {METADATA_TABLE} の列「{place}」に場所を書いた{noun} "
+                 f"{count} 件を組にしました。この{noun}は、1 件ずつのデータには"
+                 "数えていません",
+    }
+    message = (
+        f"{ways[item['layout']]} (1 件の形は {shape})。書き出しの材料に足す"
+        f"と、学習のコードに {item['name']} という名前で届きます。"
+    )
+
+    return message
+
+
+def file_findings(source: dict, kind: str) -> list[dict]:
+    """
+    組にした画像か音声の気付きを返す関数
+
+    Parameters
+    ----------
+    source: dict
+        読み込みの記録 (Data.source)
+    kind: str
+        データの種類
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付き (組にしたファイルが無ければ空)
+    """
+    noun = METADATA_KINDS[kind]["noun"]
+    found: list[tuple[str, str, str, list]] = []
+    for item in source.get("paired_files") or []:
+        # 正解の表が指す音声は, 正解の音声の気付きがもう伝えている
+        columns = [item["column"]]
+        if not is_answer(item):
+            found.append(
+                ("info", "paired_files", pair_message(item), columns)
+            )
+            found += [("warning", code, message, columns) for code, message
+                      in group_warnings(item, noun, noun)
+                      if code != "paired_shapes"]
+        if item["odd"]:
+            found.append(("warning", "paired_shapes", odd_message(item),
+                          columns))
+        if item.get("rates"):
+            found.append(("warning", "paired_rates", (
+                f"{noun} {item['name']} のうち {item['rates']:,} 件は、組の相手と"
+                "サンプリング周波数が違います。同じ時刻の音を比べられるように、"
+                f"1 件ごとの前処理に{quoted_step('resample')}を足してください。"
+            ), columns))
+    outside = source.get("unpaired_files")
+    if outside:
+        found.append(("warning", "unpaired_files", (
+            f"{noun} {outside['count']:,} 件は、組の置き方に合わないので使って"
+            f"いません (例: {'、'.join(outside['examples'])})。"
+        ), []))
+    findings = [
+        {"severity": severity, "code": code, "message": message,
+         "columns": columns} for severity, code, message, columns in found
+    ]
+
+    return findings
+
+
+def odd_message(item: dict) -> str:
+    """
+    組の相手の大きさがそろっていないことを伝える文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ
+
+    Returns
+    ----------
+    message: str
+        数, 例, そろえ方
+    """
+    noun = METADATA_KINDS[item["kind"]]["noun"]
+    steps = quoted_step("resize") if item["kind"] == "image" else (
+        f"{quoted_step('resample')}{quoted_step('fix_length')}"
+    )
+    message = (
+        f"{noun} {item['name']} のうち {item['odd']:,} 件は、形がほかと違います "
+        f"(最も多い形は {' x '.join(map(str, item['shape']))}、例: "
+        f"{'、'.join(item['odd_examples'])})。1 件ごとの前処理に{steps}を足す"
+        "と、組の両方を同じ手順でそろえます。"
+    )
+
+    return message
+
+
+def class_findings(data: Data) -> list[dict]:
+    """
+    クラスか別の件として読んだファイルが, 組にも見えるときの気付きを返す関数
+
+    Parameters
+    ----------
+    data: Data
+        画像か音声のデータ
+
+    Returns
+    ----------
+    findings: list[dict]
+        読んだとおりの読み方と, 組として読む選び方の気付き (組の形でないか,
+        もう組にしているか, ファイルの列から相手を指していれば空)
+    """
+    source = data.source
+    if source.get("paired_files") or not source.get("root") or (
+        "label_table" in source or len(data.frame) < 2
+    ):
+        return []
+    guess = described_guess(
+        Path(source["root"]), data.kind, data.frame["path"].tolist()
+    )
+    if guess is None:
+        return []
+    noun = METADATA_KINDS[data.kind]["noun"]
+    names = "".join(f"「{name}」" for name in (
+        guess["main"], *guess["others"]
+    ))
+    labels = set(data.frame.get("label", pd.Series(dtype=object)))
+    if labels == {guess["main"], *guess["others"]}:
+        head = (f"フォルダの名前{names}を、{noun}のクラスとして読みました。どの"
+                f"フォルダにも、名前か番号が同じ{noun}が {guess['count']:,} 件ず"
+                "つあります。")
+    else:
+        head = (f"名前の{names}の所だけが違う{noun}が {guess['count']:,} 件ずつ"
+                f"ありますが、1 つずつ別のデータとして読みました。")
+    look = "その中身がよく似ているので、" if guess["alike"] else ""
+    message = (
+        f"{head}{look}{KIND_WORDS[data.kind]['example']}のような組なら、読み込み"
+        f"の設定「{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['pair']}」にして"
+        f"ください。{guess['count']:,} 件の組として読み直します。"
+    )
+    findings = [{
+        "severity": "warning" if guess["alike"] else "info",
+        "code": "pairable_files", "message": message,
+        "columns": ["label"] if labels else [],
+    }]
+
+    return findings
+
+
+def check_files_recipe(data: Data, recipe: dict) -> None:
+    """
+    組にした画像か音声の列を, 1 つの値の目的変数に選んでいないかを確かめる関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        読み込んだレシピ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        組の列を目的変数に選んだ場合 (場所の文字を, 1 件ずつ別のクラスと取り
+        違えるため. 正解の表が指す音声は, 正解の音声にできるので除く)
+    """
+    targets = {recipe.get("target") or data.roles.get("target"),
+               *(recipe.get("targets") or [])}
+    for item in data.source.get("paired_files") or []:
+        if item["column"] in targets and not is_answer(item):
+            noun = METADATA_KINDS[item["kind"]]["noun"]
+            raise ValueError(
+                f"列「{item['column']}」は組にした{noun}の場所なので、目的変数に"
+                "選べません。目的変数を空にし、タスクを「決めない」にしてから、"
+                f"材料に {item['name']} を足して書き出してください。学習の式で、"
+                f"正解としても入力としても {item['name']} を使えます。"
+            )
+
+
+def unused_files_notes(data: Data, recipe: dict) -> list[str]:
+    """
+    組にしたのに, 材料にも目的変数にも選んでいない画像か音声の注意を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        レシピ
+
+    Returns
+    ----------
+    notes: list[str]
+        注意 (無ければ空. 正解の表が指す音声は, 選ばなくてもよい列なので除く)
+    """
+    chosen = {item.get("column") for item in recipe.get("materials") or []}
+    unused = [
+        item for item in data.source.get("paired_files") or []
+        if item["column"] not in chosen and not is_answer(item)
+    ]
+    notes = [
+        f"組にした{METADATA_KINDS[unused[0]['kind']]['noun']} "
+        f"{'、'.join(item['name'] for item in unused)} は、材料に選んでいないの"
+        "で書き出しません。"
+    ] if unused else []
+
+    return notes

@@ -423,7 +423,7 @@ def first_photo(dataset: Dataset, image: np.ndarray) -> np.ndarray:
       "item_steps": [{"op": "vocabulary", "length": 6}]},
      "列 sold は正解の列"),
     ({"name": "a b", "kind": "text", "column": "description"}, "英字"),
-    ({"name": "sound", "kind": "audio", "column": "description"}, "まだ"),
+    ({"name": "cloud", "kind": "pointcloud", "column": "description"}, "まだ"),
     ({"name": "columns", "kind": "table"}, "columns"),
     ({"name": "text", "kind": "text", "column": "none",
       "item_steps": [{"op": "vocabulary", "length": 6}]}, "ありません"),

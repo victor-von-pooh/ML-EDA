@@ -248,6 +248,7 @@ OPTION_NAMES = {
     "columns": "列の名前",
     "digest": "中身のハッシュを求める",
     "follow_links": "外を指すリンクの先も読む",
+    "folders": "フォルダの分け方",
     "min_confidence": "深度の信頼度の下限",
     "input": "入力の配列",
     "target": "正解の配列",
