@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -349,6 +350,30 @@ def test_preview_and_profile_odd_columns() -> None:
     odd = pd.DataFrame(np.arange(12.0).reshape(4, 3), columns=[0, 1, 1])
     result = profile(table(odd))
     assert set(result["columns"]) == {"0", "1", "1.1"}
+
+
+@pytest.mark.parametrize("form", [list, np.array])
+def test_profile_counts_beside_nested_column(form: Any) -> None:
+    """
+    値の並びが入った列 (JSON では list, parquet では np.ndarray) があっても分析
+    でき, 重複した行はほかの列で数えることを確かめる関数
+
+    Parameters
+    ----------
+    form: Any
+        並びを作る関数
+
+    Returns
+    ----------
+    None
+    """
+    frame = pd.DataFrame({
+        "tags": [form(["空調", "手順"][:index % 2 + 1]) for index in range(8)],
+        "size": [1.5, 2.5, 3.5, 4.5] * 2,
+    })
+    result = profile(table(frame))
+    assert result["columns"]["tags"]["type"] == "other"
+    assert result["overview"]["duplicate_rows"] == 4
 
 
 def test_profile_near_constant_column() -> None:

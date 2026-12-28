@@ -46,6 +46,9 @@ MIN_ANOMALIES = 2
 # 正解の列の収まらない値の例を返す数
 INVALID_EXAMPLES = 5
 
+# 1 つのセルに値の並びを持つ型 (parquet の並びの列は np.ndarray で読まれる)
+NESTED_TYPES = (list, dict, np.ndarray)
+
 
 def profile(
     data: Data, target: Optional[str] = None, seed: int = 0,
@@ -256,7 +259,7 @@ def describe_overview(
     # 重複は値の比べられる列だけで数える (リストなどを含む列は除く)
     hashable = [
         name for name in frame.columns
-        if not frame[name].map(lambda v: isinstance(v, (list, dict))).any()
+        if not frame[name].map(lambda v: isinstance(v, NESTED_TYPES)).any()
     ]
     duplicates = int(frame[hashable].duplicated().sum()) if hashable else 0
     overview = {
@@ -308,7 +311,7 @@ def infer_type(column: pd.Series, roles: dict) -> str:
         return "datetime"
     if pd.api.types.is_bool_dtype(column):
         return "boolean"
-    if values.map(lambda v: isinstance(v, (list, dict, np.ndarray))).any():
+    if values.map(lambda v: isinstance(v, NESTED_TYPES)).any():
         return "other"
     unique = values.nunique()
     if unique == 1:
