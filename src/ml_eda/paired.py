@@ -14,7 +14,7 @@ import re
 import unicodedata
 from collections import Counter
 from pathlib import Path, PurePosixPath
-from typing import Any, NamedTuple, Optional
+from typing import Any, Callable, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
@@ -600,7 +600,9 @@ def array_form(
     return form
 
 
-def material_name(column: str, used: set[str]) -> str:
+def material_name(
+    column: str, used: set[str], base: str = BESIDE
+) -> str:
     """
     列の名前から, 学習のコードで使う材料の名前を決める関数
 
@@ -610,21 +612,23 @@ def material_name(column: str, used: set[str]) -> str:
         列の名前
     used: set[str]
         使った名前 (小文字. 決めた名前を足す)
+    base: str = BESIDE
+        列の名前が使えないときの名前
 
     Returns
     ----------
     name: str
-        英字で始まる英数字と _ の名前 (英数字の無い列の名前では array. 使えない
-        名前には _array を付ける)
+        英字で始まる英数字と _ の名前 (英数字の無い列の名前では base. 使えない
+        名前には _ と base を付ける)
     """
     text = unicodedata.normalize("NFKC", column)
-    name = re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_") or BESIDE
+    name = re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_") or base
     if not NAME_FORM.fullmatch(name):
-        name = f"{BESIDE}_{name}"
+        name = f"{base}_{name}"
     if name.lower() in (*RESERVED_NAMES, MAIN_MATERIAL) or (
         keyword.iskeyword(name)
     ):
-        name = f"{name}_{BESIDE}"
+        name = f"{name}_{base}"
     first, number = name, 2
     while name.lower() in used:
         name, number = f"{first}_{number}", number + 1
@@ -682,7 +686,7 @@ def is_unsorted(items: list[str]) -> bool:
 
 def describe_group(
     root: Path, items: list[str], group: Group, name: str,
-    base: Optional[Path]
+    base: Optional[Path], form: Callable[..., tuple] = array_form
 ) -> tuple[list[Optional[str]], dict]:
     """
     組にした配列の形を調べ, 使えない配列を除いた場所と, 記録を返す関数
@@ -699,6 +703,9 @@ def describe_group(
         材料の名前
     base: Optional[Path]
         外を指すリンクを確かめるときのルート (None なら確かめない)
+    form: Callable[..., tuple] = array_form
+        1 件の形, 型, 使えない理由を返す関数 (画像と音声の組では, その種類の
+        もの)
 
     Returns
     ----------
@@ -719,7 +726,7 @@ def describe_group(
         if place is None:
             continue
         shape, dtype, reason = (
-            forms[0] if stacked and forms else array_form(
+            forms[0] if stacked and forms else form(
                 root, group.place if stacked else place, base
             )
         )
@@ -1061,7 +1068,7 @@ def written_array(value: str) -> np.ndarray:
 
 def paired_recipe(source: dict) -> Optional[dict]:
     """
-    組にした配列を書き出すレシピの下書きを返す関数
+    組にした配列, 画像, 音声を書き出すレシピの下書きを返す関数
 
     Parameters
     ----------
@@ -1071,20 +1078,27 @@ def paired_recipe(source: dict) -> Optional[dict]:
     Returns
     ----------
     recipe: Optional[dict]
-        materials (組にした配列の全て). 配列の無い件があれば, その行を除く
-        steps. カメラの位置に分け方が書いてあれば, そのとおりに分ける split.
-        組にした配列が無ければ None
+        materials (組にした配列と, 画像か音声の全て). 相手の無い件があれば, そ
+        の行を除く steps. カメラの位置に分け方が書いてあれば, そのとおりに分け
+        る split. 組にしたものが無ければ None
     """
-    records = source.get("paired_arrays")
-    if not records:
-        return None
-    recipe: dict = {"materials": [
+    # 画像と音声の組の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.filepairs import files_recipe
+
+    records = source.get("paired_arrays") or []
+    materials = [
         {"name": item["name"], "kind": "array", "column": item["column"]}
         for item in records
-    ]}
+    ] + files_recipe(source)
+    if not materials:
+        return None
+    recipe: dict = {"materials": materials}
+    chosen = {item["column"] for item in materials}
     steps = [
         {"op": "filter_rows", "column": item["column"], "compare": "notna"}
-        for item in records if item["missing"] or item["unreadable"]
+        for item in [*records, *(source.get("paired_files") or [])]
+        if item["column"] in chosen
+        and (item["missing"] or item["unreadable"])
     ]
     if steps:
         recipe["steps"] = steps
@@ -1204,7 +1218,9 @@ def group_message(item: dict, kind: str) -> str:
     return message
 
 
-def group_warnings(item: dict, noun: str) -> list[tuple[str, str]]:
+def group_warnings(
+    item: dict, noun: str, thing: str = "配列"
+) -> list[tuple[str, str]]:
     """
     組にした配列の, 足りない件や形の違う件を伝える文を作る関数
 
@@ -1214,6 +1230,8 @@ def group_warnings(item: dict, noun: str) -> list[tuple[str, str]]:
         describe_group の記録
     noun: str
         件の呼び方 (画像か音声)
+    thing: str = "配列"
+        組にしたものの呼び方
 
     Returns
     ----------
@@ -1230,20 +1248,20 @@ def group_warnings(item: dict, noun: str) -> list[tuple[str, str]]:
             f"{item['place']} の中の配列", noun
         )),
         "missing": ("paired_missing", (
-            f"{noun} {item['missing']:,} 件に、組になる配列 {name} がありません "
+            f"{noun} {item['missing']:,} 件に、組になる{thing} {name} がありません "
             f"(例: {examples['missing']})。{keep}"
         )),
         "extra": ("paired_extra", (
-            f"配列 {name} のうち {item['extra']:,} 個は、組になる{noun}が無いの"
+            f"{thing} {name} のうち {item['extra']:,} 個は、組になる{noun}が無いの"
             f"で使いません (例: {examples['extra']})。"
         )),
         "unreadable": ("paired_unreadable", (
-            f"配列 {name} のうち {item['unreadable']:,} 個を読めません "
+            f"{thing} {name} のうち {item['unreadable']:,} 個を読めません "
             f"(例: {examples['unreadable']})。先頭の理由は次のとおりです: "
             f"{item.get('reason')}。{keep}"
         )),
         "odd": ("paired_shapes", (
-            f"配列 {name} のうち {item['odd']:,} 個は、形か型がほかと違います "
+            f"{thing} {name} のうち {item['odd']:,} 個は、形か型がほかと違います "
             f"(最も多い形は {shape}、例: {examples['odd']})。そろえて保存し直す"
             "まで、書き出せません。"
         )),

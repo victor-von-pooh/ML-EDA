@@ -26,13 +26,14 @@ from ml_eda.itemprep import (
     apply_steps, check_item_steps, fit_item_steps, item_notes,
     run_item_steps, to_array
 )
+from ml_eda.filepairs import check_files_recipe, unused_files_notes
 from ml_eda.fingerprint import compared_columns, write_learned
 from ml_eda.loaders import error_reason, within, written_names
 from ml_eda.materials import (
-    MAIN_MATERIAL, MATERIALS_FORMAT_VERSION, check_answers, chosen_features,
-    described_materials, described_well, last_pretrained, leaking_columns,
-    material_arrays, material_channels, material_notes, material_root,
-    table_material, transform_material
+    MAIN_MATERIAL, MATERIALS_FORMAT_VERSION, align_materials, check_answers,
+    chosen_features, described_materials, described_well, last_pretrained,
+    leaking_columns, material_arrays, material_channels, material_notes,
+    material_root, table_material, transform_material
 )
 from ml_eda.names import quoted_step
 from ml_eda.pinned import (
@@ -3264,7 +3265,9 @@ def prepare(
     target_steps = recipe.get("target_steps") or []
     check_target_steps(target_steps, data.kind, recipe["item_steps"])
     check_paired_recipe(data, recipe)
+    check_files_recipe(data, recipe)
     check_array_recipe(data, recipe)
+    align_materials(data.kind, recipe)
     data, recipe = without_answer(data, recipe)
     anomaly = recipe["task"] == "anomaly"
     uplift = recipe["task"] == "uplift"
@@ -3446,6 +3449,7 @@ def prepare(
         notes = item_notes(rows, recipe["item_steps"], data.kind)
         notes.extend(material_notes(data, recipe, rows_kept))
         notes.extend(unused_paired_notes(data, recipe))
+        notes.extend(unused_files_notes(data, recipe))
         notes.extend(overlaps)
         notes.extend(unused_array_notes(data, recipe))
         if target and recipe["task"] == "none" and not target_steps:

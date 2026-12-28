@@ -29,8 +29,8 @@ class Data:
     item_loader: Optional[Callable[[int], Any]] = None
     # 1 件の先頭の秒だけを読む関数 (音声だけ)
     head_loader: Optional[Callable[[int, float], Any]] = None
-    # 正解の 1 件の中身を, 目的変数の列の値で読む関数 (音声は正解の表が
-    # 指す音声の場所, 数値の配列は正解の件の名前)
+    # 正解か組の相手の 1 件の中身を, その列の値で読む関数 (画像と音声は相手の
+    # ファイルの場所, 数値の配列は正解の件の名前)
     file_loader: Optional[Callable[[str], Any]] = None
     # 頂点と辺 (graphs.py の Graphs. グラフだけ)
     graphs: Optional[Any] = None

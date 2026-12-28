@@ -13,7 +13,7 @@ ML-EDA が書き出すデータセット (学習用のディレクトリ) の形
 | 1 | 1 件が表の 1 行で, 正解は列. 画像, 文, 点群, 音声, 数値の配列では, 1 件ごとの前処理をかけた中身の配列も書く | `export_dataset` | `load_dataset` |
 | 2 | 入力と正解がファイルの組 (画像と領域, 多視点の撮影と点群). 正解の無いクラスタリングの表もこの形で書く | `export_image_masks`, `export_capture_clouds`, `export_group_rows` | `load_items` |
 | 3 | バージョン 2 に, 書き出しでかけた 1 件ごとの前処理の手順 (`entries.<名前>.steps`) を足した形 | `export_image_masks` と `export_capture_clouds` に, `item_steps` で手順を 1 つ以上渡した場合 | `load_items` |
-| 4 | バージョン 1 に, 1 件に足した材料 (`materials`) を足した形. 画像と表の列, 画像と文, 画像と数値の配列など | `export_dataset` に, `materials` を持つレシピを渡した場合 | `load_dataset` |
+| 4 | バージョン 1 に, 1 件に足した材料 (`materials`) を足した形. 画像と表の列, 画像と文, 画像と数値の配列, ぼけた画像ときれいな画像の組など | `export_dataset` に, `materials` を持つレシピを渡した場合 | `load_dataset` |
 | 5 | 頂点と辺でできたグラフ. 1 枚のグラフを分けずに毎回全て使う形と, 大きさの違うグラフの 1 枚を 1 件とする形がある | `export_dataset` に, 種類が `graph` のデータを渡した場合 | `load_dataset` (`GraphDataset` を返す) |
 
 モデルの入力の形と出力の数を返す `model_inputs` は, バージョン 1 と 4 を読む. バージョン 2 と 3 で読めるのは, 画像と領域の組と, 撮影か点群と点群の組だけで, クラスタリングの表 (`role: group`) では止まる.
@@ -353,15 +353,20 @@ written:
 | --- | --- | --- |
 | `materials` | 辞書のリスト | 1 件が持つ材料. 学習のスクリプトとモデルはこの順で受け取る. 要素は 2 つ以上 |
 | `materials[].name` | 文字列 | 材料の名前. 先頭は `x`. 大文字と小文字だけが違う名前は並ばない. 正解の配列のファイルと重なる `target` は使わない. 既製の tokenizer などで入力が分かれる材料を除いて, モデルの入力の名前と同じ |
-| `materials[].kind` | 文字列 | 先頭はデータセットの `kind`. 足した材料は `table` (表の列), `text`, `image`, `array` (数値の配列) |
+| `materials[].kind` | 文字列 | 先頭はデータセットの `kind`. 足した材料は `table` (表の列), `text`, `image`, `audio`, `array` (数値の配列) |
 | `materials[].columns` | 文字列のリスト | `table` だけ. 選んだ元の列の名前. ワンホットなどで名前と数が変わるので, モデルに渡す列と並びは `features` を見る |
-| `materials[].column` | 文字列 | `text`, `image`, `array` だけ. 文か, 画像か数値の配列のファイルの場所を持つ元の列. 推論でも同じ名前の列から読む |
-| `splits.<分割>.materials.<名前>` | 辞書 | `text`, `image`, `array` だけ. 手順をかけた配列のファイル (`items`) と形 (`shape`). 行の順は `file` の表と同じ |
+| `materials[].column` | 文字列 | `text`, `image`, `audio`, `array` だけ. 文か, 画像, 音声, 数値の配列のファイルの場所を持つ元の列. 推論でも同じ名前の列から読む |
+| `splits.<分割>.materials.<名前>` | 辞書 | `text`, `image`, `audio`, `array` だけ. 手順をかけた配列のファイル (`items`) と形 (`shape`). 行の順は `file` の表と同じ |
 | `source.paired_arrays` | 辞書のリスト | 画像か音声の 1 件ごとに組にした数値の配列があるときだけ (書き出していない配列も並ぶ). 要素は `name` (材料の名前), `column` (元の列), `shape` (1 件の形), `dtype` (書き出す型), `layout` (置き方. 下の「数値の配列の材料」を参照), 組にした件の数, 例 |
+| `source.paired_files` | 辞書のリスト | 画像どうし, 音声どうしを組にして読んだときだけ (書き出していない相手も並ぶ). 要素は `source.paired_arrays` の項目と, `kind` (`image` か `audio`), `main` (件にした側のフォルダかファイルの名前. 正解の表で組にしたときは空), 音声なら `rate` (サンプリング周波数) |
 
 - **前処理**: 足した材料の手順は `recipe.yaml` の `materials[].item_steps`, 表の列の手順は今までと同じ `steps` に残る. どちらも, 学習用の分割だけで決めた値を `state` に持つ
 - **読む関数**: `Dataset.arrays` と `Dataset.tensors` は, 特徴量を材料の順の組 (tuple) で返す. 名前で引くときは `Dataset.materials(分割)`. 新しい 1 件の足した材料には `Dataset.transform_material` を使う
 - **数値の配列の材料**: 1 件の形と軸の並びは, 元のファイルのまま (3 x 4 の行列なら `(件数, 3, 4)`. チャンネルの軸を足したり動かしたりしない). 型は `float32`, 複素数は `complex64`. 列の値は, 読んだフォルダからの `.npy` の場所 (`layout` が `beside`, `folder`, `numbered`, `table`) か, 全ての件をまとめた `.npy` の中の位置 `poses.npy[3]` (`stacked`) か, 数の並びそのものを JSON で書いた文字 `[[1, 0], [0, 1]]` (`camera`). 推論の新しい 1 件では, どの書き方でもよい. 学習の式では, 入力としても正解としても使える
+- **画像どうし, 音声どうしの組**: ぼけた画像ときれいな画像, 混ざった音と元の音, 続きの 2 枚の画像などを, 片方を先頭の材料 `x`, もう片方を種類 `image` か `audio` の材料として書き出す. 学習の式では, 入力としても正解としても使える. 組にする読み方は次の 2 つ
+  - 読み込みの設定 `folders` を `pair` にする. 名前の 1 か所だけが違うファイルを組にする (`layout` は, フォルダが違えば `folder`, ファイルの名前の一部が違えば `name`, 1 件ごとのフォルダの中で名前が違えば `inside`). 書かなければ `class` で, フォルダの名前をクラスとして読む. 組にも見えるときは, 分析の気付き `pairable_files` で伝える
+  - 正解の表 `metadata.csv` の列に, 相手の場所を書く (`layout` は `table`). 相手のファイルは件に数えない. 画像では, 表に自分の行もあるファイルは件にも残す
+- **組の大きさをそろえる**: レシピの `materials[].align` を `true` にすると, 種類が先頭の材料と同じ材料に, 先頭の材料の `item_steps` のうち大きさをそろえる手順 (画像は `resize`, 音声は `resample`, `mix_channels`, `fix_length`) を同じ値でかける. 書き出した `recipe.yaml` では, その手順が `materials[].item_steps` の先頭に入る. 相手だけ大きさを変えない課題 (小さな画像から大きな画像を作る課題など) では `false` にする. 書かなければ `false`
 - **カメラの位置**: 写真ごとのカメラの位置を読んだデータでは, 次の名前の材料になる. 読んだ形 (`transforms.json`, COLMAP, LLFF) が違っても, 値の決まりは同じ. 記録は `source.cameras` に残る
 
   | 名前 | 1 件の形 | 値 |
