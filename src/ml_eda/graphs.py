@@ -1348,10 +1348,17 @@ def check_missing_nodes(
         owners = np.concatenate([graphs[missing] for missing in lost])
         words = [f"グラフ {owner} の {word}"
                  for owner, word in zip(owners, words)]
+    # 片方の端が全て無いのは, 頂点でない列を選んだときのことが多い
+    way = (
+        "辺の両端の列が違うなら、読み込みの設定の「辺の始まりの列」と「辺の"
+        "終わりの列」を選び直してください。列が合っているなら、頂点の表にその"
+        "頂点を足してから、データを選び直してください。"
+    ) if lost[0].all() or lost[1].all() else (
+        "頂点の表にその頂点を足すか、その辺を消してから、選び直してください。"
+    )
     raise ValueError(
         f"辺の表 ({edges}) の {int((lost[0] | lost[1]).sum()):,} 本が、頂点の表 "
-        f"({nodes}) に無い頂点を指しています (例: {examples(words)})。頂点の表に"
-        "その頂点を足すか、その辺を消してから、選び直してください。"
+        f"({nodes}) に無い頂点を指しています (例: {examples(words)})。{way}"
     )
 
 
