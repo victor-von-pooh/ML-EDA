@@ -39,7 +39,11 @@ def words(*values: Optional[str]) -> pd.Series:
     (("01/02/2026 1:00 PM", "02/13/2026 1:00 AM"), "%m/%d/%Y %I:%M %p",
      "2026-01-02 13:00 | 2026-02-13 01:00"),
     ((" 2026-12-01T10:00:03Z ", "2026-12-01T19:00:04+09:00"), "ISO8601",
-     "2026-12-01 10:00:03+00:00 | 2026-12-01 10:00:04+00:00")
+     "2026-12-01 10:00:03+00:00 | 2026-12-01 10:00:04+00:00"),
+    (("20261130", "20261201"), "%Y%m%d", "2026-11-30 | 2026-12-01"),
+    # 欠けた値のある列を表計算などで書き出すと, 小数になる
+    (("20261201100059.0", None, "20261201100100.0"), "%Y%m%d%H%M%S",
+     "2026-12-01 10:00:59 |  | 2026-12-01 10:01:00")
 ])
 def test_formats_are_found(values: tuple, form: str, read: str) -> None:
     """
@@ -103,6 +107,54 @@ def test_unsure_formats_are_told() -> None:
         "2026-12-01 10:00:04", "2026-12-01 10:00:03+09:00"
     ))["offsets"]
     assert offsets == ["2026-12-01 10:00:03+09:00", "2026-12-01 10:00:04"]
+
+
+@pytest.mark.parametrize("values", [
+    ("0001", "0002"), ("1201", "1202"), ("20261201", "20261301"),
+    ("20261201", "202612"), ("30001201",), ("202612011000",),
+    ("1764547203000",), (None,)
+])
+def test_plain_numbers_are_not_dates(values: tuple) -> None:
+    """
+    数字だけの列は, 全てが年月日の 8 桁か, 秒まで続けた 14 桁のときのほかは, 日時と
+    みなさないことを確かめる関数
+
+    Parameters
+    ----------
+    values: tuple
+        数字だけの文字
+
+    Returns
+    ----------
+    None
+    """
+    assert find_time_format(words(*values)) is None
+
+
+@pytest.mark.parametrize("kind", ["float", "Int64"])
+def test_number_columns_are_read(kind: str) -> None:
+    """
+    数の型の列に入った日時も, 欠けた値を残して読めることを確かめる関数
+
+    Parameters
+    ----------
+    kind: str
+        列の型
+
+    Returns
+    ----------
+    None
+    """
+    frame = pd.DataFrame({
+        "at": pd.Series([20261201100059, None, 20261201100100], dtype=kind)
+    })
+    found = find_time_format(frame["at"])
+    assert found["example"] == ["20261201100059", "2026-12-01 10:00:59"]
+    times = apply_cast(frame, {
+        "columns": ["at"], "to": "datetime", "format": found["format"]
+    }, {})["at"]
+    assert times.isna().tolist() == [False, True, False]
+    assert times[2] - times[0] == pd.Timedelta(seconds=1)
 
 
 @pytest.mark.parametrize(("values", "step", "told"), [
