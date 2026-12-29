@@ -138,7 +138,7 @@ def test_edited_table_is_noticed(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("table", "reason"), [
     ("file_name,height\n00.xyz,1\n./00.xyz,2\n", "同じ点群の行が 2 つ以上"),
     ("file_name,height\n00.xyz,1\n01.xyz,1,2,3\n", "正解の表 metadata.csv"),
-    ("name,height\n00.xyz,1\n", None)
+    ("name,height\n00.xyz,1\n", None), ("file_name\n00.xyz\n", None)
 ])
 def test_unreadable_table_never_stops(
     tmp_path: Path, table: str, reason: str
@@ -154,7 +154,10 @@ def test_unreadable_table_never_stops(
     if reason is None:
         [note] = check_place(root)["notes"]
         assert "metadata.csv) は使っていません。点群ごとの数や文字の列" in note
-        assert "unread_metadata" not in found_codes(data)
+        assert "metadata" not in data.source
+        assert not {"unread_metadata", "unlisted_clouds"} & set(
+            found_codes(data)
+        )
     else:
         message = found_codes(data)["unread_metadata"]
         assert "点群と一緒に置いた表の列は、点群ごとの行に足していません。" in (

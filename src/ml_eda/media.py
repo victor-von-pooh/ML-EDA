@@ -582,7 +582,7 @@ def metadata_plan(
         作る列と重なる名前の後ろに _ を付ける), optional (読めなくても止めない
         か. 点群の表と, ラベルの列か重なる名前の列がある表なら True). 表が無い, 列
         file_name が無い, 書き出したデータセット (dataset.yaml がある) の場合
-        と, ラベルの列の他に足す列が無い場合は None
+        と, ラベルの列の他に足す列が無い場合と, 点群で足す列が無い場合は None
     """
     # 表の先頭だけで決める (読む前の確認でも同じ判定をするため)
     table = root / METADATA_TABLE
@@ -599,7 +599,7 @@ def metadata_plan(
     ]
     columns = [name for name in header
                if name and name not in (METADATA_FILE, *dropped)]
-    if label is not None and not columns:
+    if not columns and (label is not None or kind == "pointcloud"):
         return None
 
     # ラベルの列の名前が label なら, 読み込みが作る列 label と重なる. ラベルを付け
