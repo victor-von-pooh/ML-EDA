@@ -319,6 +319,59 @@ def test_notice_with_missing_partners(tmp_path: Path) -> None:
     assert "pairable_files" not in found_codes(load_data(tmp_path / "b"))
 
 
+@pytest.mark.parametrize("photo, depth, lacking", [
+    ("rgb/{}.png", "depth/{}.png", 0), ("color/{}.jpg", "depth/{}.png", 3),
+    ("shots/{}_scene.png", "shots/{}_depth.png", 0),
+    ("写真/{}.png", "深度/{}.png", 0),
+])
+def test_photo_and_depth_are_pairs(
+    tmp_path: Path, photo: str, depth: str, lacking: int
+) -> None:
+    """
+    中身が似ていなくても, 片方だけが深度の名前なら組とみなして伝え, 組として読むと
+    写真が件に, 深度が相手になるか
+    """
+    rng = np.random.default_rng(0)
+    for index in range(COUNT):
+        write_picture(tmp_path / photo.format(index),
+                      rng.integers(0, 256, (8, 8, 3)))
+        if index >= lacking:
+            place = tmp_path / depth.format(index)
+            place.parent.mkdir(exist_ok=True)
+            Image.fromarray(
+                rng.integers(500, 4000, (8, 8)).astype(np.uint16)
+            ).save(place)
+    notice = found_codes(load_data(tmp_path))["pairable_files"]
+    guess = guess_pairs(tmp_path, "image")
+    assert notice["severity"] == "warning" and guess["alike"] is True
+    assert guess["count"] == COUNT - lacking
+    assert (f"「{guess['others'][0]}」は深度の画像によくある名前です。写真と深"
+            "度の組なら、読み込みの設定「フォルダの分け方」を「組」に") in notice[
+                "message"
+            ]
+    data = load_data(tmp_path, folders="pair")
+    assert len(data.frame) == COUNT
+    assert set(data.frame["path"]) == {
+        photo.format(index) for index in range(COUNT)
+    }
+    found = data.source["paired_files"][0]
+    assert found["numbers"]["least"] >= 500
+
+
+def test_only_depth_names_may_be_classes(tmp_path: Path) -> None:
+    """
+    どのフォルダも深度の名前なら, 名前では組と決めず, 中身が似ているかで見分けるか
+    """
+    rng = np.random.default_rng(0)
+    for index in range(COUNT):
+        for name in ("depth_near", "depth_far"):
+            write_picture(tmp_path / f"{name}/{index}.png",
+                          rng.integers(0, 256, (8, 8, 3)))
+    notice = found_codes(load_data(tmp_path))["pairable_files"]
+    assert notice["severity"] == "info"
+    assert "深度の画像によくある名前" not in notice["message"]
+
+
 def test_plain_folders_have_no_notice(tmp_path: Path) -> None:
     """
     同じ名前のファイルがそろわないフォルダと, 分割のフォルダと, 1 枚の画像では,
