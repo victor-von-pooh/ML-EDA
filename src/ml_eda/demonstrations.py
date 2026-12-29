@@ -16,9 +16,10 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.data import Data
+from ml_eda.filepairs import NUMBERS_LIMIT, shown_number
 from ml_eda.frames import cell_frame, import_av, video_frame, video_times
 from ml_eda.loaders import Loader, points_outside, register_loader
-from ml_eda.media import image_header, read_image
+from ml_eda.media import NUMBER_MODES, image_header, read_image
 from ml_eda.names import OPTION_NAMES, quoted_step
 from ml_eda.neighbors import NEIGHBOR_STEP
 
@@ -55,6 +56,10 @@ END_MODES = {
     "repeat": "最後の行動を繰り返す",
     "drop": "その行を除く",
 }
+
+# 数を書いた画像を写真として読んだときに, 細かい違いが消えたとみなす明るさの種類の
+# 数 (これより少ないとき. 8 ビットの写真の 256 種類の 4 分の 1)
+COARSE_LEVELS = 64
 
 # カメラを使わないと書く値
 NO_CAMERA = "none"
@@ -1635,6 +1640,113 @@ def video_findings(record: dict) -> list[dict]:
     return findings
 
 
+def camera_numbers(root: Path, places: pd.Series) -> Optional[dict]:
+    """
+    1 色の 16 ビットか浮動小数の画像のカメラで, 数の範囲と, 写真として読んだ明るさ
+    を調べる関数
+
+    Parameters
+    ----------
+    root: Path
+        元のフォルダ
+    places: pd.Series
+        行ごとの, 画像の場所 (1 行以上)
+
+    Returns
+    ----------
+    record: Optional[dict]
+        seen (調べた画像の数), least と most (0 でない値の最小と最大), values
+        (値の種類の数), levels (写真として読んだ明るさの種類の数), tops (画像ご
+        とに 255 に合わせた値の最小と最大. 16 ビットは, どの画像も同じ幅で縮める
+        ので None). ほかの形式の画像か, 読める画像が無ければ None
+    """
+    mode = image_header(root / places.iloc[0])["mode"] or ""
+    if not mode.startswith(NUMBER_MODES):
+        return None
+    step = max(len(places) // NUMBERS_LIMIT, 1)
+    values, levels, tops = [], [], []
+    for place in places.iloc[::step][:NUMBERS_LIMIT]:
+        try:
+            image = read_image(root / place)
+        except Exception:
+            # 途中で切れた画像は, 書き出すときに理由と一緒に伝える
+            continue
+        numbers = getattr(image, "numbers", None)
+        if numbers is not None:
+            found = np.unique(numbers[np.isfinite(numbers)])
+            values.append(found)
+            levels.append(np.unique(image))
+            tops.append(max(float(found.max(initial=0)), 1.0))
+    if not values:
+        return None
+    joined = np.unique(np.concatenate(values))
+    given = joined[joined != 0]
+    record = {
+        "seen": len(values),
+        "least": float(given.min()) if len(given) else 0.0,
+        "most": float(given.max()) if len(given) else 0.0,
+        "values": len(joined),
+        "levels": len(np.unique(np.concatenate(levels))),
+        "tops": None if mode.startswith("I;16") else (min(tops), max(tops)),
+    }
+
+    return record
+
+
+def number_findings(data: Data) -> list[dict]:
+    """
+    数を書いた画像を写真として読むと, 値の違いが消えるか, 画像ごとに明るさが変わ
+    るカメラの気付きを返す関数
+
+    深度の印のあるカメラは使わない (plan_layout) ので, 印の無いものだけが当たる
+
+    Parameters
+    ----------
+    data: Data
+        実演のデータ
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付きの並び (カメラごとに 1 つまで)
+    """
+    from ml_eda.profile import finding
+
+    findings = []
+    for name in data.source["demonstrations"]["cameras"]:
+        record = camera_numbers(Path(data.source["root"]), data.frame[name])
+        if record is None:
+            continue
+        tops, levels = record["tops"], record["levels"]
+        if tops is None and levels < min(COARSE_LEVELS, record["values"]):
+            told = (
+                "0 から 65,535 を 0 から 255 に縮めます。257 より小さい違いは、"
+                f"ほとんど消えます。調べた {record['seen']} 枚では、0 でない値は "
+                f"{shown_number(record['least'])} から "
+                f"{shown_number(record['most'])} で、{record['values']:,} 種類の"
+                f"値が {levels} 種類の明るさになりました。"
+            )
+        elif tops is not None and tops[0] < tops[1]:
+            told = (
+                "画像ごとに、最も大きい値を 255 に合わせます。調べた "
+                f"{record['seen']} 枚では、最も大きい値が "
+                f"{shown_number(tops[0])} から {shown_number(tops[1])} まで違う"
+                "ので、同じ値でも、画像によって違う明るさになります。"
+            )
+        else:
+            continue
+        findings.append(finding(
+            "warning", "camera_numbers",
+            f"{name} は、1 色の 16 ビットか浮動小数の画像です。写真として読むの"
+            f"で、{told}深度のように値の違いを使う画像なら、使う範囲を 0 から 255"
+            " に伸ばした 8 ビットの画像で記録し直してください。学習した後に渡す画"
+            "像も、同じ範囲で伸ばします。使わないカメラなら、読み込みの設定の「"
+            f"{OPTION_NAMES['cameras']}」から外してください。", [name]
+        ))
+
+    return findings
+
+
 def describe_demonstrations(data: Data, seed: int = 0) -> dict:
     """
     ロボットの実演の分析と気付きを求める関数 (profile の demonstrations)
@@ -1663,7 +1775,7 @@ def describe_demonstrations(data: Data, seed: int = 0) -> dict:
     ).sort_values(ascending=False, kind="stable") if (
         TASK_COLUMN in data.frame.columns
     ) else pd.Series(dtype=int)
-    findings = video_findings(record)
+    findings = video_findings(record) + number_findings(data)
     if record["infinite"]["rows"]:
         columns = record["infinite"]["columns"]
         named = "、".join(columns[:LISTED_COLUMNS]) + (
