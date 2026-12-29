@@ -14,11 +14,11 @@ from typing import NamedTuple, Optional
 import numpy as np
 import pandas as pd
 
-from ml_eda.arrayprep import read_header
+from ml_eda.arrayprep import dtype_reason
 from ml_eda.arrays import (
     ARRAY_EXTENSIONS, COLUMN_KINDS, INPUT_NAMES, SINGLE_NAMES,
     TARGET_FOLDERS, answer_names, decode_column, file_forms, is_column,
-    made_columns, named_examples, pick_named, side_folders
+    made_columns, named_examples, pick_named, placed_header, side_folders
 )
 from ml_eda.loaders import check_inside
 from ml_eda.media import (
@@ -48,8 +48,10 @@ class Stacks(NamedTuple):
     counts: dict[str, int]
     # 1 件に 1 つの値の配列の名前 (表の列にする)
     values: list[str]
-    # 使わないファイル (先頭の軸の長さが件の数と違うもの)
+    # 使わないファイル (先頭の軸の長さが件の数と違うもの) と, 読めない型の配列の
+    # 名前
     outside: list[str]
+    skipped: list[str]
 
 
 def split_mark(place: str) -> Optional[tuple[str, str]]:
@@ -133,20 +135,25 @@ def find_stacks(
     Raises
     ----------
     ValueError
-        読めないファイルがある場合, 件が無い場合, 入力と正解の件の数が違う場合
+        読めないファイルがある場合, 入力か正解が読めない型の場合, 件が無い場合,
+        入力と正解の件の数が違う場合
     """
     groups = stacked_groups(places)
     if not groups:
         return None
-    listed = [place for held in groups.values() for place in held.values()]
-    shapes = {place: shape for place, (shape, _) in zip(
-        listed, file_forms([root / place for place in listed], listed, base)
-    )}
+    headers = {
+        place: placed_header(root / place, place, base)
+        for held in groups.values() for place in held.values()
+    }
     names = list(dict.fromkeys(
         name for held in groups.values() for name in held
     ))
     main = options.get("input") or pick_named(names, INPUT_NAMES)
     sought = options.get("target") or pick_named(names, answer_names(names))
+    groups, skipped = readable_groups(
+        groups, headers, {main, answer_named(names, options)}
+    )
+    shapes = {place: shape or (1,) for place, (shape, _) in headers.items()}
 
     # 件の数は入力の配列から. 入力の名前が分からなければ, 一番多い長さ
     counts, outside = {}, []
@@ -176,34 +183,124 @@ def find_stacks(
     # どの側でも 1 件に 1 つの値なら, 配列でなく表の列
     values = [
         name for name in names if name != options.get("input") and all(
-            is_value(root / held[name])
+            is_value(*headers[held[name]])
             for held in groups.values() if name in held
         ) and any(name in held for held in groups.values())
     ]
-    stacks = Stacks(groups, counts, values, outside)
+    stacks = Stacks(groups, counts, values, outside, skipped)
 
     return stacks
 
 
-def is_value(file: Path) -> bool:
+def is_value(shape: tuple, dtype: np.dtype) -> bool:
     """
     まとめた配列が, 1 件に 1 つの値だけを持つかを返す関数
 
     Parameters
     ----------
-    file: Path
-        .npy のファイル
+    shape: tuple
+        先頭の軸が件の配列の形
+    dtype: np.dtype
+        配列の型
 
     Returns
     ----------
     value: bool
-        表の列にできる型で, (件数,) か (件数, 1) などの形なら True
+        表の列にできる型 (文字も含む) で, (件数,) か (件数, 1) などの形なら True
     """
-    with file.open("rb") as stream:
-        shape, dtype = read_header(stream)
     value = is_column(shape, dtype) and dtype.kind in COLUMN_KINDS
 
     return value
+
+
+def unread_reason(shape: tuple, dtype: np.dtype) -> Optional[str]:
+    """
+    まとめた配列を, 配列としても表の列としても読めない理由を返す関数
+
+    Parameters
+    ----------
+    shape: tuple
+        先頭の軸が件の配列の形
+    dtype: np.dtype
+        配列の型
+
+    Returns
+    ----------
+    reason: Optional[str]
+        「は」に続く理由と直し方 (読めれば None)
+    """
+    reason = None if is_value(shape, dtype) else dtype_reason(dtype)
+
+    return reason
+
+
+def readable_groups(
+    groups: dict[str, dict[str, str]], headers: dict, needed: set
+) -> tuple[dict[str, dict[str, str]], list[str]]:
+    """
+    読めない型の配列を除いて, まとめた配列を返す関数
+
+    件の説明などを入れた配列が 1 つ混ざっただけで, 全体を止めないため
+
+    Parameters
+    ----------
+    groups: dict[str, dict[str, str]]
+        stacked_groups の結果
+    headers: dict
+        場所ごとの形と型 (placed_header)
+    needed: set
+        入力と正解の配列の名前. 決まらなければ None
+
+    Returns
+    ----------
+    kept: dict[str, dict[str, str]]
+        読める配列だけの, groups と同じ形の辞書
+    skipped: list[str]
+        除いた配列の名前
+
+    Raises
+    ----------
+    ValueError
+        入力か正解が読めない場合, 読める配列が 1 つも無い場合
+    """
+    kept, skipped = {}, []
+    for split, held in groups.items():
+        reasons = {name: unread_reason(*headers[place])
+                   for name, place in held.items()}
+        kept[split] = {name: place for name, place in held.items()
+                       if reasons[name] is None}
+        lost = [name for name in held if name not in kept[split]]
+        fatal = [name for name in lost if name in needed] or (
+            [] if kept[split] else lost
+        )
+        if fatal:
+            raise ValueError(f"{held[fatal[0]]} は{reasons[fatal[0]]}")
+        skipped += [name for name in lost if name not in skipped]
+
+    return kept, skipped
+
+
+def answer_named(names: list[str], options: dict) -> Optional[str]:
+    """
+    正解にする配列の名前を, 設定か, 正解によく使う名前から返す関数
+
+    Parameters
+    ----------
+    names: list[str]
+        配列の名前
+    options: dict
+        読み込みの設定 (target)
+
+    Returns
+    ----------
+    name: Optional[str]
+        名前 (決まらなければ None)
+    """
+    name = options.get("target") or pick_named(names, (
+        *answer_names(names), *TARGET_FOLDERS, *SINGLE_NAMES
+    ))
+
+    return name
 
 
 def value_target(stacks: Stacks, options: dict) -> Optional[str]:
@@ -222,13 +319,10 @@ def value_target(stacks: Stacks, options: dict) -> Optional[str]:
     name: Optional[str]
         設定で選んだ名前か, 正解によく使う名前 (正解が配列か, 決まらなければ None)
     """
-    given = options.get("target") or None
     names = list(dict.fromkeys(
         name for held in stacks.groups.values() for name in held
     ))
-    found = given or pick_named(names, (
-        *answer_names(names), *TARGET_FOLDERS, *SINGLE_NAMES
-    ))
+    found = answer_named(names, options)
     name = found if found in stacks.values else None
 
     return name
@@ -390,29 +484,29 @@ def looks_stacked(
     Returns
     ----------
     stacked: bool
-        まとめた配列なら True (読めないファイルがあれば False. 理由は, この後の
-        読み込みが伝える)
+        まとめた配列なら True (名前から分からず, 読めないファイルがあれば False.
+        理由は, この後の読み込みが伝える)
     """
-    # 種類の部品は, この部品を使う側なので使うときに読む
-    from ml_eda.arraykinds import is_series
-
     groups = stacked_groups(places)
     names = list(dict.fromkeys(
         name for held in groups.values() for name in held
     ))
-    if not names or is_series(names):
+    if pick_named(names, INPUT_NAMES) and pick_named(names, SINGLE_NAMES):
+        return True
+    if not names or mostly_numbered(names):
         return False
     listed = [place for held in groups.values() for place in held.values()]
     try:
-        forms = file_forms([root / place for place in listed], listed, base)
+        headers = {place: placed_header(root / place, place, base)
+                   for place in listed}
+        groups, _ = readable_groups(groups, headers, set())
     except ValueError:
         return False
-    shapes = dict(zip(listed, (shape for shape, _ in forms)))
-    if pick_named(names, INPUT_NAMES) and pick_named(names, SINGLE_NAMES):
-        return True
 
     # 名前で分からなければ, 1 件ずつには読めないときだけ. 使わない配列 (座標など)
     # があってもよいが, 先頭の軸だけが違うなら, 長さの違う計算のこともある
+    shapes = {place: headers[place][0] or (1,)
+              for held in groups.values() for place in held.values()}
     if len(set(shapes.values())) < 2 or len(listed) != len(places) or (
         len(names) < 2 and len(groups) < 2
     ):
@@ -427,6 +521,31 @@ def looks_stacked(
             return False
 
     return True
+
+
+def mostly_numbered(names: list[str]) -> bool:
+    """
+    半分より多くが, 番号だけの違う名前 (000, 001 など) かを返す関数
+
+    番号の付いた件ごとのファイルの横に, クラスの番号の labels.npy などを 1 つ置いた
+    フォルダを, まとめた配列と取り違えないため
+
+    Parameters
+    ----------
+    names: list[str]
+        配列の名前
+
+    Returns
+    ----------
+    numbered: bool
+        数の部分を除くと同じになる名前が, 半分より多ければ True
+    """
+    shapes = Counter(re.sub(r"[0-9]+", "#", name) for name in names)
+    count = max((count for shape, count in shapes.items() if "#" in shape),
+                default=0)
+    numbered = 2 * count > len(names)
+
+    return numbered
 
 
 def even_counts(root: Path, places: list[str], base: Optional[Path]) -> bool:

@@ -297,6 +297,126 @@ def test_values(tmp_path: Path, wide: bool) -> None:
     assert np.allclose(truth, (inputs[:, 0, 0, 0] - 1) * 0.5 + 1)
 
 
+@pytest.mark.parametrize("options", [{}, {"folders": "stacked"}])
+@pytest.mark.parametrize("kind", ["U", "S", "wide"])
+def test_words(tmp_path: Path, kind: str, options: dict) -> None:
+    """
+    1 件に 1 つの文字の配列は, 1 つの .npz に入れたときと同じく表の列になり, 正解に
+    も使えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    kind: str
+        文字の型 (wide は, 形を (件数, 1) にしたもの)
+    options: dict
+        読み込みの設定 (選ばなくても読める)
+
+    Returns
+    ----------
+    None
+    """
+    states = np.array(["laminar", "turbulent"] * 6)
+    given = states.astype("S") if kind == "S" else (
+        states[:, None] if kind == "wide" else states
+    )
+    root = write(tmp_path / "data", {
+        "X": stack("x"), "y": given,
+        "case": np.array([f"pipe {index // 3}" for index in range(12)])
+    })
+    data = load_data(root, "array_folder", **options)
+    assert data.frame["y"].tolist() == states.tolist()
+    assert data.frame["case"].tolist() == [f"pipe {i // 3}" for i in range(12)]
+    dataset = exported(data, tmp_path / "out")
+    inputs, truth = dataset.arrays("train")
+    names = dataset.info["classes"]
+    assert [names[index] for index in truth] == [
+        states[round(float(value)) - 1] for value in inputs[:, 0, 0, 0]
+    ]
+
+
+def test_unread_arrays(tmp_path: Path) -> None:
+    """
+    読めない型の配列は, 入力と正解でなければ除いて伝え, 入力か正解なら, 読み方を選
+    ばせる前に本当の理由を伝えて止まることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    objects = np.array([{"mesh": index} for index in range(12)], dtype=object)
+    pairs = np.array([["steel", "copper"]] * 12)
+    data = load_data(write(tmp_path / "beside", {
+        "X": stack("x"), "y": stack("y"), "about": objects, "metals": pairs
+    }))
+    assert len(data.frame) == 12
+    assert not {"about", "metals"} & {*data.frame.columns}
+    assert "about、metals は、読めない型" in messages(data)["skipped_arrays"]
+    kinds = write(tmp_path / "kinds", {
+        **{name: stack(name) for name in ("force", "heat", "moved")},
+        "about": objects, "metal": pairs[:, 0]
+    })
+    [guess] = guess_kinds(kinds)["readings"]
+    assert guess["names"] == ["force", "heat", "moved"]
+    assert load_data(kinds, target="moved").frame["metal"].nunique() == 1
+    for name in ("X", "y"):
+        root = write(tmp_path / f"no_{name}", {
+            "X": stack("x"), "y": stack("y"), name: objects
+        })
+        with pytest.raises(ValueError, match=f"^{name}.npy は Python のオブ"):
+            load_data(root)
+
+
+def test_only_inputs(tmp_path: Path) -> None:
+    """
+    入力だけを学習用とテスト用に分けたデータでは, 選べる配列を空のまま並べず, 正解
+    の足し方を伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    data = load_data(write(tmp_path / "data", {
+        f"x_{side}": stack("x", *where) for side, where in SIDES.items()
+    }))
+    told = messages(data)["no_target_array"]
+    assert "入力の配列 x と組になる、同じ件数の正解の配列がありません" in told
+    assert "選べる配列" not in told and "入力と同じ置き方で" in told
+
+
+def test_values_beside_items(tmp_path: Path) -> None:
+    """
+    番号の付いた 1 件ずつのファイルの横に, 件ごとの値を並べた 1 つのファイルを置い
+    たフォルダを, まとめた配列と取り違えないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = write(tmp_path / "data", {
+        **{f"{index:03}": stack("x")[index] for index in range(12)},
+        "labels": np.arange(12) % 3
+    })
+    with pytest.raises(ValueError, match="件ごとに大きさが違います"):
+        load_data(root, "array_folder")
+
+
 def test_other_folders_are_kept(tmp_path: Path) -> None:
     """
     1 件ずつのファイル, 長さの違う計算, 決めた設定の読み方は変わらないことを確認す

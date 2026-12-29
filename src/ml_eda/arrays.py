@@ -1493,7 +1493,8 @@ def array_source(sides: list[dict], chosen: dict) -> dict:
         の場所を書いた列), folders (組にした, 決まった名前でないフォルダ),
         labeled (フォルダの名前を列に入れたか), frames (時刻ごとに分けたとき
         の, ファイルの数と時刻の数の幅. 分けなければ None), 1 つのファイルなら
-        choose_arrays の残りの項目と skipped (型のため読まなかった配列)
+        choose_arrays の残りの項目. 1 つのファイルとまとめた配列なら, skipped
+        (型のため読まなかった配列)
 
     Returns
     ----------
@@ -2243,6 +2244,43 @@ def check_stacked(root: Path, files: list[Path]) -> None:
     )
 
 
+def placed_header(
+    file: Path, place: str, base: Optional[Path]
+) -> tuple[tuple, np.dtype]:
+    """
+    フォルダの中の配列のファイルの形と型を, 中身を読まずに返す関数
+
+    Parameters
+    ----------
+    file: Path
+        .npy のファイル
+    place: str
+        読むディレクトリからの場所 (エラーの文に書く名前)
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    header: tuple[tuple, np.dtype]
+        形と型
+
+    Raises
+    ----------
+    ValueError
+        外を指すリンクか, 読めないファイルの場合
+    """
+    check_inside(base, file, place)
+    try:
+        with file.open("rb") as stream:
+            header = read_header(stream)
+    except (ValueError, OSError, EOFError) as error:
+        raise ValueError(
+            f"{place} を読めません ({error_reason(error).removesuffix('。')})。"
+        ) from error
+
+    return header
+
+
 def file_forms(
     files: list[Path], places: list[str], base: Optional[Path]
 ) -> list[tuple[tuple, str]]:
@@ -2271,15 +2309,7 @@ def file_forms(
     # 頭だけを読み, 型と形の確認
     forms = []
     for file, place in zip(files, places):
-        check_inside(base, file, place)
-        try:
-            with file.open("rb") as stream:
-                shape, dtype = read_header(stream)
-        except (ValueError, OSError, EOFError) as error:
-            raise ValueError(
-                f"{place} を読めません "
-                f"({error_reason(error).removesuffix('。')})。"
-            ) from error
+        shape, dtype = placed_header(file, place, base)
         reason = dtype_reason(dtype)
         if reason is not None:
             raise ValueError(f"{place} は{reason}")
@@ -2719,6 +2749,7 @@ def load_array_folder(path: Path, **options: Any) -> Data:
             "stacked": None if stacks is None else {
                 "splits": [name for name in stacks.groups if name],
             },
+            "skipped": [] if stacks is None else stacks.skipped,
         }), **added,
     }
     if record is not None:
@@ -3050,7 +3081,9 @@ def missing_target_message(source: dict, columns: list) -> str:
     """
     # 組として読んだ配列は, 正解を選ばなくても全て書き出せる
     choice = source.get("array_choice") or {}
-    if source.get("array_kinds") is not None and not choice.get("absent"):
+    if source.get("array_kinds") is not None and choice["others"] and (
+        not choice.get("absent")
+    ):
         message = (
             "正解の配列を選んでいません (選べる配列: "
             f"{'、'.join(choice['others'])})。1 つの配列を予測する課題なら、"
@@ -3080,6 +3113,9 @@ def missing_target_message(source: dict, columns: list) -> str:
                 "配列がありません。")
     if others:
         fix = f"予測する課題なら、{CHOOSE_TARGET}"
+    elif choice.get("stacked"):
+        fix = (f"{ARRAY_TASKS}入力と同じ件数の正解の配列を、入力と同じ置き方で"
+               "足してから、読み込み直してください。")
     elif form == "folder" and side["name"] == INPUT_FOLDER:
         fix = (f"{ARRAY_TASKS}正解の配列を、{TARGET_FOLDER} のフォルダに"
                f"入力 ({INPUT_FOLDER}) と同じファイル名で置いてから、読み込み"
@@ -3902,9 +3938,10 @@ def reading_findings(
     if choice.get("skipped"):
         findings.append(array_finding(
             "info", "skipped_arrays",
-            f"配列 {'、'.join(choice['skipped'])} は Python のオブジェクトの"
-            "型なので読んでいません。グループの列などに使うなら、文字か"
-            "数値の型に直して保存し直してください。"
+            f"配列 {'、'.join(choice['skipped'])} は、読めない型 (Python の"
+            "オブジェクトか、1 件に 2 つ以上の文字) なので読んでいません。グルー"
+            "プの列などに使うなら、1 件に 1 つの文字か数値にして保存し直してく"
+            "ださい。"
         ))
 
     # 設定で決めていないチャンネルの軸. 1 件が 1 軸なら取り違えない
