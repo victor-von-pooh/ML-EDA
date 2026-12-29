@@ -13,7 +13,7 @@ from ml_eda import longsounds
 from ml_eda.audio import read_audio
 from ml_eda.data import Data
 from ml_eda.frames import frame_file, part_of, sound_part
-from ml_eda.longsounds import part_starts, sounds_split
+from ml_eda.longsounds import lapped_step, part_starts, sounds_split
 from test_audio import write_float_wave, write_wave
 
 RATE = 1000
@@ -74,7 +74,7 @@ def write_pairs(
     return root
 
 
-def load_pairs(root: Path, seconds: Any = 1) -> Data:
+def load_pairs(root: Path, seconds: Any = 1, **options: Any) -> Data:
     """
     録音の組を, 区間に分けて読む関数
 
@@ -84,6 +84,8 @@ def load_pairs(root: Path, seconds: Any = 1) -> Data:
         読むディレクトリ
     seconds: Any = 1
         分ける長さ (秒)
+    **options: Any
+        ほかの読み込みの設定
 
     Returns
     ----------
@@ -91,7 +93,7 @@ def load_pairs(root: Path, seconds: Any = 1) -> Data:
         読んだデータ
     """
     data = load_data(root, loader="audio_folder", folders="pair",
-                     split_seconds=seconds)
+                     split_seconds=seconds, **options)
 
     return data
 
@@ -157,7 +159,7 @@ def test_last_part_ends_with_the_recording(
     """
     余りがあれば, 最後の区間を録音の終わりに合わせる. 短い録音は 1 つの区間にする
     """
-    assert part_starts(count, length) == starts
+    assert part_starts(count, length, length) == starts
 
 
 def test_places_name_file_and_seconds(tmp_path: Path) -> None:
@@ -360,6 +362,80 @@ def test_splits_do_not_share_sounds(
             first = round(start * RATE)
             for sample in range(first, first + RATE):
                 assert used.setdefault((file, sample), name) == name
+
+
+@pytest.mark.parametrize("count, starts", [
+    # ちょうど割り切れる録音, 余りのある録音 2 つ, 分ける長さより短い録音
+    (2520, [0, 0.76, 1.52]), (2600, [0, 0.76, 1.52, 1.6]),
+    (2610, [0, 0.76, 1.52, 1.64]), (700, [0])
+])
+def test_parts_can_lap(count: int, starts: list, tmp_path: Path) -> None:
+    """
+    隣の区間と重ねて分けられる. 始まりは 0.04 秒の倍数にする. 組の相手も同じ所で分
+    け, 重ねたことを伝える
+    """
+    root = write_pairs(tmp_path / "data", [count])
+    data = load_pairs(root, split_overlap="0.25")
+    assert data.source["sound_split"]["overlap"] == 0.25
+    assert data.frame["start"].tolist() == starts
+    for name in ("path", data.source["paired_files"][0]["column"]):
+        ends = [place.split("#t=")[1] for place in data.frame[name]]
+        assert ends == [f"{start:g},{start + 1:g}" for start in starts]
+    message = next(item["message"] for item in profile(data)["findings"]
+                   if item["code"] == "split_sounds")
+    assert "隣の区間と 0.25 秒ずつ重ねました" in message
+    assert "手前へずらした" not in message
+    ends = data.frame["start"] + 1 - data.frame["silence"]
+    assert ends.max() == pytest.approx(count / RATE)
+
+
+def test_lapped_parts_do_not_cross_splits(tmp_path: Path) -> None:
+    """
+    重ねて分けても, 同じ音は学習用と検証用の両方に入らない
+    """
+    root = write_pairs(tmp_path / "data", [9000])
+    data = load_pairs(root, split_overlap=0.5)
+    split = profile(data)["items"]["recommended"]["split"]
+    parts = export(data, split, tmp_path / "out")
+    assert set(parts) == {"train", "valid", "test"}
+    last = -1.0
+    for name in ("train", "valid", "test"):
+        assert parts[name]["start"].min() >= last
+        last = parts[name]["start"].max() + 1
+
+
+@pytest.mark.parametrize("rate", [8000, 11025, 22050, 44100, 48000])
+@pytest.mark.parametrize("seconds", [0.7, 2, 10])
+def test_lapped_starts_fit_other_rates(rate: int, seconds: float) -> None:
+    """
+    重ねた区間の始まりは, どの周波数にそろえても, ちょうどサンプルの番号になる
+    """
+    count, length = rate * 33 + 77, round(seconds * rate)
+    step, grid = lapped_step(length, round(seconds * rate / 4), rate)
+    starts = part_starts(count, length, step, grid)
+    assert starts[-1] < count <= starts[-1] + length
+    assert length / 2 <= max(np.diff(starts)) < length
+    for other in (8000, 11025, 16000, 24000, 44100, 48000):
+        assert not any(start * other % rate for start in starts)
+
+
+@pytest.mark.parametrize("options, message", [
+    ({"split_overlap": 0.2}, "録音を分けるときだけ使えます"),
+    ({"split_seconds": 1, "split_overlap": 0.6}, r"半分 \(0.5\) まで"),
+    ({"split_seconds": 1, "split_overlap": -1}, "0 以上で"),
+    ({"split_seconds": 1, "split_overlap": "長め"}, "数にしてください: 長め")
+])
+def test_bad_overlaps_are_refused(
+    options: dict, message: str, tmp_path: Path
+) -> None:
+    """
+    使えない重なりの長さは, 理由を伝えて止まる. 0 なら重ねない
+    """
+    root = write_pairs(tmp_path / "data", [3000])
+    with pytest.raises(ValueError, match=message):
+        load_data(root, loader="audio_folder", folders="pair", **options)
+    data = load_pairs(root, split_overlap="0")
+    assert "overlap" not in data.source["sound_split"]
 
 
 def test_dropped_part_is_told(tmp_path: Path) -> None:
