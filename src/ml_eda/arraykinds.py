@@ -22,7 +22,7 @@ import pandas as pd
 from ml_eda.arrays import (
     ARRAY_EXTENSIONS, TARGET_FOLDERS, answer_names, array_finding,
     choose_arrays, file_headers, folder_files, pick_named, place_columns,
-    side_folders
+    side_folders, split_sides
 )
 from ml_eda.filepairs import (
     ANSWER_WORDS, FOLDER_WAYS, MAIN_WORDS, Parts, divisions, is_known,
@@ -857,7 +857,8 @@ def placed_names(root: Path) -> Optional[list[str]]:
     ----------
     names: Optional[list[str]]
         inputs と targets などのフォルダの名前 (無いものは除く. どちらも無ければ
-        空). 正解の表の列で配列の場所を決めていれば None (表を読めないときも
+        空. 学習用とテスト用のフォルダの下にあるもの (train/inputs など) も数え
+        る). 正解の表の列で配列の場所を決めていれば None (表を読めないときも
         None. 理由は, この後の読み込みが伝える)
     """
     table = root / METADATA_TABLE
@@ -871,7 +872,10 @@ def placed_names(root: Path) -> Optional[list[str]]:
         return None
     sides = side_folders(root)
     names = [name for name in sides if folder_files(root, name)]
-    names = names if sides[0] in names else []
+    if sides[0] not in names:
+        # 学習用とテスト用のフォルダの下に分けた置き方
+        divided = split_sides(root)
+        names = [] if divided is None else [*divided[2]]
 
     return names
 
@@ -983,9 +987,9 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
          "items": item.full, "options": chosen} for item, chosen in shown
     ]}
     if placed:
-        guess |= {"clear": clear and len(placed) < 2, "plain": {
-            "names": placed, "items": len(folder_files(root, placed[0]))
-        }}
+        count = len(folder_files(root, placed[0]) or split_sides(root)[0])
+        guess |= {"clear": clear and len(placed) < 2,
+                  "plain": {"names": placed, "items": count}}
 
     return guess
 
