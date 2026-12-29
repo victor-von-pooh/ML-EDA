@@ -13,8 +13,8 @@ import yaml
 
 from ml_eda.arrayprep import array_item, is_complex
 from ml_eda.arrays import (
-    check_array_recipe, named_options, unused_array_notes,
-    with_missing_values, without_answer
+    FILE_COLUMN, check_array_recipe, named_options, split_files,
+    unused_array_notes, with_missing_values, without_answer
 )
 from ml_eda.cameras import check_camera_frame
 from ml_eda.conversations import conversation_start
@@ -22,7 +22,9 @@ from ml_eda.data import Data
 from ml_eda.demand import (
     DEMAND, DEMAND_KINDS, PREVIOUS, check_demand_values, demand_periods
 )
-from ml_eda.demonstrations import EPISODE_COLUMN, split_episodes
+from ml_eda.demonstrations import (
+    EPISODE_COLUMN, FRAME_COLUMN, split_episodes
+)
 from ml_eda.itemprep import (
     apply_steps, check_item_steps, cut_text_note, fit_item_steps,
     item_notes, run_item_steps, to_array
@@ -2281,7 +2283,8 @@ def first_fit(steps: list) -> int:
 
 
 def split_time_column(
-    frame: pd.DataFrame, split: dict, roles: dict
+    frame: pd.DataFrame, split: dict, roles: dict,
+    counted: Optional[str] = None
 ) -> Optional[str]:
     """
     レシピの分割に書いた, 時刻の順に分ける日時の列の名前を返す関数
@@ -2294,6 +2297,8 @@ def split_time_column(
         レシピの分割 (time が時刻の順に分ける列)
     roles: dict
         列の役割 (時系列として読んだ場合は time が読み方の日時の列)
+    counted: Optional[str] = None
+        読み込みが作った, 時刻の番号の列 (数でもその順に分けられる)
 
     Returns
     ----------
@@ -2321,7 +2326,9 @@ def split_time_column(
     # 数の列はエポック秒として黙って読まれるので, 日時の型か, 欠損でない
     # 値が全て日時として読める文字の列だけ
     values = frame[name]
-    readable = pd.api.types.is_datetime64_any_dtype(values)
+    readable = name == counted or (
+        pd.api.types.is_datetime64_any_dtype(values)
+    )
     if not readable and not pd.api.types.is_numeric_dtype(values):
         present = values.dropna()
         parsed = pd.to_datetime(
@@ -2533,6 +2540,17 @@ def overlap_findings(
             "同じ実演の隣の時刻はほとんど同じなので、新しい場面での動きを実際"
             "より良く測ってしまいます。分割を group (column: "
             f"{EPISODE_COLUMN}) にしてください。", [EPISODE_COLUMN]
+        ))
+
+    # 同じ計算の行 (隣の時刻どうしは, 場がほとんど同じ)
+    divided = 0 if method == "time" else split_files(data, rows, splits)
+    if divided and group != FILE_COLUMN:
+        findings.append(finding(
+            "warning", "group_overlap",
+            f"{divided} 回の計算の時刻が、学習用と検証用などに分かれています。"
+            "同じ計算の隣の時刻はよく似ているので、新しい計算での誤差を実際"
+            "より小さく測ってしまいます。分割を group (column: "
+            f"{FILE_COLUMN}) にしてください。", [FILE_COLUMN]
         ))
 
     # 同じ正解の音声 (1 つの正解の音声に違う雑音を足した件など)
@@ -2949,9 +2967,10 @@ def apply_recipe(
 
     # 分割の前の手順, 分割, 分割の後の手順. 分割に使う日時とグループの
     # 列は, 手順で落としても使えるように別の列へのコピー
-    time = split_time_column(frame, recipe["split"], roles) or roles.get(
-        "time"
-    )
+    framed = (data.source.get("array_choice") or {}).get("frames")
+    time = split_time_column(
+        frame, recipe["split"], roles, FRAME_COLUMN if framed else None
+    ) or roles.get("time")
     if time and time in frame.columns:
         frame[TIME_COLUMN] = frame[time]
     group = group_column(frame, recipe)

@@ -1001,6 +1001,126 @@ def test_folder_label(tmp_path: Path) -> None:
     assert load_data(root, target="label").roles["target"] == "label"
 
 
+def test_file_of_frames(tmp_path: Path) -> None:
+    """
+    1 回の計算の全ての時刻を 1 つの .npy に並べたフォルダを, 時刻ごとの件に分けて
+    読むことと, 計算ごとの分割を下書きにすることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 計算ごとに時刻の数が違う立体の場と, 計算ごとの条件
+    rng = np.random.default_rng(0)
+    root = tmp_path / "runs"
+    root.mkdir()
+    runs = [rng.normal(size=(5 + run % 2, 3, 8, 8, 8)) for run in range(5)]
+    for run, values in enumerate(runs):
+        np.save(root / f"run{run}.npy", values)
+    lines = ["file_name,粘性"] + [f"run{run}.npy,{run / 10}"
+                                 for run in range(5)]
+    (root / "metadata.csv").write_text("\n".join(lines), "utf-8")
+    data = load_data(root)
+    assert data.source["arrays"]["input"]["shape"] == [3, 8, 8, 8]
+    assert data.frame["path"].tolist()[4:6] == ["run0.npy[4]", "run1.npy[0]"]
+    assert data.frame["file"].tolist()[4:6] == ["run0", "run1"]
+    assert data.frame["frame"].tolist()[4:6] == [4, 0]
+    assert data.frame["粘性"].tolist()[4:6] == [0.0, 0.1]
+    np.testing.assert_allclose(data.load_item(6), runs[1][1])
+    assert data.frame["max"][6] == pytest.approx(runs[1][1].max())
+    assert "unlisted_arrays" not in codes(data)
+    assert "時刻の数は 5 から 6 です" in messages(data)["item_axis"]
+
+    # 計算ごとの分割. 件ごとに分けると知らせる
+    items = profile(data)["items"]
+    assert items["groups"] == ["file", "粘性"]
+    assert items["value_columns"] == ["粘性"]
+    split = items["recommended"]["split"]
+    assert (split["method"], split["column"]) == ("group", "file")
+    recipe = {"format_version": 1, "task": "none", "steps": [],
+              "item_steps": [], "split": split}
+    info = export_dataset(data, recipe, tmp_path / "out")
+    assert info["source"]["options"] == {"split_frames": True}
+    parts = [set(frame["file"]) for frame
+             in load_dataset(tmp_path / "out").frames.values()]
+    assert set.union(*parts) == {f"run{run}" for run in range(5)}
+    assert sum(map(len, parts)) == 5 and all(parts)
+    mixed = {**recipe, "split": {**RECIPE["split"]}}
+    [found] = prepare(data, mixed).findings
+    assert found["code"] == "group_overlap" and "5 回の計算" in found["message"]
+
+    # 計算が 1 つなら, 後ろの時刻を検証用とテスト用にする
+    alone = load_data(root / "run1.npy", "array_folder", split_frames=True)
+    assert alone.frame["file"].unique().tolist() == ["run1"]
+    split = profile(alone)["items"]["recommended"]["split"]
+    frames = prepare(alone, {**recipe, "split": split}).frames
+    assert [frames[name]["frame"].tolist() for name
+            in ("train", "valid", "test")] == [[0, 1, 2, 3], [4], [5]]
+    assert "計算が 1 回分だけ" in messages(alone)["grouped_items"]
+
+
+def test_frames_are_chosen(tmp_path: Path) -> None:
+    """
+    今まで読めた形は設定で選んだときだけ時刻ごとに分けることと, 入力と正解の組も
+    同じ時刻どうしで分けることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 平面の場は, 立体の 1 件とも読める
+    x = np.random.default_rng(0).normal(size=(4, 12, 16, 16))
+    root = tmp_path / "plane"
+    write_folder(root, "inputs", x)
+    data = load_data(root)
+    assert len(data.frame) == 4 and "file" not in data.frame
+    assert "先頭の軸が時刻なら" in messages(data)["channel_axis"]
+    data = load_data(root, split_frames="true")
+    assert len(data.frame) == 48 and data.load_item(0).shape == (1, 16, 16)
+    assert data.frame["file"].iloc[-1] == "0003"
+    assert "先頭の軸が時刻なら" not in messages(data)["channel_axis"]
+
+    # 時刻の数だけが違うときは, 設定を案内する
+    np.save(root / "inputs/0000.npy", x[0, :10])
+    with pytest.raises(ValueError, match="長さだけが違います.*時刻として分ける"):
+        load_data(root)
+    assert len(load_data(root, split_frames=True).frame) == 46
+
+    # 組. 正解の軸が 1 つ少なくても, 時刻の数が同じなら分ける
+    root = tmp_path / "pair"
+    wind = np.random.default_rng(1).normal(size=(3, 4, 2, 6, 6, 6))
+    write_folder(root, "input", wind)
+    write_folder(root, "output", wind[:, :, 0])
+    data = load_data(root)
+    assert data.frame["target"].iloc[5] == "output/0001.npy[1]"
+    np.testing.assert_allclose(
+        data.file_loader("output/0001.npy[1]")[0], wind[1, 1, 0]
+    )
+    split = profile(data)["items"]["recommended"]["split"]
+    parts = prepare(data, {**RECIPE, "split": split})
+    assert parts.findings == [] and len(parts.frames) == 3
+
+    # 分けない設定, 時刻の数が違う組, 時刻の無いファイル
+    with pytest.raises(ValueError, match="4 次元です"):
+        load_data(root, split_frames=False)
+    write_folder(root, "output", wind[:, :3])
+    with pytest.raises(ValueError, match="0000.npy は 4、output/0000.npy は 3"):
+        load_data(root)
+    np.save(root / "input/0002.npy", wind[0, :0])
+    with pytest.raises(ValueError, match=r"長さが 0 の配列が 1 件"):
+        load_data(root)
+
+
 def data_places(root: Path) -> list[str]:
     """
     フォルダの中の .npy の場所を, 名前の順に並べる関数

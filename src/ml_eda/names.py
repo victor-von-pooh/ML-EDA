@@ -265,6 +265,7 @@ OPTION_NAMES = {
     "target": "正解の配列",
     "input_axis": "入力のチャンネルの軸",
     "target_axis": "正解のチャンネルの軸",
+    "split_frames": "先頭の軸を時刻として分ける",
     "chunk": "まとめて出す行動の歩数",
     "episode_end": "実演の終わりで足りない行動",
     "every": "何行おきに使うか",
