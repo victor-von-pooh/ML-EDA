@@ -4,6 +4,7 @@
 どの置き方でも, 番号に直した辺の両端を元の名前に戻すと, 表に書いた組に
 なるかを確かめる
 """
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,8 @@ import pandas as pd
 import pytest
 
 from ml_eda import (
-    Data, check_place, detect, graph_tables, load_data, prepare, profile
+    Data, check_place, detect, export_dataset, graph_recipe, graph_tables,
+    load_data, prepare, profile
 )
 
 # 駅の表 (番号は 0 で始まり, 1 つは値が空, 1 つはどこともつながらない)
@@ -554,6 +556,121 @@ def test_shared_edges_counted_once(tmp_path: Path) -> None:
         assert "全てのグラフの合計です" in each[code]["message"]
     assert "1 本" in shared["graph_self_loops"]["message"]
     assert "2 本" in each["graph_self_loops"]["message"]
+
+
+def test_missing_values_are_told(tmp_path: Path) -> None:
+    """
+    値の無い行の数と, どの列とどのグラフにあるか, 学習でどう扱うかを伝えること
+    を確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 町ごとの道. 道の長さは 2 つの町で, 人口は 1 つの町で空
+    towns = ["東町", "西町", "南町", "北町"]
+    nodes = "".join(f"{town},{name},{index}\n" for town in towns
+                    for index, name in enumerate("abc"))
+    edges = "".join(f"{town},a,b,{'' if town == '西町' else 1}\n"
+                    f"{town},b,c,{'' if town in towns[1:3] else 2}\n"
+                    for town in towns)
+    tables = {"nodes": f"graph_id,node,x\n{nodes}",
+              "edges": f"graph_id,source,target,km\n{edges}"}
+    data = load_data(write(tmp_path, "towns", **tables, graphs=(
+        "graph_id,people\n東町,5\n西町,\n南町,7\n北町,8\n"
+    )))
+    found = codes(data)["graph_missing_values"]
+    message = found["message"]
+    assert (found["severity"], found["columns"]) == ("warning", [])
+    assert ("辺の列「km」は 3 行 (グラフ 2 枚: 「西町」、「南町」)、グラフの列"
+            "「people」は 1 行 (グラフ 1 枚: 「西町」)。学習では") in message
+    assert "1 枚も除かずに、値の無い所を 0 として計算します" in message
+
+    # 書き出しでも, グラフを除かずに 0 と印を入れる
+    info = export_dataset(data, graph_recipe(data), tmp_path / "out")
+    assert sum(item["graphs"] for item in info["splits"].values()) == 4
+    assert {"km_known", "people_known"} <= {
+        item["name"] for item in info["arrays"]
+    }
+
+    # 値がそろっていれば何も言わない
+    whole = tables["edges"].replace(",\n", ",3\n")
+    folder = write(tmp_path, "whole", nodes=tables["nodes"], edges=whole)
+    assert "graph_missing_values" not in codes(load_data(folder))
+
+
+def test_missing_values_in_one_graph(tmp_path: Path) -> None:
+    """
+    1 枚のグラフと, 全てのグラフが同じ表を使うデータでは, 値の無い頂点と辺を名
+    前で伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 行ごとに違う文の列は学習に使わないので, 空の行があっても数えない
+    folder = write(
+        tmp_path, "rail", nodes=(
+            "name,kind,riders,memo\n北,東線,3,朝\n中,,,\n南,西線,,昼\n"
+            "港,東線,,夜\n岬,西線,,夕\n"
+        ), edges="source,target,km\n北,中,1\n中,南,\n南,港,2\n港,岬,3\n"
+    )
+    message = codes(load_data(folder))["graph_missing_values"]["message"]
+    assert "頂点の列「kind」は 1 行 (例: 「中」)" in message
+    assert "「riders」は 4 行 (例: 「中」、「南」、「港」 など)" in message
+    assert "辺の列「km」は 1 行 (例: 「中」から「南」)" in message
+    assert "学習では、値の無い所を 0 (文字の列は、どの種類とも違う番号)" in message
+    assert "memo" not in message
+
+    # 全てのグラフが同じ辺を使えば, 1 枚分の辺を名前で伝える
+    folder = write(
+        tmp_path, "speed", edges="from,to,kind\na,b,x\nb,a,\na,a,x\n",
+        nodes="graph_id,node,speed\n1,a,30\n1,b,40\n2,a,20\n2,b,10\n"
+    )
+    message = codes(load_data(folder))["graph_missing_values"]["message"]
+    assert "辺の列「kind」は 1 行 (例: 「b」から「a」)" in message
+    assert "値の無い所をどの種類とも違う番号として" in message
+
+
+def test_many_missing_columns(tmp_path: Path) -> None:
+    """
+    値の無い列が多ければ, 先の 3 つだけを挙げて残りは数にし, 並びの値の列があっ
+    ても分析と書き出しが止まらないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder = tmp_path / "nested"
+    folder.mkdir()
+    rows = [{"name": name, "lines": ["東線", name], **{
+        f"x{number}": None if name == "b" else number for number in range(5)
+    }} for name in "abc"]
+    links = [{"source": "a", "target": "b"}, {"source": "b", "target": "c"}]
+    for name, table in (("nodes", rows), ("edges", links)):
+        (folder / f"{name}.json").write_text(json.dumps(table), "utf-8")
+    data = load_data(folder, loader="graph")
+    message = codes(data)["graph_missing_values"]["message"]
+    assert "「x2」は 1 行 (例: 「b」)。ほかに 2 列にもあります。" in message
+    assert "x3" not in message
+    info = export_dataset(data, {"unit": "whole"}, tmp_path / "out")
+    assert "lines" not in {item["name"] for item in info["arrays"]}
+    assert any("「lines」" in note for note in info["notes"])
 
 
 def test_whole_numbers_match(tmp_path: Path) -> None:

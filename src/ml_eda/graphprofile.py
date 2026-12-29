@@ -12,7 +12,7 @@ import pandas as pd
 
 from ml_eda.data import Data
 from ml_eda.graphs import (
-    COLUMN_ROWS, NETWORK_COLUMN, Graphs, examples
+    COLUMN_ROWS, EXAMPLES, NETWORK_COLUMN, Graphs, examples
 )
 from ml_eda.graphtables import (
     GRAPH_NAMES, OTHER_SUFFIXES, edge_columns, first_known, share_names,
@@ -229,6 +229,110 @@ def link_findings(graphs: Graphs, facts: dict[str, Any]) -> list[dict]:
     return findings
 
 
+def missing_places(graphs: Graphs, part: str, rows: np.ndarray) -> str:
+    """
+    値の無い行がどこにあるかを, 元の名前で書いた文を返す関数
+
+    Parameters
+    ----------
+    graphs: Graphs
+        グラフ
+    part: str
+        nodes, edges, graphs のどれか
+    rows: np.ndarray
+        値の無い行の番号 (1 つ以上)
+
+    Returns
+    ----------
+    text: str
+        グラフごとに別の行なら, グラフの数と名前の例. 1 枚か, 全てのグラフが
+        同じ表を使うなら, 頂点の名前か辺の両端の例
+    """
+    # 行ごとのグラフの番号 (グラフの値は, 1 行が 1 枚)
+    held, starts = rows, {
+        "nodes": graphs.node_starts, "edges": graphs.edge_starts
+    }.get(part)
+    if starts is not None:
+        held = np.unique(np.searchsorted(starts, rows, side="right") - 1)
+    if part == "graphs" or (starts is not None and len(graphs) > 1):
+        names = examples([graphs.names[index] for index in held])
+        text = f"グラフ {len(held):,} 枚: {names}"
+    elif part == "nodes":
+        text = f"例: {examples(graphs.node_names[rows])}"
+    else:
+        # 同じ辺の表を使うグラフは, 頂点の名前の並びも同じ
+        first, last = (graphs.node_names[ends[rows[:EXAMPLES]]]
+                       for ends in (graphs.src, graphs.dst))
+        text = "例: " + "、".join(
+            f"「{start}」から「{end}」" for start, end in zip(first, last)
+        ) + (" など" if len(rows) > EXAMPLES else "")
+
+    return text
+
+
+def missing_findings(data: Data) -> list[dict]:
+    """
+    学習に使う列に, 値の無い行があることについての気付きを返す関数
+
+    Parameters
+    ----------
+    data: Data
+        グラフのデータ
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付きの並び (全ての値があれば空)
+    """
+    # 循環の import を避けるため, ここで読む
+    from ml_eda.graphset import COUNTED, PART_LABELS, chosen_columns
+
+    # 選ばなくても書き出す列だけを見る. 行ごとに違う文の列などは, 選ばなければ
+    # 学習に使わない
+    graphs = data.graphs
+    held = {*COUNTED, *graphs.nodes.columns, *graphs.edges.columns}
+    frames = {
+        "nodes": graphs.nodes, "edges": graphs.edges,
+        "graphs": data.frame[[
+            name for name in data.frame.columns if name not in held
+        ]],
+    }
+    found = [
+        (part, name, np.flatnonzero(frame[name].isna()))
+        for part, frame in frames.items()
+        for name, _ in chosen_columns(frame, None, part, [])
+    ]
+    found = [item for item in found if len(item[2])]
+    if not found:
+        return []
+    listed = "、".join(
+        f"{PART_LABELS[part]}の列「{name}」は {len(rows):,} 行 "
+        f"({missing_places(graphs, part, rows)})"
+        for part, name, rows in found[:EXAMPLES]
+    )
+    if len(found) > EXAMPLES:
+        listed += f"。ほかに {len(found) - EXAMPLES:,} 列にもあります"
+
+    # 欠けた値に入れる数は, 書き出し (coded) と同じ
+    numeric = {pd.api.types.is_numeric_dtype(frames[part][name])
+               for part, name, _ in found}
+    code = "どの種類とも違う番号"
+    filled = " 0 " if numeric == {True} else code if numeric == {False} else (
+        f" 0 (文字の列は、{code}) "
+    )
+    kept = "" if len(graphs) == 1 else "グラフは 1 枚も除かずに、"
+    findings = [finding(
+        "warning", "graph_missing_values",
+        f"値の無い行があります。{listed}。学習では、{kept}値の無い所を{filled}"
+        "として計算します。値があるかどうかは、名前の終わりに _known を付けた値 "
+        "(1 か 0) で分かるので、答えにする列なら、値のある所だけで学習できます。"
+        "間違って空になっているなら、元の表に値を入れてから、選び直してください。",
+        []
+    )]
+
+    return findings
+
+
 def network_findings(graphs: Graphs, group: str) -> list[dict]:
     """
     同じ網を何度も記録したグラフについての気付きを返す関数
@@ -430,8 +534,8 @@ def describe_graphs(data: Data, seed: int = 0) -> dict[str, Any]:
         "node_columns": value_columns(graphs.nodes, seed),
         "edge_columns": value_columns(graphs.edges, seed),
         **facts,
-        "findings": dividing_findings(data) + link_findings(graphs, facts)
-        + network_findings(graphs, group),
+        "findings": dividing_findings(data) + missing_findings(data)
+        + link_findings(graphs, facts) + network_findings(graphs, group),
     }
     item = graph_finding(data)
     result["findings"] += [] if item is None else [item]
