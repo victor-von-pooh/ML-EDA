@@ -901,6 +901,49 @@ def guess_encoding(head: bytes) -> str:
     return encoding
 
 
+def encoding_of(raw: bytes) -> str:
+    """
+    ファイルの中身の全体から文字コードを推定する関数
+
+    英数字だけの所はどの文字コードでも同じなので, 先頭だけでは決められないこと
+    がある. 英数字でない字が初めて出る所から推定する. 壊れた字が少し混ざった
+    UTF-8 は, 違う文字コードと取り違えずに UTF-8 とする
+
+    Parameters
+    ----------
+    raw: bytes
+        ファイルの中身
+
+    Returns
+    ----------
+    encoding: str
+        推定した文字コード
+    """
+    # 英数字でない字の場所は, 読めなかった位置から求める (正規表現で探すより速い)
+    start = 0
+    try:
+        raw.decode("ascii")
+    except UnicodeDecodeError as error:
+        start = error.start
+    head = raw[start:start + SNIFF_BYTES]
+
+    # UTF-8 で 3 バイト以上の字 (日本語など) は, ほかの文字コードの文を UTF-8 で
+    # 読んでもほとんど出ない. 読めない字より多ければ, 壊れた字の混ざった UTF-8
+    text = head.decode("utf-8", errors="replace")
+    broken = text.count("\ufffd")
+    kept = sum(letter >= "\u0800" for letter in text) - broken
+    if kept > broken:
+        return "utf-8-sig"
+
+    # guess_encoding は, 途中で切れた字に備えて末尾の 3 バイトまでを除いて試す. ファ
+    # イルの終わりまで入っていれば切れていないので, 終わりにだけある字も見せる
+    encoding = guess_encoding(head)
+    if encoding == "utf-8-sig" and broken and head == raw[start:]:
+        encoding = guess_encoding(head + b"\n" * 3)
+
+    return encoding
+
+
 def guess_delimiter(text: str) -> str:
     """
     表の文字から区切り文字を推定する関数
