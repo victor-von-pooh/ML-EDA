@@ -2132,16 +2132,14 @@ def test_told_places(tmp_path: Path) -> None:
     data = load_data(tmp_path / "alone")
     assert split in messages(data)["no_target_array"]
 
-    # 1 件 1 つの .npz と, 1 つだけの .npz のフォルダ
-    for count, words in ((3, "1 つの .npz にまとめるか、1 件を 1 つの .npy"),
-                         (1, "その .npz を選んでください")):
-        root = tmp_path / f"packed{count}"
-        root.mkdir()
-        for index in range(count):
-            write_pair(root / f"{index}.npz", x[index], x[index])
-        with pytest.raises(ValueError, match=words):
-            load_data(root)
-        assert words in check_place(root)["reason"]
+    # 1 つだけの .npz のフォルダ (1 件 1 つの .npz は test_npz_items.py)
+    root = tmp_path / "packed"
+    root.mkdir()
+    write_pair(root / "0.npz", x[0], x[0])
+    words = "その .npz を選んでください"
+    with pytest.raises(ValueError, match=words):
+        load_data(root)
+    assert words in check_place(root)["reason"]
 
 
 def test_small_changes_on_offset(tmp_path: Path) -> None:

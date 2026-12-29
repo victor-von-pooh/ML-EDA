@@ -23,6 +23,7 @@ from ml_eda.media import (
     entry_is_dir, entry_is_file, folder_classes, label_tables, metadata_plan,
     renamed_text, scan_dir
 )
+from ml_eda.npzfiles import packs_problem
 
 # 圧縮ファイルの拡張子 (中は読まない)
 ARCHIVE_EXTENSIONS = (".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z",
@@ -346,7 +347,7 @@ def unreadable_reason(
     # 拡張子から分からなければ, その拡張子の 1 つ目のファイルの中身の目印
     common = max(set(suffixes), key=suffixes.count)
     if common == ".npz":
-        reason = packed_reason(name, suffixes.count(common))
+        reason = packed_reason(target, suffixes.count(common))
         return reason
     known = file_reason("", common)
     if known.startswith("の形式"):
@@ -361,14 +362,14 @@ def unreadable_reason(
     return reason
 
 
-def packed_reason(name: str, count: int) -> str:
+def packed_reason(target: Path, count: int) -> str:
     """
     .npz を集めたフォルダを読めない理由と, 直し方の文を返す関数
 
     Parameters
     ----------
-    name: str
-        フォルダの名前
+    target: Path
+        フォルダ
     count: int
         .npz のファイルの数
 
@@ -377,16 +378,18 @@ def packed_reason(name: str, count: int) -> str:
     reason: str
         読めない理由と直し方
     """
-    # 1 つだけならそのファイルを選べば読める. 計算の 1 回ごとに保存した
-    # フォルダは, 件の並べ方が 2 通りある
+    # 1 つだけなら, 先頭の軸に件を並べたファイルのことが多いので, そのファイルを
+    # 選んでもらう. 1 件ずつ並べた .npz は, 中の配列の名前がそろえば読める
+    name = target.name
     if count == 1:
         reason = (f"{name} の .npz はフォルダのままでは読めません。フォルダを"
                   "開いて、その .npz を選んでください。")
         return reason
-    reason = (f"{name} には .npz が {count} 個あり、まとめては読めません。"
-              "全ての件を先頭の軸に並べて 1 つの .npz にまとめるか、1 件を "
-              "1 つの .npy にして、入力を inputs、正解を targets のフォルダに"
-              "同じファイル名で分けて置いてから、選び直してください。")
+    reason = packs_problem(target) or (
+        f"{name} の .npz {count} 個は、ほかのファイルと混ざっているので読めませ"
+        "ん。1 件を 1 つの .npz に入れて並べたデータなら、その .npz だけを入れた"
+        "フォルダを選び直してください。"
+    )
 
     return reason
 

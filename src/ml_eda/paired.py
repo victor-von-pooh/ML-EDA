@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.arrayprep import (
-    dtype_reason, read_array, read_header, to_float, to_single
+    dtype_reason, read_array, to_float, to_single
 )
 from ml_eda.cameras import (
     BOUNDS, LLFF_FILE, SCENE, SHAPES, SPLIT, TIME, attach_cameras,
@@ -34,6 +34,7 @@ from ml_eda.media import (
     SPLIT_NAMES, list_files, metadata_key
 )
 from ml_eda.names import OPTION_NAMES, quoted_step
+from ml_eda.npzfiles import array_header, load_array
 
 # 件の隣に置いた配列の列の名前 (フォルダの名前も列の名前も無いため)
 BESIDE = "array"
@@ -652,8 +653,7 @@ def array_form(
         形, 型, 使えない理由 (使えれば None)
     """
     try:
-        with check_inside(base, root / place, place).open("rb") as file:
-            shape, dtype = read_header(file)
+        shape, dtype = array_header(check_inside(base, root / place, place))
     except (ValueError, OSError, EOFError) as error:
         return (), None, error_reason(error).removesuffix("。")
     reason = dtype_reason(dtype)
@@ -1043,8 +1043,8 @@ def read_paired(root: Path, value: str) -> np.ndarray:
         場所の起点 (外を指す場所は読まない)
     value: str
         起点からの場所. まとめた配列は poses.npy[3], .npz の中の配列は
-        membrane.npz/heat[3] の形. 数の並びそのもの ([[1, 0], [0, 1]] の形) でも
-        よい
+        membrane.npz/heat[3] か run_000.npz/heat の形. 数の並びそのもの
+        ([[1, 0], [0, 1]] の形) でもよい
 
     Returns
     ----------
@@ -1057,9 +1057,6 @@ def read_paired(root: Path, value: str) -> np.ndarray:
         数値の配列でない場合, まとめた配列にその件が無い場合と, NaN か, 無限大か,
         float32 で表せない値がある場合
     """
-    # .npz の部品は, この部品を使う側なので使うときに読む
-    from ml_eda.packed import packed_array
-
     packed = STACKED_PLACE.fullmatch(value)
     place = value if packed is None else packed[1]
     if is_written(value):
@@ -1068,14 +1065,7 @@ def read_paired(root: Path, value: str) -> np.ndarray:
         array = read_array(check_inside(root, root / place, place))
     else:
         # 1 件だけを読む (まとめた配列は大きいことがある)
-        inside = PACKED_PLACE.fullmatch(place)
-        if inside is not None and (root / inside[1]).is_file():
-            held = packed_array(
-                check_inside(root, root / inside[1], inside[1]), inside[2]
-            )
-        else:
-            held = np.load(check_inside(root, root / place, place),
-                           mmap_mode="r", allow_pickle=False)
+        held = load_array(check_inside(root, root / place, place), "r")
         index = int(packed[2])
         reason = dtype_reason(held.dtype)
         if reason is not None:

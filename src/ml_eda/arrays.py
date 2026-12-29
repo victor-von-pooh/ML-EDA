@@ -46,7 +46,7 @@ import pandas as pd
 from ml_eda.arrayprep import (
     COMPLEX_DTYPE, FLOAT32_LIMIT, channel_stats, channels_first,
     dtype_reason, is_complex, magnitude, open_array, polar_stats, raw_shape,
-    read_array, read_header, to_float
+    read_array, to_float
 )
 from ml_eda.arraytarget import ARRAY_STEP, TARGET_COLUMN
 from ml_eda.audio import AUDIO_EXTENSIONS, pointed_keys
@@ -62,10 +62,14 @@ from ml_eda.media import (
     EXAMPLES, IMAGE_EXTENSIONS, IMAGE_LEVELS, LABEL_COLUMNS, MAX_FILES,
     METADATA_FILE, METADATA_KINDS, METADATA_TABLE, SPLIT_NAMES,
     attach_metadata, count_files, entry_is_dir, labels_of, link_base,
-    list_files, metadata_findings, metadata_key, read_metadata, scan_dir
+    metadata_findings, metadata_key, read_metadata, scan_dir
 )
 from ml_eda.names import (
     LOADER_NAMES, OPTION_NAMES, SPLIT_METHOD_NAMES, quoted_step
+)
+from ml_eda.npzfiles import (
+    LEAST_ITEMS, NPZ_SUFFIX, array_header, array_paths, item_place,
+    npz_groups, npz_headers, packs_problem
 )
 from ml_eda.packed import EXTRA_OPTION, attach_packed, extra_advice
 
@@ -201,17 +205,9 @@ def file_headers(path: Path) -> dict[str, tuple[tuple, np.dtype]]:
         配列の名前から形と型 (ファイルの中の順. .npy はファイルの名前から
         拡張子を除いたもの 1 つ)
     """
-    # .npz は .npy を集めた zip なので, 頭だけを読む
-    if path.suffix.lower() == ".npy":
-        with path.open("rb") as file:
-            headers = {path.stem: read_header(file)}
-        return headers
-    headers = {}
-    with zipfile.ZipFile(path) as archive:
-        for member in archive.namelist():
-            if member.endswith(".npy"):
-                with archive.open(member) as file:
-                    headers[member.removesuffix(".npy")] = read_header(file)
+    headers = {path.stem: array_header(path)} if (
+        path.suffix.lower() == ".npy"
+    ) else npz_headers(path)
 
     return headers
 
@@ -1590,7 +1586,8 @@ def place_columns(table: pd.DataFrame) -> list[str]:
             continue
         given = [key for key in map(metadata_key, table[name]) if key]
         if any(pointed_keys(table, name)) and all(
-            Path(key).suffix.lower() in ARRAY_EXTENSIONS for key in given
+            Path(key).suffix.lower() in (*ARRAY_EXTENSIONS, NPZ_SUFFIX)
+            for key in given
         ):
             columns.append(str(name))
 
@@ -1618,7 +1615,7 @@ def folder_files(root: Path, name: str) -> dict[str, Path]:
     files = {
         metadata_key(file.relative_to(folder).as_posix()): file
         for file in (
-            list_files(folder, ARRAY_EXTENSIONS) if folder.is_dir() else []
+            array_paths(folder) if folder.is_dir() else []
         )
     }
 
@@ -1640,9 +1637,7 @@ def array_files(root: Path) -> list[Path]:
         2 階層までの .npy. 無ければ, 学習用とテスト用のフォルダの下をさらに分けた
         もの (train/run_001/force.npy) なども読めるように, 画像と同じ深さまで
     """
-    files = list_files(root, ARRAY_EXTENSIONS) or (
-        list_files(root, ARRAY_EXTENSIONS, IMAGE_LEVELS)
-    )
+    files = array_paths(root) or array_paths(root, IMAGE_LEVELS)
 
     return files
 
@@ -1668,7 +1663,7 @@ def split_sides(
         が決まらなければ None
     """
     held: dict[str, dict[str, Path]] = {}
-    for file in list_files(root, ARRAY_EXTENSIONS, IMAGE_LEVELS):
+    for file in array_paths(root, IMAGE_LEVELS):
         parts = file.relative_to(root).parts
         if len(parts) < 3 or parts[0].lower() not in SPLIT_NAMES:
             return None
@@ -1714,7 +1709,7 @@ def side_folders(root: Path) -> tuple[str, str]:
     # 他にも配列のフォルダがあれば, 座標ごと (x, y, z) などかもしれない.
     # folder_files と同じ深さまで探す
     held = {file.relative_to(root).parts[0]
-            for file in list_files(root, ARRAY_EXTENSIONS, 3)}
+            for file in array_paths(root, 3)}
     if held != {first, second} or not (
         folder_files(root, first).keys() & folder_files(root, second).keys()
     ):
@@ -1859,10 +1854,16 @@ def sniff_array_folder(path: Path) -> float:
     folder = side_folders(path)[0]
     inside = folder_files(path, folder)
     files = {
-        metadata_key(file.relative_to(path).as_posix())
+        metadata_key(item_place(file.relative_to(path).as_posix()))
         for file in array_files(path)
     }
     if not inside and not files:
+        return 0.0
+
+    # 1 つだけの .npz は, 先頭の軸に件を並べた 1 つのファイルとして読むものなので,
+    # フォルダでは読まない. 関係の無い .npz の集まりも, 件の並びではない
+    packs = [key for key in files if key.lower().endswith(NPZ_SUFFIX)]
+    if packs and (len(packs) < LEAST_ITEMS or packs_problem(path)):
         return 0.0
 
     # 件の場所が画像か音声だけの表なら, 隣の配列 (深度など) は件ではない
@@ -1995,8 +1996,44 @@ def pair_table(
     return paired
 
 
+def with_items(root: Path, options: dict) -> dict:
+    """
+    1 件を 1 つの .npz に入れて並べたフォルダなら, 組として読む設定にして返す関数
+
+    1 つの .npz の配列を別々の件にする読み方は無いので, 選んでいなくても組にする
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    options: dict
+        読み込みの設定 (folders, input, target)
+
+    Returns
+    ----------
+    chosen: dict
+        読み込みの設定 (.npz の中に 2 つ以上の配列があれば folders を組にしたもの.
+        inputs と targets のフォルダに .npy があるか, 組かまとめた配列を選んでいれ
+        ば変えない)
+    """
+    if options.get("folders") not in (None, "", "class"):
+        return options
+    placed = folder_files(root, side_folders(root)[0]).values()
+    if any(file.suffix.lower() in ARRAY_EXTENSIONS for file in placed):
+        return options
+    paths = array_paths(root, IMAGE_LEVELS, (
+        options.get("input"), options.get("target")
+    ))
+    chosen = {**options, "folders": "pair"} if npz_groups(
+        [file.relative_to(root).as_posix() for file in paths]
+    ) else options
+
+    return chosen
+
+
 def kinds_pairs(
-    root: Path, table: Optional[pd.DataFrame], options: dict
+    root: Path, table: Optional[pd.DataFrame], options: dict,
+    file: Optional[Path] = None
 ) -> dict:
     """
     ディレクトリの配列のファイルを, 1 件に 2 種類以上の配列がそろう組にする関数
@@ -2009,6 +2046,8 @@ def kinds_pairs(
         正解の表 (無ければ None)
     options: dict
         読み込みの設定 (folders, input, target)
+    file: Optional[Path] = None
+        1 件だけを読むときの .npz のファイル (None ならディレクトリの全て)
 
     Returns
     ----------
@@ -2023,19 +2062,24 @@ def kinds_pairs(
         配列のファイルが無い場合と, choose_kinds が止める場合
     """
     # 種類の部品は, この部品を使う側なので使うときに読む
-    from ml_eda.arraykinds import choose_kinds
+    from ml_eda.arraykinds import choose_kinds, kind_paths
     from ml_eda.filepairs import pair_labels
 
-    # 学習用とテスト用や条件のフォルダの下に組を置けるように, 画像と同じ深さまで
-    every = list_files(root, ARRAY_EXTENSIONS, IMAGE_LEVELS)
-    if not every:
-        raise ValueError(f"{root.name} に配列 (.npy) がありません。")
     chosen = {"folders": options.get("folders"), "input": options.get("input"),
               "target": options.get("target")}
-    kinds = choose_kinds(
-        root, [file.relative_to(root).as_posix() for file in every], chosen,
-        link_base(root, options)
+    base = link_base(root, options) if file is None else None
+    every = kind_paths(root, chosen, base) if file is None else (
+        array_paths(file, each=True)
     )
+    if not every:
+        raise ValueError(f"{root.name} に配列 (.npy) がありません。")
+    places = [path.relative_to(root).as_posix() for path in every]
+    if npz_groups(places):
+        # 中の配列を 1 つも並べられない .npz は, 件が黙って減らないように止める
+        for path, place in zip(every, places):
+            if path.suffix.lower() == NPZ_SUFFIX and path.is_file():
+                placed_header(path, place, base)
+    kinds = choose_kinds(root, places, chosen, base)
     inputs = [root / place for place in kinds.parts.places]
     columns = place_columns(table) if table is not None else []
     values = [] if table is None else [
@@ -2045,6 +2089,9 @@ def kinds_pairs(
     labels = None if (
         table is not None and FOLDER_COLUMN in table.columns
     ) else pair_labels(root, inputs, kinds.parts, splits=True)
+    if labels and npz_groups(places) and len({*labels}) == len(labels):
+        # run_000/data.npz の run_000 は, クラスではなく件の名前
+        labels = None
     given = options.get("target") or None
     single = given if kinds.target is None and (
         given in values or labels and given == FOLDER_COLUMN
@@ -2105,6 +2152,8 @@ def folder_pairs(
     from ml_eda.stacked import STACKED_WAY, with_stacked
 
     way = folder_way(options.get("folders"), (STACKED_WAY,))
+    options = with_items(root, options)
+    way = options.get("folders") or way
     if way == STACKED_WAY or with_stacked(root, options) != options:
         # まとめた配列は stacked_pairs が読む. 1 つのファイルを 1 件とする組にする
         # と, 学習用とテスト用の件の数の違いを, 時刻の数の違う計算と取り違える
@@ -2271,8 +2320,7 @@ def placed_header(
     """
     check_inside(base, file, place)
     try:
-        with file.open("rb") as stream:
-            header = read_header(stream)
+        header = array_header(file)
     except (ValueError, OSError, EOFError) as error:
         raise ValueError(
             f"{place} を読めません ({error_reason(error).removesuffix('。')})。"
@@ -2562,8 +2610,8 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     Parameters
     ----------
     path: Path
-        ディレクトリか, 1 件だけの .npy のファイル (フォルダで学習した後の
-        推論の入力)
+        ディレクトリか, 1 件だけの .npy か .npz のファイル (フォルダで学習した
+        後の推論の入力)
     **options: Any
         folders (フォルダの分け方. filepairs の FOLDER_WAYS), input (組として読む
         ときの, 入力にする種類の名前), target (正解の場所か値を書いた正解の表の
@@ -2613,6 +2661,10 @@ def load_array_folder(path: Path, **options: Any) -> Data:
             check_inside(base, root / METADATA_TABLE, METADATA_TABLE)
             table = read_metadata(root / METADATA_TABLE, "array")
         pairs = folder_pairs(root, table, options)
+    elif root.is_file() and root.suffix.lower() == NPZ_SUFFIX:
+        # 1 件を 1 つの .npz に入れたもののうちの 1 つ
+        root, options = root.parent, {**options, "folders": "pair"}
+        pairs = kinds_pairs(root, None, options, path.absolute())
     elif root.is_file() and root.suffix.lower() in ARRAY_EXTENSIONS:
         # 1 件 1 ファイルのうちの 1 つ
         pairs = {
@@ -2962,7 +3014,9 @@ def attach_file_columns(
     ValueError
         attach_metadata が止める場合
     """
-    # 1 つのファイルから分けた件は, 全て同じ値になる
+    # 1 つのファイルから分けた件は, 全て同じ値になる. 1 件を 1 つの .npz に入れた
+    # フォルダの表には, その .npz の名前を書く
+    places = [[item_place(place) for place in listed] for listed in places]
     files = pd.DataFrame({"path": places[0]})
     if FOLDER_COLUMN in frame:
         files[FOLDER_COLUMN] = ""
@@ -4211,7 +4265,9 @@ def register_arrays() -> None:
                     "pair_file はファイルの名前だけを、違う所とみなす。stacked "
                     "は、force.npy と moved.npy のように、全ての件をまとめた "
                     ".npy を配列ごとに置いたもの。省略しても、入力と正解の名前"
-                    "が X.npy と y.npy のように分かれば stacked にする)",
+                    "が X.npy と y.npy のように分かれば stacked に、配列が 2 つ"
+                    "以上入った .npz を並べたフォルダは、1 つの .npz を 1 件と"
+                    "する pair にする)",
          "input": "組として読むときの、入力にする配列の種類の名前 (force など。省"
                   "略すると input や x などの名前か、最初の名前)",
          "target": "正解の配列の場所か、正解の値を書いた metadata.csv の列 "
@@ -4227,7 +4283,8 @@ def register_arrays() -> None:
         "1 ファイルの .npy を同じファイル名で置く。直下の metadata.csv の列 "
         "file_name に入力の場所、別の列に正解の場所か値を書いてもよい。計算や"
         "クラスごとのフォルダに分けて置けば、フォルダの名前を列 "
-        f"{FOLDER_COLUMN} に入れる)"
+        f"{FOLDER_COLUMN} に入れる。1 件に使う配列を 1 つの .npz にまとめ、"
+        "run_000.npz、run_001.npz のように並べたフォルダも読む)"
     ))
 
 
