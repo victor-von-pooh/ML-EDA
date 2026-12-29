@@ -537,6 +537,80 @@ def test_outcomes_are_kept(tmp_path: Path) -> None:
     assert data.source["demonstrations"]["outcomes"] == []
 
 
+@pytest.mark.parametrize("chunk", [1, 2])
+def test_infinite_values_become_missing(tmp_path: Path, chunk: int) -> None:
+    """
+    測れなかった行の無限大は欠けた値になり, 行の数と列を気付きで伝え, 補完の手
+    順で埋められることを確かめる関数. 整数の列は型も値も変えない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    chunk: int
+        まとめる行動の歩数
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records", cameras=())
+    measured = load_data(root, chunk=chunk)
+    assert measured.source["demonstrations"]["infinite"] == {
+        "rows": 0, "columns": []
+    }
+    for file in (root / "data").rglob("*.parquet"):
+        table = pd.read_parquet(file)
+        first = table["episode_index"] == 1
+        table["observation.state"] = [
+            [state[0], -np.inf if lost else state[1]] for state, lost in zip(
+                table["observation.state"], first & (table["frame_index"] == 5)
+            )
+        ]
+        table["action"] = [
+            [np.inf if lost else action[0], action[1]] for action, lost in zip(
+                table["action"], first & (table["frame_index"] == 3)
+            )
+        ]
+        table["next.reward"] = table["frame_index"]
+        table.to_parquet(file, index=False)
+    info = json.loads((root / "meta/info.json").read_text(encoding="utf-8"))
+    write_info(root, "v3.0", {**info["features"], "next.reward": {
+        "dtype": "int64", "shape": [1], "names": None
+    }})
+    data = load_data(root, chunk=chunk)
+    frame, targets = data.frame, demonstration_recipe(data)["targets"]
+    lost = frame.isna()
+    assert not np.isinf(frame.select_dtypes("number")).any(axis=None)
+    place = frame["episode"] * 100 + frame["frame"]
+    assert place[lost["state_y.pos"]].tolist() == [105]
+
+    # まとめた行動では, 同じ行動が 1 つ前の行の 2 歩目にも入る
+    names = [name for name in targets if name.endswith("dx")]
+    assert [place[lost[name]].tolist() for name in names] == [
+        [103], [102]
+    ][:chunk]
+    assert lost.to_numpy().sum() == 1 + chunk
+    assert frame["reward"].dtype == np.int64
+    assert frame["state_y.pos"].dtype == measured.frame["state_y.pos"].dtype
+
+    # 気付きの行の数は, 記録の行で数える
+    result = profile(data)
+    found = [item for item in result["findings"]
+             if item["code"] == "infinite_values"]
+    assert result["demonstrations"]["infinite"] == {"rows": 2, "columns": [
+        "state_y.pos", *names
+    ]}
+    assert found[0]["columns"] == ["state_y.pos", *names]
+    assert "2 行" in found[0]["message"] and "欠損の補完" in found[0]["message"]
+    prepared = prepare(data, {**demonstration_recipe(data), "steps": [
+        {"op": "impute", "columns": ["state_y.pos", *names],
+         "strategy": "median"}
+    ]})
+    assert all(np.isfinite(table[["state_y.pos", *names]]).all(axis=None)
+               for table in prepared.frames.values())
+
+
 def test_unreadable_videos(tmp_path: Path) -> None:
     """
     動画の無い実演を除いて知らせ, 全て無ければ止まることを確かめる関数

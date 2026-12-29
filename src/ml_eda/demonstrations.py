@@ -19,7 +19,7 @@ from ml_eda.data import Data
 from ml_eda.frames import cell_frame, import_av, video_frame, video_times
 from ml_eda.loaders import Loader, points_outside, register_loader
 from ml_eda.media import image_header, read_image
-from ml_eda.names import OPTION_NAMES
+from ml_eda.names import OPTION_NAMES, quoted_step
 
 # 形の説明のファイル
 INFO_FILE = "meta/info.json"
@@ -82,6 +82,9 @@ LARGE_EXPORT = 10 * 1024 ** 3
 
 # 分析の結果に載せる指示の文の数
 LISTED_TASKS = 20
+
+# 気付きの文に名前を挙げる列の数
+LISTED_COLUMNS = 5
 
 
 class Settings(NamedTuple):
@@ -722,6 +725,36 @@ def read_record(root: Path, info: dict, layout: Layout) -> Record:
     return record
 
 
+def blank_infinite(
+    values: dict[str, np.ndarray]
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """
+    測れなかった行の無限大を, 欠けた値に直す関数
+
+    無限大のままだと欠損として数えられず, 補完の手順でも直せないため
+
+    Parameters
+    ----------
+    values: dict[str, np.ndarray]
+        記録の名前から, (行, 数) の値
+
+    Returns
+    ----------
+    blanked: dict[str, np.ndarray]
+        無限大を NaN にした値 (無限大の無い記録は, 整数の型も含めて元のまま)
+    infinite: dict[str, np.ndarray]
+        記録の名前から, 無限大だった場所
+    """
+    infinite = {key: np.isinf(array) for key, array in values.items()}
+    blanked = {
+        key: np.where(infinite[key], np.nan, array).astype(array.dtype)
+        if infinite[key].any() else array
+        for key, array in values.items()
+    }
+
+    return blanked, infinite
+
+
 def read_tasks(root: Path) -> dict[int, str]:
     """
     指示の番号から, 指示の文への辞書を読む関数
@@ -1119,6 +1152,7 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
 
     # 状態と行動. 実演の長さは, 行を減らす前に数える
     record = read_record(root, info, layout)
+    values, infinite = blank_infinite(record.values)
     episode = record.index["episode_index"]
     place = episode.groupby(episode).cumcount().to_numpy()
     length = episode.groupby(episode).transform("size").to_numpy()
@@ -1167,13 +1201,13 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
     targets = action_columns(layout.actions, settings.chunk)
     frame = pd.concat([
         pd.DataFrame(table),
-        *(pd.DataFrame(record.values[key][keep], columns=columns)
+        *(pd.DataFrame(values[key][keep], columns=columns)
           for key, columns in layout.states.items()),
         pd.DataFrame(
-            ahead_actions(record.values["action"], last, settings.chunk)[keep],
+            ahead_actions(values["action"], last, settings.chunk)[keep],
             columns=targets
         ),
-        pd.DataFrame({column: record.values[key][keep, 0]
+        pd.DataFrame({column: values[key][keep, 0]
                       for key, column in layout.outcomes.items()})
     ], axis=1)
 
@@ -1186,6 +1220,13 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
         )
     )
     lengths = episode.value_counts()
+
+    # 無限大を直した列. まとめた行動では, どの歩の列にも同じ値が入る
+    columns = {**layout.states, "action": targets, **{
+        key: [column] for key, column in layout.outcomes.items()
+    }}
+    marks = {key: np.resize(infinite[key].any(axis=0), len(names))
+             for key, names in columns.items()}
     data.source = {
         "root": str(root), "modified": last_change(root),
         "demonstrations": {
@@ -1204,6 +1245,13 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
             "unused": layout.unused,
             "missing": {"rows": int(lost.sum()),
                         "episodes": int(episode[lost].nunique())},
+            "infinite": {
+                "rows": int(np.any([found.any(axis=1)
+                                    for found in infinite.values()],
+                                   axis=0).sum()),
+                "columns": [name for key, names in columns.items()
+                            for name, mark in zip(names, marks[key]) if mark],
+            },
             "videos": videos,
         },
     }
@@ -1614,6 +1662,19 @@ def describe_demonstrations(data: Data, seed: int = 0) -> dict:
         TASK_COLUMN in data.frame.columns
     ) else pd.Series(dtype=int)
     findings = video_findings(record)
+    if record["infinite"]["rows"]:
+        columns = record["infinite"]["columns"]
+        named = "、".join(columns[:LISTED_COLUMNS]) + (
+            f" など {len(columns)} 列" if len(columns) > LISTED_COLUMNS else ""
+        )
+        findings.append(finding(
+            "warning", "infinite_values",
+            f"無限大の値がある行が {record['infinite']['rows']} 行あり、欠けた"
+            f"値に直しました (列: {named})。{quoted_step('impute')}の手順で埋め"
+            "てください。行を削除すると、続けて動かした記録の途中が抜けて、"
+            "前後の行が続いているように見えます。",
+            columns
+        ))
     if record["unused"]:
         findings.append(finding(
             "info", "unused_features",
