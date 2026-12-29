@@ -1722,7 +1722,8 @@ def test_told_unused_arrays(tmp_path: Path) -> None:
     path = write_pair(tmp_path / "a.npz", a, a, u=a, v=a, p=a)
     found = messages(load_data(path))["guessed_arrays"]
     assert "入力は x、正解は y として読みました" in found
-    assert "使っていない配列 u、v、p もあります。違う場合は、" in found
+    assert "使っていない配列 u、v、p もあります。1 件に一緒に使うなら、" in found
+    assert "入力と正解が違う場合は、読み込みの設定の" in found
     data = load_data(path, input="u", target="p")
     assert "guessed_arrays" not in messages(data)
 

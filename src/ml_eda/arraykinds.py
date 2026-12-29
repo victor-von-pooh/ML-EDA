@@ -11,6 +11,7 @@
 """
 import math
 import re
+import zipfile
 from pathlib import Path, PurePosixPath
 from statistics import median
 from typing import Any, NamedTuple, Optional, Union
@@ -19,8 +20,9 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.arrays import (
-    ARRAY_EXTENSIONS, TARGET_FOLDERS, TARGET_NAMES, array_finding,
-    folder_files, pick_named, place_columns, side_folders
+    ARRAY_EXTENSIONS, TARGET_FOLDERS, answer_names, array_finding,
+    choose_arrays, file_headers, folder_files, pick_named, place_columns,
+    side_folders
 )
 from ml_eda.filepairs import (
     ANSWER_WORDS, FOLDER_WAYS, MAIN_WORDS, Parts, divisions, is_known,
@@ -32,6 +34,7 @@ from ml_eda.media import (
     read_metadata
 )
 from ml_eda.names import OPTION_NAMES
+from ml_eda.packed import ARRAY_WAY, EXTRA_OPTION, extra_names
 from ml_eda.paired import (
     KEEP_ROWS, STACKED_PLACE, Group, array_form, describe_group, free_column,
     group_warnings, material_name
@@ -358,7 +361,8 @@ def readings(
             continue
         target = given["target"]
         if target is None:
-            target = pick_named(names, (*TARGET_NAMES, *TARGET_FOLDERS))
+            target = pick_named(names, (*answer_names(names),
+                                        *TARGET_FOLDERS))
             if target is not None and target == given["input"]:
                 target = None
         target = target if target in names else None
@@ -691,8 +695,8 @@ def way_text(way: str, names: list[str]) -> str:
     text: str
         「フォルダの名前 (force、heat) を配列の種類」の形の文
     """
-    where = "フォルダの名前" if way == "folder" else "ファイルの名前"
-    text = f"{where} ({named(names)}) を配列の種類"
+    where = {"folder": "フォルダの名前", ARRAY_WAY: "ファイルの中の配列の名前"}
+    text = f"{where.get(way, 'ファイルの名前')} ({named(names)}) を配列の種類"
 
     return text
 
@@ -747,9 +751,12 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
         f"{'、'.join(map(pair_text, pairs))} は、書き出しの材料に選ぶと、入力と"
         "一緒に学習のコードに届きます。"
     ) if pairs else ""
+    joined = "先頭の軸の番号が同じもの" if record["way"] == ARRAY_WAY else (
+        "残りの名前が同じもの"
+    )
     findings = [array_finding("info", "array_kinds", (
-        f"{way_text(record['way'], record['names'])}とみなし、残りの名前が同じ"
-        f"ものを 1 件にまとめて、{count:,} 件として読みました。入力は {main}"
+        f"{way_text(record['way'], record['names'])}とみなし、{joined}を 1 件"
+        f"にまとめて、{count:,} 件として読みました。入力は {main}"
         f"{answer} です。{rest}入力と正解が違う場合は、読み込みの設定の「"
         f"{OPTION_NAMES['input']}」と「{OPTION_NAMES['target']}」で選び直して"
         "ください。"
@@ -837,9 +844,9 @@ def swapped_message(record: dict) -> str:
     return message
 
 
-def is_placed(root: Path) -> bool:
+def placed_names(root: Path) -> Optional[list[str]]:
     """
-    入力と正解が, 組を選ばなくても置き方で決まるフォルダかを返す関数
+    組を選ばなくても, 入力と正解として読むフォルダの名前を返す関数
 
     Parameters
     ----------
@@ -848,9 +855,10 @@ def is_placed(root: Path) -> bool:
 
     Returns
     ----------
-    placed: bool
-        inputs と targets などのフォルダがあるか, 正解の表に配列の場所の列があれ
-        ば True (表を読めなければ True. 理由は, この後の読み込みが伝える)
+    names: Optional[list[str]]
+        inputs と targets などのフォルダの名前 (無いものは除く. どちらも無ければ
+        空). 正解の表の列で配列の場所を決めていれば None (表を読めないときも
+        None. 理由は, この後の読み込みが伝える)
     """
     table = root / METADATA_TABLE
     try:
@@ -858,36 +866,93 @@ def is_placed(root: Path) -> bool:
             read_metadata(table, "array")
         ) if table.is_file() else []
     except (OSError, ValueError):
-        return True
-    placed = bool(columns or folder_files(root, side_folders(root)[0]))
+        return None
+    if columns:
+        return None
+    sides = side_folders(root)
+    names = [name for name in sides if folder_files(root, name)]
+    names = names if sides[0] in names else []
 
-    return placed
+    return names
+
+
+def guess_packed(path: Path) -> Optional[dict]:
+    """
+    1 つの .npz に, 1 件に使える配列が 3 つ以上あるかを調べる関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+
+    Returns
+    ----------
+    guess: Optional[dict]
+        guess_kinds の結果と同じ形 (.npz でないか, 読めないか, 入力と正解のほかに
+        1 件ごとの配列が無ければ None)
+    """
+    if path.suffix.lower() != ".npz":
+        return None
+    try:
+        headers = file_headers(path)
+        plain, chosen = [
+            choose_arrays(headers, {"extra": extra}, path.name)
+            for extra in (False, True)
+        ]
+    except (zipfile.BadZipFile, ValueError, OSError, EOFError):
+        return None
+    names = extra_names(chosen)
+    if not names:
+        return None
+    main, target = chosen["input"], chosen["target"]
+    count = headers[main][0][0]
+    used = [name for name in (
+        plain["input"], plain["target"] or plain["single"]
+    ) if name]
+    guess = {
+        "files": 1, "clear": len(used) < 2,
+        "plain": {"names": used, "items": count},
+        "readings": [{
+            "names": [name for name in (main, *names, target) if name],
+            "main": main, "target": target, "items": count,
+            "options": {EXTRA_OPTION: True},
+        }],
+    }
+
+    return guess
 
 
 def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
     """
-    配列のフォルダが, 1 件に 2 種類以上の配列がそろう組に見えるかを, 読み込む前に
+    配列のデータの 1 件に, 2 種類以上の配列がそろうように見えるかを, 読み込む前に
     調べる関数
 
     Parameters
     ----------
     path: Union[str, Path]
-        ディレクトリ
+        ディレクトリか, .npz のファイル
 
     Returns
     ----------
     guess: Optional[dict]
-        files (配列のファイルの数. 1 つずつ別の件として読むときの件の数), clear
-        (配列の種類と見てよいか. 入力や正解によく使う名前があるか, 種類どうしで形
-        か値の大きさが違えば True. クラスごとのフォルダのように, どちらとも決まら
-        なければ False), readings (読み方. 一番もっともらしいものと, 種類と件を入
-        れ替えても読めればもう一方. それぞれ names, main, target, items (件の数)
-        と, その読み方にする読み込みの設定 options). 組の形でないか, 名前が番号だ
-        けの違いか, 種類の足りない件があって clear でないか, 置き方で入力と正解が
-        決まっていれば None
+        files (配列のファイルの数. フォルダを何も選ばずに読むときの件の数),
+        clear (配列の種類と見てよいか. 入力や正解によく使う名前があるか, 種類ど
+        うしで形か値の大きさが違えば True. クラスごとのフォルダのように, どちら
+        とも決まらなければ False. 何も選ばなくても入力と正解の両方が決まるとき
+        も, 残りの配列は座標の格子などかもしれないので False), readings
+        (読み方. 一番もっともらしいものと, 種類と件を入れ替えても読めればもう一方.
+        それぞれ names, main, target, items (件の数) と, その読み方にする読み込み
+        の設定 options). 何も選ばなくても入力と正解を決めて読むデータ (inputs
+        と targets のフォルダか .npz) では, そのときに使う配列の names と, 件の
+        数の items を持つ plain も付ける. 1 件に 2 種類以上がそろう形でないか,
+        名前が番号だけの違いか, 種類の足りない件があって clear でないか, 何も選
+        ばなくても全ての配列を使うなら None
     """
     root = Path(path).absolute()
-    if not root.is_dir() or is_placed(root):
+    if not root.is_dir():
+        return guess_packed(root)
+    placed = placed_names(root)
+    if placed is None:
         return None
     files = list_files(root, ARRAY_EXTENSIONS, IMAGE_LEVELS)
     places = [file.relative_to(root).as_posix() for file in files]
@@ -897,6 +962,8 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
         return None
     kinds = choose_kinds(root, places, options, base)
     best = next(item for item in found if item.names == kinds.names)
+    if placed and not {*placed} < {*best.names}:
+        return None
     held = next(held for held in best.groups.values()
                 if len(held) == len(best.names))
     forms = {array_form(root, place, base)[0] for place in held.values()}
@@ -906,7 +973,7 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
     )
     if not best.whole and not clear:
         return None
-    shown = [(best, options)] + ([] if kinds.rival is None else [
+    shown = [(best, options)] + ([] if kinds.rival is None or placed else [
         (kinds.rival, {**options, **rival_option(best.way, {
             "way": kinds.rival.way, "main": kinds.rival.main
         })})
@@ -915,8 +982,40 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
         {"names": item.names, "main": item.main, "target": item.target,
          "items": item.full, "options": chosen} for item, chosen in shown
     ]}
+    if placed:
+        guess |= {"clear": clear and len(placed) < 2, "plain": {
+            "names": placed, "items": len(folder_files(root, placed[0]))
+        }}
 
     return guess
+
+
+def spare_finding(root: Path) -> Optional[dict]:
+    """
+    inputs と targets のフォルダの横にある, 使っていない配列の気付きを返す関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+
+    Returns
+    ----------
+    found: Optional[dict]
+        pairable_files の気付き (1 件に一緒に使えるフォルダが無ければ None)
+    """
+    guess = guess_kinds(root)
+    if guess is None or "plain" not in guess:
+        return None
+    names = [name for name in guess["readings"][0]["names"]
+             if name not in guess["plain"]["names"]]
+    found = array_finding("info", "pairable_files", (
+        f"フォルダ {named(names)} の配列は使っていません。1 件に一緒に使うなら、"
+        f"読み込みの設定「{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['pair']}」"
+        "にしてください。"
+    ))
+
+    return found
 
 
 def pairable_finding(
