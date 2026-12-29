@@ -20,8 +20,9 @@ from ml_eda.frames import (
     video_header
 )
 from ml_eda.loaders import (
-    FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, guess_encoding,
-    option_flag, outside_message, points_outside, read_head, register_loader
+    FOLLOW_LINKS_HELP, Loader, check_inside, encoding_of, error_reason,
+    guess_encoding, option_flag, outside_message, points_outside, read_head,
+    register_loader
 )
 from ml_eda.itemprep import picture_of
 from ml_eda.names import quoted_step
@@ -791,7 +792,7 @@ def table_labels(
     """
     # 全ての値を文字で読む (0001 などの先頭の 0 を残す)
     try:
-        encoding = guess_encoding(read_head(table, HEADER_BYTES))
+        encoding = encoding_of(table.read_bytes())
         sep = "\t" if table.suffix.lower() == ".tsv" else ","
         frame = pd.read_csv(table, sep=sep, dtype=str, encoding=encoding,
                             keep_default_na=False)
@@ -1327,7 +1328,7 @@ def read_string_table(table: Path, title: str) -> pd.DataFrame:
     # 007 を 7.0 に変えないため). 空の値だけを欠損にする (NA などの文字の
     # 正解を欠損と取り違えないため)
     try:
-        encoding = guess_encoding(read_head(table, HEADER_BYTES))
+        encoding = encoding_of(table.read_bytes())
         frame = pd.read_csv(
             table, encoding=encoding, dtype=str, keep_default_na=False,
             na_values=[""]
@@ -1693,7 +1694,7 @@ def load_text(path: Path, **options: Any) -> Data:
     else:
         raw = path.read_bytes()
         content = raw.decode(
-            encoding or guess_encoding(raw[:65536]), errors="replace"
+            encoding or encoding_of(raw), errors="replace"
         )
         rows = [
             {"text": line} for line in content.splitlines() if line.strip()
