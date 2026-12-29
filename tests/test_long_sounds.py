@@ -393,18 +393,24 @@ def test_parts_can_lap(count: int, starts: list, tmp_path: Path) -> None:
     assert ends.max() == pytest.approx(count / RATE)
 
 
-@pytest.mark.parametrize("seconds, overlap, told", [
+@pytest.mark.parametrize("counts, seconds, overlap, told", [
     # 入れた長さのまま重なるときと, 半分より短くなるとき
-    (1, 0.2, "隣の区間と 0.2 秒ずつ重ねました。"),
-    (0.7, 0.05, "隣の区間と 0.02 秒ずつ重ねました (区間の始まりをそろえるので、")
+    ([6000, 5000], 1, 0.2, "隣の区間と 0.2 秒ずつ重ねました。"),
+    ([6000, 5000], 0.7, 0.05,
+     "隣の区間と 0.02 秒ずつ重ねました (区間の始まりをそろえるので、"),
+    # 2 つにしか分かれない録音. 2 つ目は録音の終わりに合わせるので, 長く重なる
+    ([5000], 4, 1, "より長く、3 秒重なります。"),
+    ([5000, 6000, 7000], 4, 1, "入れた 1 秒より長く、最大 3 秒重なります。"),
+    ([7000], 4, 1, "隣の区間と 1 秒ずつ重ねました。")
 ])
 def test_real_overlap_is_told(
-    seconds: float, overlap: float, told: str, tmp_path: Path
+    counts: list[int], seconds: float, overlap: float, told: str,
+    tmp_path: Path
 ) -> None:
     """
-    重ねた長さは, 入れた秒数でなく, 実際の長さを伝える
+    重ねた長さは, 入れた秒数でなく, 実際の長さと, 違うわけを伝える
     """
-    root = write_pairs(tmp_path / "data", [6000, 5000])
+    root = write_pairs(tmp_path / "data", counts)
     data = load_pairs(root, seconds, split_overlap=overlap)
     message = next(item["message"] for item in profile(data)["findings"]
                    if item["code"] == "split_sounds")

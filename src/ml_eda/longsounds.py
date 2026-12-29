@@ -825,12 +825,20 @@ def overlap_text(parts: pd.DataFrame, chosen: float) -> str:
     """
     laps = previous_ends(parts) - parts[START_COLUMN]
 
-    # 最後の区間は録音の終わりに合わせるので, ほかより長く重なることがある
+    # 最後の区間は録音の終わりに合わせるので, ほかより長く重なることがある. どの録音も
+    # 2 つまでにしか分かれなければ, その長さを言う
     inner = laps[parts[FILE_COLUMN].duplicated(keep="last")].dropna()
     laps = (inner if len(inner) else laps.dropna()).round(3)
     if laps.empty:
         return ""
     low, high = laps.min(), laps.max()
+    if inner.empty and high > chosen + 1 / GRID_RATE:
+        most = "" if low == high else "最大 "
+        text = (
+            "隣の区間と重ねました。最後の区間は録音の終わりに合わせるので、入れた "
+            f"{chosen:g} 秒より長く、{most}{high:g} 秒重なります。"
+        )
+        return text
     told = f"{low:g} 秒" if low == high else f"{low:g} 秒から {high:g} 秒"
     changed = "" if low == high == round(chosen, 3) else (
         f" (区間の始まりをそろえるので、入れた {chosen:g} 秒とは少し違います)"
