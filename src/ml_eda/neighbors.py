@@ -15,6 +15,9 @@ MAX_OFFSET = 1000
 # か (1 行だけ抜けた所も 2 倍空くので, その前後を続いた行にしない)
 LONGEST_GAP = 1.5
 
+# 並べる行が同じ回に無い所の扱い (欠損にするか, 同じ回の端の行の値を繰り返すか)
+EDGES = ("missing", "repeat")
+
 
 def offset_name(name: str, offset: int) -> str:
     """
@@ -158,20 +161,25 @@ def apply_neighbor_rows(
     params: dict
         columns (値を並べる列), offsets (行のずれの並び. 1 が次の行, -1 が前の
         行), by (回を分ける列の並び), time (時刻の列. number_runs), run (回の
-        番号を入れる列の名前. 省略すると作らない)
+        番号を入れる列の名前. 省略すると作らない), edge (その行が同じ回に無い
+        所の扱い. missing なら欠損, repeat なら, 先の行は同じ回の最後の行の
+        値, 前の行は最初の行の値. 既定は missing)
     state: dict
-        使わない
+        repeat のときに, repeated (繰り返した行の数. next が先の行の足りない
+        行, prev が前の行の足りない行) を書き込む. 書いてあれば変えない (推論
+        で, 学習に使った行の数を残すため)
 
     Returns
     ----------
     result: pd.DataFrame
-        <列>_next<行のずれ> か <列>_prev<行のずれ> の列を足した表 (その行が
-        同じ回に無ければ欠損)
+        <列>_next<行のずれ> か <列>_prev<行のずれ> の列を足した表. 元の値が
+        欠けた行の値は, edge によらず欠損
 
     Raises
     ----------
     ValueError
-        列が無い場合, 行のずれを読めない場合, 作る列の名前が表の列と重なる場合
+        列が無い場合, 行のずれを読めない場合, 作る列の名前が表の列と重なる場
+        合, edge が決まった値でない場合
     """
     # 列の確認
     names, offsets = params.get("columns"), read_offsets(
@@ -194,16 +202,124 @@ def apply_neighbor_rows(
             "を変えてください。"
         )
 
+    edge = params.get("edge") or EDGES[0]
+    if edge not in EDGES:
+        raise ValueError(
+            f"足りない行の扱い (edge) は、{' か '.join(EDGES)} にしてください: "
+            f"{edge}"
+        )
+
     # 同じ回の中だけでずらす
     result, runs = frame.copy(), number_runs(frame, by, time)
     if run:
         result[run] = runs
+    if edge == "repeat":
+        result = repeat_edges(result, runs, names, offsets)
+        state.setdefault("repeated", repeated_rows(runs, offsets))
+        return result
     for name in names:
         rows = frame[name].groupby(runs)
         for offset in offsets:
             result[offset_name(name, offset)] = rows.shift(-offset)
 
     return result
+
+
+def repeat_edges(
+    frame: pd.DataFrame, runs: pd.Series, names: list[str],
+    offsets: list[int]
+) -> pd.DataFrame:
+    """
+    前後の行の値の列を, 足りない所に同じ回の端の行の値を繰り返して足す関数
+
+    LeRobot の学習と同じ決まり. 実演の最後の動きを学ぶ行が無くならない
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        記録した順に並んだ表
+    runs: pd.Series
+        行ごとの回の番号 (number_runs)
+    names: list[str]
+        値を並べる列
+    offsets: list[int]
+        行のずれの並び
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        列を足した表
+    """
+    # 値でなく行の位置をずらすので, 欠けた値を, 足りない行と取り違えない
+    result = frame.copy()
+    places = pd.Series(range(len(frame)), index=frame.index)
+    rows = places.groupby(runs)
+    for offset in offsets:
+        end = rows.transform("last" if offset > 0 else "first")
+        chosen = rows.shift(-offset).fillna(end).astype(int).to_numpy()
+        for name in names:
+            values = frame[name].iloc[chosen]
+            result[offset_name(name, offset)] = values.set_axis(frame.index)
+
+    return result
+
+
+def repeated_rows(runs: pd.Series, offsets: list[int]) -> dict[str, int]:
+    """
+    並べる行のどれかが同じ回に足りず, 端の行の値を繰り返した行の数を数える関数
+
+    Parameters
+    ----------
+    runs: pd.Series
+        行ごとの回の番号 (number_runs)
+    offsets: list[int]
+        行のずれの並び
+
+    Returns
+    ----------
+    counts: dict[str, int]
+        next (先の行が足りない行の数) と prev (前の行が足りない行の数)
+    """
+    rows = runs.groupby(runs)
+    after, before = max(max(offsets), 0), max(-min(offsets), 0)
+    counts = {
+        "next": int((rows.cumcount(ascending=False) < after).sum()),
+        "prev": int((rows.cumcount() < before).sum())
+    }
+
+    return counts
+
+
+def edge_notes(steps: list) -> list[str]:
+    """
+    前後の行の値を並べる手順で, 端の行の値を繰り返した行の数の文を返す関数
+
+    Parameters
+    ----------
+    steps: list
+        かけた後の手順 (当てはめた値 state を持つ)
+
+    Returns
+    ----------
+    notes: list[str]
+        文 (繰り返した行が無ければ空)
+    """
+    notes = []
+    for number, spec in enumerate(steps, 1):
+        counts = (spec.get("state") or {}).get("repeated") or {}
+        parts = [
+            f"先の行が足りない {counts['next']:,} 行に、同じ回の最後の行の値"
+        ] if counts.get("next") else []
+        parts += [
+            f"前の行が足りない {counts['prev']:,} 行に、同じ回の最初の行の値"
+        ] if counts.get("prev") else []
+        if spec["op"] == NEIGHBOR_STEP and parts:
+            notes.append(
+                f"手順 {number} の{quoted_step(NEIGHBOR_STEP)}は、"
+                f"{'を、'.join(parts)}を繰り返して入れました。"
+            )
+
+    return notes
 
 
 def made_runs(steps: list) -> list[str]:

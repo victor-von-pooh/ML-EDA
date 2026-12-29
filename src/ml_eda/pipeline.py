@@ -53,7 +53,7 @@ from ml_eda.recipe import (
     to_plain
 )
 from ml_eda.audiotarget import ALIGN_STEP
-from ml_eda.neighbors import check_neighbor_steps, made_runs
+from ml_eda.neighbors import check_neighbor_steps, edge_notes, made_runs
 from ml_eda.segments import SEGMENT_STEP, frame_count
 from ml_eda.targetprep import (
     TARGET_STEPS, check_target_steps, check_target_values, run_target_steps
@@ -3428,6 +3428,7 @@ def prepare(
     findings = overlap_findings(data, recipe, result)
     overlaps = [item["message"] for item in findings]
     overlaps += split_notes(recipe["split"], result)
+    overlaps += edge_notes(recipe["steps"])
 
     # 学習に使う列 (画像などは中身の配列を使うので無し. 役割の列を除く)
     # (価格の最適化の値段の列は学習に使う列の最後)

@@ -1746,9 +1746,14 @@ def register_builtin_steps() -> None:
          "by": "回を分ける列の並び (実験の番号など。省略すると全体で 1 回)",
          "time": "時刻の列。書くと、時刻が戻った所と長く空いた所でも回を"
                  "分ける",
-         "run": "回の番号を入れる列の名前 (省略すると作らない)"},
+         "run": "回の番号を入れる列の名前 (省略すると作らない)",
+         "edge": "並べる行が同じ回に無い所の扱い。missing (欠損にする) か "
+                 "repeat (同じ回の最後か最初の行の値を繰り返す)。既定 "
+                 "missing。次の状態を当てる課題で repeat にすると、最後は動か"
+                 "ないと学ぶ"},
         "続けて記録した表の行に、同じ回の前後の行の値を並べる (無い所は欠損に"
-        f"なるので、後に{quoted_step('drop_missing')}を置く)"
+        f"なるので、後に{quoted_step('drop_missing')}を置くか、edge を repeat"
+        " にする)"
     ))
     register_step(Step(
         "lead", None, apply_lead,
