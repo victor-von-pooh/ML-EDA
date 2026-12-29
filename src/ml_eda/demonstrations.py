@@ -68,6 +68,9 @@ SHIFTED_LEVELS = 2
 # カメラを使わないと書く値
 NO_CAMERA = "none"
 
+# 目標の写真の列の名前
+GOAL_COLUMN = "camera_goal"
+
 # 出す数 (歩数と行動の数の積) の上限. 列ごとに調べて書き出すので, これより
 # 多いと分析と書き出しに時間がかかりすぎる
 MAX_ACTIONS = 2000
@@ -111,11 +114,15 @@ class Settings(NamedTuple):
         何行おきに使うか
     cameras: Optional[list[str]]
         使うカメラの名前 (None は全て, 空は使わない)
+    goal: Optional[str]
+        実演の最後の写真を, 目標の写真として各行に付けるカメラの名前 (None は付け
+        ない)
     """
     chunk: int
     end: str
     every: int
     cameras: Optional[list[str]]
+    goal: Optional[str]
 
 
 class Layout(NamedTuple):
@@ -134,12 +141,16 @@ class Layout(NamedTuple):
         行動の後の結果 (報酬と成功) の記録の名前から, 表の列の名前
     unused: list[str]
         使わない記録の名前
+    goals: dict[str, str]
+        目標の写真の列の名前から, その写真を撮ったカメラの列の名前 (付けなければ
+        空)
     """
     states: dict[str, list[str]]
     actions: list[str]
     cameras: dict[str, str]
     outcomes: dict[str, str]
     unused: list[str]
+    goals: dict[str, str]
 
 
 class Record(NamedTuple):
@@ -341,7 +352,7 @@ def read_settings(options: dict) -> Settings:
     Parameters
     ----------
     options: dict
-        chunk, episode_end, every, cameras (コンマ区切りの文字か並び)
+        chunk, episode_end, every, cameras (コンマ区切りの文字か並び), goal
 
     Returns
     ----------
@@ -369,10 +380,11 @@ def read_settings(options: dict) -> Settings:
     cameras = None if not names else (
         [] if names == [NO_CAMERA] else names
     )
+    goal = str(options.get("goal") or NO_CAMERA).strip()
     settings = Settings(
         chunk=whole_number("chunk", options.get("chunk", 1)), end=end,
         every=whole_number("every", options.get("every", 1)),
-        cameras=cameras
+        cameras=cameras, goal=None if goal in ("", NO_CAMERA) else goal
     )
 
     return settings
@@ -473,7 +485,7 @@ def is_vector(feature: dict) -> bool:
     return vector
 
 
-def plan_layout(info: dict, wanted: Optional[list[str]]) -> Layout:
+def plan_layout(info: dict, settings: Settings) -> Layout:
     """
     記録の一覧から, 状態, 行動, カメラに使う列を決める関数
 
@@ -481,8 +493,8 @@ def plan_layout(info: dict, wanted: Optional[list[str]]) -> Layout:
     ----------
     info: dict
         形の説明
-    wanted: Optional[list[str]]
-        使うカメラの名前 (None は全て, 空は使わない)
+    settings: Settings
+        読み込みの設定
 
     Returns
     ----------
@@ -529,7 +541,7 @@ def plan_layout(info: dict, wanted: Optional[list[str]]) -> Layout:
             found[unique_name(f"camera_{word}", used)] = key
         else:
             unused.append(key)
-    cameras = pick_cameras(found, wanted)
+    cameras = pick_cameras(found, settings.cameras)
     unused += [key for column, key in found.items() if column not in cameras]
     if not cameras and not states:
         raise ValueError(
@@ -537,8 +549,12 @@ def plan_layout(info: dict, wanted: Optional[list[str]]) -> Layout:
             f"決める材料がありません。読み込みの設定の「{OPTION_NAMES['cameras']}」"
             "を見直してください。"
         )
+    goals = {} if settings.goal is None else {
+        unique_name(GOAL_COLUMN, used): pick_goal(cameras, settings.goal)
+    }
     layout = Layout(states=states, actions=value_names(features["action"]),
-                    cameras=cameras, outcomes=outcomes, unused=unused)
+                    cameras=cameras, outcomes=outcomes, unused=unused,
+                    goals=goals)
 
     return layout
 
@@ -568,12 +584,7 @@ def pick_cameras(
     """
     if wanted is None:
         return found
-
-    # 記録の名前, その最後の部分, 表の列の名前のどれでも選べる
-    known = {
-        name: column for column, key in found.items()
-        for name in (key, key.split(".")[-1], column)
-    }
+    known = camera_words(found)
     missing = [name for name in wanted if name not in known]
     if missing:
         listed = "、".join(key.split(".")[-1] for key in found.values())
@@ -585,6 +596,62 @@ def pick_cameras(
     cameras = {known[name]: found[known[name]] for name in wanted}
 
     return cameras
+
+
+def camera_words(cameras: dict[str, str]) -> dict[str, str]:
+    """
+    読み込みの設定に書けるカメラの名前から, 表の列の名前を引く辞書を作る関数
+
+    Parameters
+    ----------
+    cameras: dict[str, str]
+        表の列の名前から, カメラの記録の名前
+
+    Returns
+    ----------
+    words: dict[str, str]
+        記録の名前, その最後の部分, 表の列の名前のどれからも, 表の列の名前
+    """
+    words = {
+        name: column for column, key in cameras.items()
+        for name in (key, key.split(".")[-1], column)
+    }
+
+    return words
+
+
+def pick_goal(cameras: dict[str, str], wanted: str) -> str:
+    """
+    目標の写真を撮ったカメラの, 表の列の名前を返す関数
+
+    Parameters
+    ----------
+    cameras: dict[str, str]
+        表の列の名前から, 使うカメラの記録の名前
+    wanted: str
+        読み込みの設定に書いたカメラの名前
+
+    Returns
+    ----------
+    column: str
+        表の列の名前
+
+    Raises
+    ----------
+    ValueError
+        使うカメラの中に無い場合
+    """
+    words = camera_words(cameras)
+    if wanted not in words:
+        listed = "、".join(key.split(".")[-1] for key in cameras.values())
+        raise ValueError(
+            f"カメラ {wanted} は、使うカメラの中にありません。読み込みの設定の"
+            f"「{OPTION_NAMES['goal']}」は、"
+            f"{listed or '(使うカメラが無い)'} から選んでください。"
+        )
+    column = words[wanted]
+
+    return column
 
 
 def read_table(root: Path, name: str, columns: list[str]) -> Any:
@@ -1044,6 +1111,30 @@ def read_camera(
     return camera
 
 
+def last_places(places: pd.Series, episode: pd.Series) -> np.ndarray:
+    """
+    行ごとに, 同じ実演の最後の画像を指す場所を返す関数
+
+    画像は写さず, 最後の行と同じ場所を指す
+
+    Parameters
+    ----------
+    places: pd.Series
+        行ごとの, 画像を指す場所 (無ければ None)
+    episode: pd.Series
+        行ごとの, 実演の番号
+
+    Returns
+    ----------
+    lasts: np.ndarray
+        行ごとの場所 (最後の行に画像が無ければ, 画像のある一番後ろの行の場所.
+        画像の無い実演は None)
+    """
+    lasts = places.groupby(episode).transform("last").to_numpy()
+
+    return lasts
+
+
 def ahead_actions(
     actions: np.ndarray, last: np.ndarray, chunk: int
 ) -> np.ndarray:
@@ -1136,7 +1227,8 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
         chunk (1 行の正解にまとめる行動の歩数. 既定 1), episode_end
         (実演の終わりで行動が足りない行の扱い. repeat か drop. 既定
         repeat), every (何行おきに使うか. 既定 1), cameras (使うカメラ.
-        コンマ区切り. 既定は全て, none は使わない)
+        コンマ区切り. 既定は全て, none は使わない), goal (実演の最後の写真を,
+        目標の写真として各行に付けるカメラ. 既定は none で付けない)
 
     Returns
     ----------
@@ -1155,7 +1247,7 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
     root = path.absolute()
     info = read_info(root)
     settings = read_settings(options)
-    layout = plan_layout(info, settings.cameras)
+    layout = plan_layout(info, settings)
     check_chunk(settings, layout.actions)
     if any(info["features"][key]["dtype"] == "video"
            for key in layout.cameras.values()):
@@ -1200,6 +1292,10 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
         ).to_numpy()[keep]
     for column in layout.cameras:
         table[column] = cameras[column].frames["place"].to_numpy()[keep]
+    for column, camera in layout.goals.items():
+        table[column] = last_places(
+            cameras[camera].frames["place"], episode
+        )[keep]
     main = next(iter(layout.cameras), None)
     if main is not None:
         files, headers = cameras[main].frames["file"][keep], (
@@ -1247,7 +1343,8 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
             "length": {"min": int(lengths.min()),
                        "median": float(lengths.median()),
                        "max": int(lengths.max())},
-            "cameras": list(layout.cameras),
+            "cameras": [*layout.cameras, *layout.goals],
+            "goals": layout.goals,
             "state": [name for names in layout.states.values()
                       for name in names],
             "action": {"names": layout.actions, "steps": settings.chunk},
@@ -1716,9 +1813,12 @@ def number_findings(data: Data) -> list[dict]:
     """
     from ml_eda.profile import finding
 
-    findings = []
-    for name in data.source["demonstrations"]["cameras"]:
-        record = camera_numbers(Path(data.source["root"]), data.frame[name])
+    # 目標の写真は, 撮ったカメラの写真と同じもの
+    findings, demos = [], data.source["demonstrations"]
+    for name in demos["cameras"]:
+        record = None if name in demos["goals"] else camera_numbers(
+            Path(data.source["root"]), data.frame[name]
+        )
         if record is None:
             continue
         tops, levels = record["tops"], record["levels"]
@@ -1753,6 +1853,36 @@ def number_findings(data: Data) -> list[dict]:
     return findings
 
 
+def goal_findings(record: dict) -> list[dict]:
+    """
+    目標の写真の列が何の写真で, 使うときに何を渡すかの気付きを返す関数
+
+    Parameters
+    ----------
+    record: dict
+        読み込みの記録 (source の demonstrations)
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付きの並び (目標の写真を付けていなければ空)
+    """
+    from ml_eda.profile import finding
+
+    findings = [
+        finding(
+            "info", "goal_pictures",
+            f"{name} には、1 回の実演の最後の {camera} の写真を、目標の写真とし"
+            "て、その実演の全ての行に付けました。学習した後に使うときは、腕が目標"
+            "に着いた姿の写真を渡してください。最後が成功で終わっていない実演があ"
+            "ると、間違った目標を学びます。その実演は、記録から外してください。",
+            [name]
+        ) for name, camera in record["goals"].items()
+    ]
+
+    return findings
+
+
 def describe_demonstrations(data: Data, seed: int = 0) -> dict:
     """
     ロボットの実演の分析と気付きを求める関数 (profile の demonstrations)
@@ -1781,7 +1911,8 @@ def describe_demonstrations(data: Data, seed: int = 0) -> dict:
     ).sort_values(ascending=False, kind="stable") if (
         TASK_COLUMN in data.frame.columns
     ) else pd.Series(dtype=int)
-    findings = video_findings(record) + number_findings(data)
+    findings = [*video_findings(record), *number_findings(data),
+                *goal_findings(record)]
     if record["infinite"]["rows"]:
         columns = record["infinite"]["columns"]
         named = "、".join(columns[:LISTED_COLUMNS]) + (
@@ -1860,7 +1991,10 @@ register_loader(Loader(
                     "なるので drop が合う)",
      "every": "何行おきに使うか (既定 1。隣の時刻はほとんど同じなので、大きく"
               "すると書き出しと学習が軽くなる。まとめる行動は元の間隔のまま)",
-     "cameras": "使うカメラの名前 (コンマ区切り。既定は全て。none は使わない)"},
+     "cameras": "使うカメラの名前 (コンマ区切り。既定は全て。none は使わない)",
+     "goal": "1 回の実演の最後の写真を、目標の写真として、その実演の全ての行に"
+             "付けるカメラの名前 (既定は none で付けない。運ぶ先が今の写真だけで"
+             "は分からない作業で使う。学習した後は、運び終えた姿の写真を渡す)"},
     "ロボットの実演の記録 (meta/info.json のある LeRobot のフォルダ。pyarrow と"
     " Pillow が必要。カメラが動画のときは PyAV も必要)"
 ))

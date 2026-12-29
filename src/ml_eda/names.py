@@ -270,6 +270,7 @@ OPTION_NAMES = {
     "episode_end": "実演の終わりで足りない行動",
     "every": "何行おきに使うか",
     "cameras": "使うカメラ",
+    "goal": "目標の写真にするカメラ",
     "from_column": "辺の始まりの列",
     "to_column": "辺の終わりの列",
     "node_column": "頂点の名前の列",
