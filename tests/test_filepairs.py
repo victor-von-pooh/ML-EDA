@@ -737,6 +737,64 @@ def test_numbers_unit(tmp_path: Path) -> None:
     assert np.array_equal(depth[:, 0], depths[spots])
 
 
+@pytest.mark.parametrize("folders", [None, "pair"])
+@pytest.mark.parametrize("shared, photo, place, scale", [
+    # NeRFCapture (SplaTAM の nerfcapture2dataset.py) の書き方
+    ({"integer_depth_scale": 10 / 65535, "w": 8, "h": 6}, "rgb/{}.png",
+     "depth/{}.png", 10 / 65535),
+    # instant-ngp の書き方. 写真の拡張子は省ける
+    ({"camera_angle_x": 0.8, "integer_depth_scale": 0.0005}, "./rgb/{}",
+     "./depth/{}.png", 0.0005),
+    # 倍率を書いていなければ, 単位は分からない
+    ({"fl_x": 9.0}, "rgb/{}.png", "depth/{}.png", None)
+])
+def test_depth_path_scale(
+    tmp_path: Path, folders: Optional[str], shared: dict, photo: str,
+    place: str, scale: Optional[float]
+) -> None:
+    """
+    深度の場所を depth_path に書く形の transforms.json でも, 書いてある倍率でメー
+    トルにすることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    folders: Optional[str]
+        フォルダの読み方 (None なら, 項目で組にする)
+    shared: dict
+        全体に書く項目
+    photo: str
+        写真の場所の形
+    place: str
+        深度の場所の形
+    scale: Optional[float]
+        メートルにする倍率 (分からなければ None)
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "data"
+    depths = write_depth(root)
+    (root / "images").rename(root / "rgb")
+    (root / "transforms.json").write_text(json.dumps({**shared, "frames": [{
+        "transform_matrix": np.eye(4).tolist(),
+        "file_path": photo.format(f"{spot:03}"),
+        "depth_path": place.format(f"{spot:03}")
+    } for spot in range(12)]}), encoding="utf-8")
+    data = load_data(root, loader="image_folder",
+                     **({"folders": folders} if folders else {}))
+    assert len(data.frame) == 12
+    _, _, depth, spots = exported_depth(data, tmp_path / "out")
+    assert np.allclose(depth[:, 0], depths[spots] * (scale or 1))
+    found = {item["code"]: item["message"]
+             for item in profile(data)["findings"]}
+    assert ("単位はファイルから分からない" if scale is None else
+            f"{scale:g} を掛け、メートルに") in found["paired_numbers"]
+    assert "camera_rest" not in found
+
+
 def write_frames(
     root: Path, count: int = 12, photo: str = "images/{i:03}.png",
     bare: bool = False, **others: str
