@@ -837,8 +837,9 @@ def painted(kind: str, episode: int, step: int) -> bytes:
     ----------
     kind: str
         mm (ミリメートルの深度), full (0 から 65,535 の全体を使う白黒の写真),
-        color (色ごとに 16 ビットの写真), meters (メートルの深度), unit (0 から 1
-        の白黒の写真)
+        color (色ごとに 16 ビットの写真), meters (メートルの深度), whole (32 ビッ
+        トの整数で書いたミリメートルの深度), steady (最も遠い所がほとんど同じメー
+        トルの深度), unit (0 から 1 の白黒の写真)
     episode: int
         実演の番号
     step: int
@@ -847,7 +848,7 @@ def painted(kind: str, episode: int, step: int) -> bytes:
     Returns
     ----------
     content: bytes
-        PNG (meters と unit は TIFF)
+        PNG (32 ビットの画像は TIFF)
     """
     height, width = SIZE
     slope = np.linspace(0, 1, height * width).reshape(SIZE)
@@ -873,8 +874,12 @@ def painted(kind: str, episode: int, step: int) -> bytes:
         pixels = (depth if kind == "mm" else slope * 65535).astype(np.uint16)
         Image.fromarray(pixels).save(stream, "PNG")
     else:
-        far = 1.5 + 0.1 * step if kind == "meters" else 1.0
-        Image.fromarray((slope * far).astype(np.float32)).save(stream, "TIFF")
+        # 行の番号ごとの, 最も遠い所の値の増え方
+        far, grow = {"meters": (1.5, 0.1), "whole": (1500, 100),
+                     "steady": (1.5, 0.001), "unit": (1.0, 0.0)}[kind]
+        Image.fromarray((slope * (far + grow * step)).astype(
+            np.int32 if kind == "whole" else np.float32
+        )).save(stream, "TIFF")
     content = stream.getvalue()
 
     return content
@@ -884,8 +889,9 @@ def painted(kind: str, episode: int, step: int) -> bytes:
     ("mm", "wrist", "0 でない値は 700 から 1,500 で、7 種類の値が 3 種類の"),
     ("mm", "top", "0 でない値は 700 から 1,500 で、7 種類の値が 3 種類の"),
     ("meters", "wrist", "最も大きい値が 1.5 から 2 まで違う"),
+    ("whole", "wrist", "最も大きい値が 1,500 から 2,000 まで違う"),
     ("full", "wrist", None), ("unit", "wrist", None), ("color", "wrist", None),
-    ("mark", "wrist", None),
+    ("mark", "wrist", None), ("steady", "wrist", None),
 ])
 def test_coarse_depth_is_told(
     tmp_path: Path, kind: str, camera: str, told: Optional[str]
@@ -935,7 +941,7 @@ def test_coarse_depth_is_told(
     assert codes == ["camera_numbers"]
     assert findings[0]["severity"] == "warning"
     message = findings[0]["message"]
-    assert message.startswith(f"camera_{camera} は、1 色の 16 ビットか")
+    assert message.startswith(f"camera_{camera} は、1 色の 16 ビットか 32 ビ")
     assert told in message and "「使うカメラ」から外して" in message
 
 

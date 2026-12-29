@@ -61,6 +61,10 @@ END_MODES = {
 # 数 (これより少ないとき. 8 ビットの写真の 256 種類の 4 分の 1)
 COARSE_LEVELS = 64
 
+# 画像ごとに最も大きい値を 255 に合わせると, 同じ値の明るさが画像によって変わったと
+# みなす, 明るさの差 (0 から 255 のうち)
+SHIFTED_LEVELS = 2
+
 # カメラを使わないと書く値
 NO_CAMERA = "none"
 
@@ -1642,8 +1646,8 @@ def video_findings(record: dict) -> list[dict]:
 
 def camera_numbers(root: Path, places: pd.Series) -> Optional[dict]:
     """
-    1 色の 16 ビットか浮動小数の画像のカメラで, 数の範囲と, 写真として読んだ明るさ
-    を調べる関数
+    1 色の 16 ビットか 32 ビットの画像のカメラで, 数の範囲と, 写真として読んだ明る
+    さを調べる関数
 
     Parameters
     ----------
@@ -1726,7 +1730,9 @@ def number_findings(data: Data) -> list[dict]:
                 f"{shown_number(record['most'])} で、{record['values']:,} 種類の"
                 f"値が {levels} 種類の明るさになりました。"
             )
-        elif tops is not None and tops[0] < tops[1]:
+        elif tops is not None and (
+            255 * (1 - tops[0] / tops[1]) >= SHIFTED_LEVELS
+        ):
             told = (
                 "画像ごとに、最も大きい値を 255 に合わせます。調べた "
                 f"{record['seen']} 枚では、最も大きい値が "
@@ -1737,10 +1743,10 @@ def number_findings(data: Data) -> list[dict]:
             continue
         findings.append(finding(
             "warning", "camera_numbers",
-            f"{name} は、1 色の 16 ビットか浮動小数の画像です。写真として読むの"
-            f"で、{told}深度のように値の違いを使う画像なら、使う範囲を 0 から 255"
-            " に伸ばした 8 ビットの画像で記録し直してください。学習した後に渡す画"
-            "像も、同じ範囲で伸ばします。使わないカメラなら、読み込みの設定の「"
+            f"{name} は、1 色の 16 ビットか 32 ビットの画像です。写真として読む"
+            f"ので、{told}深度のように値の違いを使う画像なら、使う範囲を 0 から "
+            "255 に伸ばした 8 ビットの画像で記録し直してください。学習した後に渡す"
+            "画像も、同じ範囲で伸ばします。使わないカメラなら、読み込みの設定の「"
             f"{OPTION_NAMES['cameras']}」から外してください。", [name]
         ))
 
