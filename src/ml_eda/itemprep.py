@@ -14,10 +14,54 @@ from ml_eda.audioprep import (
     fix_length, mix_channels, positive_number, resample, whole_number
 )
 from ml_eda.imageprep import apply_image_processor, fit_image_processor
-from ml_eda.names import quoted_step
+from ml_eda.names import PARAM_NAMES, quoted_step
 
 # 当てはめに使う学習用の件数の上限 (画像の平均など)
 FIT_SAMPLE = 500
+
+
+class Picture(np.ndarray):
+    # 1 色の 16 ビットか浮動小数の画像. 画素は, ほかの画像と同じ 0 から 255 に縮
+    # めた uint8 で, 元の数を numbers に持つ. 計算や切り出しをした配列は, 元の数
+    # を持たない普通の画像になる
+    numbers: Optional[np.ndarray]
+
+    def __array_finalize__(self, source: Any) -> None:
+        """
+        新しい配列に, 元の数を引き継がないようにする関数
+
+        Parameters
+        ----------
+        source: Any
+            元の配列
+
+        Returns
+        ----------
+        None
+        """
+        self.numbers = None
+
+
+def picture_of(pixels: np.ndarray, numbers: np.ndarray) -> Picture:
+    """
+    縮めた画素と元の数から, 画像の配列を作る関数
+
+    Parameters
+    ----------
+    pixels: np.ndarray
+        (高さ, 幅) の uint8 の画素
+    numbers: np.ndarray
+        (高さ, 幅) の元の数
+
+    Returns
+    ----------
+    picture: Picture
+        画素の配列 (元の数を numbers に持つ)
+    """
+    picture = pixels.view(Picture)
+    picture.numbers = numbers
+
+    return picture
 
 
 @dataclass
@@ -125,18 +169,86 @@ def resize(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     resized: np.ndarray
         大きさを変えた配列
     """
-    # Pillow で縮小と拡大 (uint8 にそろえてから)
+    # Pillow で縮小と拡大 (uint8 にそろえてから). 元の数は, 測れなかった所の 0 や
+    # 物の境目の値を混ぜないように, 最も近い画素を選ぶ
     from PIL import Image
 
     width, height = int(params["width"]), int(params["height"])
+    numbers = getattr(image, "numbers", None)
+    if numbers is None and image.dtype == np.float32 and image.ndim == 2:
+        resized = nearest(image, width, height)
+        return resized
     array = np.asarray(image)
     if array.dtype != np.uint8:
         array = np.clip(array, 0, 255).astype(np.uint8)
     resized = np.asarray(
         Image.fromarray(array).resize((width, height), Image.BILINEAR)
     )
+    if numbers is not None:
+        resized = picture_of(resized.copy(), nearest(numbers, width, height))
 
     return resized
+
+
+def raw_values(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
+    """
+    1 色の 16 ビットか浮動小数の画像を, 0 から 1 に縮めずに, 元の数にする関数
+
+    深度の画像のように, 画素の数が明るさでなく測った値のときに使う
+
+    Parameters
+    ----------
+    image: np.ndarray
+        read_image で読んだ画像
+    params: dict
+        scale (元の数に掛ける数. 省けば 1)
+    state: dict
+        使わない
+
+    Returns
+    ----------
+    numbers: np.ndarray
+        (高さ, 幅) の float32. 数でない値と無限大は, 測れなかった所なので 0
+
+    Raises
+    ----------
+    ValueError
+        元の数の無い画像の場合
+    """
+    numbers = getattr(image, "numbers", None)
+    if numbers is None:
+        raise ValueError(
+            f"{quoted_step('raw_values')}を使えるのは、1 色の 16 ビットか浮動小数"
+            "の画像だけです。深度などの数を入れた画像を選び直すか、この手順を外し"
+            "てください。"
+        )
+    scaled = np.where(np.isfinite(numbers), numbers, 0.0) * float(
+        params.get("scale") or 1.0
+    )
+    numbers = scaled.astype(np.float32)
+
+    return numbers
+
+
+def is_positive(value: Any) -> bool:
+    """
+    0 より大きい有限の数かを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        調べる値
+
+    Returns
+    ----------
+    positive: bool
+        数で, 0 より大きければ True
+    """
+    positive = isinstance(value, (int, float)) and (
+        not isinstance(value, bool) and 0 < value < float("inf")
+    )
+
+    return positive
 
 
 def nearest(array: np.ndarray, width: int, height: int) -> np.ndarray:
@@ -214,6 +326,10 @@ def grayscale(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     gray: np.ndarray
         (高さ, 幅) の配列
     """
+    # 元の数を持つ画像は, もう 1 色
+    if getattr(image, "numbers", None) is not None:
+        return image
+
     # 色の重みで混ぜる (透明度は除く). 他の手順と同じく 0 から 255 の uint8
     array = np.asarray(image, dtype=np.float32)
     if array.ndim == 3:
@@ -750,7 +866,9 @@ def to_array(item: Any, kind: str) -> np.ndarray:
             image = image.astype(np.uint8) * 255
         if image.dtype == np.uint8:
             return as_channels(image) / 255.0
-        return image.astype(np.float32)
+        return as_channels(image) if image.ndim == 2 else (
+            image.astype(np.float32)
+        )
     if kind == "array":
         return to_single(item)
     array = np.asarray(item)
@@ -878,6 +996,22 @@ def check_item_steps(steps: Any, kind: str) -> None:
             f"{quoted_step(image)}は 1 件ごとの前処理の最後に 1 つだけ置き、"
             f"{quoted_step('normalize')}とは一緒に使わないでください。"
             "既製のモデルが学習したときの値で正規化するためです。"
+        )
+
+    # 元の数は 1 色なので, 色を 3 つにする手順とは一緒に使わない
+    if "raw_values" in ops and (
+        {"rgb", image} & {*ops} or ops.count("raw_values") > 1
+    ):
+        raise ValueError(
+            f"{quoted_step('raw_values')}は 1 つだけ置き、{quoted_step('rgb')}と"
+            f"{quoted_step(image)}とは一緒に使わないでください。"
+        )
+    scales = [spec.get("scale") for spec in steps
+              if isinstance(spec, dict) and spec["op"] == "raw_values"]
+    if any(scale is not None and not is_positive(scale) for scale in scales):
+        raise ValueError(
+            f"{quoted_step('raw_values')}の「{PARAM_NAMES['scale']}」は、0 より"
+            "大きい数にしてください。"
         )
 
     # 配列の標準化は 1 つだけ (推論は平均と標準偏差の 1 組で値を元の単位に
@@ -1414,6 +1548,13 @@ def register_builtin_item_steps() -> None:
     register_item_step(ItemStep(
         "rgb", "image", None, rgb, {},
         "3 チャンネル (RGB) にする (灰色とカラーが混ざる場合)"
+    ))
+    register_item_step(ItemStep(
+        "raw_values", "image", None, raw_values,
+        {"scale": "元の数に掛ける数 (ミリメートルをメートルにするなら 0.001。"
+                  "既定は 1)"},
+        "1 色の 16 ビットか浮動小数の画像を、0 から 1 に縮めずに元の数で使う "
+        "(深度など)"
     ))
     register_item_step(ItemStep(
         "normalize", "image", fit_normalize_image, normalize_image, {},

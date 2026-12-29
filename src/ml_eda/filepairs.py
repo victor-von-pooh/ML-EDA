@@ -20,14 +20,15 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.cameras import scene_depths
+from ml_eda.cameras import match_photos
 from ml_eda.data import Data
 from ml_eda.loaders import check_inside, error_reason
 from ml_eda.media import (
     EXAMPLES, IMAGE_EXTENSIONS, IMAGE_LEVELS, METADATA_FILE, METADATA_KINDS,
-    METADATA_TABLE, SPLIT_NAMES, image_header, labels_of, list_files,
-    metadata_key, read_image
+    METADATA_TABLE, NUMBER_MODES, SPLIT_NAMES, image_header, labels_of,
+    list_files, metadata_key, read_image
 )
-from ml_eda.names import OPTION_NAMES, quoted_step
+from ml_eda.names import OPTION_NAMES, PARAM_NAMES, quoted_step
 from ml_eda.paired import (
     KEEP_ROWS, Group, describe_group, free_column, group_warnings,
     material_name, numbered, stem_key
@@ -59,6 +60,12 @@ ANSWER_WORDS = (
 # 件と相手が似ているかを調べる組の数の上限と, 似ていると言うのに要る組の数
 ALIKE_LIMIT = 24
 ALIKE_LEAST = 6
+
+# ミリメートルをメートルにする倍率
+MILLIMETER = 0.001
+
+# 数を書いた画像の, 範囲と 0 の割合を調べる枚数の上限
+NUMBERS_LIMIT = 12
 
 # 似ているかを調べるときの, 画像の縦横と, 音声から取る点の数と秒
 THUMB_SIDE = 16
@@ -583,10 +590,11 @@ def file_head(root: Path, place: str, kind: str, base: Optional[Path]) -> dict:
     ----------
     head: dict
         shape (画像は色の数, 高さ, 幅. 音声はチャンネルの数, サンプルの数),
-        rate (音声のサンプリング周波数. 画像は None), reason (読めない理由.
+        rate (音声のサンプリング周波数. 画像は None), mode (画像の色の形式. 音
+        声は空), reason (読めない理由.
         読めれば None)
     """
-    head: dict = {"shape": (), "rate": None, "reason": None}
+    head: dict = {"shape": (), "rate": None, "reason": None, "mode": ""}
     try:
         file = check_inside(base, root / place, place)
         if kind == "image":
@@ -594,6 +602,7 @@ def file_head(root: Path, place: str, kind: str, base: Optional[Path]) -> dict:
             if info["width"] is None:
                 raise ValueError("壊れているか、読めない形式の画像です。")
             head["shape"] = (info["channels"], info["height"], info["width"])
+            head["mode"] = info["mode"]
         else:
             from ml_eda.audio import audio_chunks
 
@@ -672,11 +681,13 @@ def attach_files(
     base: Optional[Path]
         外を指すリンクを確かめるときのルート (None なら確かめない)
     source: dict
-        読み込みの記録に足すもの (attach_arrays が返した記録. 組があれば
-        paired_files を, 組の置き方に合わないファイルがあれば unpaired_files
-        を足す). paired_files の要素は, describe_group のキーのほかに, kind,
+        読み込みの記録に足すもの (attach_arrays が返した記録. depth_files は
+        使って除く. 組があれば paired_files を, 組の置き方に合わないファイルがあ
+        れば unpaired_files を足し, 組にした深度は cameras の unused から外す).
+        paired_files の要素は, describe_group のキーのほかに, kind,
         main (件にした側の名前. 正解の表なら空), steps (色の数が混ざっていれば
-        そろえる手順. 無ければ空), 音声なら rate (最も多いサンプリング周波数)
+        そろえる手順. 数の画像なら, 元の数のまま使う手順. 無ければ空), 数の画
+        像なら numbers (numbers_record), 音声なら rate (最も多いサンプリング周波数)
         と rates (件と周波数が違う組の数)
 
     Returns
@@ -684,6 +695,7 @@ def attach_files(
     frame: pd.DataFrame
         列を足した表
     """
+    depths, used_keys = source.pop("depth_files", {}), set()
     paths = frame["path"].tolist()
     groups = table_groups(root, frame, kind, columns, found)
     if parts is not None:
@@ -699,6 +711,11 @@ def attach_files(
     taken = {*frame.columns, *METADATA_KINDS[kind]["made"], "label"}
     used = {item["name"].lower() for item in source.get("paired_arrays") or []}
     records, frame = [], frame.copy()
+
+    # 件の側も 16 ビットなら, 片方だけ数の大きさが変わらないように, どちらも縮める
+    plain = kind == "image" and not any(
+        str(mode).startswith(NUMBER_MODES) for mode in frame["mode"]
+    )
     for group in groups:
         heads = {place: file_head(root, place, kind, base)
                  for place in group.places if place is not None}
@@ -719,6 +736,22 @@ def attach_files(
                 {head["shape"][0] for head in read}
             ) > 1 else [],
         })
+        written = {
+            place: depth for place, depth
+            in zip(match_photos([*depths], [*heads]), depths.values()) if place
+        }
+        used_keys |= {key for key, _ in written.values()}
+        if plain and read and all(
+            head["mode"].startswith(NUMBER_MODES) for head in read
+        ):
+            record["numbers"] = numbers_record(
+                root, {place: head["mode"] for place, head in heads.items()
+                       if head["reason"] is None}, written
+            )
+            scale = record["numbers"]["scale"]
+            record["steps"] = [
+                {"op": "raw_values", **({"scale": scale} if scale else {})}
+            ]
         if kind == "audio":
             rates = Counter(head["rate"] for head in read)
             own = frame["sample_rate"].tolist()
@@ -733,12 +766,73 @@ def attach_files(
         frame[group.column] = pd.Series(places, dtype=object)
         records.append(record)
     source["paired_files"] = records
+    if used_keys:
+        cameras = source["cameras"]
+        cameras["unused"] = [
+            key for key in cameras["unused"] if key not in used_keys
+        ]
     if parts is not None and parts.outside:
         source["unpaired_files"] = {
             "count": len(parts.outside), "examples": parts.outside[:EXAMPLES]
         }
 
     return frame
+
+
+def numbers_record(
+    root: Path, modes: Mapping[str, str],
+    depths: Mapping[str, tuple[str, Optional[float]]]
+) -> dict:
+    """
+    1 色の 16 ビットか浮動小数の画像の, 数の範囲と単位を調べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    modes: Mapping[str, str]
+        読める画像の場所から, 色の形式 (1 つ以上)
+    depths: Mapping[str, tuple[str, Optional[float]]]
+        カメラの位置のファイルに書いた深度の画像の場所から, 場所を書いたキーと,
+        メートルにするために掛ける数 (書いていなければ None)
+
+    Returns
+    ----------
+    record: dict
+        scale (メートルにするために掛ける数. 分からないか, 画像ごとに違えば
+        None), seen (調べた画像の数), least と most (0 でない値の最小と最大. 掛
+        ける前の数), zeros (0 か, 数でない画素の割合)
+    """
+    # 単位を書いていない整数の深度は, Nerfstudio の決まりのミリメートルとみなす
+    known = set()
+    for place, mode in modes.items():
+        scale = depths.get(place, ("", None))[1]
+        known.add(MILLIMETER if (
+            scale is None and place in depths and not mode.startswith("F")
+        ) else scale)
+    places = [*modes]
+    step = max(len(places) // NUMBERS_LIMIT, 1)
+    seen, zeros, least, most = 0, [], np.inf, -np.inf
+    for place in places[::step][:NUMBERS_LIMIT]:
+        try:
+            numbers = read_image(root / place).numbers
+        except Exception:
+            # 途中で切れた画像は, 書き出すときに理由と一緒に伝える
+            continue
+        given = numbers[np.isfinite(numbers) & (numbers != 0)]
+        seen += 1
+        zeros.append(1 - given.size / max(numbers.size, 1))
+        if given.size:
+            least = min(least, float(given.min()))
+            most = max(most, float(given.max()))
+    record = {
+        "scale": known.pop() if len(known) == 1 else None, "seen": seen,
+        "least": least if least <= most else 0.0,
+        "most": most if least <= most else 0.0,
+        "zeros": float(np.mean(zeros)) if zeros else 0.0,
+    }
+
+    return record
 
 
 def main_files(
@@ -962,6 +1056,9 @@ def file_findings(source: dict, kind: str) -> list[dict]:
             found += [("warning", code, message, columns) for code, message
                       in group_warnings(item, noun, noun)
                       if code != "paired_shapes"]
+        if item.get("numbers"):
+            found += [(severity, code, message, columns) for
+                      severity, code, message in number_messages(item)]
         if item["odd"]:
             found.append(("warning", "paired_shapes", odd_message(item),
                           columns))
@@ -983,6 +1080,51 @@ def file_findings(source: dict, kind: str) -> list[dict]:
     ]
 
     return findings
+
+
+def number_messages(item: dict) -> list[tuple[str, str, str]]:
+    """
+    元の数のまま使う画像の, 数の範囲と単位と, 0 の画素を伝える文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ (numbers を持つもの)
+
+    Returns
+    ----------
+    messages: list[tuple[str, str, str]]
+        重さ, コード, 文
+    """
+    name, numbers = item["name"], item["numbers"]
+    scale, most = numbers["scale"], numbers["most"]
+    unit = (
+        f"カメラの位置のファイルの決まりに合わせて {scale:g} を掛け、メートルに"
+        f"します (最大 {most * scale:.4g} m)。カメラの位置の長さの単位とは違うこ"
+        "とがあります。"
+    ) if scale else (
+        "単位はファイルから分からないので、値の大きさから確かめてください。"
+        f"大きな数のままでは学習が進みにくいので、{quoted_step('raw_values')}の"
+        f"「{PARAM_NAMES['scale']}」で小さくできます (ミリメートルをメートルにす"
+        "るなら 0.001)。"
+    )
+    messages = [("info", "paired_numbers", (
+        f"{name} は、1 色の 16 ビットか浮動小数の画像です。明るさでなく、深度のよ"
+        "うな数を書いた画像とみなし、0 から 1 に縮めずに、元の数で使います。調べ"
+        f"た {numbers['seen']:,} 件では、0 でない値は {numbers['least']:,.4g} か"
+        f"ら {most:,.4g} です。{unit}"
+    ))]
+    if numbers["zeros"]:
+        share = max(100 * numbers["zeros"], 0.1)
+        shown = f"{share:.0f}" if share >= 10 else f"{share:.1f}"
+        messages.append(("warning", "paired_zeros", (
+            f"{name} の画素の約 {shown} % は 0 です。深度のカメラは、測れな"
+            "かった所を 0 と書くことが多いです。そのまま正解にすると、測れなかった"
+            "所の深度を 0 と学びます。0 より大きい画素だけで、誤差を計算してくださ"
+            "い。"
+        )))
+
+    return messages
 
 
 def odd_message(item: dict) -> str:
