@@ -863,6 +863,8 @@ def test_stray_array(
     place = root / f"{name}.npy"
     place.parent.mkdir(parents=True, exist_ok=True)
     np.save(place, np.ones(SHAPES["force"]))
+    [guess] = guess_kinds(root)["readings"]
+    assert guess["items"] == COUNT
     data = load_data(root, "array_folder", folders="pair", input="force",
                      target="moved")
     codes = found(data)
@@ -902,6 +904,8 @@ def test_few_items_have_kind(tmp_path: Path, lost: int) -> None:
     recipe = profile(data)["items"]["recommended"]
     names = [item["name"] for item in recipe["materials"]]
     sparse = lost > COUNT // 2
+    [guess] = guess_kinds(root)["readings"]
+    assert guess["items"] == (COUNT if sparse else COUNT - lost)
     assert names == (["shape"] if sparse else ["heat", "shape"])
     assert ("steps" in recipe) != sparse
     if sparse:

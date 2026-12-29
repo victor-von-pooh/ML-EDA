@@ -77,7 +77,8 @@ class Reading(NamedTuple):
     # 選ぶ順. 設定で選んだ種類がある数, 名前が番号だけの違いでないか, 種類ごとに
     # 形がそろうか, 入力か正解によく使う名前があるか
     rank: tuple[int, bool, bool, bool]
-    # 全ての種類がそろう件の数と, 全てのファイルがその件に入るか
+    # 種類がそろう件の数 (少しの件にしか無い種類は, 選ぶまで使わないので数えない.
+    # common_names) と, 全ての種類がそろう件に全てのファイルが入るか
     full: int
     whole: bool
 
@@ -477,14 +478,16 @@ def readings(
 
         # 相手のある件が半分に満たない分け方は, 組の置き方ではない
         joined = sum(len(held) > 1 for held in owners)
-        full = sum(len(held) == len(names) for held in owners)
+        used = {*common_names(groups, names, main)}
+        full = sum(used <= {*held} for held in owners)
+        whole = sum(len(held) == len(names) for held in owners)
         if not known and (not joined or 2 * joined < len(owners)):
             continue
         found.append(Reading(way, groups, names, main, target, (
             sum(name in names for name in given.values()),
             not is_series(names), has_forms(root, groups, names, base),
             any(is_known(name, MAIN_WORDS + ANSWER_WORDS) for name in names)
-        ), full, full * len(names) == len(places)))
+        ), full, whole * len(names) == len(places)))
     if given["input"] is not None:
         # 少しの件にしか無い種類 (送り忘れなど) を落とした分け方は選ばない
         found = [item for item in found if not any(
@@ -496,6 +499,38 @@ def readings(
     ), reverse=True)
 
     return found
+
+
+def common_names(groups: dict, names: list[str], main: str) -> list[str]:
+    """
+    半分より少ない件にしか無い種類を除いて, 種類の名前を返す関数
+
+    1 つだけ混ざった関係の無い配列のために, 種類のそろう件が無いとみなさないため.
+    書き出すときも, 選ぶまで使わない (paired.is_sparse)
+
+    Parameters
+    ----------
+    groups: dict
+        残りの名前から, 種類ごとの場所への辞書
+    names: list[str]
+        全ての種類の名前
+    main: str
+        入力にする種類
+
+    Returns
+    ----------
+    common: list[str]
+        残した名前 (入力のほかに 1 つも残らなければ, 組の置き方とは言えないので,
+        全ての名前)
+    """
+    owners = [held for held in groups.values() if main in held]
+    kept = [
+        name for name in names
+        if 2 * sum(name in held for held in owners) >= len(owners)
+    ]
+    common = kept if len(kept) > 1 else names
+
+    return common
 
 
 def names_of(groups: dict) -> list[str]:
@@ -568,7 +603,9 @@ def value_spread(root: Path, reading: Reading, base: Optional[Path]) -> float:
         大きさ (2 乗の平均の平方根) の常用対数の, 一番大きい種類と一番小さい種
         類の差. 調べた件の真ん中の値 (比べられなければ 0)
     """
-    names = reading.names[:SPREAD_KINDS]
+    names = common_names(
+        reading.groups, reading.names, reading.main
+    )[:SPREAD_KINDS]
     whole = [held for held in reading.groups.values()
              if all(name in held for name in names)]
     gaps = []
@@ -1095,8 +1132,7 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
     best = next(item for item in found if item.names == kinds.names)
     if placed and not {*placed} < {*best.names}:
         return None
-    held = next(held for held in best.groups.values()
-                if len(held) == len(best.names))
+    held = max(best.groups.values(), key=len)
     forms = {array_form(root, place, base)[0] for place in held.values()}
     clear = not kinds.doubt and (
         best.rank[-1] or len(forms) > 1
