@@ -114,6 +114,9 @@ STRATA_LIMIT = 20
 # グループでまとめる分割のしかた (分割の件数が割合から外れうる)
 GROUP_METHODS = ("group", "group_time", "stratified_group")
 
+# 学習用に 2 つ, 検証用とテスト用に 1 つずつのグループを入れられる数
+FEW_GROUPS = 4
+
 # 異常の検知, 効果を見積もる, 価格の最適化, 需要の予測で, レシピに
 # id が無い場合の行の id の列 (読み込んだ表の行の位置)
 ANOMALY_ID = "row_id"
@@ -367,7 +370,7 @@ def assign_splits(
         )
         groups = list(sizes.index)
         rng.shuffle(groups)
-        labels = fill_groups(groups, sizes, n_valid, n_test)
+        labels = share_groups(groups, sizes, n_valid, n_test)
         return keys.map(lambda key: labels.get(key, "train"))
 
     # 層化は, 全体の件数を目的の列の値ごとに比例して配る
@@ -578,6 +581,49 @@ def fill_groups(
                 labels[group] = name
                 filled[name] = after
                 break
+
+    return labels
+
+
+def share_groups(
+    groups: list, sizes: pd.Series, n_valid: int, n_test: int
+) -> dict:
+    """
+    グループが少ないか大きくて割合の件数に収まらないときも, 検証用にグループを入
+    れる関数
+
+    同じ大きさの 6 つのグループは, 割合が 0.15 なら 1 つも収まらず, 全てが学習用に
+    なる. そのようなときは, 小さいグループを 1 つ移す. テスト用は, 学習用に 2 つ以
+    上残るときだけ移す (1 つのグループだけで学習すると, ほかのグループにも通じる
+    ことを学べないため)
+
+    Parameters
+    ----------
+    groups: list
+        グループの鍵 (この順に入れる)
+    sizes: pd.Series
+        グループの鍵ごとの行の数
+    n_valid: int
+        検証用の行の数
+    n_test: int
+        テスト用の行の数
+
+    Returns
+    ----------
+    labels: dict
+        グループの鍵から分割の名前 (収まれば fill_groups と同じ)
+    """
+    # 3 つ以下で検証用が空くなら, テスト用を作らずに, 検証用から入れ直す
+    labels = fill_groups(groups, sizes, n_valid, n_test)
+    if n_valid and "valid" not in labels.values() and (
+        len(groups) < FEW_GROUPS
+    ):
+        n_test = 0
+        labels = fill_groups(groups, sizes, n_valid, n_test)
+    for name, count, left in (("valid", n_valid, 1), ("test", n_test, 2)):
+        rest = [group for group in groups if labels[group] == "train"]
+        if count and name not in labels.values() and len(rest) > left:
+            labels[min(rest, key=lambda group: int(sizes[group]))] = name
 
     return labels
 

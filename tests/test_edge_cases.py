@@ -209,6 +209,49 @@ def test_split_counts() -> None:
     assert not set(frames["valid"]["x"] // 5) & set(frames["train"]["x"] // 5)
 
 
+@pytest.mark.parametrize("sizes, held", [
+    ([9] * 2, (1, 1, 0)), ([30, 5], (1, 1, 0)), ([9] * 3, (2, 1, 0)),
+    ([20, 20, 2], (2, 1, 0)), ([9] * 4, (2, 1, 1)), ([9] * 6, (4, 1, 1)),
+    ([50, 3, 3], (1, 2, 0)), ([9] * 10, (8, 1, 1)), ([9], (1, 0, 0))
+])
+def test_few_groups(sizes: list[int], held: tuple) -> None:
+    """
+    グループが少ないか大きいときも, 検証用にグループが入り, 同じグループが分かれな
+    いことを確かめる関数
+
+    Parameters
+    ----------
+    sizes: list[int]
+        グループごとの行の数
+    held: tuple
+        学習用, 検証用, テスト用のグループの数
+
+    Returns
+    ----------
+    None
+    """
+    rows = pd.DataFrame({
+        "g": np.repeat(np.arange(len(sizes)), sizes),
+        "x": np.arange(float(sum(sizes)))
+    })
+    picked = set()
+    for seed in range(8):
+        frames = prepare(table(rows), {"steps": [], "split": {
+            "method": "group", "column": "g", "valid": 0.15, "test": 0.15,
+            "seed": seed
+        }}).frames
+        found = {name: set(rows["g"][frame["x"].astype(int)])
+                 for name, frame in frames.items()}
+        kept = [found.get(name, set()) for name in ("train", "valid", "test")]
+        assert tuple(map(len, kept)) == held
+        assert sum(map(len, kept)) == len(set.union(*kept)) == len(sizes)
+        picked.add(tuple(sorted(kept[1])))
+
+    # 大きさが同じなら, シードで検証用のグループが変わる
+    if len({*sizes}) == 1 and len(sizes) > 1:
+        assert len(picked) > 1
+
+
 def test_duplicates_across_splits_and_filter() -> None:
     """
     重複の削除が分割をまたいで効くことと, 行の絞り込みの比較を確かめる

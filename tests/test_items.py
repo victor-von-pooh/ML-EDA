@@ -315,13 +315,14 @@ def test_group_split(tmp_path: Path) -> None:
     )
     assert any("グループ" in note for note in info["notes"])
 
-    # グループが大きく検証用が 0 件になれば注意. none は割合を 0 に
+    # グループが大きくて割合に収まらなくても, 検証用に 1 つ入れる. テスト用に回せる
+    # グループが無ければ注意. none は割合を 0 に
     halves = {name: f"h{i // 4}" for i, name in enumerate(made["names"])}
     info = export_image_masks(
         made["images"], made["masks"], tmp_path / "ds3", groups=halves,
-        split={"valid": 0.3}, classes={"0": "bg", "1": "circle"}
+        split={"valid": 0.3, "test": 0.3}, classes={"0": "bg", "1": "circle"}
     )
-    assert info["splits"] == {"train": {"items": 8}}
+    assert info["splits"] == {"train": {"items": 4}, "valid": {"items": 4}}
     assert any("0 件" in note for note in info["notes"])
     assert info["entries"]["mask"]["classes"][1] == {
         "value": 1, "name": "circle",
