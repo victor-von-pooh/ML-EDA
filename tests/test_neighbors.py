@@ -124,6 +124,125 @@ def test_neighbors_split_at_gaps() -> None:
         assert result["drive"].tolist() == [0, 0, 0, 1, 1]
 
 
+@pytest.mark.parametrize("how", [{"by": ["run"]}, {"time": "clock"},
+                                 {"by": ["run"], "time": "clock"}])
+def test_ends_are_repeated_in_one_run(how: dict) -> None:
+    """
+    足りない行を繰り返す設定では, 同じ回の端の行の値だけが入り, 隣の回の値は
+    混ざらないことを確かめる関数
+
+    Parameters
+    ----------
+    how: dict
+        回の分け方
+
+    Returns
+    ----------
+    None
+    """
+    frame, state = drives(3, 4), {}
+    frame["name"] = [f"{place:g}.png" for place in frame["place"]]
+    result = apply_neighbor_rows(frame, {
+        "columns": ["place", "name"], "offsets": [1, 2, -3], "edge": "repeat",
+        **how
+    }, state)
+    np.testing.assert_array_equal(result["place_next2"], [
+        2, 3, 3, 3, 102, 103, 103, 103, 202, 203, 203, 203
+    ])
+    np.testing.assert_array_equal(result["place_prev3"], [
+        0, 0, 0, 0, 100, 100, 100, 100, 200, 200, 200, 200
+    ])
+    assert result["name_next1"].tolist() == [
+        f"{place:g}.png" for place in result["place_next1"]
+    ]
+    pd.testing.assert_frame_equal(result[list(frame.columns)], frame)
+
+    # 1 回ごとに, 先の行が足りない 2 行と, 前の行が足りない 3 行
+    assert state == {"repeated": {"next": 6, "prev": 9}}
+
+
+def test_repeated_ends_stop_at_gaps() -> None:
+    """
+    時刻が長く空いた所と戻った所の前では, その手前の行の値を繰り返し, 記録に無
+    い値は欠けたままにすることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    frame = pd.DataFrame({
+        "clock": [0.0, 0.1, 0.2, 0.9, 1.0, 0.0, 0.1],
+        "x": [0.0, 1.0, 2.0, 10.0, 11.0, 20.0, np.nan]
+    })
+    how = {"columns": ["x"], "offsets": [1, 2], "time": "clock"}
+    result = apply_neighbor_rows(frame, {**how, "edge": "repeat"}, {})
+    np.testing.assert_array_equal(result["x_next1"], [
+        1, 2, 2, 11, 11, np.nan, np.nan
+    ])
+    np.testing.assert_array_equal(result["x_next2"], [
+        2, 2, 2, 11, 11, np.nan, np.nan
+    ])
+
+    # 書かなければ, 今までと同じ欠損
+    for given in ({}, {"edge": "missing"}, {"edge": None}):
+        state: dict = {}
+        result = apply_neighbor_rows(frame, {**how, **given}, state)
+        np.testing.assert_array_equal(result["x_next2"], [
+            2, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        ])
+        assert state == {}
+
+
+def test_repeated_ends_are_exported(tmp_path: Path) -> None:
+    """
+    回の最後の行も書き出し, 繰り返した行の数を, 当てはめた値と注意の文に残すこ
+    とと, 新しい 1 行にも同じ手順をかけられることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    data = write_table(tmp_path, drives())
+    recipe = next_rows({"method": "group", "column": "run"}, by=["run"],
+                       offsets=[1, 2, -1], edge="repeat")
+    export_dataset(data, recipe, tmp_path / "out")
+    dataset = load_dataset(tmp_path / "out")
+    assert sum(map(len, dataset.frames.values())) == 10 * 20
+    for frame in dataset.frames.values():
+        # どの値も同じ回の中. 先の行は, 回の最後の行 (19 行目) を超えない
+        for name, offset in (("place_next1", 1), ("place_next2", 2),
+                             ("place_prev1", -1)):
+            step = frame["place"] % 100 + offset
+            wanted = frame["place"] // 100 * 100 + step.clip(0, 19)
+            assert (frame[name] == wanted).all()
+
+    # 1 回ごとに, 先の行が足りない 2 行と, 前の行が足りない 1 行
+    assert dataset.recipe["steps"][0]["state"]["repeated"] == {
+        "next": 20, "prev": 10
+    }
+    assert [note for note in dataset.info["notes"] if "繰り返し" in note] == [
+        "手順 1 の「前後の行の値を並べる」は、先の行が足りない 20 行に、同じ回の"
+        "最後の行の値を、前の行が足りない 10 行に、同じ回の最初の行の値を繰り返"
+        "して入れました。"
+    ]
+
+    # 推論で渡す, 回の始めの 1 行と 2 行
+    for count, before in ((1, [500]), (2, [500, 500])):
+        new = drives(10, 20)[100:100 + count]
+        made = dataset.transform(new)
+        assert made["place_prev1"].tolist() == before
+    assert dataset.recipe["steps"][0]["state"]["repeated"]["prev"] == 10
+
+
 @pytest.mark.parametrize("params,words", [
     ({"offsets": [0]}, "0 でない整数"), ({"offsets": []}, "0 でない整数"),
     ({"offsets": [True]}, "0 でない整数"), ({"offsets": [1.5]}, "整数を並べ"),
@@ -131,6 +250,7 @@ def test_neighbors_split_at_gaps() -> None:
     ({"time": "when"}, "列がありません: when"),
     ({"run": "force"}, "同じ名前の列があります: force"),
     ({"time": "label"}, "数か日時の列"),
+    ({"edge": "last"}, "missing か repeat"),
 ])
 def test_neighbor_faults(params: dict, words: str) -> None:
     """

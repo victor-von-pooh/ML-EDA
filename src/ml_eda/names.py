@@ -197,6 +197,7 @@ PARAM_NAMES = {
     "run": "回の番号を入れる列",
     "negative": "合わない行の値",
     "offsets": "行のずれ",
+    "edge": "足りない行の扱い",
     "parts": "取り出す部分",
     "strategy": "埋め方",
     "time": "時刻の列",
