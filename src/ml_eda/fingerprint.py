@@ -5,10 +5,14 @@ import datetime as dt
 import hashlib
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 import pandas as pd
+
+from ml_eda.neighbors import NEIGHBOR_STEP, neighbor_names
+from ml_eda.recipe import BUILTIN_STEPS, STEPS
+from ml_eda.written import made_columns, used_columns
 
 # 書き出したデータセットに置く指紋のファイルと, その形のバージョン
 LEARNED_FILE = "learned.npz"
@@ -25,6 +29,9 @@ LEARNED_SPLITS = ("train", "valid")
 
 # 比べる列の名前を入れる配列の名前
 COLUMNS_KEY = "columns"
+
+# モデルが使う列だけで作った指紋を入れる配列の名前の, 頭に付ける文字
+USED_PREFIX = "used_"
 
 # 指紋の長さ (SHA-256 の先頭のバイト数)
 DIGEST_BYTES = 16
@@ -123,11 +130,30 @@ def row_digests(frame: pd.DataFrame, columns: list[str]) -> list[bytes]:
     """
     # 列ごとに文字へ直してから, 行ごとにつなぐ
     texts = [column_texts(frame[name]) for name in columns]
+    digests = text_digests(texts) if texts else [b""] * len(frame)
+
+    return digests
+
+
+def text_digests(texts: list[list[str]]) -> list[bytes]:
+    """
+    列ごとの文字の並びから, 行ごとの指紋を作る関数
+
+    Parameters
+    ----------
+    texts: list[list[str]]
+        列ごとの column_texts の値 (1 列以上)
+
+    Returns
+    ----------
+    digests: list[bytes]
+        行ごとの SHA-256 の先頭 16 バイト
+    """
     digests = [
         hashlib.sha256(VALUE_SEP.join(values).encode("utf-8"))
         .digest()[:DIGEST_BYTES]
         for values in zip(*texts)
-    ] if texts else [b""] * len(frame)
+    ]
 
     return digests
 
@@ -164,9 +190,103 @@ def compared_columns(
     return columns
 
 
+def model_columns(
+    frame: pd.DataFrame, recipe: dict, features: list[str],
+    columns: list[str], targets: list[str]
+) -> list[str]:
+    """
+    元の行で比べる列から, 値がモデルの入力に届く列を選ぶ関数
+
+    条件の印か, 日時の一部だけが届く列は入れない. データセットは人に渡すことが
+    あり, 外した列 (生年月日や年収など) の値を, 残した列の値と指紋から総当たりで
+    当てられるため
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        読み込みが返した元の表
+    recipe: dict
+        当てはめた値を含むレシピ (steps と materials を見る)
+    features: list[str]
+        学習に使う列 (前処理の後の名前)
+    columns: list[str]
+        元の行で比べる列 (compared_columns)
+    targets: list[str]
+        目的変数 (正解の列) の名前
+
+    Returns
+    ----------
+    used: list[str]
+        列の名前 (columns の順). 使う列を全て選べなければ空 (足りない列で
+        比べると, 違う行を同じ行と読むため). 選べないのは, 材料を足した表,
+        register_step で足した手順のある表と, neighbor_rows か読み込みで作る
+        列を使う表
+    """
+    steps = recipe.get("steps") or []
+    if recipe.get("materials") or any(
+        spec["op"] not in BUILTIN_STEPS
+        or STEPS[spec["op"]] is not BUILTIN_STEPS[spec["op"]]
+        for spec in steps
+    ):
+        return []
+    # neighbor_rows が作る列 (外した元の列と同じ名前にもなる) と, その列から
+    # 作った列は, 元の列が分からない
+    names = [str(name) for name in frame.columns]
+    known = set(names)
+    for spec in steps:
+        if spec["op"] == NEIGHBOR_STEP:
+            # (columns が auto なら, 選んだ列は当てはめた値 state にある)
+            known.difference_update(
+                neighbor_names({**spec, **(spec.get("state") or {})})
+            )
+        for name, origin in made_columns(spec).items():
+            if origin in known:
+                known.add(name)
+            else:
+                known.discard(name)
+    if not known.issuperset(features):
+        return []
+    reached, marked, _ = used_columns(names, steps, features)
+    if not (reached | marked) - set(targets) <= set(columns):
+        return []
+    used = [name for name in columns if name in reached]
+
+    return used
+
+
+def split_digests(
+    texts: dict[str, dict[str, list[str]]], columns: Sequence[str]
+) -> tuple[dict[str, np.ndarray], int]:
+    """
+    選んだ列の値の指紋を, 分割ごとに並べる関数
+
+    Parameters
+    ----------
+    texts: dict[str, dict[str, list[str]]]
+        分割の名前と列の名前から, column_texts の値
+    columns: Sequence[str]
+        比べる列 (1 列以上)
+
+    Returns
+    ----------
+    found: tuple[dict[str, np.ndarray], int]
+        分割の名前から指紋の並び (重なりを除いて小さい順) と, 全ての分割を
+        合わせて重なりを除いた指紋の数
+    """
+    arrays: dict[str, np.ndarray] = {}
+    found_all: set = set()
+    for split, values in texts.items():
+        digests = set(text_digests([values[name] for name in columns]))
+        found_all |= digests
+        arrays[split] = np.array(sorted(digests), dtype=f"S{DIGEST_BYTES}")
+    found = (arrays, len(found_all))
+
+    return found
+
+
 def write_learned(
     frame: pd.DataFrame, positions: dict, columns: list[str],
-    directory: Path
+    directory: Path, used: Sequence[str] = ()
 ) -> bool:
     """
     学習用と検証用に入った元の行の指紋をファイルに書く関数
@@ -181,6 +301,8 @@ def write_learned(
         比べる列
     directory: Path
         書くディレクトリ (書き出すデータセット)
+    used: Sequence[str] = ()
+        モデルが値を使う列 (model_columns. 選べなければ空)
 
     Returns
     ----------
@@ -190,22 +312,31 @@ def write_learned(
     if not columns:
         return False
     # 指紋は学習用と検証用の行だけで作る (テスト用の行は使わない)
-    arrays: dict[str, np.ndarray] = {}
-    rows = 0
-    found_all: set = set()
-    for name in LEARNED_SPLITS:
-        picked = [int(row) for row in positions.get(name, [])]
-        digests = row_digests(frame.iloc[picked], columns)
-        rows += len(digests)
-        found_all.update(digests)
-        arrays[name] = np.array(sorted(set(digests)),
-                                dtype=f"S{DIGEST_BYTES}")
+    parts = {
+        name: frame.iloc[[int(row) for row in positions.get(name, [])]]
+        for name in LEARNED_SPLITS
+    }
+    rows = sum(len(part) for part in parts.values())
+    texts = {
+        split: {name: column_texts(part[name]) for name in columns}
+        for split, part in parts.items()
+    }
+    arrays, unique = split_digests(texts, columns)
     arrays[COLUMNS_KEY] = np.array(columns, dtype=str)
     # 形のバージョンと, 行の数と重なりを除いた指紋の数 (読む側が, 行を
     # 見分けられる表かを決めるため)
     arrays["format_version"] = np.array(LEARNED_FORMAT_VERSION)
     arrays["rows"] = np.array(rows)
-    arrays["unique"] = np.array(len(found_all))
+    arrays["unique"] = np.array(unique)
+
+    # 使わない列の値だけが違う行も分かるように, 使う列だけの指紋も足す.
+    # 行を見分けられないときは書かない (読む側が使わない値を残さないため)
+    if used and list(used) != columns:
+        picked, unique = split_digests(texts, used)
+        if distinguishable(rows, unique):
+            arrays.update({f"{USED_PREFIX}{name}": value
+                           for name, value in picked.items()})
+            arrays[f"{USED_PREFIX}{COLUMNS_KEY}"] = np.array(used, dtype=str)
     np.savez(directory / LEARNED_FILE, **arrays)
 
     return True

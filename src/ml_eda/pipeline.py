@@ -33,7 +33,9 @@ from ml_eda.itemprep import (
     item_notes, run_item_steps, to_array
 )
 from ml_eda.filepairs import check_files_recipe, unused_files_notes
-from ml_eda.fingerprint import compared_columns, write_learned
+from ml_eda.fingerprint import (
+    compared_columns, model_columns, write_learned
+)
 from ml_eda.loaders import error_reason, within, written_names
 from ml_eda.longsounds import divided_text, part_boundary
 from ml_eda.materials import (
@@ -4417,13 +4419,14 @@ def export_dataset(
         # 表と時系列は, 学習用と検証用に入った元の行の指紋 (推論で学習に
         # 使った行を見分けるため)
         if data.kind in ("table", "timeseries") and prepared.positions:
+            targets = learned_targets(data, prepared)
+            columns = compared_columns(
+                data.frame, targets, data.source.get("options") or {}
+            )
             write_learned(
-                data.frame, prepared.positions,
-                compared_columns(
-                    data.frame, learned_targets(data, prepared),
-                    data.source.get("options") or {}
-                ),
-                target
+                data.frame, prepared.positions, columns, target,
+                model_columns(data.frame, prepared.recipe, prepared.features,
+                              columns, targets)
             )
         finish_writing(target, final, info, parent)
     except Exception:
