@@ -737,6 +737,230 @@ def test_numbers_unit(tmp_path: Path) -> None:
     assert np.array_equal(depth[:, 0], depths[spots])
 
 
+def write_frames(
+    root: Path, count: int = 12, photo: str = "images/{i:03}.png",
+    bare: bool = False, **others: str
+) -> list[dict]:
+    """
+    写真と, ほかの画像と, その場所を書いた transforms.json を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くフォルダ
+    count: int = 12
+        枚数
+    photo: str = "images/{i:03}.png"
+        写真の場所の形
+    bare: bool = False
+        写真の場所を, フォルダを除いた名前だけで書くか
+    **others: str
+        1 枚の項目の名前から, 画像の場所の形 (画像は写真と同じ色つき)
+
+    Returns
+    ----------
+    frames: list[dict]
+        書いた 1 枚ごとの項目
+    """
+    frames = []
+    for index in range(count):
+        pose = np.eye(4)
+        pose[0, 3] = index
+        entry = {"file_path": photo, **others}
+        for step, (key, shape) in enumerate(entry.items()):
+            entry[key] = shape.format(i=index)
+            write_picture(root / entry[key],
+                          np.full((6, 8, 3), index * 10 + step))
+        if bare:
+            entry["file_path"] = Path(entry["file_path"]).name
+        frames.append({**entry, "transform_matrix": pose.tolist()})
+    (root / "transforms.json").write_text(
+        json.dumps({"fl_x": 9.0, "frames": frames}), encoding="utf-8"
+    )
+
+    return frames
+
+
+@pytest.mark.parametrize("photo, key, place, name", [
+    ("images/{i:03}.png", "depth_file_path", "depth/{i:03}.png", "depth"),
+    ("rgb/{i:03}.png", "raw_depth_file_path", "depth/{i:03}.png",
+     "raw_depth"),
+    ("{i:03}.png", "depth_file_path", "{i:03}_depth.png", "depth"),
+    ("images/{i:03}.png", "mask_path", "masks/m{i}.png", "mask"),
+])
+def test_frames_point_to_pictures(
+    tmp_path: Path, photo: str, key: str, place: str, name: str
+) -> None:
+    """
+    transforms.json が写真のほかに指す画像を, 件に数えず, 写真の組の相手にする
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    photo: str
+        写真の場所の形
+    key: str
+        場所を書いた項目
+    place: str
+        指す画像の場所の形
+    name: str
+        学習のコードでの名前
+
+    Returns
+    ----------
+    None
+    """
+    # 写真の場所を名前だけで書いても, 同じ名前の深度を写真と取り違えない
+    for bare in (False, True):
+        root = tmp_path / f"data{bare:d}"
+        write_frames(root, photo=photo, bare=bare, **{key: place})
+        data = load_data(root, loader="image_folder")
+        assert data.frame["path"].tolist() == [
+            photo.format(i=index) for index in range(12)
+        ]
+        assert "label" not in data.frame
+        found = {item["code"]: item["message"]
+                 for item in profile(data)["findings"]}
+        assert f"項目 {key} に場所を書いた画像 12 件" in found["paired_files"]
+        assert not {"camera_missing", "camera_rest", "pairable_files"} & {
+            *found
+        }
+        assert guess_pairs(root, "image") is None
+
+        out = tmp_path / f"out{bare:d}"
+        export_dataset(data, {
+            "task": "none", "split": {"method": "none"},
+            **profile(data)["items"]["recommended"]
+        }, out)
+        arrays = load_dataset(out).materials("train")
+        assert len(arrays["x"]) == 12
+        assert np.allclose(arrays[name] - arrays["x"], 1 / 255)
+
+
+def test_frames_of_scenes(tmp_path: Path) -> None:
+    """
+    場面のフォルダが並んでいても, 場面ごとの深度を組にし, 単位も場面ごとの倍率で
+    そろえることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "data"
+    depths = {}
+    for scene in ("a", "b"):
+        depths[scene] = write_depth(root / scene, count=6)
+        (root / scene / "transforms.json").write_text(json.dumps({
+            "depth_unit_scale_factor": 0.0002, "frames": [{
+                "file_path": f"images/{spot:03}.png",
+                "depth_file_path": f"./depth/{spot:03}.png",
+                "transform_matrix": np.eye(4).tolist()
+            } for spot in range(6)]
+        }), encoding="utf-8")
+    data = load_data(root, loader="image_folder")
+    assert data.frame["scene"].tolist() == ["a"] * 6 + ["b"] * 6
+    _, _, depth, spots = exported_depth(data, tmp_path / "out")
+    assert len(depth) == 12
+    assert np.allclose(depth[:, 0], depths["a"][spots] * 0.0002)
+
+
+def test_frames_with_gaps(tmp_path: Path) -> None:
+    """
+    深度の無い写真, 写真の無い深度, transforms.json に無い深度と写真, 次の写真を
+    指す項目を読み分けることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "data"
+    frames = write_frames(root, depth_file_path="depth/{i:03}.png")
+    write_picture(root / "images" / "more.png", np.zeros((6, 8, 3)))
+    del frames[2]["depth_file_path"], frames[11]["depth_file_path"]
+    frames[3]["transform_matrix"] = "無し"
+    for index, entry in enumerate(frames[:-1]):
+        entry["next_file_path"] = frames[index + 1]["file_path"]
+    frames[4]["name_path"] = "これは場所ではない"
+    (root / "images" / "005.png").unlink()
+    (root / "transforms.json").write_text(
+        json.dumps({"frames": frames}), encoding="utf-8"
+    )
+    data = load_data(root, loader="image_folder")
+
+    # 誰の深度でもない画像も, 深度のフォルダにあれば件に数えない
+    table = data.frame.set_index("path")
+    assert table.index.tolist() == [
+        f"images/{name}.png" for name in (
+            *(f"{index:03}" for index in range(12) if index != 5), "more"
+        )
+    ]
+    assert table["next"]["images/000.png"] == "images/001.png"
+    assert table["next"]["images/011.png"] is None
+    assert table["depth"]["images/003.png"] == "depth/003.png"
+    assert table["depth"][["images/002.png", "images/more.png"]].isna().all()
+    [depth] = [item for item in data.source["paired_files"]
+               if item["name"] == "depth"]
+    assert depth["extra_examples"] == [
+        "depth/005.png", "depth/002.png", "depth/011.png"
+    ]
+    assert depth["missing"] == 3
+    messages = [item["message"] for item in profile(data)["findings"]
+                if item["code"] == "paired_extra"]
+    assert any("組になる画像が書いていないので" in text for text in messages)
+
+
+@pytest.mark.parametrize("content, count", [
+    ("{", 24), ('{"frames": []}', 24), ("no pose", 12), ("other", 24)
+])
+def test_unusable_frames(tmp_path: Path, content: str, count: int) -> None:
+    """
+    カメラの位置を読めなくても, 画像は読めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    content: str
+        transforms.json の中身 (no pose は位置だけが無いもの, other は別の撮影の
+        もの)
+    count: int
+        件数. 写真と深度の組が分かるときだけ, 深度を件に数えない
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "data"
+    frames = write_frames(root, depth_file_path="depth/{i:03}.png")
+    if content == "no pose":
+        content = json.dumps({"frames": [
+            {**entry, "transform_matrix": None} for entry in frames
+        ]})
+    elif content == "other":
+        content = json.dumps({"frames": [
+            {**entry, "file_path": f"photos/x{index}.png"}
+            for index, entry in enumerate(frames)
+        ]})
+    (root / "transforms.json").write_text(content, encoding="utf-8")
+    data = load_data(root, loader="image_folder")
+    assert len(data.frame) == count
+    codes = {item["code"] for item in profile(data)["findings"]}
+    assert "camera_unused" in codes
+    assert ("paired_files" in codes) == (count == 12)
+
+
 def test_plain_pictures_stay(tmp_path: Path) -> None:
     """
     8 ビットの画像と, 件の側も 16 ビットの組と, 組でない 16 ビットの画像の読み方

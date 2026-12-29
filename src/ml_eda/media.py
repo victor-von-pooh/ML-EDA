@@ -1053,8 +1053,9 @@ def load_images(
         残す. ラベルの列などのある表の列を読めなかった場合は, source の
         unread_metadata に理由を残す. 画像と組になる .npy があればその場所の列,
         画像ごとのカメラの位置を書いたファイルがあればその値の列も足す
-        (paired.attach_arrays). 組の相手の画像は行にせず, その場所の列を足す
-        (file_loader で読める. filepairs.attach_files)
+        (paired.attach_arrays). 組の相手の画像 (transforms.json に場所を書いた
+        深度なども) は行にせず, その場所の列を足す (file_loader で読める.
+        filepairs.attach_files)
 
     Raises
     ----------
@@ -1064,7 +1065,8 @@ def load_images(
     """
     # 組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.filepairs import (
-        attach_files, folder_way, main_files, pair_labels, split_pointed
+        attach_files, folder_way, main_files, pair_labels, split_frames,
+        split_pointed
     )
 
     # ファイルの一覧 (無い場合は置き方を案内). ルートは絶対パス
@@ -1078,8 +1080,8 @@ def load_images(
             "ありません。画像のあるフォルダを選び直してください。"
         )
 
-    # 直下の正解の表が組の相手として指す画像と, 名前で決まる組の相手の, 件
-    # からの除外. クラスのフォルダも外した後の画像での決定
+    # 直下の正解の表と transforms.json が組の相手として指す画像と, 名前で決まる
+    # 組の相手の, 件からの除外. クラスのフォルダも外した後の画像での決定
     base = link_base(path, options)
     every = {metadata_key(file.relative_to(root).as_posix())
              for file in files}
@@ -1090,9 +1092,12 @@ def load_images(
     pointed: dict = {}
     if written is not None and not plan["optional"]:
         files, pointed = split_pointed(written, root, files)
-    parts = None
-    if folder_way(options.get("folders")) == "pair" and path.is_dir():
+    parts, beside = None, []
+    paired_way = folder_way(options.get("folders")) == "pair"
+    if path.is_dir() and paired_way:
         files, parts = main_files(root, files, "image", bool(pointed), base)
+    elif path.is_dir():
+        files, beside = split_frames(root, files, base)
 
     # ラベルは, クラスのフォルダで決まればフォルダ (今まで読めた置き方の
     # ラベルを変えないため), 決まらず直下のラベルの表が 1 つならその表.
@@ -1163,7 +1168,8 @@ def load_images(
         # 組の相手の画像
         frame = attach_files(
             frame, root, "image", parts,
-            metadata["columns"] if metadata else [], pointed, base, paired
+            metadata["columns"] if metadata else [], pointed, base, paired,
+            beside
         )
     roles = {"path": "path"}
     if labels:
