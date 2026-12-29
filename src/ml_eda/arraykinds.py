@@ -464,7 +464,9 @@ def readings(
                 target = None
         target = target if target in names else None
         rest = [name for name in names if name != target]
-        main = given["input"] if given["input"] in rest else main_part(rest)
+        main = given["input"] if given["input"] in rest else (
+            common_main(groups, rest)
+        )
         owners = [held for held in groups.values() if main in held]
         met = {name for held in owners for name in held} | {main, target}
         if not {*names} <= met:
@@ -499,6 +501,36 @@ def readings(
     ), reverse=True)
 
     return found
+
+
+def common_main(groups: dict, names: list[str]) -> str:
+    """
+    入力にする種類を, 名前と, ある件の数から選ぶ関数
+
+    混ざった配列の名前が先頭に来ても, それを入力にして, 残りの件を捨てないため
+
+    Parameters
+    ----------
+    groups: dict
+        残りの名前から, 種類ごとの場所への辞書
+    names: list[str]
+        正解を除いた種類の名前
+
+    Returns
+    ----------
+    main: str
+        入力によく使う名前. 無ければ, 一番多い種類の 4 分の 3 以上の件にある名前の
+        先頭 (何件かのファイルが足りないだけなら, 名前の順のまま)
+    """
+    main = main_part(names)
+    if is_known(main, MAIN_WORDS):
+        return main
+    counts = {name: sum(name in held for held in groups.values())
+              for name in names}
+    most = max(counts.values())
+    main = main_part([name for name in names if 4 * counts[name] >= 3 * most])
+
+    return main
 
 
 def common_names(groups: dict, names: list[str], main: str) -> list[str]:
