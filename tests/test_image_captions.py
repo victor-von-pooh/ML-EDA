@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from ml_eda import (
@@ -375,24 +376,27 @@ def test_image_metadata_table(tmp_path: Path) -> None:
         load_data(root)
     assert str(tmp_path) not in str(error.value)
 
-    # 読み込みの列と重なる列を持つ表は, 今までどおり使わない表にする
-    # (今まで読めたフォルダを止めない)
+    # 読み込みの列と重なる列は, 名前の後ろに _ を付けて読む
     (root / "metadata.csv").write_text(
         "file_name,width,caption\n00.png,3,a\n", encoding="utf-8"
     )
     data = load_data(root)
-    assert "caption" not in data.frame.columns
-    assert "metadata" not in data.source
-    assert check_place(root)["notes"] == [
-        "表のファイル 1 個 (metadata.csv) は使っていません。"
-    ]
+    first = data.frame.set_index("path").loc["00.png"]
+    assert (first["width"], first["width_"], first["caption"]) == (
+        20, "3", "a"
+    )
+    assert data.source["metadata"]["renamed"] == {"width": "width_"}
+    renamed = ("表 metadata.csv の、読み込みが作る列と同じ名前の列は、名前の後"
+               "ろに _ を付けて読みます (width は width_)。")
+    assert check_place(root)["notes"][0].endswith(f"結び付けます。{renamed}")
+    assert renamed in [item["message"] for item in profile(data)["findings"]]
 
 
 def test_image_metadata_kept_label_table(tmp_path: Path) -> None:
     """
-    ラベルの列がある metadata.csv は今までどおりラベルの表として読み,
-    クラスのフォルダでは正解の表の列とフォルダのラベルを一緒に持つことを
-    確認する関数
+    文字のラベルの列がある metadata.csv は, 今までどおりラベルを付けてから残
+    りの列を足し, クラスのフォルダでは正解の表の列とフォルダのラベルを一緒に
+    持つことを確認する関数
 
     Parameters
     ----------
@@ -403,7 +407,7 @@ def test_image_metadata_kept_label_table(tmp_path: Path) -> None:
     ----------
     None
     """
-    # ラベルの列 (class) がある表: 表に無い画像は読まず, 正解の表にしない
+    # ラベルの列 (class) がある表: 表に無い画像は読まず, 残りの列だけを足す
     pytest.importorskip("PIL")
     labeled = tmp_path / "labeled"
     write_images(labeled, 3, table=False)
@@ -415,8 +419,9 @@ def test_image_metadata_kept_label_table(tmp_path: Path) -> None:
     assert data.frame["path"].tolist() == ["00.png", "01.png"]
     assert data.frame["label"].tolist() == ["cat", "dog"]
     assert data.source["label_table"]["table"] == "metadata.csv"
-    assert "metadata" not in data.source
-    assert "caption" not in data.frame.columns
+    assert data.source["metadata"]["columns"] == ["caption"]
+    assert data.frame["caption"].tolist() == ["a", "b"]
+    assert "class" not in data.frame.columns
 
     # ラベルの表 (labels.csv) と正解の表を一緒に置くと, ラベルの表で除いた
     # 画像の行を, 画像の無い行に数えない
@@ -461,6 +466,126 @@ def test_image_metadata_kept_label_table(tmp_path: Path) -> None:
         "index"
     ) == {"cat/00.png": {"label": "cat", "caption": "ねこ"},
           "dog/00.png": {"label": "dog", "caption": "いぬ"}}
+
+
+def test_label_numbers_are_columns(tmp_path: Path) -> None:
+    """
+    数のラベルの列は, ラベルに使った上で数の列にもなり, 残りの列と一緒に, 推論
+    の読み方 (label_table=False) でも同じ名前で同じ写真に付くことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 02 は正解が空, ghost は画像が無い. 名前は, ラベルの表と同じく拡張子が無くて
+    # もよい
+    pytest.importorskip("PIL")
+    root = tmp_path / "photos"
+    write_images(root / "img", 3, table=False)
+    for name, column in (("target", "target"), ("label", "label_")):
+        (root / "metadata.csv").write_text(
+            f"file_name,{name},age\n00,1.5,10\n01,2.5,20\n02,,30\n"
+            "ghost,3.5,40\n", encoding="utf-8"
+        )
+        data = load_data(root)
+        assert data.frame["path"].tolist() == ["img/00.png", "img/01.png"]
+        assert data.frame["label"].tolist() == ["1.5", "2.5"]
+        assert data.frame[column].tolist() == ["1.5", "2.5"]
+        assert data.frame["age"].tolist() == ["10", "20"]
+        assert data.source["metadata"]["columns"] == [column, "age"]
+        codes = [item["code"] for item in profile(data)["findings"]]
+        assert codes.count("missing_images") == 1
+        assert ("renamed_columns" in codes) == (name == "label")
+        assert f"列 ({name}、age) を" in check_place(root)["notes"][1]
+
+        data = load_data(root, loader="image_folder", label_table=False)
+        assert data.frame["age"].tolist() == ["10", "20", "30"]
+        assert data.frame[column].tolist()[:2] == ["1.5", "2.5"]
+        assert data.source["metadata"]["columns"] == [column, "age"]
+
+
+def test_added_columns_keep_classes(tmp_path: Path) -> None:
+    """
+    ラベルの他の列があっても, 分類の課題で読む写真とラベルと書き出す値は, ラベ
+    ルだけの表と変わらないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("PIL")
+    found = []
+    for name, head in (("plain", "file_name,label"),
+                       ("wide", "file_name,label,width,age")):
+        root = tmp_path / name
+        write_images(root, 12, table=False)
+        rows = [f"{index:02}.png,{index % 2}" + (
+            f",{index},{index * 10}" if name == "wide" else ""
+        ) for index in range(12)]
+        (root / "metadata.csv").write_text(
+            "\n".join([head, *rows]) + "\n", encoding="utf-8"
+        )
+        data = load_data(root)
+        export_dataset(data, {
+            "format_version": 1, "task": "classification", "target": "label",
+            "steps": [], "split": {"method": "random", "valid": 0.25,
+                                   "test": 0.25, "seed": 0},
+            "item_steps": [{"op": "grayscale"},
+                           {"op": "resize", "height": 8, "width": 8}]
+        }, tmp_path / f"{name}_dataset")
+        dataset = load_dataset(tmp_path / f"{name}_dataset")
+        found.append((data, dataset))
+    (first, narrow), (second, wide) = found
+    assert list(second.frame.columns) == [
+        *first.frame.columns, "width_", "age"
+    ]
+    pd.testing.assert_frame_equal(first.frame, second.frame[
+        first.frame.columns
+    ])
+    assert first.roles == second.roles
+    for split in ("train", "valid", "test"):
+        for left, right in zip(narrow.arrays(split), wide.arrays(split)):
+            np.testing.assert_array_equal(left, right)
+
+
+def test_columns_beside_labels_never_stop(tmp_path: Path) -> None:
+    """
+    残りの列を読めない表でも, 今までどおりラベルを付けてフォルダを読み, 読まな
+    い理由を伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("PIL")
+    root = tmp_path / "photos"
+    write_images(root, 2, table=False)
+    (root / "metadata.csv").write_text(
+        "file_name,label,age\n00.png,cat,1\n./00.png,dog,2\n01.png,dog,3\n",
+        encoding="utf-8"
+    )
+    data = load_data(root)
+    assert data.frame["label"].tolist() == ["cat", "dog"]
+    assert "age" not in data.frame and "metadata" not in data.source
+    [found] = [item for item in profile(data)["findings"]
+               if item["code"] == "unread_metadata"]
+    assert found["severity"] == "warning"
+    assert "同じ画像の行が 2 つ以上あります (例: 00.png)" in found["message"]
 
 
 def test_image_processor_export(tmp_path: Path, offline: Any) -> None:
