@@ -60,9 +60,9 @@ from ml_eda.loaders import (
 )
 from ml_eda.media import (
     EXAMPLES, IMAGE_EXTENSIONS, IMAGE_LEVELS, LABEL_COLUMNS, MAX_FILES,
-    METADATA_FILE, METADATA_KINDS, METADATA_TABLE, attach_metadata,
-    count_files, entry_is_dir, labels_of, link_base, list_files,
-    metadata_findings, metadata_key, read_metadata, scan_dir
+    METADATA_FILE, METADATA_KINDS, METADATA_TABLE, SPLIT_NAMES,
+    attach_metadata, count_files, entry_is_dir, labels_of, link_base,
+    list_files, metadata_findings, metadata_key, read_metadata, scan_dir
 )
 from ml_eda.names import (
     LOADER_NAMES, OPTION_NAMES, SPLIT_METHOD_NAMES, quoted_step
@@ -1617,6 +1617,68 @@ def folder_files(root: Path, name: str) -> dict[str, Path]:
     return files
 
 
+def array_files(root: Path) -> list[Path]:
+    """
+    1 件ずつ読む配列のファイルを並べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+
+    Returns
+    ----------
+    files: list[Path]
+        2 階層までの .npy. 無ければ, 学習用とテスト用のフォルダの下をさらに分けた
+        もの (train/run_001/force.npy) なども読めるように, 画像と同じ深さまで
+    """
+    files = list_files(root, ARRAY_EXTENSIONS) or (
+        list_files(root, ARRAY_EXTENSIONS, IMAGE_LEVELS)
+    )
+
+    return files
+
+
+def split_sides(
+    root: Path
+) -> Optional[tuple[dict[str, Path], dict[str, Path], tuple[str, str]]]:
+    """
+    学習用とテスト用のフォルダの下にある, 入力と正解のフォルダの中身を返す関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ (train/inputs/0001.npy と train/targets/0001.npy などを
+        持つ)
+
+    Returns
+    ----------
+    sides: Optional[tuple[dict[str, Path], dict[str, Path], tuple[str, str]]]
+        入力と正解の, 組にする名前 (学習用やテスト用のフォルダの名前から始まる)
+        からファイルへの辞書と, フォルダの名前. 名前の決まりは side_folders と同
+        じ. 学習用とテスト用のほかのフォルダに配列があるか, 入力と正解のフォルダ
+        が決まらなければ None
+    """
+    held: dict[str, dict[str, Path]] = {}
+    for file in list_files(root, ARRAY_EXTENSIONS, IMAGE_LEVELS):
+        parts = file.relative_to(root).parts
+        if len(parts) < 3 or parts[0].lower() not in SPLIT_NAMES:
+            return None
+        key = metadata_key("/".join((parts[0], *parts[2:])))
+        held.setdefault(parts[1], {})[key] = file
+    first = pick_named([*held], INPUT_FOLDERS)
+    second = pick_named([*held], TARGET_FOLDERS)
+    if first is None or second is None or (
+        (first, second) != (INPUT_FOLDER, TARGET_FOLDER)
+        and ({*held} != {first, second}
+             or not held[first].keys() & held[second].keys())
+    ):
+        return None
+    sides = (held[first], held[second], (first, second))
+
+    return sides
+
+
 def side_folders(root: Path) -> tuple[str, str]:
     """
     入力と正解のフォルダの名前を, 組にできる名前から決める関数
@@ -1653,6 +1715,29 @@ def side_folders(root: Path) -> tuple[str, str]:
     return first, second
 
 
+def split_names(places: list[str]) -> list[str]:
+    """
+    直下が学習用とテスト用のフォルダだけなら, その名前を返す関数
+
+    Parameters
+    ----------
+    places: list[str]
+        読むディレクトリからのファイルの場所
+
+    Returns
+    ----------
+    names: list[str]
+        フォルダの名前 (名前の順. ほかのフォルダか, フォルダに入っていないファイル
+        があれば空)
+    """
+    names = sorted({place.partition("/")[0] for place in places})
+    names = names if all("/" in place for place in places) and all(
+        name.lower() in SPLIT_NAMES for name in names
+    ) else []
+
+    return names
+
+
 def shared_folders(places: list[str]) -> tuple[list[str], int]:
     """
     同じ名前のファイルがどれにもある, 組かもしれないフォルダを返す関数
@@ -1669,10 +1754,14 @@ def shared_folders(places: list[str]) -> tuple[list[str], int]:
         入っていないファイルがあるか, フォルダが 1 つか多すぎるか, 同じ
         名前のファイルが無ければ空と 0)
     """
-    # 直下のフォルダごとの, その下の場所
+    # 直下のフォルダごとの, その下の場所. 学習用とテスト用に分けてあれば, その下の
+    # フォルダごと
     held: dict[str, set] = {}
+    divided = len(split_names(places)) > 0
     for place in places:
-        folder, _, rest = place.partition("/")
+        split, _, rest = place.partition("/") if divided else ("", "", place)
+        folder, _, rest = rest.partition("/")
+        rest = f"{split}/{rest}" if divided and rest else rest
         held.setdefault(folder if rest else "", set()).add(rest)
     count = len(set.intersection(*held.values())) if held else 0
     if "" in held or not 2 <= len(held) <= PAIR_LIMIT or not count:
@@ -1763,7 +1852,7 @@ def sniff_array_folder(path: Path) -> float:
     inside = folder_files(path, folder)
     files = {
         metadata_key(file.relative_to(path).as_posix())
-        for file in list_files(path, ARRAY_EXTENSIONS)
+        for file in array_files(path)
     }
     if not inside and not files:
         return 0.0
@@ -1774,6 +1863,11 @@ def sniff_array_folder(path: Path) -> float:
     if listed and all(key.lower().endswith(media) for key in listed):
         return 0.0
     if inside and len(inside) > 0.5 * count_files(path / folder):
+        return 0.85
+    sides = None if inside or listed else split_sides(path)
+    if sides is not None and (
+        len(sides[0]) + len(sides[1]) > 0.5 * count_files(path)
+    ):
         return 0.85
 
     # 表の列が指す配列は入力にならない
@@ -1789,8 +1883,8 @@ def sniff_array_folder(path: Path) -> float:
 
 def pair_folders(
     inputs: dict[str, Path], targets: dict[str, Path],
-    folders: tuple[str, str]
-) -> list[Path]:
+    folders: tuple[str, str], splits: bool = False
+) -> list[Optional[Path]]:
     """
     入力のフォルダと正解のフォルダの, 同じ名前のファイルを組にする関数
 
@@ -1802,11 +1896,14 @@ def pair_folders(
         正解の folder_files
     folders: tuple[str, str]
         入力と正解のフォルダの名前
+    splits: bool = False
+        学習用とテスト用のフォルダに分けてあるか (split_sides)
 
     Returns
     ----------
-    paired: list[Path]
-        入力の順の正解のファイル
+    paired: list[Optional[Path]]
+        入力の順の正解のファイル. 分けてあれば, 正解のフォルダの無い側 (答えを配
+        らないテスト用など) の件では None
 
     Raises
     ----------
@@ -1815,9 +1912,11 @@ def pair_folders(
     """
     # 片方だけの件は, 除かずに名前を挙げて止める (件数の違いは, 保存の
     # 失敗か名前の付け間違いのことが多いため)
+    given = {name.partition("/")[0] for name in targets} if splits else None
     alone = [
         (f"{folders[1]} に組の無い入力",
-         [name for name in inputs if name not in targets]),
+         [name for name in inputs if name not in targets
+          and (given is None or name.partition("/")[0] in given)]),
         (f"{folders[0]} に組の無い正解",
          [name for name in targets if name not in inputs]),
     ]
@@ -1831,7 +1930,7 @@ def pair_folders(
             f"{folders[0]} と {folders[1]} に同じファイル名で置き、組の無い"
             "ファイルは除いてから、選び直してください。"
         )
-    paired = [targets[name] for name in inputs]
+    paired = [targets.get(name) for name in inputs]
 
     return paired
 
@@ -2000,7 +2099,7 @@ def folder_pairs(
         return kinds_pairs(root, table, options)
 
     # 表の列が指すファイルは正解の候補なので, 入力の件にしない
-    every = list_files(root, ARRAY_EXTENSIONS)
+    every = array_files(root)
     places = {metadata_key(file.relative_to(root).as_posix()): file
               for file in every}
     columns = place_columns(table) if table is not None else []
@@ -2012,7 +2111,10 @@ def folder_pairs(
     )
     inside = folder_files(root, folders[0])
     targets = folder_files(root, folders[1])
-    if not inside and not columns:
+    divided = None if inside or columns else split_sides(root)
+    if divided is not None:
+        inside, targets, folders = divided
+    elif not inside and not columns:
         check_stacked(root, every)
     taken = set(targets.values())
     inputs = {
@@ -2084,7 +2186,9 @@ def folder_pairs(
         ))
         pairs["names"].append(column)
     elif foldered:
-        pairs["files"].append(pair_folders(inputs, targets, folders))
+        pairs["files"].append(pair_folders(
+            inputs, targets, folders, divided is not None
+        ))
         pairs["names"].append(TARGET_FOLDER)
 
     return pairs
@@ -2732,11 +2836,13 @@ def run_names(places: list[str], folder: Optional[str]) -> list[str]:
     names: list[str]
         入力のフォルダの名前と拡張子を除いた場所
     """
-    start = "" if folder is None else f"{folder}/"
-    names = [
-        str(Path(place.removeprefix(start)).with_suffix("").as_posix())
-        for place in places
-    ]
+    names = []
+    for place in places:
+        # 学習用とテスト用のフォルダ (train/inputs/0001.npy) の名前は残す
+        parts = list(Path(place).with_suffix("").parts)
+        if folder in parts[:2]:
+            parts.remove(folder)
+        names.append("/".join(parts))
 
     return names
 
@@ -3566,6 +3672,45 @@ def is_constant(stat: dict) -> bool:
     return constant
 
 
+def split_findings(data: Data, choice: dict) -> list[dict]:
+    """
+    学習用とテスト用に分けたフォルダを, まとめて読んだことの気付きを返す関数
+
+    Parameters
+    ----------
+    data: Data
+        数値の配列のデータ
+    choice: dict
+        配列の選び方の記録
+
+    Returns
+    ----------
+    findings: list[dict]
+        merged_splits (まとめて読んだ) と, missing_targets (正解のフォルダが無い側
+        の件がある) の気付き
+    """
+    if choice.get("form") != "folder" or not len(data.frame):
+        return []
+    names = split_names(data.frame["path"].tolist())
+    findings = [] if len(names) < 2 else [array_finding(
+        "info", "merged_splits",
+        f"{'、'.join(names)} のフォルダの配列をまとめて読みました。学習用、検証"
+        "用、テスト用は、前処理で分け直してください。"
+    )]
+    lost = [] if data.source.get("array_kinds") is not None or (
+        TARGET_COLUMN not in data.frame
+    ) else data.frame["path"][data.frame[TARGET_COLUMN].isna()].tolist()
+    if names and lost:
+        findings.append(array_finding(
+            "info", "missing_targets",
+            f"{'、'.join(split_names(lost))} のフォルダの {len(lost):,} 件には、"
+            "正解の配列がありません。学習と評価には、残りの "
+            f"{len(data.frame) - len(lost):,} 件を使います。", [TARGET_COLUMN]
+        ))
+
+    return findings
+
+
 def folder_findings(data: Data, choice: dict) -> list[dict]:
     """
     フォルダの名前から決めた読み方の気付きを返す関数
@@ -3580,12 +3725,14 @@ def folder_findings(data: Data, choice: dict) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        paired_folders (inputs と targets の他の名前のフォルダを組にした)
-        と, pairable_files (別々の件として読んだフォルダが, 組にも見える)
-        の気付き
+        paired_folders (inputs と targets の他の名前のフォルダを組にした),
+        split_findings の気付きと, pairable_files (別々の件として読んだフォルダ
+        が, 組にも見える) の気付き
     """
     # 組の部品は, この部品を使う側なので使うときに読む
-    from ml_eda.arraykinds import pairable_finding, spare_finding
+    from ml_eda.arraykinds import (
+        pairable_finding, placed_names, spare_finding
+    )
     from ml_eda.filepairs import FOLDER_WAYS
 
     findings: list[dict] = []
@@ -3597,16 +3744,13 @@ def folder_findings(data: Data, choice: dict) -> list[dict]:
             "ファイル名の配列を組にしました。組でない場合は、フォルダの名前を"
             "変えてから、読み込み直してください。"
         ))
+    findings += split_findings(data, choice)
     # 組として読んだか, 設定で読み方を選んでいれば, 組にも見えるとは言わない
     options = data.source.get("options") or {}
     if data.source.get("array_kinds") is not None or options.get("folders"):
         return findings
     root = data.source.get("root")
-    if choice.get("form") == "folder" and root and len(data.frame) and (
-        data.frame["path"].iloc[0].startswith(
-            f"{side_folders(Path(root))[0]}/"
-        )
-    ):
+    if choice.get("form") == "folder" and root and placed_names(Path(root)):
         # 入力と正解のフォルダを読んだときは, 横の使っていないフォルダだけ
         found = spare_finding(Path(root))
         return findings + ([] if found is None else [found])
