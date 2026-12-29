@@ -937,3 +937,60 @@ def test_new_camera(tmp_path: Path) -> None:
     for wrong in ("[[1, 2], [3]]", "[1, x]", "[NaN]"):
         with pytest.raises(ValueError):
             dataset.transform_material("camera_pose", wrong, {})
+
+
+def test_cropped_photos_do_not_fit_the_lens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    既製のモデルの前処理が写真の端を切り抜くときは, 焦点距離と主点が合わなくな
+    ることと直し方を伝えて止め, 写真の全体が残るときは書き出せることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        取りに行かない設定に替えるもの
+
+    Returns
+    ----------
+    None
+    """
+    transformers = pytest.importorskip("transformers")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    write_scene(tmp_path / "scene", "nerfstudio")
+    data = as_images(tmp_path / "scene")
+    drafted = profile(data)["items"]["recommended"]
+    square = {"height": 8, "width": 8}
+    even = {"op": "resize", **square}
+    for name, size, words in (
+        # 縦と横を同じ数に縮める, 短い辺を合わせて真ん中を切り抜く, 大きめに縮
+        # めて真ん中を切り抜く
+        ("whole", square, ""), ("middle", {"shortest_edge": 8}, "その前に"),
+        ("inner", {"shortest_edge": 10}, "この手順を外し")
+    ):
+        place = str(tmp_path / name)
+        kind = transformers.ViTImageProcessor if name == "whole" else (
+            transformers.CLIPImageProcessor
+        )
+        options = {} if name == "whole" else {"crop_size": square}
+        kind(size=size, image_mean=[0.5] * 3, image_std=[0.25] * 3,
+             **options).save_pretrained(place)
+        step = {"op": "pretrained_image_processor", "model": place}
+        recipe = {**SPLIT, **drafted, "item_steps": [step]}
+        if words:
+            with pytest.raises(ValueError, match=f"12 x 8 の写真.*{words}"):
+                export_dataset(data, recipe, tmp_path / f"{name}-out")
+        if name == "middle":
+            recipe["item_steps"] = [even, step]
+        elif words:
+            # 焦点距離と主点を使わなければ, 切り抜いてよい
+            recipe["materials"] = [
+                item for item in recipe["materials"]
+                if item["column"] != "camera_intrinsics"
+            ]
+        export_dataset(data, recipe, tmp_path / f"{name}-out")
+        held = load_dataset(tmp_path / f"{name}-out").materials("train")
+        assert held["x"].shape[1:] == (3, 8, 8)
