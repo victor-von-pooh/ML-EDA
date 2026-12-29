@@ -183,8 +183,8 @@ def read_conversation(value: Any) -> Conversation:
     Returns
     ----------
     conversation: Conversation
-        役割の名前をそろえた発言と, 使えない理由. 最後に残った user の発言は,
-        学ぶ答えが無いので除く
+        役割の名前をそろえ, 前後の空白を除いた発言と, 使えない理由. 最後に残っ
+        た user の発言は, 学ぶ答えが無いので除く
     """
     found = parts_of(value)
     if found is None:
@@ -207,8 +207,11 @@ def read_conversation(value: Any) -> Conversation:
         fault = "order"
     else:
         fault, cut = None, last + 1 < len(roles)
+
+    # 見えない空白まで学ぶと, 使うときに空白を付けずに書いた文への返事が変わる
     messages = [] if fault else [
-        {"role": role, "content": text} for role, text in zip(kept, texts)
+        {"role": role, "content": text.strip()}
+        for role, text in zip(kept, texts)
     ]
     conversation = Conversation(messages, fault, cut)
 
