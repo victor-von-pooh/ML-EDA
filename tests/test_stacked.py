@@ -438,6 +438,47 @@ def test_unread_arrays(tmp_path: Path) -> None:
             load_data(root)
 
 
+@pytest.mark.parametrize("unread", [
+    np.array([{"mesh": index} for index in range(12)], dtype=object),
+    np.array("mm")
+], ids=["objects", "word"])
+def test_unread_beside_alike(tmp_path: Path, unread: np.ndarray) -> None:
+    """
+    同じ形の配列だけのフォルダに, 件の説明や単位を入れた読めない型の配列が混ざって
+    も, 残りをまとめた配列として読み, 除いた名前を伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    unread: np.ndarray
+        読めない型の配列
+
+    Returns
+    ----------
+    None
+    """
+    kinds = {name: stack(name) for name in ("force", "heat", "moved")}
+    root = write(tmp_path / "kinds", {**kinds, "about": unread})
+    guess = guess_kinds(root)
+    assert guess["plain"] == {"names": sorted(kinds), "items": 12}
+    assert guess["readings"][0]["options"] == {"folders": "stacked"}
+    data = load_data(root, target="moved")
+    assert len(data.frame) == 12
+    assert data.source["array_kinds"]["names"] == sorted(kinds)
+    assert "about は、読めない型" in messages(data)["skipped_arrays"]
+
+    # 1 件ずつの画像か, まとめた配列か決まらなければ, 読めない理由を伝えるまま
+    for name, held in (
+        ("flat", {"cat": np.ones((6, 7)), "dog": np.ones((6, 7))}),
+        ("lone", {"heat": stack("heat")})
+    ):
+        root = write(tmp_path / name, {**held, "about": unread})
+        assert guess_kinds(root) is None
+        with pytest.raises(ValueError, match="^about.npy は"):
+            load_data(root, "array_folder")
+
+
 def test_only_inputs(tmp_path: Path) -> None:
     """
     入力だけを学習用とテスト用に分けたデータでは, 選べる配列を空のまま並べず, 正解
