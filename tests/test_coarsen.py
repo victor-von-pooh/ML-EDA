@@ -309,7 +309,7 @@ def test_a_wave_finer_than_the_grid(
 ) -> None:
     """
     複素数の波を平均でき, 1 つの波長に残る点が足りなくなる粗さでは, 消えることを
-    伝えることを確認する関数
+    書き出す前の画面にも伝えることを確認する関数
 
     Parameters
     ----------
@@ -336,7 +336,9 @@ def test_a_wave_finer_than_the_grid(
         inputs[:, 0], wave[rows].reshape(len(rows), -1, cells).mean(axis=2),
         atol=1e-6
     )
-    assert told == any("細かい変化の多くが消えて" in note for note in info["notes"])
+    early = prepare(data, coarse(cells=cells), read_items=False).notes
+    for notes in (info["notes"], early):
+        assert told == any("細かい変化の多くが消えて" in note for note in notes)
 
 
 def test_left_over_points_are_not_used(tmp_path: Path) -> None:
@@ -364,7 +366,7 @@ def test_left_over_points_are_not_used(tmp_path: Path) -> None:
     assert any("長さ 9 の軸は 2 で割り切れないので、終わりの 1 点は使い"
                "ません" in note for note in info["notes"])
 
-    # 中身を読まない確認の段階でも, 格子の変わり方は伝える
+    # 書き出す前の確認の段階でも, 格子の変わり方は伝える
     early = prepare(data, coarse(cells=2), read_items=False)
     assert any("(9, 12) から (4, 6)" in note for note in early.notes)
 

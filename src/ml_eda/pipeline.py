@@ -17,7 +17,9 @@ from ml_eda.arrays import (
     unused_array_notes, with_missing_values, without_answer
 )
 from ml_eda.cameras import check_camera_frame
-from ml_eda.coarsen import coarse_sides, settle_coarse, shape_notes
+from ml_eda.coarsen import (
+    EARLY_ITEMS, coarse_sides, settle_coarse, shape_notes
+)
 from ml_eda.conversations import conversation_start
 from ml_eda.data import Data
 from ml_eda.demand import (
@@ -3310,8 +3312,9 @@ def prepare(
     item_dir: Optional[Path] = None
         画像などの配列を書くディレクトリ (指定しなければメモリに置く)
     read_items: bool = True
-        画像などの中身を読んで配列にするか. False なら中身を読まずに,
-        手順の確認と注意だけをする (画面の前と後の様子に使う)
+        画像などの中身を読んで配列にするか. False なら中身を配列にせずに,
+        手順の確認と注意だけをする (画面の前と後の様子に使う. 中身を読むのは,
+        格子を粗くする手順の注意を作る数件だけ)
 
     Returns
     ----------
@@ -3543,6 +3546,12 @@ def prepare(
             notes.append(NO_TASK_NOTE)
         check_target_values(frames, str(target), target_steps)
         if not read_items:
+            # 粗くして消える変化が大きいことは, 書き出す前に手順を直せるように, 数件
+            # だけ読んで伝える
+            notes.extend(settle_coarse(
+                data, recipe, item_reader(data), positions["train"],
+                EARLY_ITEMS
+            ))
             return Prepared(
                 frames=frames, recipe=recipe, features=features,
                 target=target, classes=classes, notes=notes,
