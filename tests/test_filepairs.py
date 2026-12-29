@@ -1509,3 +1509,43 @@ def test_raw_value_mistakes(steps: list, message: str) -> None:
     """
     with pytest.raises(ValueError, match=message):
         check_item_steps(steps, "image")
+
+
+def test_chosen_way(tmp_path: Path) -> None:
+    """
+    名前の違う所を設定で選ぶと, その所だけで組にし, 無ければ選び直し方を伝えること
+    を確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # フォルダでもファイルの名前でも組になる置き方
+    root = tmp_path / "both"
+    for index, scene in enumerate(("day", "night", "rain")):
+        for number, view in enumerate(("front", "side")):
+            write_picture(root / f"{scene}/{view}.png",
+                          np.full((8, 8, 3), index * 10 + number))
+    ways = {}
+    for way in ("pair", "pair_folder", "pair_file"):
+        data = load_data(root, folders=way)
+        [record, *_] = data.source["paired_files"]
+        ways[way] = (len(data.frame), record["layout"], record["main"])
+    assert ways["pair_folder"] == (2, "folder", "day")
+    assert ways["pair_file"] == (3, "inside", "front")
+    assert ways["pair"] in (ways["pair_folder"], ways["pair_file"])
+
+    write_pairs(tmp_path / "folders", "folders")
+    write_sounds(tmp_path / "sounds")
+    assert len(load_data(tmp_path / "folders",
+                         folders="pair_folder").frame) == COUNT
+    assert len(load_data(tmp_path / "sounds",
+                         folders="pair_folder").frame) == COUNT
+    for name in ("folders", "sounds"):
+        with pytest.raises(ValueError, match="ファイル名ごとに種類が違う"):
+            load_data(tmp_path / name, folders="pair_file")

@@ -535,15 +535,15 @@ def audio_files(path: Path, way: str = "class") -> list[Path]:
     path: Path
         ディレクトリ
     way: str = "class"
-        読み込みの設定 folders の値 (pair なら, 学習用とテスト用やクラスの
-        フォルダの下に組のフォルダを置けるように, 画像と同じ深さまで探す)
+        読み込みの設定 folders の値 (組として読むなら, 学習用とテスト用やクラス
+        のフォルダの下に組のフォルダを置けるように, 画像と同じ深さまで探す)
 
     Returns
     ----------
     files: list[Path]
         名前の順の音声 (2 段下までに 1 つも無ければ, もっと深い所も探す)
     """
-    files = [] if way == "pair" else list_files(path, AUDIO_EXTENSIONS)
+    files = list_files(path, AUDIO_EXTENSIONS) if way == "class" else []
     files = files or list_files(path, AUDIO_EXTENSIONS, IMAGE_LEVELS)
 
     return files
@@ -843,8 +843,9 @@ def load_audio(path: Path, **options: Any) -> Data:
                    else "入力の音声を置いてから、選び直してください。")
             )
     parts = None
-    if path.is_dir() and way == "pair":
-        files, parts = main_files(root, files, "audio", bool(targets))
+    if path.is_dir() and way != "class":
+        files, parts = main_files(root, files, "audio", bool(targets),
+                                  chosen=way)
     labels = pair_labels(root, files, parts) if path.is_dir() else None
 
     # ファイルごとのヘッダー (soundfile が無くて読めない件は数える. 外を

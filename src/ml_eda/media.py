@@ -128,7 +128,8 @@ METADATA_KINDS = {
 FOLDERS_HELP = (
     "フォルダの分け方 (既定 class。class はフォルダの名前をクラスにする。pair "
     "は、blur/001.png と sharp/001.png のように名前の 1 か所だけが違うファイル"
-    "を組にし、片方を 1 件ずつのデータ、もう片方をその相手にする)"
+    "を組にし、片方を 1 件ずつのデータ、もう片方をその相手にする。pair_folder は"
+    "フォルダの名前、pair_file はファイルの名前だけを、違う所とみなす)"
 )
 
 # 種類ごとの写真の数の下限 (索引と問いの両方に 1 枚ずつ配れる数)
@@ -1093,9 +1094,10 @@ def load_images(
     if written is not None and not plan["optional"]:
         files, pointed = split_pointed(written, root, files)
     parts, beside = None, []
-    paired_way = folder_way(options.get("folders")) == "pair"
-    if path.is_dir() and paired_way:
-        files, parts = main_files(root, files, "image", bool(pointed), base)
+    way = folder_way(options.get("folders"))
+    if path.is_dir() and way != "class":
+        files, parts = main_files(root, files, "image", bool(pointed), base,
+                                  way)
     elif path.is_dir():
         files, beside = split_frames(root, files, base)
 

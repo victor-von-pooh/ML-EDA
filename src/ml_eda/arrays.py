@@ -7,7 +7,9 @@
 
 - 読み込み: load_data(場所, "array_file" か "array_folder"). 設定は input,
   target (入力と正解に使う配列の名前), input_axis, target_axis (チャンネルの
-  軸. none, first, last のどれか). 省いた設定は推定する
+  軸. none, first, last のどれか). 省いた設定は推定する. フォルダで folders に
+  pair を選ぶと, 名前の 1 か所だけが違う配列 (力, 形, 温度など) を 1 件にまと
+  める. 入力と正解のほかの配列は, 組の配列 (paired_arrays) になる
 - 選べる配列と推定の結果: profile(data)["items"]. candidates が設定 input と
   target の選択肢, input と target が読んだ配列の説明 (name, shape,
   channel_axis, channels と, チャンネルごとの stats), groups がグループの
@@ -57,10 +59,10 @@ from ml_eda.loaders import (
     register_loader
 )
 from ml_eda.media import (
-    EXAMPLES, IMAGE_EXTENSIONS, LABEL_COLUMNS, MAX_FILES, METADATA_FILE,
-    METADATA_KINDS, METADATA_TABLE, attach_metadata, count_files,
-    entry_is_dir, labels_of, link_base, list_files, metadata_findings,
-    metadata_key, read_metadata, scan_dir
+    EXAMPLES, IMAGE_EXTENSIONS, IMAGE_LEVELS, LABEL_COLUMNS, MAX_FILES,
+    METADATA_FILE, METADATA_KINDS, METADATA_TABLE, attach_metadata,
+    count_files, entry_is_dir, labels_of, link_base, list_files,
+    metadata_findings, metadata_key, read_metadata, scan_dir
 )
 from ml_eda.names import (
     LOADER_NAMES, OPTION_NAMES, SPLIT_METHOD_NAMES, quoted_step
@@ -1379,16 +1381,36 @@ def value_columns(data: Data) -> list[str]:
     ----------
     names: list[str]
         読み込みが作った列 (件の名前と統計) と, 配列のファイルの場所を
-        書いた列を除く列
+        書いた列 (組の配列の列も) を除く列
     """
     # 場所の列は, ファイルの名前をクラスにしてしまわないように除く
     paired = (data.source.get("arrays") or {}).get("target") is not None
     choice = data.source.get("array_choice") or {}
     framed = bool(choice.get("frames"))
-    unused = {*made_columns(paired, framed), *(choice.get("places") or [])}
+    unused = {*made_columns(paired, framed), *(choice.get("places") or []),
+              *paired_columns(data.source)}
     names = [str(name) for name in data.frame.columns if name not in unused]
 
     return names
+
+
+def paired_columns(source: dict) -> list[str]:
+    """
+    組の配列の場所を入れた列を返す関数
+
+    Parameters
+    ----------
+    source: dict
+        読み込みの記録 (Data.source)
+
+    Returns
+    ----------
+    columns: list[str]
+        列の名前 (組として読んでいなければ空)
+    """
+    columns = [item["column"] for item in source.get("paired_arrays") or []]
+
+    return columns
 
 
 def array_roles(
@@ -1477,13 +1499,16 @@ def named_options(source: dict, value: Optional[str] = None) -> dict:
     Returns
     ----------
     options: dict
-        選んだ設定に, input と target (フォルダは target だけ) を足したもの.
-        推定したチャンネルの軸は足さない (チャンネルの位置が学習と違う
-        ファイルも読めるように. 正解の形から決めた軸は, 入力だけのファイル
-        からは推定できないので, 推論では arrays の channel_axis でそろえる)
+        選んだ設定に, input と target (フォルダは target だけ. 組として読んだ
+        フォルダは両方) を足したもの. 推定したチャンネルの軸は足さない (チャンネ
+        ルの位置が学習と違うファイルも読めるように. 正解の形から決めた軸は, 入力
+        だけのファイルからは推定できないので, 推論では arrays の channel_axis で
+        そろえる)
     """
-    # フォルダの入力は, 置き方で決まるので設定が無い
-    keys = ("target",) if source.get("root") else ("input", "target")
+    # フォルダの入力は, 組として読んだとき (種類の名前) のほかは, 置き方で決まる
+    keys = ("target",) if source.get("root") and (
+        source.get("array_kinds") is None
+    ) else ("input", "target")
     arrays = source.get("arrays") or {}
     options = {
         **(source.get("options") or {}),
@@ -1828,6 +1853,76 @@ def pair_table(
     return paired
 
 
+def kinds_pairs(
+    root: Path, table: Optional[pd.DataFrame], options: dict
+) -> dict:
+    """
+    ディレクトリの配列のファイルを, 1 件に 2 種類以上の配列がそろう組にする関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    table: Optional[pd.DataFrame]
+        正解の表 (無ければ None)
+    options: dict
+        読み込みの設定 (folders, input, target)
+
+    Returns
+    ----------
+    pairs: dict
+        folder_pairs と同じ項目に, kinds (choose_kinds の結果) を足したもの.
+        files の正解は, 無い件では None. candidates は種類の名前. single は設定で
+        選んだ, 正解の表の 1 件に 1 つの値の列か, フォルダの名前の列
+
+    Raises
+    ----------
+    ValueError
+        配列のファイルが無い場合と, choose_kinds が止める場合
+    """
+    # 種類の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.arraykinds import choose_kinds
+    from ml_eda.filepairs import pair_labels
+
+    # 学習用とテスト用や条件のフォルダの下に組を置けるように, 画像と同じ深さまで
+    every = list_files(root, ARRAY_EXTENSIONS, IMAGE_LEVELS)
+    if not every:
+        raise ValueError(f"{root.name} に配列 (.npy) がありません。")
+    chosen = {"folders": options.get("folders"), "input": options.get("input"),
+              "target": options.get("target")}
+    kinds = choose_kinds(
+        root, [file.relative_to(root).as_posix() for file in every], chosen,
+        link_base(root, options)
+    )
+    inputs = [root / place for place in kinds.parts.places]
+    columns = place_columns(table) if table is not None else []
+    values = [] if table is None else [
+        str(name) for name in table.columns
+        if name != METADATA_FILE and name not in columns
+    ]
+    labels = None if (
+        table is not None and FOLDER_COLUMN in table.columns
+    ) else pair_labels(root, inputs, kinds.parts, splits=True)
+    given = options.get("target") or None
+    single = given if kinds.target is None and (
+        given in values or labels and given == FOLDER_COLUMN
+    ) else None
+    pairs = {
+        "files": [inputs], "names": [kinds.parts.main], "column": None,
+        "candidates": kinds.names, "single": single, "places": columns,
+        "absent": None if given in (single, kinds.target) else given,
+        "capped": len(every) >= MAX_FILES, "folders": None,
+        "labels": labels, "inside": None, "kinds": kinds,
+    }
+    if kinds.target is not None:
+        pairs["files"].append([
+            None if place is None else root / place for place in kinds.truths
+        ])
+        pairs["names"].append(kinds.target)
+
+    return pairs
+
+
 def folder_pairs(
     root: Path, table: Optional[pd.DataFrame], options: dict
 ) -> dict:
@@ -1841,7 +1936,7 @@ def folder_pairs(
     table: Optional[pd.DataFrame]
         正解の表 (無ければ None)
     options: dict
-        読み込みの設定 (target)
+        読み込みの設定 (target. folders で組を選んでいれば, kinds_pairs で読む)
 
     Returns
     ----------
@@ -1863,6 +1958,12 @@ def folder_pairs(
         入力のファイルが無い場合, 組にできない場合, 全ての件を入れた
         x.npy と y.npy を置いた場合
     """
+    # 組の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.filepairs import folder_way
+
+    if folder_way(options.get("folders")) != "class":
+        return kinds_pairs(root, table, options)
+
     # 表の列が指すファイルは正解の候補なので, 入力の件にしない
     every = list_files(root, ARRAY_EXTENSIONS)
     places = {metadata_key(file.relative_to(root).as_posix()): file
@@ -2098,6 +2199,38 @@ def frame_counts(
     return counts[0]
 
 
+def beside_inputs(
+    inputs: list[tuple[tuple, str]], forms: list[tuple[tuple, str]],
+    places: list[str], kept: list[int]
+) -> tuple[list[tuple[tuple, str]], list[str]]:
+    """
+    正解の無い件を埋めて, 正解の形と場所を入力と同じ並びにする関数
+
+    Parameters
+    ----------
+    inputs: list[tuple[tuple, str]]
+        入力の file_forms
+    forms: list[tuple[tuple, str]]
+        ある正解だけの file_forms
+    places: list[str]
+        ある正解だけの場所
+    kept: list[int]
+        正解のある件の番号
+
+    Returns
+    ----------
+    side: tuple[list[tuple[tuple, str]], list[str]]
+        件ごとの形と場所 (無い件の時刻の数は入力と同じとみなし, 場所は空)
+    """
+    held = dict(zip(kept, zip(forms, places)))
+    rest, kind = forms[0]
+    full = [held.get(index, (((shape[0], *rest[1:]), kind), ""))
+            for index, (shape, _) in enumerate(inputs)]
+    side = ([form for form, _ in full], [place for _, place in full])
+
+    return side
+
+
 def common_file_form(
     forms: list[tuple[tuple, str]], places: list[str], framed: bool = False
 ) -> tuple[tuple, bool]:
@@ -2224,7 +2357,8 @@ def load_array_folder(path: Path, **options: Any) -> Data:
 
     入力と正解の組は, inputs と targets (input と output などの名前でもよい.
     side_folders) のフォルダの同じファイル名か, 直下の正解の表
-    (metadata.csv) の file_name と正解の場所の列で決める
+    (metadata.csv) の file_name と正解の場所の列で決める. 設定 folders で組を選ぶ
+    と, 名前の 1 か所だけが違うファイルを 1 件にまとめる (kinds_pairs)
 
     Parameters
     ----------
@@ -2232,7 +2366,9 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         ディレクトリか, 1 件だけの .npy のファイル (フォルダで学習した後の
         推論の入力)
     **options: Any
-        target (正解の場所か値を書いた正解の表の列), input_axis, target_axis
+        folders (フォルダの分け方. filepairs の FOLDER_WAYS), input (組として読む
+        ときの, 入力にする種類の名前), target (正解の場所か値を書いた正解の表の
+        列. 組として読むときは, 正解にする種類の名前), input_axis, target_axis
         (チャンネルの軸. none, first, last), split_frames (先頭の軸を時刻として
         分けるか. frame_counts), follow_links (既定 False.
         True なら外を指すリンクの先も読む)
@@ -2245,7 +2381,8 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         そろえる), label (計算やクラスごとのフォルダの名前. 分けて置いた
         ときだけ), file と frame (時刻ごとに分けたときの, 計算の名前と時刻の
         番号), 件ごとの最小, 最大, 平均と, 正解の表の残りの列
-        (グループや, 1 件に 1 つの値の正解など). 中身の読み方は
+        (グループや, 1 件に 1 つの値の正解など), 組の配列の場所の列. 組として読
+        んだときに正解の配列が無い件では, target は欠損. 中身の読み方は
         load_array_file と同じ
 
     Raises
@@ -2255,6 +2392,9 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         配列 (オブジェクト, NaN か無限大, 大きすぎる値), 正解のファイルが
         1 つの実数だけの場合, メモリに載らない量, 設定と正解の表のエラーの場合
     """
+    # 種類の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.arraykinds import attach_kinds, item_names
+
     # 正解の表と組. ルートは絶対パス
     root = path.absolute()
     base, table = None, None
@@ -2278,17 +2418,25 @@ def load_array_folder(path: Path, **options: Any) -> Data:
             f"{path.name} はフォルダではありません。{INPUT_FOLDER} と "
             f"{TARGET_FOLDER} を入れたフォルダを選んでください。"
         )
-    places = [
-        [file.relative_to(root).as_posix() for file in files]
-        for files in pairs["files"]
-    ]
+    # 組として読んだときは, 正解の無い件もある
+    kinds = pairs.get("kinds")
+    kept = [[index for index, file in enumerate(files) if file is not None]
+            for files in pairs["files"]]
+    sources = [[files[index] for index in chosen]
+               for files, chosen in zip(pairs["files"], kept)]
+    places = [[file.relative_to(root).as_posix() for file in files]
+              for files in sources]
 
     # 頭だけで形と量を確かめてから, 中身を 1 件ずつ読んで値の確認
     axes = {"input_axis": options.get("input_axis"),
             "target_axis": options.get("target_axis")}
     held = [file_forms(files, listed, base)
-            for files, listed in zip(pairs["files"], places)]
-    counts = frame_counts(held, places, options)
+            for files, listed in zip(sources, places)]
+    beside = [(held[0], places[0]), *(
+        beside_inputs(held[0], *side)
+        for side in zip(held[1:], places[1:], kept[1:])
+    )]
+    counts = frame_counts(*map(list, zip(*beside)), options)
     framed = counts is not None
     forms = [common_file_form(side, listed, framed)
              for side, listed in zip(held, places)]
@@ -2307,9 +2455,10 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     sides = mark_complex(
         describe_sides(pairs["names"], shapes, axes), marks
     )
-    items = places if counts is None else [
-        [f"{place}[{index}]" for place, count in zip(listed, counts)
-         for index in range(count)] for listed in places
+    items = [
+        [None if not place else f"{place}[{index}]" if framed else place
+         for place, count in zip(listed, counts or [1] * len(listed))
+         for index in range(count)] for _, listed in beside
     ]
     check_memory(len(items[0]), sides)
 
@@ -2319,17 +2468,24 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     if pairs["labels"]:
         frame[FOLDER_COLUMN] = np.array(pairs["labels"], dtype=object)[owners]
     if counts is not None:
-        names = run_names(places[0], pairs["inside"])
+        names = run_names(places[0], pairs["inside"]) if kinds is None else (
+            item_names(kinds)
+        )
         frame[FILE_COLUMN] = np.array(names, dtype=object)[owners]
         frame[FRAME_COLUMN] = [
             index for count in counts for index in range(count)
         ]
-    for prefix, files, listed, named in zip(
-        ("", f"{TARGET_COLUMN}_"), pairs["files"], places, items
+    for prefix, files, listed, chosen, named in zip(
+        ("", f"{TARGET_COLUMN}_"), sources, places, kept, items
     ):
-        low, high, mean = np.array(list(file_stats(files, listed, counts))).T
-        check_finite(named, low, high)
-        frame = frame.assign(**stats_columns(low, high, mean, prefix))
+        given = np.array([name is not None for name in named])
+        found = np.full((3, len(named)), np.nan)
+        found[:, given] = np.array(list(file_stats(files, listed, (
+            None if counts is None else [counts[index] for index in chosen]
+        )))).T
+        check_finite([name for name in named if name is not None],
+                     *found[:2, given])
+        frame = frame.assign(**stats_columns(*found, prefix))
 
     # 正解の表の残りの列 (グループなど)
     record = None
@@ -2344,6 +2500,13 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         # ように文字のまま
         if len(sides) < 2:
             frame = numbered(frame, record["columns"])
+
+    # 入力と正解のほかの種類の配列
+    added: dict = {}
+    if kinds is not None:
+        frame, added = attach_kinds(frame, root, kinds, counts, shapes[0],
+                                    base)
+        check_memory(len(items[0]), [*sides, *added["paired_arrays"]])
 
     # 1 件はファイルから毎回読む (全てをメモリに置かない)
     data = Data(
@@ -2371,7 +2534,7 @@ def load_array_folder(path: Path, **options: Any) -> Data:
                 "files": len(counts), "least": min(counts),
                 "most": max(counts),
             },
-        }),
+        }), **added,
     }
     if record is not None:
         # 正解の表だけを書き直したときも, 更新時刻が変わるように
@@ -2698,8 +2861,18 @@ def missing_target_message(source: dict, columns: list) -> str:
     message: str
         起きたことと直し方
     """
-    # 値の列があれば, その選び方も
+    # 組として読んだ配列は, 正解を選ばなくても全て書き出せる
     choice = source.get("array_choice") or {}
+    if source.get("array_kinds") is not None and not choice.get("absent"):
+        message = (
+            "正解の配列を選んでいません (選べる配列: "
+            f"{'、'.join(choice['others'])})。1 つの配列を予測する課題なら、"
+            f"{CHOOSE_TARGET}式で組み立てる課題なら、タスクを「決めない」にすると、"
+            "このまま全ての種類の配列を書き出せます。"
+        )
+        return message
+
+    # 値の列があれば, その選び方も
     side = source["arrays"]["input"]
     others = choice.get("others") or []
     absent, form = choice.get("absent"), choice.get("form")
@@ -2828,14 +3001,21 @@ def unused_array_notes(data: Data, recipe: dict) -> list[str]:
     if recipe.get("target") or not is_input_only(data, recipe):
         return []
 
-    # 1 件に 1 つの値の配列は, 列として表に残るので除く
+    # 1 件に 1 つの値の配列は, 列として表に残るので除く. 組の配列は, 材料に選ばな
+    # かったものを別の注意 (unused_paired_notes) が伝える
     arrays, choice = data.source["arrays"], data.source["array_choice"]
-    kept = {arrays["input"]["name"], *(choice.get("values") or [])}
+    kept = {arrays["input"]["name"], *(choice.get("values") or []),
+            *(item["place"] for item in data.source.get("paired_arrays")
+              or [])}
     unused = [name for name in choice["candidates"] if name not in kept]
-    notes = [
+    text = "" if not unused else (
         "タスクが「決めない」なので、入力の配列だけを書き出します。ほかの配列 "
         f"({'、'.join(unused)}) は書き出しません。"
-    ] if unused else []
+    ) if data.source.get("array_kinds") is None else (
+        "タスクが「決めない」なので、正解にした配列 "
+        f"{'、'.join(unused)} は書き出しません。"
+    )
+    notes = [text] if text else []
 
     return notes
 
@@ -2989,13 +3169,15 @@ def describe_arrays(
         places = data.frame[TARGET_COLUMN]
         sides["target"] = side_stats(
             arrays["target"],
-            (reader(places.iloc[index]) for index in chosen)
+            (reader(places.iloc[index]) for index in chosen
+             if pd.notna(places.iloc[index]))
         )
 
     # グループの分割に使える列 (同じ値を持つ件があり, 値が 1 種類でない).
     # 今の目的の列は, 件の元の計算ではないので除く
     choice = data.source.get("array_choice") or {}
     unused = {*made_columns(arrays["target"] is not None),
+              *paired_columns(data.source),
               target or data.roles.get("target"),
               *([FRAME_COLUMN] if choice.get("frames") else [])}
     groups = [
@@ -3032,8 +3214,11 @@ def recommended_recipe(data: Data, target: Optional[str] = None) -> dict:
     recipe: dict
         レシピの item_steps と, 目的の列が決まっていれば task と target,
         正解が配列なら target_steps, 正解が文字で読んだ数の列なら steps
-        (小数への型の変換), 時刻ごとに分けたデータなら split (frames_split)
+        (小数への型の変換), 時刻ごとに分けたデータなら split (frames_split).
+        組として読んだデータなら, 組の配列の materials と, 配列の足りない行を除
+        く steps
     """
+    from ml_eda.paired import paired_recipe
     from ml_eda.profile import guess_task, infer_type
 
     # 入力の標準化は, 正解の種類によらない. 目的の列が決まるまで, task と
@@ -3064,6 +3249,14 @@ def recommended_recipe(data: Data, target: Optional[str] = None) -> dict:
                   "item_steps": steps, "target_steps": [{"op": ARRAY_STEP}]}
     if (data.source.get("array_choice") or {}).get("frames"):
         recipe["split"] = frames_split(data.frame)
+    paired = paired_recipe(data.source) or {}
+    steps = [*recipe.pop("steps", []), *paired.pop("steps", [])]
+    if recipe.get("target") == TARGET_COLUMN and (
+        data.source.get("array_kinds") or {}
+    ).get("missing"):
+        steps.append({"op": "filter_rows", "column": TARGET_COLUMN,
+                      "compare": "notna"})
+    recipe = {**recipe, **paired, **({"steps": steps} if steps else {})}
 
     return recipe
 
@@ -3223,11 +3416,15 @@ def array_findings(data: Data, result: dict) -> list[dict]:
     findings: list[dict]
         no_target_array, too_many_files, constant_channels, constant_phase,
         unlisted_arrays, missing_arrays, paired_folders, pairable_files,
+        組として読んだときの気付き (arraykinds の kinds_findings),
         item_axis, complex_values, held_arrays, guessed_arrays, named_target,
         skipped_arrays, channel_axis, space_3d, grouped_items, neighbor_axes
         の気付き
         (直した方がよいものを先に)
     """
+    # 種類の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.arraykinds import kinds_findings
+
     # 正解が決まっていないと, 予測する課題では書き出せない
     source = data.source
     choice = source.get("array_choice") or {}
@@ -3236,7 +3433,9 @@ def array_findings(data: Data, result: dict) -> list[dict]:
         # 入力だけのデータは, 正解を使わない課題ならそのままでよい. 正解の
         # 配列を選び直すときだけ警告にする
         columns = result["value_columns"]
-        unsure = choice.get("others") or choice.get("absent")
+        unsure = choice.get("absent") or (
+            choice.get("others") and source.get("array_kinds") is None
+        )
         findings.append(array_finding(
             "warning" if unsure else "info", "no_target_array",
             missing_target_message(source, columns), columns
@@ -3271,6 +3470,7 @@ def array_findings(data: Data, result: dict) -> list[dict]:
                 "大きさだけを保存していないかを確認してください。"
             ))
     findings.extend(metadata_findings(source.get("metadata"), "array"))
+    findings.extend(kinds_findings(source, result["count"]))
     findings.extend(folder_findings(data, choice))
     findings.extend(reading_findings(source, choice, result))
 
@@ -3349,6 +3549,10 @@ def folder_findings(data: Data, choice: dict) -> list[dict]:
         と, pairable_files (別々の件として読んだフォルダが, 組にも見える)
         の気付き
     """
+    # 組の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.arraykinds import pairable_finding
+    from ml_eda.filepairs import FOLDER_WAYS
+
     findings: list[dict] = []
     if choice.get("folders"):
         first, second = choice["folders"]
@@ -3358,6 +3562,10 @@ def folder_findings(data: Data, choice: dict) -> list[dict]:
             "ファイル名の配列を組にしました。組でない場合は、フォルダの名前を"
             "変えてから、読み込み直してください。"
         ))
+    # 組として読んだか, 設定で読み方を選んでいれば, 組にも見えるとは言わない
+    options = data.source.get("options") or {}
+    if data.source.get("array_kinds") is not None or options.get("folders"):
+        return findings
     shared, count = shared_folders(
         data.frame["path"].tolist()
     ) if choice.get("labeled") else ([], 0)
@@ -3366,9 +3574,22 @@ def folder_findings(data: Data, choice: dict) -> list[dict]:
             "info", "pairable_files",
             "フォルダごとに分かれた配列を、1 つずつ別の件として読み、フォルダの"
             f"名前を列 {FOLDER_COLUMN} に入れました。どのフォルダにもある、同じ"
-            f"名前の配列が {count:,} 組あります。{pair_advice(shared)}",
+            f"名前の配列が {count:,} 組あります。{pair_advice(shared)}名前を変え"
+            f"ずに、読み込みの設定「{OPTION_NAMES['folders']}」を「"
+            f"{FOLDER_WAYS['pair']}」にしても、組として読めます。",
             [FOLDER_COLUMN]
         ))
+    elif data.source.get("root") and len(data.frame) > 1 and (
+        data.source["arrays"]["target"] is None
+    ):
+        root = Path(data.source["root"])
+        found = pairable_finding(
+            root, list(dict.fromkeys(
+                re.sub(r"\[[0-9]+\]$", "", place)
+                for place in data.frame["path"]
+            )), link_base(root, options)
+        )
+        findings += [] if found is None else [found]
 
     return findings
 
@@ -3691,9 +3912,17 @@ def register_arrays() -> None:
     register_loader(Loader(
         "array_folder", "array", ARRAY_EXTENSIONS, sniff_array_folder,
         load_array_folder,
-        {"target": "正解の配列の場所か、正解の値を書いた metadata.csv の列 "
+        {"folders": "フォルダの分け方 (既定 class。class は .npy を 1 つずつ別の"
+                    "件とし、フォルダの名前をクラスにする。pair は、"
+                    "force/0001.npy と heat/0001.npy のように名前の 1 か所だけが"
+                    "違う .npy を 1 件にまとめる。pair_folder はフォルダの名前、"
+                    "pair_file はファイルの名前だけを、違う所とみなす)",
+         "input": "組として読むときの、入力にする配列の種類の名前 (force など。省"
+                  "略すると input や x などの名前か、最初の名前)",
+         "target": "正解の配列の場所か、正解の値を書いた metadata.csv の列 "
                    "(省略すると y や target などの名前の列か、場所を書いた"
-                   "1 つだけの列)",
+                   "1 つだけの列)。組として読むときは、正解にする配列の種類の"
+                   "名前 (moved など)",
          **axes,
          "split_frames": "1 つの .npy に 1 回の計算の全ての時刻が並ぶとき (先頭の"
                         "軸が時刻)、時刻ごとの件に分けるか (true か false。省略"
