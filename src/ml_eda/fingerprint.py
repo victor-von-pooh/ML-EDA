@@ -10,6 +10,7 @@ from typing import Any, Sequence
 import numpy as np
 import pandas as pd
 
+from ml_eda.neighbors import NEIGHBOR_STEP, neighbor_names
 from ml_eda.recipe import BUILTIN_STEPS, STEPS
 from ml_eda.written import made_columns, used_columns
 
@@ -228,10 +229,13 @@ def model_columns(
         for spec in steps
     ):
         return []
-    # 元の列が分からない列から作った列も, 元の列が分からない
+    # neighbor_rows が作る列 (外した元の列と同じ名前にもなる) と, その列から
+    # 作った列は, 元の列が分からない
     names = [str(name) for name in frame.columns]
     known = set(names)
     for spec in steps:
+        if spec["op"] == NEIGHBOR_STEP:
+            known.difference_update(neighbor_names(spec))
         for name, origin in made_columns(spec).items():
             if origin in known:
                 known.add(name)

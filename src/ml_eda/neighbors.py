@@ -40,6 +40,29 @@ def offset_name(name: str, offset: int) -> str:
     return made
 
 
+def neighbor_names(params: dict) -> list[str]:
+    """
+    前後の行の値を並べる手順が作る列の名前を返す関数
+
+    Parameters
+    ----------
+    params: dict
+        apply_neighbor_rows の params (columns, offsets, run を見る)
+
+    Returns
+    ----------
+    names: list[str]
+        前後の行の値の列と, 作るなら回の番号の列
+    """
+    columns = params.get("columns")
+    columns = [columns] if isinstance(columns, str) else list(columns or [])
+    names = [offset_name(name, offset) for name in columns
+             for offset in read_offsets(params.get("offsets", [1]))]
+    names += [params["run"]] if params.get("run") else []
+
+    return names
+
+
 def read_offsets(value: Any) -> list[int]:
     """
     行のずれの並び (offsets) を確かめて返す関数
@@ -193,9 +216,7 @@ def apply_neighbor_rows(
     missing = [name for name in dict.fromkeys(used) if name not in frame]
     if missing:
         raise ValueError(f"列がありません: {', '.join(missing)}")
-    made = [offset_name(name, offset) for name in names for offset in offsets]
-    taken = [name for name in [*made, *([run] if run else [])]
-             if name in frame]
+    taken = [name for name in neighbor_names(params) if name in frame]
     if taken:
         raise ValueError(
             f"作る列と同じ名前の列があります: {', '.join(taken)}。元の列の名前"

@@ -277,6 +277,19 @@ USED: dict[str, tuple[list[dict], Optional[list[str]]]] = {
          {"op": "one_hot", "columns": ["shop_prev1"]},
          {"op": "drop_columns", "columns": ["shop"]}], None
     ),
+    "前後の行の値から上書きした列も元の列をたどらない": (
+        [{"op": "neighbor_rows", "columns": ["b"], "offsets": [-1],
+          "edge": "repeat"},
+         {"op": "condition", "column": "b_prev1", "compare": ">",
+          "value": 0, "name": "shop"},
+         {"op": "drop_columns", "columns": ["b", "b_prev1"]}], None
+    ),
+    "外した列と同じ名前で作り直した列も元の列をたどらない": (
+        [{"op": "drop_columns", "columns": ["shop"]},
+         {"op": "neighbor_rows", "columns": ["b"], "offsets": [-1],
+          "edge": "repeat", "run": "shop"},
+         {"op": "drop_columns", "columns": ["b", "b_prev1"]}], None
+    ),
     "自分で足した手順は元の列をたどれない": ([{"op": "mixed"}], None),
     "同じ名前で置き換えた手順もたどれない": (
         [{"op": "log"}], None
