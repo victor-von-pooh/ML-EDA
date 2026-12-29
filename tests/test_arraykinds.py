@@ -715,3 +715,64 @@ def test_word_items(tmp_path: Path, layout: str) -> None:
     assert [item["place"] for item in data.source["paired_arrays"]] == [
         "heat", "shape"
     ]
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+@pytest.mark.parametrize("items", [1, 5])
+def test_input_alone(tmp_path: Path, layout: str, items: int) -> None:
+    """
+    入力の種類しか残っていない新しいデータも, 学習と同じ設定で読めることを確認する
+    関数
+
+    正解の配列は, 新しいデータには無い. 番号の側を種類と取り違えると, 選んだ入力が
+    無いと伝えて止まる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    layout: str
+        置き方 (LAYOUTS のキー)
+    items: int
+        件の数
+
+    Returns
+    ----------
+    None
+    """
+    root = write_kinds(tmp_path, LAYOUTS[layout], items,
+                       shapes={"force": SHAPES["force"]})
+    data = load_data(root, "array_folder", folders="pair", input="force",
+                     target="moved")
+    record = data.source["array_kinds"]
+    assert len(data.frame) == items and "target" not in data.frame
+    assert record["main"] == "force" and record["target"] is None
+    assert data.source["paired_arrays"] == []
+
+    # 別の種類しか無ければ, ある種類の名前を伝えて止める
+    other = write_kinds(tmp_path / "other", LAYOUTS[layout], 3,
+                        shapes={"heat": SHAPES["heat"], "shape": (4, 5)})
+    with pytest.raises(ValueError, match="「force」の配列がありません.*heat"):
+        load_data(other, "array_folder", folders="pair", input="force")
+
+
+def test_few_partners(tmp_path: Path) -> None:
+    """
+    相手の配列がある件の方が少なくても, 選んだ入力の種類の件が全て読めることを確認
+    する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = write_kinds(tmp_path, LAYOUTS["kinds"], 8, skipped=tuple(
+        (index, "heat") for index in range(2, 8)
+    ), shapes={"force": (4, 5), "heat": (4, 5)})
+    data = load_data(root, "array_folder", folders="pair", input="force",
+                     target="moved")
+    assert len(data.frame) == 8 and data.frame["heat"].notna().sum() == 2
