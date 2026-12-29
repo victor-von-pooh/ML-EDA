@@ -20,7 +20,7 @@ from ml_eda.pipeline import GRAPHS_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS
 from ml_eda.media import (
     BINARY_PCD_FIX, IMAGE_EXTENSIONS, IMAGE_LEVELS, LABEL_COLUMNS, MAX_FILES,
     SKIP_DIRS, binary_pcd, entry_is_dir, entry_is_file, folder_classes,
-    image_metadata, label_tables, scan_dir
+    image_metadata, label_tables, renamed_text, scan_dir
 )
 
 # 圧縮ファイルの拡張子 (中は読まない)
@@ -837,11 +837,18 @@ def label_notes(
         notes.append(ignored_note(ignored, labels or []))
 
     # 正解の表 (image_metadata) の列の, 画像ごとの行への追加の通知
-    metadata = image_metadata(target)
-    if metadata is not None:
+    plan = image_metadata(target)
+    metadata = None if plan is None else plan["table"]
+    if plan is not None:
+        # ラベルの列などのある表では, どの列を足すかも書く
+        named = "" if not plan["optional"] else (
+            f" ({'、'.join(plan['columns'][:5])}"
+            f"{' など' if len(plan['columns']) > 5 else ''}) "
+        )
         notes.append(
-            f"表 {metadata.name} の列を、画像ごとの行に足して読みます。"
+            f"表 {metadata.name} の列{named}を、画像ごとの行に足して読みます。"
             "列 file_name に書いた場所の画像と結び付けます。"
+            + (renamed_text(plan["renamed"]) if plan["renamed"] else "")
         )
     tables = sorted(file.path for file in files
                     if file.path.suffix.lower() in TABLE_EXTENSIONS

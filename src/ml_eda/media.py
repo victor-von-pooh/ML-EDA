@@ -84,9 +84,9 @@ METADATA_TABLE = "metadata.csv"
 METADATA_FILE = "file_name"
 
 # 正解の表を読む種類ごとの, 文に書く件の呼び方, 場所の例, 場所の列,
-# 読み込みが作る列 (表の列と重なれば止める. label はクラスのフォルダで
-# 作ったときだけ重なりとし, 平らなフォルダでは表の label をラベルに使う),
-# 気付きのコード
+# 読み込みが作る列 (表の列と重なれば止める. 画像では, 表の列の名前の後ろに _
+# を付けて読む. label はクラスのフォルダで作ったときだけ重なりとし, 平らな
+# フォルダでは表の label をラベルに使う), 気付きのコード
 METADATA_KINDS = {
     "audio": {
         "noun": "音声", "example": "0001.wav", "column": "path",
@@ -451,6 +451,32 @@ def label_column(header: list[str]) -> Optional[str]:
     return None
 
 
+def head_rows(table: Path) -> list[list[str]]:
+    """
+    csv か tsv の表の, 先頭の分の行を返す関数
+
+    Parameters
+    ----------
+    table: Path
+        表のファイル
+
+    Returns
+    ----------
+    rows: list[list[str]]
+        列の名前の行を除いた行 (値は文字)
+    """
+    # 先頭の分だけを読む. 途中で切れた最後の行は見ない
+    head = read_head(table, HEADER_BYTES)
+    text = head.decode(guess_encoding(head), errors="replace")
+    delimiter = "\t" if table.suffix.lower() == ".tsv" else ","
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(head) == HEADER_BYTES and len(lines) > 2:
+        lines = lines[:-1]
+    rows = list(csv.reader(lines[1:], delimiter=delimiter))
+
+    return rows
+
+
 def value_label(table: Path, header: list[str]) -> Optional[str]:
     """
     表のラベルの列を, .npy か画像の場所を書いた列を除いて返す関数
@@ -471,14 +497,7 @@ def value_label(table: Path, header: list[str]) -> Optional[str]:
     if label_column(header) is None:
         return None
 
-    # 先頭の分だけを読む. 途中で切れた最後の行は見ない
-    head = read_head(table, HEADER_BYTES)
-    text = head.decode(guess_encoding(head), errors="replace")
-    delimiter = "\t" if table.suffix.lower() == ".tsv" else ","
-    lines = [line for line in text.splitlines() if line.strip()]
-    if len(head) == HEADER_BYTES and len(lines) > 2:
-        lines = lines[:-1]
-    rows = list(csv.reader(lines[1:], delimiter=delimiter))
+    rows = head_rows(table)
     names = []
     for index, name in enumerate(header):
         values = [row[index].strip().lower() for row in rows
@@ -525,10 +544,13 @@ def label_tables(root: Path) -> list[tuple[Path, str]]:
     return tables
 
 
-def image_metadata(root: Path) -> Optional[Path]:
+def image_metadata(root: Path) -> Optional[dict]:
     """
-    画像のフォルダの直下の metadata.csv を, 正解の表として読むかを決める
-    関数
+    画像のフォルダの直下の metadata.csv を, 正解の表として読むかと, 読み方を
+    決める関数
+
+    ラベルの列 (LABEL_COLUMNS) は, ラベルの付け方とは別に, 値が数なら数の列と
+    しても読む
 
     Parameters
     ----------
@@ -537,26 +559,125 @@ def image_metadata(root: Path) -> Optional[Path]:
 
     Returns
     ----------
-    table: Optional[Path]
-        正解の表として読むなら metadata.csv の場所. 表が無い, 列
-        file_name が無い, ラベルの列 (LABEL_COLUMNS) がある, 読み込みが
-        作る列と名前の重なる列がある, 書き出したデータセット (dataset.yaml
-        がある) の場合は None
+    plan: Optional[dict]
+        読み方. table (metadata.csv の場所), columns (足す列. 表での名前),
+        dropped (足さない列), renamed (表での名前から, 読む名前. 読み込みが
+        作る列と重なる名前の後ろに _ を付ける), optional (読めなくても止めない
+        か. ラベルの列か重なる名前の列がある表なら True). 表が無い, 列
+        file_name が無い, 書き出したデータセット (dataset.yaml がある) の場合
+        と, ラベルの列の他に足す列が無い場合は None
     """
-    # ラベルの列がある表はラベルの表として, 読み込みの列と重なる表は使わ
-    # ない表として, 今までどおり扱う (今まで読めたフォルダを止めないため).
     # 表の先頭だけで決める (読む前の確認でも同じ判定をするため)
     table = root / METADATA_TABLE
     if (root / "dataset.yaml").is_file() or not table.is_file():
         return None
     header = table_header(table)
-    made = set(METADATA_KINDS["image"]["made"])
-    if METADATA_FILE not in header or made & set(header) or (
-        value_label(table, header) is not None
-    ):
+    if METADATA_FILE not in header:
         return None
 
-    return table
+    # 文字のラベルの列は, ラベルに使うだけ
+    label = value_label(table, header)
+    dropped = [] if label is None or is_number_column(table, label) else [
+        label
+    ]
+    columns = [name for name in header
+               if name and name not in (METADATA_FILE, *dropped)]
+    if label is not None and not columns:
+        return None
+
+    # ラベルの列の名前が label なら, 読み込みが作る列 label と重なる. ラベルを付け
+    # ない推論の読み方でも, 同じ名前にする
+    made = METADATA_KINDS["image"]["made"]
+    renamed: dict[str, str] = {}
+    for name in columns:
+        if name in made or name == label == "label":
+            other = f"{name}_"
+            while other in header:
+                other += "_"
+            renamed[name] = other
+    plan = {"table": table, "columns": columns, "dropped": dropped,
+            "renamed": renamed,
+            "optional": label is not None or bool(renamed)}
+
+    return plan
+
+
+def is_number_column(table: Path, column: str) -> bool:
+    """
+    表の列の値が, 全て数かを返す関数
+
+    Parameters
+    ----------
+    table: Path
+        表のファイル
+    column: str
+        列の名前
+
+    Returns
+    ----------
+    numeric: bool
+        空でない値が 1 つ以上あり, 全て数なら True (表の先頭の分で決める)
+    """
+    index = table_header(table).index(column)
+    values = pd.Series([row[index].strip() for row in head_rows(table)
+                        if len(row) > index and row[index].strip()])
+    numeric = len(values) > 0 and bool(
+        pd.to_numeric(values, errors="coerce").notna().all()
+    )
+
+    return numeric
+
+
+def read_image_metadata(
+    plan: dict, root: Path, files: list[Path], base: Optional[Path]
+) -> tuple[Optional[pd.DataFrame], Optional[str]]:
+    """
+    画像のフォルダの直下の正解の表を, 読み方のとおりに読む関数
+
+    Parameters
+    ----------
+    plan: dict
+        読み方 (image_metadata の結果)
+    root: Path
+        画像のディレクトリ
+    files: list[Path]
+        画像
+    base: Optional[Path]
+        リンクが中を指すかを見る起点 (外も読むなら None)
+
+    Returns
+    ----------
+    read: tuple[Optional[pd.DataFrame], Optional[str]]
+        正解の表 (名前を替えた後) と, 読まない理由の文 (読めれば None)
+
+    Raises
+    ----------
+    ValueError
+        表を使えない場合 (読めなくても止めない表では, 理由の文を返す)
+    """
+    try:
+        check_inside(base, plan["table"], METADATA_TABLE)
+        table = read_metadata(plan["table"], "image")
+        if plan["optional"]:
+            # 画像との結び付け方は, ラベルの表と同じ (拡張子の無い名前も当てる)
+            keys = file_keys(root, files)
+            places = [find_file(keys, value)
+                      for value in table[METADATA_FILE].fillna("")]
+            table[METADATA_FILE] = [
+                value if index < 0 else
+                files[index].relative_to(root).as_posix()
+                for value, index in zip(table[METADATA_FILE], places)
+            ]
+            check_doubled(table, "image")
+    except ValueError as error:
+        if not plan["optional"]:
+            raise
+        return None, str(error)
+    table = table.drop(columns=plan["dropped"]).rename(
+        columns=plan["renamed"]
+    )
+
+    return table, None
 
 
 def file_keys(root: Path, files: list[Path]) -> list[dict[str, int]]:
@@ -907,10 +1028,11 @@ def load_images(
         を使った場合は, 表に無い画像を除き, source の label_table に表の
         記録を残す. 直下の metadata.csv を正解の表として読んだ場合は
         (image_metadata), その列も足し, source の metadata に表の記録を
-        残す. 画像と組になる .npy があればその場所の列, 画像ごとのカメラの
-        位置を書いたファイルがあればその値の列も足す (paired.attach_arrays).
-        組の相手の画像は行にせず, その場所の列を足す (file_loader で読める.
-        filepairs.attach_files)
+        残す. ラベルの列などのある表の列を読めなかった場合は, source の
+        unread_metadata に理由を残す. 画像と組になる .npy があればその場所の列,
+        画像ごとのカメラの位置を書いたファイルがあればその値の列も足す
+        (paired.attach_arrays). 組の相手の画像は行にせず, その場所の列を足す
+        (file_loader で読める. filepairs.attach_files)
 
     Raises
     ----------
@@ -939,12 +1061,12 @@ def load_images(
     base = link_base(path, options)
     every = {metadata_key(file.relative_to(root).as_posix())
              for file in files}
-    table = image_metadata(path) if path.is_dir() else None
-    written = None
+    plan = image_metadata(path) if path.is_dir() else None
+    written, unread = (None, None) if plan is None else (
+        read_image_metadata(plan, root, files, base)
+    )
     pointed: dict = {}
-    if table is not None:
-        check_inside(base, table, METADATA_TABLE)
-        written = read_metadata(table, "image")
+    if written is not None and not plan["optional"]:
         files, pointed = split_pointed(written, root, files)
     parts = None
     if folder_way(options.get("folders")) == "pair" and path.is_dir():
@@ -991,6 +1113,11 @@ def load_images(
     metadata = None
     if written is not None:
         frame, metadata = attach_metadata(frame, written, "image", every)
+        if plan["renamed"]:
+            metadata["renamed"] = plan["renamed"]
+        if record is not None and record["table"] == METADATA_TABLE:
+            # 画像の無い行は, 同じ表のラベルの記録に数えてある
+            metadata.update({"missing": 0, "missing_examples": []})
 
     # 画像と組になる数値の配列 (カメラの位置, 深度など)
     paired: dict = {}
@@ -1031,16 +1158,18 @@ def load_images(
     data.source = {"root": str(root)}
     if record is not None:
         data.source["label_table"] = record
-    if table is not None:
+    if metadata is not None:
         data.source["metadata"] = metadata
+    elif unread is not None:
+        data.source["unread_metadata"] = unread
     changed = [paired.pop("modified")] if "modified" in paired else []
     data.source.update(paired)
-    if table is not None or changed:
+    if plan is not None or changed:
         # 表や配列だけを書き直してもディレクトリの更新時刻は変わらないので, 最も
         # 新しい時刻を残す (取り込んだ後の変化に気付けるように)
         data.source["modified"] = max(
             path.stat().st_mtime, *changed,
-            *([] if table is None else [table.stat().st_mtime])
+            *([] if plan is None else [plan["table"].stat().st_mtime])
         )
 
     return data
@@ -1285,7 +1414,6 @@ def attach_metadata(
     # 足す列は file_name の他. 読み込みの列 (作りうる列と, クラスのフォルダ
     # の label) と重なれば, 作る列を挙げて止める (黙って名前を替えると,
     # 目的変数に選ぶ列を取り違えるため)
-    noun = METADATA_KINDS[kind]["noun"]
     made = [*(reserved or METADATA_KINDS[kind]["made"]),
             *(["label"] if "label" in frame.columns else [])]
     columns = [name for name in table.columns if name != METADATA_FILE]
@@ -1299,18 +1427,10 @@ def attach_metadata(
             "選び直してください。"
         )
 
-    # 1 つのファイルに 1 行だけ (2 つの正解のどちらを使うかを決められない
-    # ため)
-    keys = table[METADATA_FILE].map(metadata_key)
-    doubled = keys[(keys != "") & keys.duplicated()].unique().tolist()
-    if doubled:
-        raise ValueError(
-            f"正解の表 {METADATA_TABLE} に、同じ{noun}の行が 2 つ以上あります "
-            f"(例: {'、'.join(doubled[:EXAMPLES])})。1 つの{noun}に 1 行だけを"
-            "書いてから、選び直してください。"
-        )
+    check_doubled(table, kind)
 
     # 場所の同じ行の列を並べる. 表に行が無いファイルは欠損
+    keys = table[METADATA_FILE].map(metadata_key)
     paths = frame[METADATA_KINDS[kind]["column"]].map(metadata_key)
     found = keys.isin(set(paths))
     indexed = table.loc[found, columns].set_axis(keys[found])
@@ -1328,6 +1448,97 @@ def attach_metadata(
     }
 
     return attached, record
+
+
+def check_doubled(table: pd.DataFrame, kind: str) -> None:
+    """
+    正解の表に, 同じファイルの行が 2 つ以上無いかを確かめる関数
+
+    Parameters
+    ----------
+    table: pd.DataFrame
+        正解の表 (file_name を持つ)
+    kind: str
+        読むデータの種類 (METADATA_KINDS のキー)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        同じファイルに当たる行が 2 つ以上ある場合
+    """
+    # 1 つのファイルに 1 行だけ (2 つの正解のどちらを使うかを決められない
+    # ため)
+    noun = METADATA_KINDS[kind]["noun"]
+    keys = table[METADATA_FILE].map(metadata_key)
+    doubled = keys[(keys != "") & keys.duplicated()].unique().tolist()
+    if doubled:
+        raise ValueError(
+            f"正解の表 {METADATA_TABLE} に、同じ{noun}の行が 2 つ以上あります "
+            f"(例: {'、'.join(doubled[:EXAMPLES])})。1 つの{noun}に 1 行だけを"
+            "書いてから、選び直してください。"
+        )
+
+
+def renamed_text(renamed: dict[str, str]) -> str:
+    """
+    読み込みが作る列と重なる名前を替えて読むことの文を作る関数 (読む前の通知
+    と, 読んだ後の気付きで同じ文にする)
+
+    Parameters
+    ----------
+    renamed: dict[str, str]
+        表での名前から, 読む名前
+
+    Returns
+    ----------
+    text: str
+        文
+    """
+    # 名前は 5 つまで並べる
+    pairs = [f"{name} は {other}" for name, other in renamed.items()]
+    more = " など" if len(pairs) > 5 else ""
+    text = (f"表 {METADATA_TABLE} の、読み込みが作る列と同じ名前の列は、名前の"
+            f"後ろに _ を付けて読みます ({'、'.join(pairs[:5])}{more})。")
+
+    return text
+
+
+def unread_findings(source: dict) -> list[dict]:
+    """
+    画像と一緒に置いた正解の表の, 名前を替えて読んだ列と, 列を読めなかった理由
+    の気付きを返す関数
+
+    Parameters
+    ----------
+    source: dict
+        読み込みの記録 (Data.source)
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付きの並び (renamed_columns と unread_metadata. 無ければ空)
+    """
+    findings: list[dict] = []
+    renamed = (source.get("metadata") or {}).get("renamed")
+    if renamed:
+        findings.append({
+            "severity": "info", "code": "renamed_columns",
+            "message": renamed_text(renamed),
+            "columns": list(renamed.values()),
+        })
+    if source.get("unread_metadata"):
+        findings.append({
+            "severity": "warning", "code": "unread_metadata",
+            "message": ("画像と一緒に置いた表の列は、画像ごとの行に足していま"
+                        f"せん。{source['unread_metadata']}"),
+            "columns": [],
+        })
+
+    return findings
 
 
 def metadata_findings(record: Optional[dict], kind: str) -> list[dict]:
@@ -2042,6 +2253,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
         findings.extend(
             metadata_findings(data.source.get("metadata"), "image")
         )
+        findings.extend(unread_findings(data.source))
         add_paired(result, findings, data)
         if len(result["modes"]) > 1:
             findings.append({
@@ -2245,8 +2457,8 @@ def register_collections() -> None:
          "follow_links": FOLLOW_LINKS_HELP, "folders": FOLDERS_HELP},
         "画像 (1 枚か、<クラス>/<画像> のディレクトリか、ラベルの表を直下に"
         "置いたディレクトリか、ぼけた画像ときれいな画像のような画像の組の"
-        "ディレクトリ。直下に列 file_name を持ち、ラベルの列を持たない"
-        " metadata.csv があれば、その列も画像ごとに読む。画像と同じ名前の"
+        "ディレクトリ。直下に列 file_name を持つ metadata.csv があれば、"
+        "その列も画像ごとに読む。画像と同じ名前の"
         " .npy と、transforms.json、COLMAP、LLFF のカメラの位置も、画像ごとに"
         "読む。Pillow が必要)"
     ))
