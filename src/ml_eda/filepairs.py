@@ -4,8 +4,9 @@
 
 組の相手は, 名前の 1 か所だけが違うファイル (blur/001.png と sharp/001.png,
 001_blur.png と 001_sharp.png, 001/mix.wav と 001/voice.wav) か, 正解の表
-metadata.csv の列に場所を書いたファイル. 片方を件とし, 相手の場所を表の列に
-入れて, 書き出しでは材料 (materials) の種類 image か audio として読む.
+metadata.csv の列か transforms.json の 1 枚の項目 (depth_file_path など) に場所
+を書いたファイル. 片方を件とし, 相手の場所を表の列に入れて, 書き出しでは材料
+(materials) の種類 image か audio として読む.
 同じ名前のファイルがそろうフォルダは, クラスごとのフォルダのこともあるので,
 読み込みの設定 folders を pair にしたときだけ組にし, ほかでは気付きで伝える
 """
@@ -14,13 +15,14 @@ import struct
 from collections import Counter
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import Any, Mapping, NamedTuple, Optional, Union
+from typing import Any, Iterable, Mapping, NamedTuple, Optional, Union
 
 import numpy as np
 import pandas as pd
 
-from ml_eda.cameras import scene_depths
-from ml_eda.cameras import match_photos
+from ml_eda.cameras import (
+    PLACE_KEY, FrameFiles, frame_files, match_photos, scene_depths
+)
 from ml_eda.data import Data
 from ml_eda.loaders import check_inside, error_reason
 from ml_eda.media import (
@@ -60,6 +62,9 @@ ANSWER_WORDS = (
 # 件と相手が似ているかを調べる組の数の上限と, 似ていると言うのに要る組の数
 ALIKE_LIMIT = 24
 ALIKE_LEAST = 6
+
+# 場所を書いた項目の名前から, 材料の名前にするときに除く終わり
+FILE_KEY = f"_file{PLACE_KEY}"
 
 # ミリメートルをメートルにする倍率
 MILLIMETER = 0.001
@@ -388,6 +393,8 @@ def guess_pairs(path: Union[str, Path], kind: str) -> Optional[dict]:
     if not path.is_dir():
         return None
     files = list_files(path, extensions_of(kind), IMAGE_LEVELS)
+    if kind == "image":
+        files, _ = split_frames(path, files, None)
     guess = described_guess(
         path, kind, [file.relative_to(path).as_posix() for file in files]
     )
@@ -656,10 +663,41 @@ def table_groups(
     return groups
 
 
+def frame_groups(
+    paths: list[str], beside: Iterable[FrameFiles]
+) -> list[Group]:
+    """
+    transforms.json が写真のほかに指す画像を組にする関数
+
+    Parameters
+    ----------
+    paths: list[str]
+        件の場所
+    beside: Iterable[FrameFiles]
+        項目ごとの画像 (split_frames)
+
+    Returns
+    ----------
+    groups: list[Group]
+        項目ごとの組 (件に 1 つも当たらない項目は組にしない). 列の名前は, 項目の
+        名前から終わりの _file_path か _path を除いたもの
+    """
+    groups = [
+        Group(
+            item.key.removesuffix(FILE_KEY).removesuffix(PLACE_KEY)
+            or item.key, item.key, "frame",
+            [item.places.get(path) for path in paths], item.extra
+        ) for item in beside
+        if any(path in item.places for path in paths)
+    ]
+
+    return groups
+
+
 def attach_files(
     frame: pd.DataFrame, root: Path, kind: str, parts: Optional[Parts],
     columns: list[str], found: dict[str, str], base: Optional[Path],
-    source: dict
+    source: dict, beside: Iterable[FrameFiles] = ()
 ) -> pd.DataFrame:
     """
     件と組になる画像か音声の場所を, 表の列に足す関数
@@ -683,12 +721,14 @@ def attach_files(
     source: dict
         読み込みの記録に足すもの (attach_arrays が返した記録. depth_files は
         使って除く. 組があれば paired_files を, 組の置き方に合わないファイルがあ
-        れば unpaired_files を足し, 組にした深度は cameras の unused から外す).
-        paired_files の要素は, describe_group のキーのほかに, kind,
-        main (件にした側の名前. 正解の表なら空), steps (色の数が混ざっていれば
+        れば unpaired_files を足し, 組にした項目は cameras の unused から外す).
+        paired_files の要素は, describe_group のキーのほかに, kind, main (件に
+        した側の名前. 名前で組にしていなければ空), steps (色の数が混ざっていれば
         そろえる手順. 数の画像なら, 元の数のまま使う手順. 無ければ空), 数の画
         像なら numbers (numbers_record), 音声なら rate (最も多いサンプリング周波数)
         と rates (件と周波数が違う組の数)
+    beside: Iterable[FrameFiles] = ()
+        transforms.json が写真のほかに指す画像 (split_frames)
 
     Returns
     ----------
@@ -697,7 +737,8 @@ def attach_files(
     """
     depths, used_keys = source.pop("depth_files", {}), set()
     paths = frame["path"].tolist()
-    groups = table_groups(root, frame, kind, columns, found)
+    groups = [*table_groups(root, frame, kind, columns, found),
+              *frame_groups(paths, beside)]
     if parts is not None:
         groups += [Group(
             name, name, parts.way,
@@ -730,7 +771,7 @@ def attach_files(
         read = [head for head in heads.values() if head["reason"] is None]
         record.update({
             "kind": kind, "main": "" if parts is None or (
-                group.layout == "table"
+                group.layout in ("table", "frame")
             ) else parts.main,
             "steps": [{"op": "rgb"}] if kind == "image" and len(
                 {head["shape"][0] for head in read}
@@ -740,7 +781,9 @@ def attach_files(
             place: depth for place, depth
             in zip(match_photos([*depths], [*heads]), depths.values()) if place
         }
-        used_keys |= {key for key, _ in written.values()}
+        used_keys |= {key for key, _ in written.values()} | (
+            {group.place} if group.layout == "frame" else set()
+        )
         if plain and read and all(
             head["mode"].startswith(NUMBER_MODES) for head in read
         ):
@@ -766,8 +809,8 @@ def attach_files(
         frame[group.column] = pd.Series(places, dtype=object)
         records.append(record)
     source["paired_files"] = records
-    if used_keys:
-        cameras = source["cameras"]
+    cameras = source.get("cameras") or {}
+    if "unused" in cameras:
         cameras["unused"] = [
             key for key in cameras["unused"] if key not in used_keys
         ]
@@ -946,6 +989,36 @@ def split_pointed(
     return split
 
 
+def split_frames(
+    root: Path, files: list[Path], base: Optional[Path]
+) -> tuple[list[Path], list[FrameFiles]]:
+    """
+    読む画像のうち, transforms.json が写真のほかに指す画像 (深度, マスクなど) を,
+    件から外す関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    files: list[Path]
+        読むディレクトリの画像
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    split: tuple[list[Path], list[FrameFiles]]
+        件にする画像と, 項目ごとの指された画像. 自分も写真である画像 (次の写真を
+        指す項目など) は, 件にも残す
+    """
+    places = [file.relative_to(root).as_posix() for file in files]
+    beside, left = frame_files(root, places, base)
+    split = ([file for file, place in zip(files, places)
+              if place not in left], beside)
+
+    return split
+
+
 def files_recipe(source: dict) -> list[dict]:
     """
     組にした画像と音声を書き出す, 材料の下書きを返す関数
@@ -1019,6 +1092,9 @@ def pair_message(item: dict) -> str:
         "table": f"正解の表 {METADATA_TABLE} の列「{place}」に場所を書いた{noun} "
                  f"{count} 件を組にしました。この{noun}は、1 件ずつのデータには"
                  "数えていません",
+        "frame": f"カメラの位置のファイルの項目 {place} に場所を書いた{noun} "
+                 f"{count} 件を、写真と組にしました。この{noun}は、1 件ずつのデー"
+                 "タには数えていません",
     }
     message = (
         f"{ways[item['layout']]} (1 件の形は {shape})。書き出しの材料に足す"

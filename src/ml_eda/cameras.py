@@ -116,6 +116,11 @@ KNOWN_KEYS = {
 DEPTH_FILES = ("raw_depth_file_path", "depth_file_path")
 DEPTH_SCALES = ("integer_depth_scale", "depth_unit_scale_factor")
 
+# transforms.json の 1 枚の項目のうち, 写真の場所のキーと, 写真のほかに指すファイル
+# (深度, マスクなど) の場所のキーの終わり
+PHOTO_KEY = "file_path"
+PLACE_KEY = "_path"
+
 # カメラの記録と写真の, 縦横の比のずれの上限 (縮めたときの端数は通す)
 RATIO_GAP = 0.02
 
@@ -152,6 +157,15 @@ class Cameras(NamedTuple):
     depths: dict[str, tuple[str, Optional[float]]] = {}
 
 
+class FrameFiles(NamedTuple):
+    # 1 枚の項目の名前 (depth_file_path など)
+    key: str
+    # 写真の場所から, その項目が指す画像の場所
+    places: dict[str, str]
+    # 組にする写真の無い画像の場所
+    extra: list[str]
+
+
 class Source(NamedTuple):
     # 形の名前 (nerfstudio, nerf, colmap, llff)
     form: str
@@ -171,6 +185,8 @@ class Source(NamedTuple):
     # 深度の画像の場所から, 場所を書いたキーと, メートルにするために掛ける数 (書い
     # ていなければ None)
     depths: dict[str, tuple[str, Optional[float]]] = {}
+    # 写真のほかに指すファイルの, キー, 写真の場所, ファイルの場所
+    others: list[tuple[str, str, str]] = []
 
 
 class Scene(NamedTuple):
@@ -308,6 +324,7 @@ def read_transforms_file(
     shots, broken, fixes = [], [], []
     models, distortion, unused = set(), set(), set()
     depths: dict[str, tuple[str, Optional[float]]] = {}
+    others: list[tuple[str, str, str]] = []
     for file in files:
         check_inside(base, file, file.name)
         with file.open(encoding="utf-8") as opened:
@@ -339,6 +356,12 @@ def read_transforms_file(
             str(entry[key]): (key, scale)
             for entry in frames for key in DEPTH_FILES if entry.get(key)
         })
+        others += [
+            (key, str(entry.get(PHOTO_KEY) or ""), place)
+            for entry in frames for key, place in entry.items()
+            if key.endswith(PLACE_KEY) and key != PHOTO_KEY
+            and isinstance(place, str) and place
+        ]
         for entry in frames:
             # 写真ごとに書いた値を, 全体に書いた値より先に使う
             held = {**content, **entry}
@@ -372,7 +395,7 @@ def read_transforms_file(
         "nerfstudio" if files[0].name == TRANSFORMS else "nerf", files,
         shots, models - {""}, distortion, unused, broken,
         "".join(dict.fromkeys(fixes)) or "frames に、写真ごとの file_path と "
-        "transform_matrix を書いてください。", depths
+        "transform_matrix を書いてください。", depths, others
     )
 
     return source
@@ -1115,6 +1138,163 @@ def scene_owners(
     return owners
 
 
+def frame_files(
+    root: Path, items: list[str], base: Optional[Path]
+) -> tuple[list[FrameFiles], set[str]]:
+    """
+    transforms.json が, 写真のほかに 1 枚ごとに指す画像を返す関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    items: list[str]
+        読むディレクトリの画像の場所
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    found: tuple[list[FrameFiles], set[str]]
+        項目ごとの画像 (深度, マスクなど) と, そのうち写真ではない画像の場所. 書
+        いた写真が 1 枚も無い場面のものは入れない
+    """
+    # 名前で先に確かめ, 時間のかかる COLMAP の結果などは読まない
+    if not any(is_transforms(file) for file in find_files(root)):
+        return [], set()
+    scenes = find_scenes(root, items, base)
+    joined: dict[str, FrameFiles] = {}
+    left: set[str] = set()
+    for folder, inside in scene_items(root, items, scenes).items():
+        above = folder.relative_to(root).as_posix()
+        above = "" if folder == root else f"{above}/"
+        for _, files in scenes[folder]:
+            if not is_transforms(files[0]):
+                continue
+            try:
+                source = read_transforms_file(folder, files, base)
+            except Exception:
+                # 読めない理由は, カメラの位置を付けるときに残す
+                continue
+            pairs, alone = match_others(source, inside)
+            left |= {above + place for place in alone}
+            for key, photo, place in pairs:
+                held = joined.setdefault(key, FrameFiles(key, {}, []))
+                if photo is None or above + place != (
+                    held.places.setdefault(above + photo, above + place)
+                ):
+                    held.extra.append(above + place)
+            if pairs:
+                break
+    found = ([*joined.values()], left)
+
+    return found
+
+
+def is_transforms(file: Path) -> bool:
+    """
+    transforms.json か, 分けて書いた transforms_train.json などかを返す関数
+
+    Parameters
+    ----------
+    file: Path
+        ファイル
+
+    Returns
+    ----------
+    same: bool
+        その名前なら True
+    """
+    same = file.name == TRANSFORMS or (
+        SPLIT_TRANSFORMS.fullmatch(file.name) is not None
+    )
+
+    return same
+
+
+def match_others(
+    source: Source, items: list[str]
+) -> tuple[list[tuple[str, Optional[str], str]], set[str]]:
+    """
+    transforms.json が写真のほかに指すファイルを, 読む画像に当てる関数
+
+    Parameters
+    ----------
+    source: Source
+        1 枚ごとのカメラ
+    items: list[str]
+        場面のフォルダの画像の場所
+
+    Returns
+    ----------
+    matched: tuple[list[tuple[str, Optional[str], str]], set[str]]
+        キー, 写真の場所 (写真が無ければ None), 指された画像の場所の組と, そのう
+        ち写真ではない画像の場所. 画像に当たらないもの (配列のファイルなど) は入
+        れず, 写真に当たるものが 1 つも無ければ空. 指された画像だけのフォルダの,
+        指されていない画像 (位置の求まらなかった写真の深度など) も, 写真の無いも
+        のとして入れる
+    """
+    places = match_photos([place for *_, place in source.others], items)
+
+    # 写真を先に除いて当てると, 同じ名前の深度を写真と取り違えない. 次の写真を指す
+    # 項目もあるので, 自分の枚もある画像は写真に残す
+    names = [*(shot.name for shot in source.shots), *source.broken]
+    written = {name_parts(name) for name in names}
+    alone = {
+        place: key for (key, _, name), place in zip(source.others, places)
+        if place is not None and name_parts(name) not in written
+    }
+    left = [item for item in items if item not in alone]
+    photos = match_photos([name for _, name, _ in source.others], left)
+    if not any(photos):
+        return [], set()
+    folders = {PurePosixPath(place).parent: key
+               for place, key in alone.items()}
+    for photo in filter(None, match_photos(names, left)):
+        folders.pop(PurePosixPath(photo).parent, None)
+    rest = [(folders[above], None, item) for item in left
+            if (above := PurePosixPath(item).parent) in folders]
+    pairs = [
+        (key, photo, place)
+        for (key, *_), photo, place in zip(source.others, photos, places)
+        if place is not None and place != photo
+    ]
+    matched = (pairs + rest, {*alone, *(place for *_, place in rest)})
+
+    return matched
+
+
+def scene_items(
+    root: Path, items: list[str], scenes: Iterable[Path]
+) -> dict[Path, list[str]]:
+    """
+    場面のフォルダごとに, 中の写真を並べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    items: list[str]
+        写真の場所
+    scenes: Iterable[Path]
+        場面のフォルダ
+
+    Returns
+    ----------
+    inside: dict[Path, list[str]]
+        場面のフォルダから, 場面のフォルダからの写真の場所
+    """
+    inside: dict[Path, list[str]] = {folder: [] for folder in scenes}
+    for item, owner in zip(items, scene_owners(root, items, inside)):
+        if owner is not None:
+            depth = len(owner.relative_to(root).parts)
+            inside[owner].append("/".join(
+                PurePosixPath(item).parts[depth:]
+            ))
+
+    return inside
+
+
 def scene_depths(
     root: Path, items: list[str], base: Optional[Path]
 ) -> dict[str, int]:
@@ -1395,17 +1575,13 @@ def read_scenes(
         の形にそろえる
     """
     found = find_scenes(root, items, base)
-    inside: dict[Path, list[str]] = {folder: [] for folder in found}
-    for item, owner in zip(items, scene_owners(root, items, found)):
-        if owner is not None:
-            inside[owner].append(item)
+    inside = scene_items(root, items, found)
     scenes = []
     for folder in sorted(found):
         head = folder.relative_to(root).as_posix()
         head = "" if folder == root else f"{head}/"
         source, places, others, reason = choose_source(
-            folder, found[folder],
-            [item[len(head):] for item in inside[folder]], base
+            folder, found[folder], inside[folder], base
         )
         if source is not None:
             source = source._replace(

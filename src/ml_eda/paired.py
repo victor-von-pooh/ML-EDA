@@ -60,7 +60,8 @@ class Group(NamedTuple):
     # 件の隣なら空)
     column: str
     place: str
-    # 置き方 (beside, folder, numbered, stacked, table. カメラの位置は camera)
+    # 置き方 (beside, folder, numbered, stacked, table. カメラの位置は camera,
+    # 画像と音声の組では folder, name, inside, table, frame)
     layout: str
     # 件ごとの配列の場所 (無い件は None)
     places: list[Optional[str]]
@@ -1256,6 +1257,9 @@ def group_warnings(
                 for key in ("missing", "extra", "unreadable", "odd")}
     shape = " x ".join(map(str, item["shape"]))
     keep = KEEP_ROWS.format(column=item["column"])
+    lone = f"カメラの位置のファイルに組になる{noun}が書いていない" if (
+        item["layout"] == "frame"
+    ) else f"組になる{noun}が無い"
     messages = {
         "unsorted": ("paired_order", order_message(
             f"{item['place']} の中の配列", noun
@@ -1265,8 +1269,8 @@ def group_warnings(
             f"(例: {examples['missing']})。{keep}"
         )),
         "extra": ("paired_extra", (
-            f"{thing} {name} のうち {item['extra']:,} 個は、組になる{noun}が無いの"
-            f"で使いません (例: {examples['extra']})。"
+            f"{thing} {name} のうち {item['extra']:,} 個は、{lone}ので使いません "
+            f"(例: {examples['extra']})。"
         )),
         "unreadable": ("paired_unreadable", (
             f"{thing} {name} のうち {item['unreadable']:,} 個を読めません "
