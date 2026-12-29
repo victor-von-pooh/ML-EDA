@@ -18,9 +18,10 @@ from ml_eda.graphs import folder_hint
 from ml_eda.loaders import detect, excel_title_reason, place_name, read_head
 from ml_eda.pipeline import GRAPHS_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS
 from ml_eda.media import (
-    BINARY_PCD_FIX, IMAGE_EXTENSIONS, IMAGE_LEVELS, LABEL_COLUMNS, MAX_FILES,
-    SKIP_DIRS, binary_pcd, entry_is_dir, entry_is_file, folder_classes,
-    image_metadata, label_tables, renamed_text, scan_dir
+    BINARY_PCD_FIX, CLOUD_EXTENSIONS, IMAGE_EXTENSIONS, IMAGE_LEVELS,
+    LABEL_COLUMNS, MAX_FILES, METADATA_KINDS, SKIP_DIRS, binary_pcd,
+    entry_is_dir, entry_is_file, folder_classes, label_tables, metadata_plan,
+    renamed_text, scan_dir
 )
 
 # 圧縮ファイルの拡張子 (中は読まない)
@@ -776,8 +777,13 @@ def unused_notes(
         通知の文の並び (無ければ空)
     """
     # ラベルの付け方, 画像のフォルダに置いた表, 読む数の上限. データ
-    # セット (dataset.yaml がある) は表を説明として持つので除く
+    # セット (dataset.yaml がある) は表を説明として持つので除く. 点群は, 一緒
+    # に置いた表だけを伝える
     notes: list[str] = []
+    if loader == "pointcloud" and target.is_dir() and not (
+        target / "dataset.yaml"
+    ).is_file():
+        return cloud_notes(target, files)
     if loader != "image_folder" or not target.is_dir():
         return notes
     images = [file for file in files if file.depth <= IMAGE_LEVELS
@@ -803,7 +809,7 @@ def label_notes(
 
     読み込みと同じ順で決める. クラスのフォルダでラベルが決まればフォルダ,
     決まらず直下のラベルの表が 1 つならその表. 直下の正解の表
-    (image_metadata) は, 使っていない表に入れず, 列を足すことを通知する
+    (metadata_plan) は, 使っていない表に入れず, 列を足すことを通知する
 
     Parameters
     ----------
@@ -836,20 +842,11 @@ def label_notes(
     if ignored:
         notes.append(ignored_note(ignored, labels or []))
 
-    # 正解の表 (image_metadata) の列の, 画像ごとの行への追加の通知
-    plan = image_metadata(target)
+    # 正解の表 (metadata_plan) の列の, 画像ごとの行への追加の通知
+    plan = metadata_plan(target)
     metadata = None if plan is None else plan["table"]
     if plan is not None:
-        # ラベルの列などのある表では, どの列を足すかも書く
-        named = "" if not plan["optional"] else (
-            f" ({'、'.join(plan['columns'][:5])}"
-            f"{' など' if len(plan['columns']) > 5 else ''}) "
-        )
-        notes.append(
-            f"表 {metadata.name} の列{named}を、画像ごとの行に足して読みます。"
-            "列 file_name に書いた場所の画像と結び付けます。"
-            + (renamed_text(plan["renamed"]) if plan["renamed"] else "")
-        )
+        notes.append(columns_note(plan, "image"))
     tables = sorted(file.path for file in files
                     if file.path.suffix.lower() in TABLE_EXTENSIONS
                     and (used is None or file.path != used[0])
@@ -857,6 +854,79 @@ def label_notes(
                     and file.path != metadata)
     if tables:
         notes.append(table_note(tables, labels is None and len(found) >= 2))
+
+    return notes
+
+
+def columns_note(plan: dict, kind: str) -> str:
+    """
+    正解の表の列を, 画像か点群の行に足して読むことの通知の文を返す関数
+
+    Parameters
+    ----------
+    plan: dict
+        表の読み方 (metadata_plan の結果)
+    kind: str
+        読むデータの種類 (image か pointcloud)
+
+    Returns
+    ----------
+    note: str
+        通知の文
+    """
+    # ラベルの列などのある表と点群の表では, どの列を足すかも書く
+    noun = METADATA_KINDS[kind]["noun"]
+    named = "" if not plan["optional"] else (
+        f" ({'、'.join(plan['columns'][:5])}"
+        f"{' など' if len(plan['columns']) > 5 else ''}) "
+    )
+    note = (
+        f"表 {plan['table'].name} の列{named}を、{noun}ごとの行に足して読みま"
+        f"す。列 file_name に書いた場所の{noun}と結び付けます。"
+        + (renamed_text(plan["renamed"]) if plan["renamed"] else "")
+    )
+
+    return note
+
+
+def cloud_notes(target: Path, files: list[Found]) -> list[str]:
+    """
+    点群と一緒に置いた表を読むか, 読まないならどう置けば読めるかの通知の文を返
+    す関数
+
+    Parameters
+    ----------
+    target: Path
+        点群のディレクトリ
+    files: list[Found]
+        中のファイル (調べた分)
+
+    Returns
+    ----------
+    notes: list[str]
+        通知の文の並び (表が無ければ空)
+    """
+    # 列 label の名前が重なるかは, 読み込みと同じくクラスのフォルダで決まる
+    clouds = [file.path for file in files
+              if file.path.suffix.lower() in CLOUD_EXTENSIONS]
+    plan = metadata_plan(
+        target, "pointcloud", folder_classes(target, clouds)[0] is not None
+    )
+    tables = sorted(
+        file.path for file in files
+        if file.path.suffix.lower() in TABLE_EXTENSIONS
+        and (plan is None or file.path != plan["table"])
+    )
+    notes = [] if plan is None else [columns_note(plan, "pointcloud")]
+    if tables and plan is None:
+        notes.append(
+            f"表のファイル {len(tables)} 個 ("
+            f"{'、'.join(table.name for table in tables[:3])}"
+            f"{' など' if len(tables) > 3 else ''}) は使っていません。点群ごと"
+            "の数や文字の列を使うなら、列 file_name に点群の場所 (0001.ply な"
+            "ど) を書いた表を、metadata.csv の名前で、選んだフォルダの直下に置"
+            "いてください。"
+        )
 
     return notes
 

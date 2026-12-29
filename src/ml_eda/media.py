@@ -38,6 +38,9 @@ NUMBER_MODES = ("I", "F")
 # 点群の拡張子
 POINT_EXTENSIONS = (".ply", ".pcd", ".xyz", ".pts", ".npy")
 
+# ディレクトリから点群として集める拡張子 (.npy は数値の配列として読む)
+CLOUD_EXTENSIONS = (".ply", ".pcd", ".xyz", ".pts")
+
 # バイナリの PCD の直し方 (画面の文)
 BINARY_PCD_FIX = (
     "CloudCompare などで開いて、PLY か ASCII の PCD で保存してから選び直して"
@@ -84,9 +87,9 @@ METADATA_TABLE = "metadata.csv"
 METADATA_FILE = "file_name"
 
 # 正解の表を読む種類ごとの, 文に書く件の呼び方, 場所の例, 場所の列,
-# 読み込みが作る列 (表の列と重なれば止める. 画像では, 表の列の名前の後ろに _
-# を付けて読む. label はクラスのフォルダで作ったときだけ重なりとし, 平らな
-# フォルダでは表の label をラベルに使う), 気付きのコード
+# 読み込みが作る列 (表の列と重なれば止める. 画像と点群では, 表の列の名前の後
+# ろに _ を付けて読む. label はクラスのフォルダで作ったときだけ重なりとし, 平
+# らなフォルダでは表の label をラベルに使う), 気付きのコード
 METADATA_KINDS = {
     "audio": {
         "noun": "音声", "example": "0001.wav", "column": "path",
@@ -104,6 +107,14 @@ METADATA_KINDS = {
         "made": ("path", "width", "height", "channels", "mode", "format",
                  "bytes", "digest", "error"),
         "unlisted": "unlisted_images", "missing": "missing_images",
+    },
+    "pointcloud": {
+        "noun": "点群", "example": "0001.ply", "column": "path",
+        "made": ("path", "points", "x_min", "x_max", "x_extent", "y_min",
+                 "y_max", "y_extent", "z_min", "z_max", "z_extent",
+                 "center_x", "center_y", "center_z", "has_color",
+                 "has_normal", "invalid_points", "error"),
+        "unlisted": "unlisted_clouds", "missing": "missing_clouds",
     },
     "array": {
         "noun": "配列", "example": "inputs/0001.npy", "column": "path",
@@ -544,18 +555,24 @@ def label_tables(root: Path) -> list[tuple[Path, str]]:
     return tables
 
 
-def image_metadata(root: Path) -> Optional[dict]:
+def metadata_plan(
+    root: Path, kind: str = "image", classes: bool = False
+) -> Optional[dict]:
     """
-    画像のフォルダの直下の metadata.csv を, 正解の表として読むかと, 読み方を
-    決める関数
+    画像か点群のフォルダの直下の metadata.csv を, 正解の表として読むかと, 読み
+    方を決める関数
 
-    ラベルの列 (LABEL_COLUMNS) は, ラベルの付け方とは別に, 値が数なら数の列と
-    しても読む
+    画像のラベルの列 (LABEL_COLUMNS) は, ラベルの付け方とは別に, 値が数なら数
+    の列としても読む
 
     Parameters
     ----------
     root: Path
-        画像のディレクトリ
+        画像か点群のディレクトリ
+    kind: str = "image"
+        読むデータの種類 (image か pointcloud)
+    classes: bool = False
+        クラスのフォルダから列 label を作ったか (点群で使う)
 
     Returns
     ----------
@@ -563,7 +580,7 @@ def image_metadata(root: Path) -> Optional[dict]:
         読み方. table (metadata.csv の場所), columns (足す列. 表での名前),
         dropped (足さない列), renamed (表での名前から, 読む名前. 読み込みが
         作る列と重なる名前の後ろに _ を付ける), optional (読めなくても止めない
-        か. ラベルの列か重なる名前の列がある表なら True). 表が無い, 列
+        か. 点群の表と, ラベルの列か重なる名前の列がある表なら True). 表が無い, 列
         file_name が無い, 書き出したデータセット (dataset.yaml がある) の場合
         と, ラベルの列の他に足す列が無い場合は None
     """
@@ -575,8 +592,8 @@ def image_metadata(root: Path) -> Optional[dict]:
     if METADATA_FILE not in header:
         return None
 
-    # 文字のラベルの列は, ラベルに使うだけ
-    label = value_label(table, header)
+    # 文字のラベルの列は, ラベルに使うだけ (点群のラベルは表から付けない)
+    label = value_label(table, header) if kind == "image" else None
     dropped = [] if label is None or is_number_column(table, label) else [
         label
     ]
@@ -587,17 +604,19 @@ def image_metadata(root: Path) -> Optional[dict]:
 
     # ラベルの列の名前が label なら, 読み込みが作る列 label と重なる. ラベルを付け
     # ない推論の読み方でも, 同じ名前にする
-    made = METADATA_KINDS["image"]["made"]
+    made = METADATA_KINDS[kind]["made"]
     renamed: dict[str, str] = {}
     for name in columns:
-        if name in made or name == label == "label":
+        if name in made or name == "label" and (classes or label == name):
             other = f"{name}_"
             while other in header:
                 other += "_"
             renamed[name] = other
+    # 点群は表が無くても使えるので, 表を読めないだけでは止めない
     plan = {"table": table, "columns": columns, "dropped": dropped,
             "renamed": renamed,
-            "optional": label is not None or bool(renamed)}
+            "optional": (kind == "pointcloud" or label is not None
+                         or bool(renamed))}
 
     return plan
 
@@ -628,22 +647,25 @@ def is_number_column(table: Path, column: str) -> bool:
     return numeric
 
 
-def read_image_metadata(
-    plan: dict, root: Path, files: list[Path], base: Optional[Path]
+def read_planned(
+    plan: dict, root: Path, files: list[Path], base: Optional[Path],
+    kind: str = "image"
 ) -> tuple[Optional[pd.DataFrame], Optional[str]]:
     """
-    画像のフォルダの直下の正解の表を, 読み方のとおりに読む関数
+    画像か点群のフォルダの直下の正解の表を, 読み方のとおりに読む関数
 
     Parameters
     ----------
     plan: dict
-        読み方 (image_metadata の結果)
+        読み方 (metadata_plan の結果)
     root: Path
-        画像のディレクトリ
+        画像か点群のディレクトリ
     files: list[Path]
-        画像
+        画像か点群のファイル
     base: Optional[Path]
         リンクが中を指すかを見る起点 (外も読むなら None)
+    kind: str = "image"
+        読むデータの種類 (image か pointcloud)
 
     Returns
     ----------
@@ -657,9 +679,9 @@ def read_image_metadata(
     """
     try:
         check_inside(base, plan["table"], METADATA_TABLE)
-        table = read_metadata(plan["table"], "image")
+        table = read_metadata(plan["table"], kind)
         if plan["optional"]:
-            # 画像との結び付け方は, ラベルの表と同じ (拡張子の無い名前も当てる)
+            # ファイルとの結び付け方は, ラベルの表と同じ (拡張子の無い名前も当てる)
             keys = file_keys(root, files)
             places = [find_file(keys, value)
                       for value in table[METADATA_FILE].fillna("")]
@@ -668,7 +690,7 @@ def read_image_metadata(
                 files[index].relative_to(root).as_posix()
                 for value, index in zip(table[METADATA_FILE], places)
             ]
-            check_doubled(table, "image")
+            check_doubled(table, kind)
     except ValueError as error:
         if not plan["optional"]:
             raise
@@ -682,20 +704,20 @@ def read_image_metadata(
 
 def file_keys(root: Path, files: list[Path]) -> list[dict[str, int]]:
     """
-    表のファイルの列の値から画像を引く辞書を作る関数
+    表のファイルの列の値から画像か点群を引く辞書を作る関数
 
     Parameters
     ----------
     root: Path
-        画像のディレクトリ
+        画像か点群のディレクトリ
     files: list[Path]
-        画像
+        画像か点群のファイル
 
     Returns
     ----------
     keys: list[dict[str, int]]
         選んだフォルダからの場所, ファイルの名前, 拡張子を除いた名前の
-        順の辞書 (値は files の番号. 2 枚以上に当たる名前は -1)
+        順の辞書 (値は files の番号. 2 つ以上に当たる名前は -1)
     """
     # 名前と拡張子を除いた名前は, 別のフォルダに同じ名前があると決まらない
     keys: list[dict[str, int]] = [{}, {}, {}]
@@ -709,7 +731,7 @@ def file_keys(root: Path, files: list[Path]) -> list[dict[str, int]]:
 
 def find_file(keys: list[dict[str, int]], value: str) -> int:
     """
-    表のファイルの列の 1 つの値に当たる画像の番号を返す関数
+    表のファイルの列の 1 つの値に当たる画像か点群の番号を返す関数
 
     Parameters
     ----------
@@ -721,7 +743,7 @@ def find_file(keys: list[dict[str, int]], value: str) -> int:
     Returns
     ----------
     index: int
-        files の番号 (当たらないか, 2 枚以上に当たれば -1)
+        files の番号 (当たらないか, 2 つ以上に当たれば -1)
     """
     # 区切りを / にそろえ, 先頭の ./ を除く. 場所, 名前の順に引く
     value = value.strip().replace("\\", "/")
@@ -1027,7 +1049,7 @@ def load_images(
         mode, format, bytes, digest). 画素は load_item で読む. ラベルの表
         を使った場合は, 表に無い画像を除き, source の label_table に表の
         記録を残す. 直下の metadata.csv を正解の表として読んだ場合は
-        (image_metadata), その列も足し, source の metadata に表の記録を
+        (metadata_plan), その列も足し, source の metadata に表の記録を
         残す. ラベルの列などのある表の列を読めなかった場合は, source の
         unread_metadata に理由を残す. 画像と組になる .npy があればその場所の列,
         画像ごとのカメラの位置を書いたファイルがあればその値の列も足す
@@ -1061,9 +1083,9 @@ def load_images(
     base = link_base(path, options)
     every = {metadata_key(file.relative_to(root).as_posix())
              for file in files}
-    plan = image_metadata(path) if path.is_dir() else None
+    plan = metadata_plan(path) if path.is_dir() else None
     written, unread = (None, None) if plan is None else (
-        read_image_metadata(plan, root, files, base)
+        read_planned(plan, root, files, base)
     )
     pointed: dict = {}
     if written is not None and not plan["optional"]:
@@ -1507,15 +1529,17 @@ def renamed_text(renamed: dict[str, str]) -> str:
     return text
 
 
-def unread_findings(source: dict) -> list[dict]:
+def unread_findings(source: dict, kind: str = "image") -> list[dict]:
     """
-    画像と一緒に置いた正解の表の, 名前を替えて読んだ列と, 列を読めなかった理由
-    の気付きを返す関数
+    画像か点群と一緒に置いた正解の表の, 名前を替えて読んだ列と, 列を読めなかっ
+    た理由の気付きを返す関数
 
     Parameters
     ----------
     source: dict
         読み込みの記録 (Data.source)
+    kind: str = "image"
+        読んだデータの種類 (image か pointcloud)
 
     Returns
     ----------
@@ -1523,6 +1547,7 @@ def unread_findings(source: dict) -> list[dict]:
         気付きの並び (renamed_columns と unread_metadata. 無ければ空)
     """
     findings: list[dict] = []
+    noun = METADATA_KINDS[kind]["noun"]
     renamed = (source.get("metadata") or {}).get("renamed")
     if renamed:
         findings.append({
@@ -1533,8 +1558,8 @@ def unread_findings(source: dict) -> list[dict]:
     if source.get("unread_metadata"):
         findings.append({
             "severity": "warning", "code": "unread_metadata",
-            "message": ("画像と一緒に置いた表の列は、画像ごとの行に足していま"
-                        f"せん。{source['unread_metadata']}"),
+            "message": (f"{noun}と一緒に置いた表の列は、{noun}ごとの行に足して"
+                        f"いません。{source['unread_metadata']}"),
             "columns": [],
         })
 
@@ -1557,8 +1582,8 @@ def metadata_findings(record: Optional[dict], kind: str) -> list[dict]:
     findings: list[dict]
         気付きの並び (音声は unlisted_audio と missing_audio, 文は
         unlisted_texts と missing_texts, 画像は unlisted_images と
-        missing_images, 数値の配列は unlisted_arrays と missing_arrays.
-        無ければ空)
+        missing_images, 数値の配列は unlisted_arrays と missing_arrays,
+        点群は unlisted_clouds と missing_clouds. 無ければ空)
     """
     # 表を使っていなければ無い
     findings: list[dict] = []
@@ -2010,7 +2035,7 @@ def sniff_points(path: Path) -> float:
     """
     # PLY と PCD は目印, .xyz などは拡張子, .npy は (N, 3 以上) の形
     if path.is_dir():
-        files = list_files(path, (".ply", ".pcd", ".xyz", ".pts"))
+        files = list_files(path, CLOUD_EXTENSIONS)
         return 0.85 if files else 0.0
     suffix = path.suffix.lower()
     if suffix == ".ply":
@@ -2086,13 +2111,15 @@ def load_points(path: Path, **options: Any) -> Data:
     ----------
     data: Data
         1 行が 1 つの点群のデータ (path, label, 点の数, 範囲, 属性).
-        点は load_item で読む
+        点は load_item で読む. ディレクトリの直下に正解の表があれば
+        (metadata_plan), その列も足し, source の metadata に表の記録を残す.
+        読めなければ列を足さず, unread_metadata に理由を残す
     """
     # ファイルの一覧とラベル (無い場合はエラー). ルートは絶対パス
     path = path.absolute()
     root = path if path.is_dir() else path.parent
     files = (
-        list_files(path, (".ply", ".pcd", ".xyz", ".pts"))
+        list_files(path, CLOUD_EXTENSIONS)
         if path.is_dir() else [path]
     )
     if not files:
@@ -2113,6 +2140,24 @@ def load_points(path: Path, **options: Any) -> Data:
             row["error"] = error_reason(error)
         rows.append(row)
     frame = pd.DataFrame(rows)
+
+    # 直下の正解の表の列 (形の寸法や, 測ったときの条件など) を点群の行に足す
+    source: dict = {"root": str(root)}
+    plan = metadata_plan(
+        path, "pointcloud", bool(labels)
+    ) if path.is_dir() else None
+    if plan is not None:
+        written, unread = read_planned(plan, root, files, base, "pointcloud")
+        if written is None:
+            source["unread_metadata"] = unread
+        else:
+            frame, record = attach_metadata(frame, written, "pointcloud")
+            if plan["renamed"]:
+                record["renamed"] = plan["renamed"]
+            source["metadata"] = record
+        # 表だけを書き直しても, 取り込んだ後の変化に気付けるように
+        source["modified"] = max(path.stat().st_mtime,
+                                 plan["table"].stat().st_mtime)
     roles = {"path": "path"}
     if labels:
         roles["label"] = "label"
@@ -2122,7 +2167,7 @@ def load_points(path: Path, **options: Any) -> Data:
             base, root / frame["path"].iloc[i], frame["path"].iloc[i]
         ))
     )
-    data.source = {"root": str(root)}
+    data.source = source
 
     return data
 
@@ -2294,6 +2339,10 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                 ),
                 "columns": ["invalid_points"],
             })
+        findings.extend(
+            metadata_findings(data.source.get("metadata"), "pointcloud")
+        )
+        findings.extend(unread_findings(data.source, "pointcloud"))
     elif data.kind == "text":
         # 外を指すリンクで読まなかった件
         unreadable = int(frame["error"].notna().sum()) if (
@@ -2473,7 +2522,8 @@ def register_collections() -> None:
     register_loader(Loader(
         "pointcloud", "pointcloud", POINT_EXTENSIONS, sniff_points,
         load_points, {"follow_links": FOLLOW_LINKS_HELP},
-        "点群 (.ply, .pcd (ASCII), .xyz, .pts, .npy。1 つかディレクトリ)"
+        "点群 (.ply, .pcd (ASCII), .xyz, .pts, .npy。1 つかディレクトリ。直下"
+        "に列 file_name を持つ metadata.csv があれば、その列も点群ごとに読む)"
     ))
 
 
