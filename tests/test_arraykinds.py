@@ -6,6 +6,7 @@
 たときに気付きで分かり, 設定 1 つで直せることと, 選ばなければ今までどおり読むことも
 確かめる
 """
+import re
 from pathlib import Path
 from typing import Any, Optional
 
@@ -776,6 +777,62 @@ def test_few_partners(tmp_path: Path) -> None:
     data = load_data(root, "array_folder", folders="pair", input="force",
                      target="moved")
     assert len(data.frame) == 8 and data.frame["heat"].notna().sum() == 2
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_target_alone(tmp_path: Path, layout: str) -> None:
+    """
+    新しいデータに正解の配列だけを渡したときに, 番号でなく正解の種類の名前を伝えて
+    止めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    layout: str
+        置き方 (LAYOUTS のキー)
+
+    Returns
+    ----------
+    None
+    """
+    root = write_kinds(tmp_path, LAYOUTS[layout], 3,
+                       shapes={"moved": SHAPES["moved"]})
+    text = "「force」の配列がありません (今ある種類: moved)"
+    with pytest.raises(ValueError, match=re.escape(text)):
+        load_data(root, "array_folder", folders="pair", input="force",
+                  target="moved")
+
+
+@pytest.mark.parametrize("layout", [
+    *LAYOUTS.values(), "{kind}_{item:03}"
+])
+def test_kinds_of_one_item(tmp_path: Path, layout: str) -> None:
+    """
+    新しいデータの 1 件にしか無い種類も, 無かったことにせずに読むことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    layout: str
+        場所の形
+
+    Returns
+    ----------
+    None
+    """
+    held = {"heat": 2, "shape": 3}
+    root = write_kinds(tmp_path, layout, 6, skipped=tuple(
+        (index, kind) for kind, only in held.items()
+        for index in range(6) if index != only
+    ), shapes={name: SHAPES[name] for name in ("force", *held)})
+    data = load_data(root, "array_folder", folders="pair", input="force",
+                     target="moved")
+    assert len(data.frame) == 6
+    for kind, only in held.items():
+        found = data.frame.loc[data.frame[kind].notna(), "path"].tolist()
+        assert len(found) == 1 and f"{only:03}" in found[0]
 
 
 def test_beside_sides(tmp_path: Path) -> None:

@@ -247,7 +247,7 @@ def natural_key(name: str) -> list[tuple[int, str]]:
 
 def divisions(
     places: list[str], depths: Mapping[str, int] = MappingProxyType({}),
-    chosen: str = "pair"
+    chosen: str = "pair", lone: bool = False
 ) -> list[tuple[str, dict]]:
     """
     ファイルの場所を, 名前の 1 か所とその残りに分ける分け方を並べる関数
@@ -261,6 +261,8 @@ def divisions(
         と, 同じ場面を違う向きから撮った写真は, 組の相手ではない
     chosen: str = "pair"
         読み込みの設定 folders の値 (WAY_SPOTS のキー)
+    lone: bool = False
+        1 件にしか無い名前も入れるか (numbered)
 
     Returns
     ----------
@@ -283,7 +285,7 @@ def divisions(
 
     # フォルダの 1 つが違い, ファイルの名前は番号だけが同じ
     # (blur/blur_001.png と sharp/sharp_001.png)
-    series = numbered(places)
+    series = numbered(places, lone)
     for spot in range(depth):
         groups = {}
         for (folder, _), numbers in series.items():

@@ -217,7 +217,9 @@ def match_files(
     return matched
 
 
-def numbered(places: list[str]) -> dict[tuple, dict[tuple, list[str]]]:
+def numbered(
+    places: list[str], lone: bool = False
+) -> dict[tuple, dict[tuple, list[str]]]:
     """
     場所を, 番号だけが違う名前の並びに分ける関数
 
@@ -225,12 +227,16 @@ def numbered(places: list[str]) -> dict[tuple, dict[tuple, list[str]]]:
     ----------
     places: list[str]
         ファイルの場所
+    lone: bool = False
+        1 つしか無い名前も, 番号の数が同じほかの名前と同じ所を件の番号とみて入れ
+        るか
 
     Returns
     ----------
     series: dict[tuple, dict[tuple, list[str]]]
         フォルダと番号を除いた名前の組から, 番号ごとの場所. 全てのファイルで
-        同じ番号 (場面の番号など) は比べない. 1 つしか無い名前は入れない
+        同じ番号 (場面の番号など) は比べない. 1 つしか無い名前は, どの番号が件の
+        番号か分からないので, lone でなければ入れない
     """
     held: dict[tuple, list] = {}
     for place in places:
@@ -240,14 +246,24 @@ def numbered(places: list[str]) -> dict[tuple, dict[tuple, list[str]]]:
             (parts[1::2], place)
         )
     series: dict[tuple, dict[tuple, list[str]]] = {}
+    # 名前にある番号の数ごとの, 件の番号の所
+    known: dict[int, set] = {}
+    singles = []
     for key, entries in held.items():
         if len(entries) < 2:
+            singles.append((key, *entries[0]))
             continue
         spots = [spot for spot in range(len(entries[0][0]))
                  if len({digits[spot] for digits, _ in entries}) > 1]
+        known.setdefault(len(entries[0][0]), set()).add(tuple(spots))
         for digits, place in entries:
             number = tuple(int(digits[spot]) for spot in spots)
             series.setdefault(key, {}).setdefault(number, []).append(place)
+    for key, digits, place in singles if lone else []:
+        found = known.get(len(digits), set())
+        if len(found) == 1 and digits:
+            number = tuple(int(digits[spot]) for spot in next(iter(found)))
+            series[key] = {number: [place]}
 
     return series
 
