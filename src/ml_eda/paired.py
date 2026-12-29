@@ -1,6 +1,6 @@
 """
 写真や音声の 1 件ごとに組にする, 数値の配列 (カメラの位置の 3 x 4, 動きの値,
-深度など)
+深度など). 数値の配列どうしの組 (arraykinds) の相手も, 同じ形の記録で残す
 
 置き方は 3 つ. 件と同じ名前か同じ番号の .npy (隣か, 別のフォルダ), 全ての件を
 まとめた 1 つの .npy, 正解の表 metadata.csv の列に書いた .npy の場所. どれも, 件ごとの
@@ -33,7 +33,7 @@ from ml_eda.media import (
     ARRAY_SUFFIX, EXAMPLES, IMAGE_LEVELS, METADATA_KINDS, METADATA_TABLE,
     SPLIT_NAMES, list_files, metadata_key
 )
-from ml_eda.names import quoted_step
+from ml_eda.names import OPTION_NAMES, quoted_step
 
 # 件の隣に置いた配列の列の名前 (フォルダの名前も列の名前も無いため)
 BESIDE = "array"
@@ -61,7 +61,7 @@ class Group(NamedTuple):
     column: str
     place: str
     # 置き方 (beside, folder, numbered, stacked, table. カメラの位置は camera,
-    # 画像と音声の組では folder, name, inside, table, frame)
+    # 画像, 音声, 配列どうしの組では folder, name, inside, table, frame)
     layout: str
     # 件ごとの配列の場所 (無い件は None)
     places: list[Optional[str]]
@@ -1010,9 +1010,9 @@ def read_paired(root: Path, value: str) -> np.ndarray:
         reason = dtype_reason(held.dtype)
         if reason is not None:
             raise ValueError(f"{place} は{reason}")
-        if held.ndim < 2 or index >= len(held):
+        if not held.ndim or index >= len(held):
             raise ValueError(f"{place} に {index + 1} 番目の件がありません。")
-        array = np.array(to_float(held[index]))
+        array = np.atleast_1d(np.array(to_float(held[index])))
     if not np.isfinite(to_single(array)).all():
         raise ValueError(
             "値の無い位置 (NaN) か、無限大か、大きすぎて float32 で表せない値が"
@@ -1146,13 +1146,16 @@ def check_paired_recipe(data: Data, recipe: dict) -> None:
     """
     targets = {recipe.get("target") or data.roles.get("target"),
                *(recipe.get("targets") or [])}
+    chosen = (f"この配列を予測する課題なら、読み込みの設定の「"
+              f"{OPTION_NAMES['target']}」で選んでください。"
+              if data.kind == "array" else "")
     for item in data.source.get("paired_arrays") or []:
         if item["column"] in targets:
             raise ValueError(
                 f"列「{item['column']}」は 1 件ごとの数値の配列なので、目的変数に"
                 "選べません。目的変数を空にし、タスクを「決めない」にしてから、"
                 f"材料に {item['name']} を足して書き出してください。学習の式で、"
-                f"正解としても入力としても {item['name']} を使えます。"
+                f"正解としても入力としても {item['name']} を使えます。{chosen}"
             )
 
 
@@ -1259,7 +1262,7 @@ def group_warnings(
     keep = KEEP_ROWS.format(column=item["column"])
     lone = f"カメラの位置のファイルに組になる{noun}が書いていない" if (
         item["layout"] == "frame"
-    ) else f"組になる{noun}が無い"
+    ) else f"組になる{' ' if noun[:1].isascii() else ''}{noun}が無い"
     messages = {
         "unsorted": ("paired_order", order_message(
             f"{item['place']} の中の配列", noun

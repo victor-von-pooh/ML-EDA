@@ -4,6 +4,7 @@ from ml_eda import audio  # noqa: F401 (音声の読み込みを登録)
 from ml_eda import arrays  # noqa: F401 (数値の配列の読み込みを登録)
 from ml_eda import demonstrations  # noqa: F401 (実演の読み込みを登録)
 from ml_eda import graphs  # noqa: F401 (グラフの読み込みを登録)
+from ml_eda.arraykinds import guess_kinds
 from ml_eda.arrayprep import original_axes, polar_channels
 from ml_eda.arraytarget import align_target_array
 from ml_eda.audio import read_audio
@@ -113,7 +114,8 @@ __all__ = [
     "export_dataset",
     "export_group_rows",
     "find_time_format",
-    "frame_view", "graph_recipe", "graph_tables", "guess_pairs",
+    "frame_view", "graph_recipe", "graph_tables", "guess_kinds",
+    "guess_pairs",
     "is_conversation",
     "load_data", "load_dataset", "load_items", "load_reactions", "load_recipe",
     "load_tables",

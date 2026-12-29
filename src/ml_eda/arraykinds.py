@@ -1,0 +1,954 @@
+"""
+数値の配列のフォルダを, 1 件に 2 種類以上の配列がそろう組として読む部品 (部品に
+かかる力, 部品の形, 温度の分布から, 部品が動いた量を求める計算など)
+
+置き方は 3 つ. 種類ごとのフォルダ (force/0001.npy), 計算ごとのフォルダ
+(0001/force.npy), 名前の一部に種類を書いたファイル (0001_force.npy). 名前の違う所の
+候補は画像と音声の組 (filepairs) と同じで, 選び方だけが違う. 種類の 1 つを入力と
+し, 正解に選んだ種類は列 target, 残りは組の配列 (paired) として読む. クラスごとの
+フォルダでもファイルの名前はそろうので, 読み込みの設定 folders で組を選んだときだけ
+使う
+"""
+import math
+import re
+from pathlib import Path, PurePosixPath
+from statistics import median
+from typing import Any, NamedTuple, Optional, Union
+
+import numpy as np
+import pandas as pd
+
+from ml_eda.arrays import (
+    ARRAY_EXTENSIONS, TARGET_FOLDERS, TARGET_NAMES, array_finding,
+    folder_files, pick_named, place_columns, side_folders
+)
+from ml_eda.filepairs import (
+    ANSWER_WORDS, FOLDER_WAYS, MAIN_WORDS, Parts, divisions, is_known,
+    made_parts, main_part, natural_key, no_parts_message
+)
+from ml_eda.loaders import check_inside, error_reason
+from ml_eda.media import (
+    EXAMPLES, IMAGE_LEVELS, METADATA_TABLE, SPLIT_NAMES, link_base, list_files,
+    read_metadata
+)
+from ml_eda.names import OPTION_NAMES
+from ml_eda.paired import (
+    KEEP_ROWS, STACKED_PLACE, Group, array_form, describe_group, free_column,
+    group_warnings, material_name
+)
+
+# 1 件に並べる配列の種類の数の上限 (これより多い名前は, 件の名前とみる)
+KIND_LIMIT = 32
+
+# 種類らしい分け方かを調べるときに読む, 件の数, 種類の数, 1 つの配列の値の数
+SPREAD_ITEMS = 5
+SPREAD_KINDS = 8
+SPREAD_VALUES = 4096
+
+# 種類どうしの値の大きさの違い (常用対数) を, 2 つの分け方で比べるときに, 差がある
+# と言う大きさ (2 倍)
+SPREAD_GAP = math.log10(2)
+
+# 種類どうしの値の大きさの違いだけから, 配列の種類と見てよい大きさ (10 倍. クラス
+# や条件どうしでは, 2, 3 倍の違いはよくある)
+CLEAR_SPREAD = 1.0
+
+# 種類の名前が使えない (英数字が無い) ときの, 学習のコードでの名前
+PAIR_NAME = "other"
+
+# 気付きの文に並べる種類の名前の数
+NAMES_SHOWN = 6
+
+
+class Reading(NamedTuple):
+    # 名前の違う所 (Parts の way) と, 残りの名前から種類ごとの場所への辞書
+    way: str
+    groups: dict
+    # 種類の名前, 入力にする種類, 正解にする種類 (決まらなければ None)
+    names: list[str]
+    main: str
+    target: Optional[str]
+    # 選ぶ順. 設定で選んだ種類がある数, 名前が番号だけの違いでないか, 種類ごとに
+    # 形がそろうか, 入力か正解によく使う名前があるか
+    rank: tuple[int, bool, bool, bool]
+    # 全ての種類がそろう件の数と, 全てのファイルがその件に入るか
+    full: int
+    whole: bool
+
+
+class Kinds(NamedTuple):
+    # 正解を除いた種類の分け方と, 全ての種類の名前
+    parts: Parts
+    names: list[str]
+    # 正解にした種類と, その件ごとの場所 (無い件は None)
+    target: Optional[str]
+    truths: list[Optional[str]]
+    # 種類と件を入れ替えても読めるときの, もう一方の分け方と, 件の多さだけで選んだ
+    # か (名前と値からは決まらなかったか)
+    rival: Optional[Reading]
+    doubt: bool
+
+
+def choose_kinds(
+    root: Path, places: list[str], options: dict, base: Optional[Path]
+) -> Kinds:
+    """
+    配列のファイルの場所から, 1 件に並べる種類の分け方を決める関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    places: list[str]
+        読むディレクトリからの, 配列のファイルの場所
+    options: dict
+        読み込みの設定. folders (WAY_SPOTS のキー), input と target (入力と正解に
+        する種類の名前)
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    kinds: Kinds
+        分け方
+
+    Raises
+    ----------
+    ValueError
+        組にできるファイルが無い場合, 設定で選んだ入力の種類が無い場合, 入力と
+        正解に同じ種類を選んだ場合
+    """
+    asked = options.get("input") or None
+    if asked is not None and asked == (options.get("target") or None):
+        raise ValueError(
+            f"入力と正解に同じ配列 {asked} を選んでいます。別の配列を選んでく"
+            "ださい。"
+        )
+    found = readings(root, places, options, base)
+    if not found:
+        raise ValueError(
+            no_parts_message(places[0], "array", options["folders"])
+        )
+    if asked is not None and not any(asked in item.names for item in found):
+        raise ValueError(
+            f"読み込みの設定「{OPTION_NAMES['input']}」で選んだ「{asked}」の"
+            f"配列がありません (今ある種類: {named(found[0].names)})。"
+        )
+
+    # 同じ順位の分け方が残れば, 種類どうしで値の大きさがより違うものを選ぶ (力と
+    # 温度は桁から違うことが多いが, 計算どうしはあまり違わない). それでも決まらな
+    # ければ, 件の多いもの
+    best = found[0]
+    tied = [item for item in found if item.rank == best.rank]
+    far = tied[:1]
+    if any(item.names != best.names for item in tied):
+        gaps = [value_spread(root, item, base) for item in tied]
+        far = [item for item, gap in zip(tied, gaps)
+               if gap >= max(gaps) - SPREAD_GAP]
+        best = max(far, key=lambda item: item.full)
+    rival = next((
+        item for item in found
+        if options["folders"] == "pair" and asked is None
+        and item.names != best.names and item.whole and best.whole
+        and item.rank[:3] == best.rank[:3]
+    ), None)
+
+    # 正解の種類は, 組の相手から外す
+    parts = made_parts(places, best.way, best.groups, best.names, best.main)
+    truths = [held.get(best.target) for held in parts.places.values()]
+    parts = parts._replace(
+        others=[name for name in parts.others if name != best.target],
+        places={place: {name: spot for name, spot in held.items()
+                        if name != best.target}
+                for place, held in parts.places.items()}
+    )
+    if best.target is not None and not any(truths):
+        raise ValueError(
+            f"正解の配列 {best.target} が、どの {best.main} とも組になりません。"
+            "同じ件の配列に、同じ名前か同じ番号を付けてください。"
+        )
+    kinds = Kinds(parts, best.names, best.target, truths, rival, any(
+        rival is not None and item.names == rival.names for item in far
+    ))
+
+    return kinds
+
+
+def named(names: list[str]) -> str:
+    """
+    種類の名前を, 文に入れる数まで並べる関数
+
+    Parameters
+    ----------
+    names: list[str]
+        種類の名前
+
+    Returns
+    ----------
+    text: str
+        「、」で並べた名前 (多ければ末尾に「など」)
+    """
+    text = "、".join(names[:NAMES_SHOWN]) + (
+        " など" if len(names) > NAMES_SHOWN else ""
+    )
+
+    return text
+
+
+def is_series(names: list[str]) -> bool:
+    """
+    番号だけが違う名前の並び (run_000, run_001 など) かを返す関数
+
+    Parameters
+    ----------
+    names: list[str]
+        名前
+
+    Returns
+    ----------
+    series: bool
+        数の部分を除くと, 全て同じ名前になるなら True
+    """
+    shapes = {re.sub(r"[0-9]+", "#", name) for name in names}
+    series = len(shapes) == 1 and "#" in shapes.pop()
+
+    return series
+
+
+def alone_groups(places: list[str]) -> dict:
+    """
+    1 件分の配列だけを置いたフォルダを, 1 件の分け方にする関数
+
+    1 回の計算のフォルダをそのまま選んだときは, 比べる件が無いので, 名前の違う
+    所を決められない
+
+    Parameters
+    ----------
+    places: list[str]
+        読むディレクトリからの場所
+
+    Returns
+    ----------
+    groups: dict
+        種類の名前 (ファイルの名前から番号を除いたもの) から場所への辞書を 1 つ持
+        つ辞書 (下のフォルダにファイルがあるか, 同じ名前になるファイルがあれば空)
+    """
+    held = {}
+    for place in places:
+        words = re.split(r"[0-9]+", PurePosixPath(place).stem)
+        name = "_".join(filter(None, (word.strip("_-. ") for word in words)))
+        held[name] = place
+    alone = len(held) == len(places) and not any(
+        "/" in place for place in places
+    )
+    groups = {(): held} if alone else {}
+
+    return groups
+
+
+def word_groups(places: list[str]) -> list[dict]:
+    """
+    ファイルの名前を, 端の区切りで種類と件に分ける分け方を返す関数
+
+    番号でなく言葉で件を区別する名前 (wing_force.npy と tail_force.npy) は, 番号
+    のほかの部分を種類とする divisions では分けられない
+
+    Parameters
+    ----------
+    places: list[str]
+        読むディレクトリからの場所
+
+    Returns
+    ----------
+    ways: list[dict]
+        最後の区切りより後ろを種類とするものと, 最初の区切りより前を種類とするも
+        の. どちらも, 残りの名前から種類ごとの場所への辞書 (区切りの無い名前があ
+        るか, 同じ名前になるファイルがあれば除く)
+    """
+    ways = []
+    for pattern in (r"(?P<rest>.+)[_\-. ](?P<kind>[^_\-. ]+)",
+                    r"(?P<kind>[^_\-. ]+)[_\-. ](?P<rest>.+)"):
+        groups: dict = {}
+        for place in places:
+            path = PurePosixPath(place)
+            found = re.fullmatch(pattern, path.stem)
+            if found is not None:
+                held = groups.setdefault((path.parent, found["rest"]), {})
+                held.setdefault(found["kind"], place)
+        if sum(map(len, groups.values())) == len(places):
+            ways.append(groups)
+
+    return ways
+
+
+def full_count(
+    groups: dict, asked: Optional[str]
+) -> tuple[bool, bool, int]:
+    """
+    ファイルの名前の分け方を比べるための, 種類のそろう件の数を返す関数
+
+    Parameters
+    ----------
+    groups: dict
+        残りの名前から, 種類ごとの場所への辞書
+    asked: Optional[str]
+        設定で選んだ入力の種類 (選んでいなければ None)
+
+    Returns
+    ----------
+    count: tuple[bool, bool, int]
+        設定で選んだ種類があるか, どの件にも全ての種類があるか, 全ての種類がある
+        件の数 (種類の名前が番号だけの違いか, 多すぎれば 0)
+    """
+    names = names_of(groups)
+    usable = 2 <= len(names) <= KIND_LIMIT and not is_series(names)
+    full = sum(
+        len(held) == len(names) for held in groups.values()
+    ) if usable else 0
+    count = (asked in names, full == len(groups), full)
+
+    return count
+
+
+def readings(
+    root: Path, places: list[str], options: dict, base: Optional[Path]
+) -> list[Reading]:
+    """
+    種類として読める分け方を, 選ぶ順に並べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    places: list[str]
+        読むディレクトリからの, 配列のファイルの場所
+    options: dict
+        読み込みの設定 (folders, input, target)
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    found: list[Reading]
+        分け方 (無ければ空)
+    """
+    given = {key: options.get(key) or None for key in ("input", "target")}
+    ways = divisions(places, chosen=options["folders"])
+    if options["folders"] != "pair_folder" and not any(
+        len(names_of(groups)) > 1 for _, groups in ways
+    ):
+        ways = [("name", alone_groups(places))]
+    for groups in [groups for way, groups in ways if way == "name"]:
+        # 番号で件を分けるより, 端の言葉を種類とする方が多くの件になるなら替える
+        least = full_count(groups, given["input"])
+        words = [("name", held) for held in word_groups(places)
+                 if full_count(held, given["input"]) > least]
+        if words:
+            ways = [*(item for item in ways if item[0] != "name"), *words]
+    found = []
+    for way, groups in ways:
+        names = names_of(groups)
+        if not 2 <= len(names) <= KIND_LIMIT or "" in names or any(
+            name.lower() in SPLIT_NAMES for name in names
+        ):
+            continue
+        target = given["target"]
+        if target is None:
+            target = pick_named(names, (*TARGET_NAMES, *TARGET_FOLDERS))
+            if target is not None and target == given["input"]:
+                target = None
+        target = target if target in names else None
+        rest = [name for name in names if name != target]
+        main = given["input"] if given["input"] in rest else main_part(rest)
+        if given["target"] is None and target is None and len(names) == 2:
+            # 1 つの .npz と同じく, 残りが 1 つだけなら正解とみなす
+            target = next(name for name in names if name != main)
+
+        # 相手のある件が半分に満たない分け方は, 組の置き方ではない
+        owners = [held for held in groups.values() if main in held]
+        joined = sum(len(held) > 1 for held in owners)
+        full = sum(len(held) == len(names) for held in owners)
+        if not joined or 2 * joined < len(owners):
+            continue
+        found.append(Reading(way, groups, names, main, target, (
+            sum(name in names for name in given.values()),
+            not is_series(names), has_forms(root, groups, names, base),
+            any(is_known(name, MAIN_WORDS + ANSWER_WORDS) for name in names)
+        ), full, full * len(names) == len(places)))
+    found.sort(key=lambda item: (item.rank, item.full), reverse=True)
+
+    return found
+
+
+def names_of(groups: dict) -> list[str]:
+    """
+    分け方の, 違う所の名前を並べる関数
+
+    Parameters
+    ----------
+    groups: dict
+        残りの名前から, 名前ごとの場所への辞書 (divisions)
+
+    Returns
+    ----------
+    names: list[str]
+        名前 (番号の順)
+    """
+    names = sorted({name for held in groups.values() for name in held},
+                   key=natural_key)
+
+    return names
+
+
+def has_forms(
+    root: Path, groups: dict, names: list[str], base: Optional[Path]
+) -> bool:
+    """
+    同じ種類の配列の形が, 件どうしでそろっているかを調べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    groups: dict
+        残りの名前から, 種類ごとの場所への辞書
+    names: list[str]
+        種類の名前
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    even: bool
+        最初の何件かで, どの種類も形が 1 通りなら True
+    """
+    chosen = list(groups.values())[:SPREAD_ITEMS]
+    even = all(
+        len({array_form(root, held[name], base)[0]
+             for held in chosen if name in held}) < 2 for name in names
+    )
+
+    return even
+
+
+def value_spread(root: Path, reading: Reading, base: Optional[Path]) -> float:
+    """
+    同じ件の中で, 種類どうしの値の大きさがどれだけ違うかを調べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    reading: Reading
+        分け方
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    spread: float
+        大きさ (2 乗の平均の平方根) の常用対数の, 一番大きい種類と一番小さい種
+        類の差. 調べた件の真ん中の値 (比べられなければ 0)
+    """
+    names = reading.names[:SPREAD_KINDS]
+    whole = [held for held in reading.groups.values()
+             if all(name in held for name in names)]
+    gaps = []
+    for held in whole[::max(1, len(whole) // SPREAD_ITEMS)][:SPREAD_ITEMS]:
+        sizes = [value_size(root, held[name], base) for name in names]
+        known = [math.log10(size) for size in sizes if size > 0]
+        gaps.append(max(known) - min(known) if len(known) > 1 else 0.0)
+    spread = median(gaps) if gaps else 0.0
+
+    return spread
+
+
+def value_size(root: Path, place: str, base: Optional[Path]) -> float:
+    """
+    配列の値の大きさを, 一部の値から調べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    place: str
+        読むディレクトリからの場所
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    size: float
+        2 乗の平均の平方根 (読めないか, 数でなければ 0. 理由は, この後の読み込み
+        が伝える)
+    """
+    try:
+        held = np.load(check_inside(base, root / place, place),
+                       mmap_mode="r", allow_pickle=False)
+        if held.dtype.kind not in "biufc" or not held.size:
+            return 0.0
+        spots = np.linspace(0, held.size - 1,
+                            min(held.size, SPREAD_VALUES)).astype(np.int64)
+        values = np.abs(np.asarray(held.flat[spots])).astype(np.float64)
+    except (OSError, ValueError, EOFError):
+        return 0.0
+    size = float(np.sqrt(np.mean(values ** 2)))
+    size = size if math.isfinite(size) else 0.0
+
+    return size
+
+
+def item_names(kinds: Kinds) -> list[str]:
+    """
+    件の名前を, 入力のファイルの場所から種類の名前を除いて作る関数
+
+    Parameters
+    ----------
+    kinds: Kinds
+        種類の分け方
+
+    Returns
+    ----------
+    names: list[str]
+        件ごとの名前 (種類ごとのフォルダなら, そのフォルダを除いた場所. 計算ごと
+        のフォルダなら, そのフォルダの場所. どちらも拡張子は除く)
+    """
+    main, way = kinds.parts.main, kinds.parts.way
+    names = []
+    for place in kinds.parts.places:
+        path = PurePosixPath(place).with_suffix("")
+        folders = list(path.parts[:-1])
+        if way == "folder" and main in folders:
+            folders.remove(main)
+        names.append("/".join(
+            folders if way == "inside" else [*folders, path.name]
+        ))
+
+    return names
+
+
+def time_form(
+    forms: dict[str, tuple], root: Path, place: str, base: Optional[Path]
+) -> tuple[tuple, Any, Optional[str]]:
+    """
+    時刻ごとに分けた配列の, 1 件の形と型を返す関数 (describe_group に渡す)
+
+    Parameters
+    ----------
+    forms: dict[str, tuple]
+        ファイルの場所から array_form の結果 (読んだものを足す)
+    root: Path
+        読むディレクトリ
+    place: str
+        場所 (時刻ごとに分けたものは「ファイル[時刻の番号]」の形)
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    form: tuple[tuple, Any, Optional[str]]
+        形, 型, 使えない理由 (使えれば None)
+    """
+    packed = STACKED_PLACE.fullmatch(place)
+    file = place if packed is None else packed[1]
+    if file not in forms:
+        forms[file] = array_form(root, file, base)
+    shape, dtype, reason = forms[file]
+    form = (shape if packed is None else shape[1:], dtype, reason)
+
+    return form
+
+
+def in_times(
+    forms: dict[str, tuple], root: Path, files: list[Optional[str]],
+    counts: list[int], frame: tuple, base: Optional[Path]
+) -> bool:
+    """
+    入力を時刻ごとに分けたときに, 相手の配列も時刻ごとに分けるかを返す関数
+
+    Parameters
+    ----------
+    forms: dict[str, tuple]
+        ファイルの場所から array_form の結果 (読んだものを足す)
+    root: Path
+        読むディレクトリ
+    files: list[Optional[str]]
+        計算ごとの相手の場所 (無い計算は None)
+    counts: list[int]
+        計算ごとの時刻の数
+    frame: tuple
+        入力の 1 つの時刻の形
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    timed: bool
+        どの計算でも先頭の軸の長さが時刻の数と同じなら True. 入力の 1 つの時刻
+        と同じ形の配列 (部品の形など, 時刻で変わらない場) では False
+    """
+    shapes = [(time_form(forms, root, file, base)[0], count)
+              for file, count in zip(files, counts) if file is not None]
+    timed = bool(shapes) and all(
+        shape[:1] == (count,) and shape != frame for shape, count in shapes
+    )
+
+    return timed
+
+
+def attach_kinds(
+    frame: pd.DataFrame, root: Path, kinds: Kinds,
+    counts: Optional[list[int]], shape: tuple, base: Optional[Path]
+) -> tuple[pd.DataFrame, dict]:
+    """
+    入力と正解のほかの種類の配列を, 組の配列の列として足す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        件の行 (列 path を持つ)
+    root: Path
+        読むディレクトリ
+    kinds: Kinds
+        種類の分け方
+    counts: Optional[list[int]]
+        時刻ごとに分けたときの, ファイルごとの時刻の数 (分けなければ None)
+    shape: tuple
+        入力の 1 件の形 (元の軸の並び)
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    attached: tuple[pd.DataFrame, dict]
+        列を足した行と, 読み込みの記録に足すもの. paired_arrays (describe_group
+        の記録に main (入力の種類の名前) を足したもの) と, array_kinds (分け方の
+        記録. way, main, names, target, items (件の数), 正解の配列の無い件と例,
+        入力の無い正解の数と例, 組に入らないファイルの数と例, もう一方の分け方の
+        rival. その doubt は, 件の多さだけで選んだか)
+    """
+    parts, items = kinds.parts, frame["path"].tolist()
+    lengths = counts or [1] * len(parts.places)
+    taken, used, forms = {*frame.columns, "label"}, set(), {}
+    frame, records = frame.copy(), []
+    for name in parts.others:
+        files = [held.get(name) for held in parts.places.values()]
+        timed = counts is not None and in_times(
+            forms, root, files, lengths, shape, base
+        )
+        spots = [
+            None if file is None else f"{file}[{index}]" if timed else file
+            for file, length in zip(files, lengths) for index in range(length)
+        ]
+        group = Group(free_column(name, taken), name, parts.way, spots,
+                      parts.extra.get(name, []))
+        found, record = describe_group(
+            root, items, group, material_name(group.column, used, PAIR_NAME),
+            base, lambda *where: time_form(forms, *where)
+        )
+        frame[group.column] = pd.Series(found, dtype=object)
+        records.append({**record, "main": parts.main})
+    lost = [place for place, truth in zip(parts.places, kinds.truths)
+            if truth is None] if kinds.target is not None else []
+    extra = parts.extra.get(kinds.target, [])
+    rival = None if kinds.rival is None else {
+        "way": kinds.rival.way, "names": kinds.rival.names,
+        "main": kinds.rival.main, "items": kinds.rival.full,
+        "doubt": kinds.doubt,
+    }
+    source = {
+        "paired_arrays": records,
+        "array_kinds": {
+            "way": parts.way, "main": parts.main, "names": kinds.names,
+            "target": kinds.target, "items": len(parts.places),
+            "missing": len(lost), "missing_examples": lost[:EXAMPLES],
+            "extra": len(extra), "extra_examples": extra[:EXAMPLES],
+            "outside": len(parts.outside),
+            "outside_examples": parts.outside[:EXAMPLES], "rival": rival,
+        },
+    }
+
+    return frame, source
+
+
+def way_text(way: str, names: list[str]) -> str:
+    """
+    種類の名前がどこに書いてあるかの文を返す関数
+
+    Parameters
+    ----------
+    way: str
+        名前の違う所 (Parts の way)
+    names: list[str]
+        種類の名前
+
+    Returns
+    ----------
+    text: str
+        「フォルダの名前 (force、heat) を配列の種類」の形の文
+    """
+    where = "フォルダの名前" if way == "folder" else "ファイルの名前"
+    text = f"{where} ({named(names)}) を配列の種類"
+
+    return text
+
+
+def pair_text(item: dict) -> str:
+    """
+    組の配列の, 種類と形の文を返す関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_arrays の 1 つ
+
+    Returns
+    ----------
+    text: str
+        「heat (24 x 24)」の形の文 (学習のコードでの名前が違えば, その名前も)
+    """
+    shape = " x ".join(map(str, item["shape"]))
+    other = "" if item["name"] == item["place"] else (
+        f"。コードでの名前は {item['name']}"
+    )
+    text = f"{item['place']} ({shape}{other})"
+
+    return text
+
+
+def kinds_findings(source: dict, count: int) -> list[dict]:
+    """
+    組として読んだ配列の, 読み方と足りない件の気付きを返す関数
+
+    Parameters
+    ----------
+    source: dict
+        読み込みの記録 (Data.source)
+    count: int
+        読んだ件の数
+
+    Returns
+    ----------
+    findings: list[dict]
+        array_kinds (読み方), array_kinds_swapped (種類と件を入れ替えても読める),
+        paired_missing などの気付き (組として読んでいなければ空)
+    """
+    record = source.get("array_kinds")
+    if record is None:
+        return []
+    main, target = record["main"], record["target"]
+    pairs = source.get("paired_arrays") or []
+    answer = "" if target is None else f"、正解は {target}"
+    rest = (
+        f"{'、'.join(map(pair_text, pairs))} は、書き出しの材料に選ぶと、入力と"
+        "一緒に学習のコードに届きます。"
+    ) if pairs else ""
+    findings = [array_finding("info", "array_kinds", (
+        f"{way_text(record['way'], record['names'])}とみなし、残りの名前が同じ"
+        f"ものを 1 件にまとめて、{count:,} 件として読みました。入力は {main}"
+        f"{answer} です。{rest}入力と正解が違う場合は、読み込みの設定の「"
+        f"{OPTION_NAMES['input']}」と「{OPTION_NAMES['target']}」で選び直して"
+        "ください。"
+    ))]
+    if record["rival"] is not None:
+        findings.append(array_finding(
+            "warning" if record["rival"]["doubt"] else "info",
+            "array_kinds_swapped", swapped_message(record)
+        ))
+    findings += [
+        array_finding("warning", code, message, [item["column"]])
+        for item in pairs
+        for code, message in group_warnings(item, f"{main} の配列")
+    ]
+    if record["missing"]:
+        findings.append(array_finding("warning", "paired_missing", (
+            f"{main} の配列 {record['missing']:,} 件に、正解にした配列 {target} "
+            f"がありません (例: {'、'.join(record['missing_examples'])})。"
+            f"{KEEP_ROWS.format(column='target')}"
+        ), ["target"]))
+    if record["extra"]:
+        findings.append(array_finding("warning", "paired_extra", (
+            f"正解にした配列 {target} のうち {record['extra']:,} 個は、組になる "
+            f"{main} の配列が無いので使いません (例: "
+            f"{'、'.join(record['extra_examples'])})。"
+        ), ["target"]))
+    if record["outside"]:
+        findings.append(array_finding("warning", "unpaired_files", (
+            f"配列 {record['outside']:,} 個は、組の置き方に合わないので使って"
+            f"いません (例: {'、'.join(record['outside_examples'])})。"
+        )))
+
+    return findings
+
+
+def rival_option(way: str, rival: dict) -> dict[str, str]:
+    """
+    種類と件を入れ替えた, もう一方の読み方にする設定を返す関数
+
+    Parameters
+    ----------
+    way: str
+        今の読み方の, 名前の違う所 (Parts の way)
+    rival: dict
+        もう一方の読み方の way と main
+
+    Returns
+    ----------
+    option: dict[str, str]
+        設定の名前と値を 1 組. 名前の違う所がフォルダとファイルに分かれていれば
+        folders, どちらもファイルの名前の中なら input
+    """
+    sides = [item == "folder" for item in (way, rival["way"])]
+    option = {"input": rival["main"]} if sides[0] == sides[1] else {
+        "folders": "pair_folder" if sides[1] else "pair_file"
+    }
+
+    return option
+
+
+def swapped_message(record: dict) -> str:
+    """
+    種類と件を取り違えているかもしれないことと, 直し方の文を作る関数
+
+    Parameters
+    ----------
+    record: dict
+        attach_kinds の array_kinds (rival を持つ)
+
+    Returns
+    ----------
+    message: str
+        画面の文
+    """
+    rival = record["rival"]
+    ((option, value),) = rival_option(record["way"], rival).items()
+    fix = f"「{OPTION_NAMES[option]}」を「{FOLDER_WAYS.get(value, value)}」"
+    message = (
+        f"{named(record['names'])} は、配列の種類の名前ですか。1 回ごとの計算や"
+        "条件の名前なら、種類と件を取り違えて読んでいます。その場合は、読み込みの"
+        f"設定の{fix}にしてください。{named(rival['names'])} を配列の種類とし、"
+        f"{rival['items']:,} 件として読み直します。"
+    )
+
+    return message
+
+
+def is_placed(root: Path) -> bool:
+    """
+    入力と正解が, 組を選ばなくても置き方で決まるフォルダかを返す関数
+
+    Parameters
+    ----------
+    root: Path
+        ディレクトリ
+
+    Returns
+    ----------
+    placed: bool
+        inputs と targets などのフォルダがあるか, 正解の表に配列の場所の列があれ
+        ば True (表を読めなければ True. 理由は, この後の読み込みが伝える)
+    """
+    table = root / METADATA_TABLE
+    try:
+        columns = place_columns(
+            read_metadata(table, "array")
+        ) if table.is_file() else []
+    except (OSError, ValueError):
+        return True
+    placed = bool(columns or folder_files(root, side_folders(root)[0]))
+
+    return placed
+
+
+def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
+    """
+    配列のフォルダが, 1 件に 2 種類以上の配列がそろう組に見えるかを, 読み込む前に
+    調べる関数
+
+    Parameters
+    ----------
+    path: Union[str, Path]
+        ディレクトリ
+
+    Returns
+    ----------
+    guess: Optional[dict]
+        files (配列のファイルの数. 1 つずつ別の件として読むときの件の数), clear
+        (配列の種類と見てよいか. 入力や正解によく使う名前があるか, 種類どうしで形
+        か値の大きさが違えば True. クラスごとのフォルダのように, どちらとも決まら
+        なければ False), readings (読み方. 一番もっともらしいものと, 種類と件を入
+        れ替えても読めればもう一方. それぞれ names, main, target, items (件の数)
+        と, その読み方にする読み込みの設定 options). 組の形でないか, 名前が番号だ
+        けの違いか, 種類の足りない件があって clear でないか, 置き方で入力と正解が
+        決まっていれば None
+    """
+    root = Path(path).absolute()
+    if not root.is_dir() or is_placed(root):
+        return None
+    files = list_files(root, ARRAY_EXTENSIONS, IMAGE_LEVELS)
+    places = [file.relative_to(root).as_posix() for file in files]
+    options, base = {"folders": "pair"}, link_base(root, {})
+    found = readings(root, places, options, base) if places else []
+    if not found or found[0].full < 2 or is_series(found[0].names):
+        return None
+    kinds = choose_kinds(root, places, options, base)
+    best = next(item for item in found if item.names == kinds.names)
+    held = next(held for held in best.groups.values()
+                if len(held) == len(best.names))
+    forms = {array_form(root, place, base)[0] for place in held.values()}
+    clear = not kinds.doubt and (
+        best.rank[-1] or len(forms) > 1
+        or value_spread(root, best, base) >= CLEAR_SPREAD
+    )
+    if not best.whole and not clear:
+        return None
+    shown = [(best, options)] + ([] if kinds.rival is None else [
+        (kinds.rival, {**options, **rival_option(best.way, {
+            "way": kinds.rival.way, "main": kinds.rival.main
+        })})
+    ])
+    guess = {"files": len(files), "clear": clear, "readings": [
+        {"names": item.names, "main": item.main, "target": item.target,
+         "items": item.full, "options": chosen} for item, chosen in shown
+    ]}
+
+    return guess
+
+
+def pairable_finding(
+    root: Path, places: list[str], base: Optional[Path]
+) -> Optional[dict]:
+    """
+    1 つずつ別の件として読んだ配列が, 組にも見えるときの気付きを返す関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    places: list[str]
+        読むディレクトリからの, 配列のファイルの場所
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    found: Optional[dict]
+        pairable_files の気付き (全てのファイルが, 欠けの無い組になる分け方が無
+        いか, 計算の番号のように, 番号だけが違う名前しか無ければ None)
+    """
+    options = {"folders": "pair"}
+    whole = [item for item in readings(root, places, options, base)
+             if item.whole and item.full > 1 and not is_series(item.names)]
+    if not whole:
+        return None
+    kinds = choose_kinds(root, places, options, base)
+    names = "".join(f"「{name}」" for name in kinds.names[:NAMES_SHOWN])
+    more = " など" if len(kinds.names) > NAMES_SHOWN else ""
+    found = array_finding("info", "pairable_files", (
+        f"名前の{names}{more}の所だけが違う配列が {len(kinds.parts.places):,} "
+        "組ありますが、1 つずつ別の件として読みました。1 件に 2 種類以上の配列を"
+        "使う課題 (力と形から動いた量を求めるなど) なら、読み込みの設定「"
+        f"{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['pair']}」にしてください。"
+    ))
+
+    return found

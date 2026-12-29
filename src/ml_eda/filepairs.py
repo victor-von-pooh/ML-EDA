@@ -8,7 +8,8 @@ metadata.csv の列か transforms.json の 1 枚の項目 (depth_file_path な�
 を書いたファイル. 片方を件とし, 相手の場所を表の列に入れて, 書き出しでは材料
 (materials) の種類 image か audio として読む.
 同じ名前のファイルがそろうフォルダは, クラスごとのフォルダのこともあるので,
-読み込みの設定 folders を pair にしたときだけ組にし, ほかでは気付きで伝える
+読み込みの設定 folders で組を選んだときだけ組にし, ほかでは気付きで伝える.
+数値の配列のフォルダを組として読むとき (arraykinds) も, 同じ分け方の候補を使う
 """
 import re
 import struct
@@ -36,9 +37,20 @@ from ml_eda.paired import (
     material_name, numbered, stem_key
 )
 
-# 読み込みの設定 folders の値 (フォルダの名前をクラスにするか, 同じ名前の
-# ファイルを組にするか) と, 画面に出す名前
-FOLDER_WAYS = {"class": "クラス", "pair": "組"}
+# 読み込みの設定 folders の値 (フォルダの名前をクラスにするか, 名前の 1 か所だけが
+# 違うファイルを組にするか) と, 画面に出す名前. pair は名前の違う所を推定し, 続く 2
+# つは, 推定が違ったときに選ぶ
+FOLDER_WAYS = {
+    "class": "クラス", "pair": "組",
+    "pair_folder": "組 (フォルダごとに種類が違う)",
+    "pair_file": "組 (ファイル名ごとに種類が違う)",
+}
+
+# folders の値ごとの, 組にしてよい名前の違う所 (Parts の way)
+WAY_SPOTS = {
+    "pair": ("folder", "name", "inside"), "pair_folder": ("folder",),
+    "pair_file": ("name", "inside"),
+}
 
 # 組にする名前の数の上限 (これより多ければ, クラスか場面の名前とみる)
 PART_LIMIT = 8
@@ -234,7 +246,8 @@ def natural_key(name: str) -> list[tuple[int, str]]:
 
 
 def divisions(
-    places: list[str], depths: Mapping[str, int] = MappingProxyType({})
+    places: list[str], depths: Mapping[str, int] = MappingProxyType({}),
+    chosen: str = "pair"
 ) -> list[tuple[str, dict]]:
     """
     ファイルの場所を, 名前の 1 か所とその残りに分ける分け方を並べる関数
@@ -246,12 +259,14 @@ def divisions(
     depths: Mapping[str, int] = MappingProxyType({})
         カメラの位置が付いた場面の写真なら, 場面のフォルダの深さ. 違う場面の写真
         と, 同じ場面を違う向きから撮った写真は, 組の相手ではない
+    chosen: str = "pair"
+        読み込みの設定 folders の値 (WAY_SPOTS のキー)
 
     Returns
     ----------
     ways: list[tuple[str, dict]]
-        違う所 (Parts の way) と, 残りの名前から, その 1 か所の名前ごとの場所
-        への辞書. 同じ名前が 2 つあれば, 先のものだけを入れる
+        違う所 (Parts の way. 設定が許すものだけ) と, 残りの名前から, その 1 か所
+        の名前ごとの場所への辞書. 同じ名前が 2 つあれば, 先のものだけを入れる
     """
     keys = {place: stem_key(place) for place in places}
     depth = max((len(key) for key in keys.values()), default=1) - 1
@@ -296,13 +311,55 @@ def divisions(
         if len(key) > 1 and place not in depths:
             groups.setdefault(key[:-1], {}).setdefault(key[-1], place)
     ways.append(("inside", groups))
+    ways = [item for item in ways if item[0] in WAY_SPOTS[chosen]]
 
     return ways
 
 
+def made_parts(
+    places: list[str], way: str, groups: dict, names: list[str], main: str
+) -> Parts:
+    """
+    選んだ分け方から, 件の場所ごとの相手の場所をまとめる関数
+
+    Parameters
+    ----------
+    places: list[str]
+        読むディレクトリからの場所
+    way: str
+        名前の違う所 (Parts の way)
+    groups: dict
+        残りの名前から, 名前ごとの場所への辞書 (divisions)
+    names: list[str]
+        件にする側と相手の名前
+    main: str
+        件にする側の名前
+
+    Returns
+    ----------
+    parts: Parts
+        分け方
+    """
+    others = [name for name in names if name != main]
+    extra: dict[str, list[str]] = {}
+    for held in groups.values():
+        for name, place in held.items():
+            if main not in held:
+                extra.setdefault(name, []).append(place)
+    inside = {place for held in groups.values() for place in held.values()}
+    parts = Parts(
+        main, others, way,
+        {held[main]: {name: held[name] for name in others if name in held}
+         for held in groups.values() if main in held},
+        extra, [place for place in places if place not in inside]
+    )
+
+    return parts
+
+
 def find_parts(
     places: list[str], whole: bool = True,
-    depths: Mapping[str, int] = MappingProxyType({})
+    depths: Mapping[str, int] = MappingProxyType({}), chosen: str = "pair"
 ) -> Optional[Parts]:
     """
     ファイルの場所から, 組にできる名前の分け方を 1 つ選ぶ関数
@@ -316,14 +373,16 @@ def find_parts(
         相手の無い件や, 組に関わらないファイルがあってもよい
     depths: Mapping[str, int] = MappingProxyType({})
         場面の写真なら, 場面のフォルダの深さ (divisions)
+    chosen: str = "pair"
+        読み込みの設定 folders の値 (WAY_SPOTS のキー)
 
     Returns
     ----------
     parts: Optional[Parts]
         分け方 (無ければ None). 学習用やテスト用のフォルダの違いは組にしない
     """
-    best, chosen = (False, 0), None
-    for way, groups in divisions(places, depths):
+    best, found = (False, 0), None
+    for way, groups in divisions(places, depths, chosen):
         names = sorted({name for held in groups.values() for name in held},
                        key=natural_key)
         if not 2 <= len(names) <= PART_LIMIT or "" in names or any(
@@ -343,30 +402,15 @@ def find_parts(
         known = any(is_known(name, MAIN_WORDS + ANSWER_WORDS)
                     for name in names)
         if fits and (known, full) > best:
-            best, chosen = (known, full), (way, groups, names, main)
-    if chosen is None:
-        return None
-    way, groups, names, main = chosen
-    others = [name for name in names if name != main]
-    extra: dict[str, list[str]] = {}
-    for held in groups.values():
-        for name, place in held.items():
-            if main not in held:
-                extra.setdefault(name, []).append(place)
-    inside = {place for held in groups.values() for place in held.values()}
-    parts = Parts(
-        main, others, way,
-        {held[main]: {name: held[name] for name in others if name in held}
-         for held in groups.values() if main in held},
-        extra, [place for place in places if place not in inside]
-    )
+            best, found = (known, full), (way, groups, names, main)
+    parts = None if found is None else made_parts(places, *found)
 
     return parts
 
 
 def choose_parts(
     places: list[str], kind: str,
-    depths: Mapping[str, int] = MappingProxyType({})
+    depths: Mapping[str, int] = MappingProxyType({}), chosen: str = "pair"
 ) -> Parts:
     """
     読み込みの設定で組を選んだフォルダの, 名前の分け方を返す関数
@@ -379,6 +423,8 @@ def choose_parts(
         image か audio
     depths: Mapping[str, int] = MappingProxyType({})
         場面の写真なら, 場面のフォルダの深さ (divisions)
+    chosen: str = "pair"
+        読み込みの設定 folders の値 (WAY_SPOTS のキー)
 
     Returns
     ----------
@@ -390,20 +436,46 @@ def choose_parts(
     ValueError
         組にできるファイルが無い場合
     """
-    parts = find_parts(places, False, depths)
+    parts = find_parts(places, False, depths, chosen)
     if parts is None:
-        noun = METADATA_KINDS[kind]["noun"]
-        tail = PurePosixPath(places[0]).suffix
-        raise ValueError(
-            f"組にできる{noun}が見つかりません。組にする{noun}を、a/001{tail} "
-            f"と b/001{tail} のように、フォルダを分けて同じ名前で置くか、"
-            f"001_a{tail} と 001_b{tail} のように、同じ番号の名前で置いてくだ"
-            "さい。クラスごとのフォルダなら、読み込みの設定「"
-            f"{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['class']}」にしてくだ"
-            "さい。"
-        )
+        raise ValueError(no_parts_message(places[0], kind, chosen))
 
     return parts
+
+
+def no_parts_message(place: str, kind: str, chosen: str) -> str:
+    """
+    組にできるファイルが無いときの, 置き方と設定の直し方の文を作る関数
+
+    Parameters
+    ----------
+    place: str
+        読むファイルの 1 つの場所
+    kind: str
+        image か audio か array
+    chosen: str
+        読み込みの設定 folders の値 (WAY_SPOTS のキー)
+
+    Returns
+    ----------
+    message: str
+        画面の文 (名前の違う所を設定で選んでいれば, 選び直し方も)
+    """
+    noun, tail = METADATA_KINDS[kind]["noun"], PurePosixPath(place).suffix
+    again = "" if chosen == "pair" else (
+        f"今の設定は「{FOLDER_WAYS[chosen]}」です。違う所を決めずに読むなら「"
+        f"{FOLDER_WAYS['pair']}」にしてください。"
+    )
+    message = (
+        f"組にできる{noun}が見つかりません。{again}組にする{noun}を、a/001{tail} "
+        f"と b/001{tail} のように、フォルダを分けて同じ名前で置くか、"
+        f"001_a{tail} と 001_b{tail} のように、同じ番号の名前で置いてくだ"
+        f"さい。クラスごとのフォルダなら、読み込みの設定「"
+        f"{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['class']}」にしてくだ"
+        "さい。"
+    )
+
+    return message
 
 
 def guess_pairs(path: Union[str, Path], kind: str) -> Optional[dict]:
@@ -1076,7 +1148,7 @@ def numbers_record(
 
 def main_files(
     root: Path, files: list[Path], kind: str, joined: bool,
-    base: Optional[Path] = None
+    base: Optional[Path] = None, chosen: str = "pair"
 ) -> tuple[list[Path], Optional[Parts]]:
     """
     名前で組を決め, 件にする側のファイルだけを返す関数
@@ -1094,6 +1166,8 @@ def main_files(
         止めない)
     base: Optional[Path] = None
         外を指すリンクを確かめるときのルート (None なら確かめない)
+    chosen: str = "pair"
+        読み込みの設定 folders の値 (WAY_SPOTS のキー)
 
     Returns
     ----------
@@ -1108,8 +1182,8 @@ def main_files(
     """
     places = [file.relative_to(root).as_posix() for file in files]
     depths = scene_depths(root, places, base) if kind == "image" else {}
-    parts = (find_parts(places, False, depths) if joined
-             else choose_parts(places, kind, depths))
+    parts = (find_parts(places, False, depths, chosen) if joined
+             else choose_parts(places, kind, depths, chosen))
     if parts is None:
         return files, None
     kept = [file for file, place in zip(files, places)
