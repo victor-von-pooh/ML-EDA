@@ -39,8 +39,9 @@ MARK_GAP = 2
 MARK_SHARE = 0.001
 FIELD_SHARE = 0.01
 
-# 印と, 消える変化を調べる学習用の件数の上限
-CHECKED_ITEMS = 10
+# 印と, 消える変化を調べる学習用の件数の上限. 書き出しの前に画面で伝えるときは, 手順を
+# 変えるたびに読むので少なくする
+CHECKED_ITEMS, EARLY_ITEMS = 10, 3
 
 # 粗くして消える変化を伝える, 値のばらつきに占める割合の下限 (波では, 1 つの波長に
 # 残る点が 4 つより少なくなると, この割合を超える)
@@ -511,7 +512,7 @@ def survey(
 
 def settle_coarse(
     data: Data, recipe: dict, load: Callable[[int], np.ndarray],
-    rows: list[int]
+    rows: list[int], limit: int = CHECKED_ITEMS
 ) -> list[str]:
     """
     格子を粗くする手順の, 軸ごとの数とまとめ方を学習用の件から決める関数
@@ -526,6 +527,8 @@ def settle_coarse(
         元のデータの位置から入力の 1 件を読む関数
     rows: list[int]
         学習用の件の, 元のデータの位置 (1 件以上)
+    limit: int = CHECKED_ITEMS
+        調べる件数の上限
 
     Returns
     ----------
@@ -548,7 +551,7 @@ def settle_coarse(
         data, recipe["target"], index
     )}
     chosen = np.linspace(
-        0, len(rows) - 1, min(len(rows), CHECKED_ITEMS)
+        0, len(rows) - 1, min(len(rows), limit)
     ).astype(int)
     planned = {"input": plan.cells}
     if plan.target_cells is not None:
