@@ -340,12 +340,13 @@ def array_item(
         チャンネルを足した配列も渡せる
     side: dict
         dataset.yaml の arrays の input か target (shape, channel_axis,
-        dtype を使う)
+        dtype, coarsened を使う)
 
     Returns
     ----------
     array: np.ndarray
-        side の shape の配列 (型は to_float と同じ)
+        side の shape の配列 (型は to_float と同じ). 格子を粗くして学習した
+        ときは, 粗くする前の形
 
     Raises
     ----------
@@ -354,6 +355,9 @@ def array_item(
         違う場合, NaN か無限大がある場合, float32 で表せない大きさの値が
         ある場合
     """
+    # 格子を粗くして学習したときも, 新しい 1 件は元の細かい格子で受け取る
+    side = original_side(side)
+
     # 場所はファイルから読み, 配列は型を確かめる
     stored = False
     if isinstance(item, (str, Path)):
@@ -407,6 +411,29 @@ def array_item(
         )
 
     return array
+
+
+def original_side(side: dict) -> dict:
+    """
+    入力か正解の説明を, 格子を粗くする前の形にする関数
+
+    Parameters
+    ----------
+    side: dict
+        dataset.yaml の arrays の input か target
+
+    Returns
+    ----------
+    original: dict
+        shape を元のファイルの格子の形にした説明 (格子を粗くしていなければ
+        元のまま)
+    """
+    coarsened = side.get("coarsened")
+    original = side if coarsened is None else {
+        **side, "shape": coarsened["shape"]
+    }
+
+    return original
 
 
 def raw_shape(side: dict) -> tuple:

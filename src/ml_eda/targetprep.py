@@ -21,6 +21,7 @@ from ml_eda.arraytarget import (
 from ml_eda.audiotarget import (
     ALIGN_STEP, apply_align, check_align_step, run_align_step, target_places
 )
+from ml_eda.coarsen import COARSE_STEP
 from ml_eda.itemprep import ItemStep, stack_items
 from ml_eda.names import quoted_step
 from ml_eda.segments import (
@@ -1121,7 +1122,7 @@ def run_target_steps(
         return arrays, findings
     if steps[-1]["op"] == ARRAY_STEP:
         arrays = run_array_step(
-            frames, target, steps[-1], reader, out_dir
+            frames, target, steps[-1], reader, out_dir, item_steps
         )
         return arrays, findings
 
@@ -1306,7 +1307,8 @@ TARGET_STEPS: dict[str, ItemStep] = {
     ARRAY_STEP: ItemStep(
         ARRAY_STEP, "array", None, apply_align_array, {},
         "正解の配列を、入力と同じ (チャンネル、空間) の軸の順の配列にする "
-        "(値は元の単位のまま)"
+        f"(値は元の単位のまま)。1 件ごとの前処理に{quoted_step(COARSE_STEP)}"
+        "があれば、正解も粗くする"
     ),
 }
 

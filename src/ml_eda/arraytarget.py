@@ -10,6 +10,7 @@ from typing import Any, Callable, Optional, Union
 import numpy as np
 
 from ml_eda.arrayprep import array_item, to_single
+from ml_eda.coarsen import coarsen, coarsen_target
 from ml_eda.itemprep import stack_items
 from ml_eda.names import quoted_step
 
@@ -71,7 +72,7 @@ def align_target_array(
     ----------
     array: np.ndarray
         (チャンネル, 空間...) の float32 (複素数は complex64) の配列 (値は
-        元の単位)
+        元の単位. 格子を粗くして学習したときは, 同じ割合で粗くした配列)
 
     Raises
     ----------
@@ -81,7 +82,11 @@ def align_target_array(
         ある場合
     """
     # 入力と同じそろえ方. 正解は引き算をせずに書くので単精度
-    array = to_single(array_item(item, side))
+    aligned = array_item(item, side)
+    coarsened = side.get("coarsened")
+    if coarsened is not None:
+        aligned = coarsen(aligned, coarsened["cells"], coarsened["method"])
+    array = to_single(aligned)
 
     return array
 
@@ -113,7 +118,8 @@ def apply_align_array(
 
 
 def read_target_array(
-    reader: Callable[[str], Any], place: str
+    reader: Callable[[str], Any], place: str,
+    item_steps: Optional[list] = None
 ) -> np.ndarray:
     """
     1 件の正解の配列を読む関数
@@ -124,6 +130,8 @@ def read_target_array(
         正解の件の名前で配列を読む関数
     place: str
         正解の件の名前
+    item_steps: Optional[list] = None
+        1 件ごとの前処理 (入力の格子を粗くする手順を読む)
 
     Returns
     ----------
@@ -139,7 +147,9 @@ def read_target_array(
     from ml_eda.loaders import error_reason
 
     try:
-        array = apply_align_array(reader(place), {}, {})
+        array = apply_align_array(
+            coarsen_target(reader(place), item_steps), {}, {}
+        )
     except (ValueError, OSError) as error:
         raise ValueError(
             f"正解の配列 {place} を読めません "
@@ -151,7 +161,8 @@ def read_target_array(
 
 def run_array_step(
     frames: dict, target: str, step: dict,
-    reader: Optional[Callable[[str], Any]], out_dir: Optional[Any] = None
+    reader: Optional[Callable[[str], Any]], out_dir: Optional[Any] = None,
+    item_steps: Optional[list] = None
 ) -> dict:
     """
     分割ごとに正解の配列を読み, 1 つの配列に積む関数
@@ -168,6 +179,8 @@ def run_array_step(
         正解の件の名前で配列を読む関数 (読み込みの Data.file_loader)
     out_dir: Optional[Any] = None
         配列を書くディレクトリ (Path). 指定すると分割ごとのファイルに書く
+    item_steps: Optional[list] = None
+        1 件ごとの前処理 (入力の格子を粗くする手順があれば, 正解も粗くする)
 
     Returns
     ----------
@@ -189,7 +202,7 @@ def run_array_step(
     step["state"] = {}
     arrays = {
         name: stack_items(
-            (read_target_array(reader, place)
+            (read_target_array(reader, place, item_steps)
              for place in frames[name][target]),
             len(frames[name]), out_dir, TARGET_FILE.format(split=name)
         )

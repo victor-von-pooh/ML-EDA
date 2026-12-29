@@ -47,6 +47,7 @@ STEP_NAMES = {
     "pretrained_feature_extractor": "既製のモデルの特徴の抽出",
     "pretrained_image_processor": "既製のモデルの画像の前処理",
     "standardize_array": "配列の標準化",
+    "coarsen_array": "格子を粗くする",
     # 正解の手順 (pretrained_tokenizer は 1 件ごとの前処理と同じ名前)
     "segment_frames": "区間を刻みごとのクラスに変換",
     "align_audio": "正解の音声を入力にそろえる",
@@ -214,6 +215,8 @@ PARAM_NAMES = {
     "method": "補間の方法",
     "channels": "チャンネルの数",
     "seconds": "長さの秒数",
+    "cells": "1 つにまとめる点の数",
+    "target_cells": "正解で 1 つにまとめる点の数",
     "align": "残す位置",
     "max_tokens": "語彙の上限",
     "min_count": "最小の出現数",
@@ -237,6 +240,7 @@ STEP_PARAM_NAMES = {
     },
     "fill_dates": {"columns": "0 で埋める列", "time": "日付の列"},
     "neighbor_rows": {"by": "回を分ける列"},
+    "coarsen_array": {"method": "まとめ方"},
 }
 
 # 読み込みの設定の名前 (キーは読み込みに渡す options の名前)

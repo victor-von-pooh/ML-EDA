@@ -13,6 +13,7 @@ from typing import Any, Callable, Optional
 import numpy as np
 import pandas as pd
 
+from ml_eda.coarsen import COARSE_STEP, coarse_step
 from ml_eda.data import Data
 from ml_eda.frames import frame_file
 from ml_eda.itemprep import (
@@ -133,6 +134,11 @@ def check_materials(recipe: dict) -> None:
             )
         item.setdefault("item_steps", [])
         check_item_steps(item["item_steps"], kind)
+        if coarse_step(item["item_steps"]) is not None:
+            raise ValueError(
+                f"材料 {name} には{quoted_step(COARSE_STEP)}を使えません。先頭の"
+                "材料の数値の配列だけで使えます。"
+            )
     if sum(item["kind"] == "table" for item in materials) > 1:
         raise ValueError(
             "表の材料は 1 つにまとめてください (列は columns に並べます)。"

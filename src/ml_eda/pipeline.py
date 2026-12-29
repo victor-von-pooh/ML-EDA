@@ -17,6 +17,7 @@ from ml_eda.arrays import (
     unused_array_notes, with_missing_values, without_answer
 )
 from ml_eda.cameras import check_camera_frame
+from ml_eda.coarsen import coarse_sides, settle_coarse, shape_notes
 from ml_eda.conversations import conversation_start
 from ml_eda.data import Data
 from ml_eda.demand import (
@@ -3514,6 +3515,7 @@ def prepare(
         rows_kept = result[ROW_COLUMN].tolist()
         rows = data.frame.iloc[rows_kept]
         notes = item_notes(rows, recipe["item_steps"], data.kind)
+        notes.extend(shape_notes(data, recipe))
         notes.extend(material_notes(data, recipe, rows_kept))
         notes.extend(unused_paired_notes(data, recipe))
         notes.extend(unused_files_notes(data, recipe))
@@ -3529,6 +3531,9 @@ def prepare(
                 findings=findings, targets=targets
             )
         check_camera_frame(rows, recipe)
+        notes.extend(settle_coarse(
+            data, recipe, item_reader(data), positions["train"]
+        ))
 
         # 正解の文は既製のモデルの tokenizer で番号の並びに, 区間は刻み
         # ごとのクラスに, 正解の音声は入力と同じ形に, 正解の配列は元の単位の
@@ -3686,6 +3691,7 @@ def preview_items(
     # 少ない見本での当てはめと, 無作為に選んだ件への適用
     read = item_reader(data)
     steps = loaded["item_steps"]
+    settle_coarse(data, loaded, read, train)
     fit_item_steps(read, train, steps, seed, fit_limit, fit_limit)
     rng = np.random.default_rng(seed)
     chosen = sorted(
@@ -4360,7 +4366,9 @@ def export_dataset(
         if data.kind == "array":
             # 正解が 1 件に 1 つの値なら, 正解の配列は使っていない
             info["arrays"] = to_plain({
-                **data.source["arrays"],
+                **coarse_sides(
+                    data.source["arrays"], prepared.recipe["item_steps"]
+                ),
                 **({} if prepared.target_arrays else {"target": None}),
             })
         if prepared.anomaly is not None:

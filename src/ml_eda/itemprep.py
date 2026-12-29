@@ -13,6 +13,7 @@ from ml_eda.audioprep import (
     ALIGNS, RESAMPLE_METHODS, apply_extractor, audio_array, fit_extractor,
     fix_length, mix_channels, positive_number, resample, whole_number
 )
+from ml_eda.coarsen import COARSE_STEP, check_coarse_params, coarsen_array
 from ml_eda.imageprep import apply_image_processor, fit_image_processor
 from ml_eda.names import PARAM_NAMES, quoted_step
 
@@ -1106,6 +1107,16 @@ def check_item_steps(steps: Any, kind: str) -> None:
             "置いてください。"
         )
 
+    # 格子を粗くする手順も 1 つだけ (正解にかける割合を 1 つに決めるため)
+    if ops.count(COARSE_STEP) > 1:
+        raise ValueError(
+            f"{quoted_step(COARSE_STEP)}は 1 件ごとの前処理に 1 つだけ置いて"
+            "ください。"
+        )
+    for spec in steps:
+        if spec["op"] == COARSE_STEP:
+            check_coarse_params(spec)
+
     # 波形のモデル (seconds を書いたもの) の前の長さの統一の禁止 (0 で
     # 埋めた所までマスクが 1 になり, 正規化にも入るため)
     if step in ops and steps[-1].get("seconds") is not None and (
@@ -1734,6 +1745,20 @@ def register_builtin_item_steps() -> None:
     ))
 
     # 数値の配列
+    register_item_step(ItemStep(
+        COARSE_STEP, "array", None, coarsen_array,
+        {"cells": "まとめる点の数。2 なら、どの軸も 2 点を 1 点にする。軸ごとに"
+                  "変えるなら [1, 2, 2] のように書く",
+         "target_cells": "正解でまとめる点の数。入力と正解の格子が違うときだけ"
+                         "書く (同じ格子なら、正解も入力と同じ割合で粗くする)",
+         "method": "auto (値を見て決める。既定)、mean (平均)、point (真ん中に"
+                   "近い 1 点) のどれか"},
+        "隣り合う点を 1 点にまとめて、格子を粗くする (細かい格子のままでは学習の"
+        "メモリが足りない課題のため)。正解も同じ格子なら同じ割合で粗くし、推論の"
+        "答えも粗い格子で出る。測れなかった所の印か種類の番号がありそうなら 1 点を"
+        "使い、ほかは平均する。割り切れない軸は、終わりの点を使わない",
+        required=("cells",)
+    ))
     register_item_step(ItemStep(
         "standardize_array", "array", fit_standardize_array,
         standardize_array, {},
