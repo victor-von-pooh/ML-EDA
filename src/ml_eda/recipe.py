@@ -15,6 +15,7 @@ from ml_eda.names import param_name, quoted_step
 from ml_eda.neighbors import NEIGHBOR_STEP, apply_neighbor_rows
 from ml_eda.segments import segment_step
 from ml_eda.targetprep import TARGET_STEPS
+from ml_eda.times import read_times
 from ml_eda.tidy import (
     AGGREGATE_HOWS, FILL_UNTILS, apply_aggregate_rows, apply_fill_dates,
     check_shape_steps
@@ -1005,7 +1006,8 @@ def apply_cast(
     frame: pd.DataFrame
         表
     params: dict
-        columns, to (float, int, str, category, datetime)
+        columns, to (float, int, str, category, datetime), format (日時の読み方.
+        to が datetime のときだけ. 書かなければ, 初めの値から pandas が決める)
     state: dict
         使わない
 
@@ -1016,9 +1018,15 @@ def apply_cast(
     """
     # 決まった型だけに変える
     result = frame.copy()
-    to = params.get("to", "float")
+    to, form = params.get("to", "float"), params.get("format")
+    if form and to != "datetime":
+        raise ValueError(
+            "日時の書き方 (format) は、変換後の型が datetime のときだけ書けます。"
+        )
     for name in resolve_columns(frame, params.get("columns"), {}):
-        if to == "datetime":
+        if to == "datetime" and form:
+            result[name] = read_times(result[name], str(form), name)
+        elif to == "datetime":
             result[name] = pd.to_datetime(result[name], errors="coerce")
         elif to == "int" and result[name].isna().any():
             # 欠損を持てる整数の型
@@ -1666,7 +1674,10 @@ def register_builtin_steps() -> None:
     ))
     register_step(Step(
         "cast", None, apply_cast,
-        {"columns": columns, "to": "float, int, str, category, datetime"},
+        {"columns": columns, "to": "float, int, str, category, datetime",
+         "format": "ISO8601 (年が先の書き方) か、%d/%m/%Y %H:%M のような書式 "
+                   "(変換後の型が datetime のとき。書かなければ、初めの値から決"
+                   "める)"},
         "列の型を変える"
     ))
 
