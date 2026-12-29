@@ -16,7 +16,9 @@ from ml_eda import (
     model_inputs, prepare, profile, read_image
 )
 from ml_eda.demonstrations import draft_ratios, draft_size, last_places
-from ml_eda.frames import cell_frame, frame_of, video_frame
+from ml_eda.frames import (
+    DEPTH_LAST, DepthRange, cell_frame, frame_of, video_frame
+)
 
 pytest.importorskip("pyarrow")
 Image = pytest.importorskip("PIL.Image")
@@ -29,6 +31,12 @@ TASKS = ("move the box right", "move the box left")
 
 # カメラの名前
 CAMERAS = ("top", "wrist")
+
+# 深度の動画の番号を距離に戻すための値 (LeRobot の既定の対数と, 等しい間隔)
+RANGES = {
+    "log": DepthRange(0.01, 10.0, 3.5, True),
+    "linear": DepthRange(0.0, 4.0, 0.0, False),
+}
 
 
 def scene(episode: int, step: int, camera: str) -> np.ndarray:
@@ -977,7 +985,7 @@ def test_coarse_depth_is_told(
     tmp_path: Path
         一時ディレクトリ
     kind: str
-        画像の種類 (mark は, 深度の印の付いた mm)
+        画像の種類 (mark は, 深度の印の付いた mm. 距離のまま使う)
     camera: str
         その画像にするカメラ
     told: Optional[str]
@@ -1008,13 +1016,299 @@ def test_coarse_depth_is_told(
     ]
     codes = [item["code"] for item in findings]
     if told is None:
-        assert codes == (["unused_features"] if kind == "mark" else [])
+        assert codes == (["depth_camera"] if kind == "mark" else [])
         return
     assert codes == ["camera_numbers"]
     assert findings[0]["severity"] == "warning"
     message = findings[0]["message"]
     assert message.startswith(f"camera_{camera} は、1 色の 16 ビットか 32 ビ")
     assert told in message and "「使うカメラ」から外して" in message
+    assert '"is_depth_map": true を書き足すと' in message
+
+
+def distances(episode: int, step: int) -> np.ndarray:
+    """
+    深度のカメラから見た, 台と物の距離を作る関数
+
+    Parameters
+    ----------
+    episode: int
+        実演の番号
+    step: int
+        実演の中の番号
+
+    Returns
+    ----------
+    depth: np.ndarray
+        ミリメートルの距離. 左上と, 物の右の端は, 測れなかった所の 0
+    """
+    depth = np.full(SIZE, 1500.0)
+    depth[4:20, step:step + 16] = 700 + 40 * episode
+    depth[4:20, step + 16] = 0
+    depth[:3, :5] = 0
+
+    return depth
+
+
+def write_depth_camera(root: Path, store: str, key: str) -> None:
+    """
+    記録のカメラの 1 つを, 深度のカメラに書き直す関数
+
+    Parameters
+    ----------
+    root: Path
+        write_records で作ったフォルダ (v3)
+    store: str
+        深度の持ち方 (mm と meters は parquet の中の画像, gray は 8 ビットの写真.
+        log と linear は 12 ビットの動画)
+    key: str
+        カメラの記録の名前
+
+    Returns
+    ----------
+    None
+    """
+    info = json.loads((root / "meta/info.json").read_text(encoding="utf-8"))
+    feature = {"dtype": "image", "shape": [*SIZE, 1], "names": None,
+               "info": {"is_depth_map": True}}
+    for number, file in enumerate(sorted((root / "data").rglob("*.parquet"))):
+        table = pd.read_parquet(file).sort_values(
+            ["episode_index", "frame_index"]
+        )
+        found = [distances(*place) for place in zip(
+            table["episode_index"], table["frame_index"]
+        )]
+        if store in RANGES:
+            low, high, shift, log = RANGES[store]
+            write_codes(
+                root / f"videos/{key}/chunk-000/file-{number:03d}.mp4",
+                [depth_codes(depth, RANGES[store]) for depth in found]
+            )
+            feature.update({"dtype": "video", "info": {
+                "is_depth_map": True, "video.pix_fmt": "gray12le",
+                "video.depth_min": low, "video.depth_max": high,
+                "video.shift": shift, "video.use_log": log,
+            }})
+            table = table.drop(columns=[key])
+        else:
+            cells = []
+            for depth in found:
+                stream = io.BytesIO()
+                pixels = {"mm": depth.astype(np.uint16),
+                          "meters": (depth / 1000).astype(np.float32),
+                          "gray": (depth / 10).astype(np.uint8)}[store]
+                Image.fromarray(pixels).save(
+                    stream, "TIFF" if store == "meters" else "PNG"
+                )
+                cells.append({"bytes": stream.getvalue(), "path": None})
+            table[key] = cells
+        table.to_parquet(file, index=False)
+    info["features"][key] = feature
+    (root / "meta/info.json").write_text(json.dumps(info), encoding="utf-8")
+
+
+def depth_codes(depth: np.ndarray, how: DepthRange) -> np.ndarray:
+    """
+    距離を, LeRobot の決まりで 12 ビットの番号にする関数
+
+    Parameters
+    ----------
+    depth: np.ndarray
+        ミリメートルの距離
+    how: DepthRange
+        番号の決め方
+
+    Returns
+    ----------
+    codes: np.ndarray
+        uint16 の番号 (範囲の外は, 端の番号)
+    """
+    ends = np.array([how.low, how.high])
+    values = np.clip(depth / 1000, *ends)
+    if how.log:
+        ends, values = np.log(ends + how.shift), np.log(values + how.shift)
+    codes = np.round((values - ends[0]) / (ends[1] - ends[0]) * DEPTH_LAST)
+    codes = codes.astype(np.uint16)
+
+    return codes
+
+
+def write_codes(path: Path, codes: list) -> None:
+    """
+    番号を, 12 ビットの動画に, 値を変えずに書く関数
+
+    Parameters
+    ----------
+    path: Path
+        書く場所
+    codes: list
+        コマごとの (高さ, 幅) の番号
+
+    Returns
+    ----------
+    None
+    """
+    av = pytest.importorskip("av")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with av.open(str(path), "w") as container:
+        stream = container.add_stream("libx265", rate=FPS, options={
+            "x265-params": "lossless=1:log-level=none"
+        })
+        codec = stream.codec_context
+        codec.height, codec.width = SIZE
+        codec.pix_fmt = "gray12le"
+        for number, image in enumerate(codes):
+            frame = av.VideoFrame(SIZE[1], SIZE[0], "gray12le")
+            plane = frame.planes[0]
+            lines = np.zeros((SIZE[0], plane.line_size // 2), dtype="<u2")
+            lines[:, :SIZE[1]] = image
+            plane.update(lines.tobytes())
+            frame.pts = number
+            for packet in stream.encode(frame):
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+
+
+@pytest.mark.parametrize("store", ["mm", "meters", "log", "linear"])
+def test_depth_camera_is_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, store: str
+) -> None:
+    """
+    深度の印のあるカメラが, どの持ち方でも, 測れなかった所を埋めたメートルの距離に
+    なり, 新しい 16 ビットの写真からも同じ値になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        下書きの大きさの差し替え
+    store: str
+        深度の持ち方
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setattr("ml_eda.demonstrations.SHORT_SIDE", 16)
+    root = write_records(tmp_path / "records")
+    write_depth_camera(root, store, "observation.images.wrist")
+    data = load_data(root)
+    found = profile(data)
+    recipe = demonstration_recipe(data)
+    [steps] = [item["item_steps"] for item in recipe["materials"]
+               if item["name"] == "camera_wrist"]
+    assert steps[0]["fill"] == "near" and steps[1] == {
+        "op": "resize", "width": 24, "height": 16, "method": "mean"
+    }
+    assert steps[0].get("scale") == (None if store == "meters" else 0.001)
+    assert recipe["item_steps"][1:] == [{"op": "rgb"}, {"op": "normalize"}]
+
+    # 単位の分からない画像だけは, 決めた単位を注意で伝える
+    [told] = [item for item in found["findings"]
+              if item["code"] == "depth_camera"]
+    assert "0.70 から 1.50 m" in told["message"], told["message"]
+    assert "測れていない" in told["message"]
+    known = store in RANGES
+    assert told["severity"] == ("info" if known else "warning")
+    assert ("単位は記録に書いていない" in told["message"]) != known
+    assert "camera_numbers" not in [item["code"]
+                                    for item in found["findings"]]
+
+    # 書き出した値. 動画の番号の間隔は, この距離では 1.5 mm より狭い
+    export_dataset(data, recipe, tmp_path / "out")
+    dataset = load_dataset(tmp_path / "out")
+    values = dataset.materials("train")["camera_wrist"]
+    assert values.shape[1:] == (1, 16, 24) and values.dtype == np.float32
+    assert 0.699 <= values.min() and values.max() <= 1.501
+    dx, dy = dataset.frames["train"][["action_dx", "action_dy"]].iloc[0]
+    depth = distances(int(dx), int(-dy))
+    fresh = tmp_path / f"new.{'tif' if store == 'meters' else 'png'}"
+    Image.fromarray(
+        (depth / 1000).astype(np.float32) if store == "meters" else
+        depth.astype(np.uint16)
+    ).save(fresh)
+    made = dataset.transform_material(
+        "camera_wrist", fresh.name, {"root": str(tmp_path)}
+    )
+    assert made.shape == (1, 16, 24)
+    assert np.abs(values[0] - made).max() < 0.0015
+
+
+def test_other_depth_cameras(tmp_path: Path) -> None:
+    """
+    8 ビットの写真にした深度は写真として使い, 距離に戻せない深度の動画は今までどお
+    り使わず, 目標の写真にした深度は同じ手順になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    key = "observation.images.wrist"
+    root = write_records(tmp_path / "gray")
+    write_depth_camera(root, "gray", key)
+    data = load_data(root)
+    assert data.source["demonstrations"]["depths"] == {}
+    recipe = demonstration_recipe(data)
+    assert {"op": "rgb"} in recipe["materials"][1]["item_steps"]
+
+    root = write_records(tmp_path / "goal")
+    write_depth_camera(root, "mm", key)
+    data = load_data(root, cameras="wrist", goal="wrist")
+    recipe = demonstration_recipe(data)
+    assert recipe["materials"][1]["name"] == "camera_goal"
+    assert recipe["materials"][1]["item_steps"] == recipe["item_steps"]
+    assert recipe["item_steps"][0]["op"] == "raw_values"
+    codes = [item["code"] for item in profile(data)["findings"]]
+    assert codes.count("depth_camera") == 1
+
+    # 範囲を書いていない動画と, 範囲がおかしい動画
+    path = root / "meta/info.json"
+    for lost in ({}, {"video.pix_fmt": "gray12le"}, {
+        "video.pix_fmt": "gray12le", "video.depth_min": 2.0,
+        "video.depth_max": 1.0, "video.shift": 3.5
+    }):
+        info = json.loads(path.read_text(encoding="utf-8"))
+        info["features"][key].update(
+            dtype="video", info={"is_depth_map": True, **lost}
+        )
+        path.write_text(json.dumps(info), encoding="utf-8")
+        record = load_data(root).source["demonstrations"]
+        assert record["cameras"] == ["camera_top"]
+        assert key in record["unused"]
+
+
+def test_depth_frame_places(tmp_path: Path) -> None:
+    """
+    深度の動画のコマを指す文字が元の値に戻り, 8 ビットの動画を深度として読むと止ま
+    ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for how in RANGES.values():
+        frame = frame_of(video_frame("a/b.mp4", 1.25, how))
+        assert frame is not None and frame.file == Path("a/b.mp4")
+        assert (frame.seconds, frame.depth) == (1.25, how)
+    with pytest.raises(ValueError, match="範囲を読めません"):
+        frame_of("b.mp4#t=1.0&depth=0.01,10")
+
+    place = tmp_path / "plain.mp4"
+    write_video(place, [scene(0, step, "top") for step in range(3)])
+    with pytest.raises(ValueError, match="12 ビットで記録されていない"):
+        read_image(Path(video_frame(str(place), 0.0, RANGES["log"])))
 
 
 def test_draft_values() -> None:

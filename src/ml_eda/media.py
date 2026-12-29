@@ -15,7 +15,10 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.data import Data
-from ml_eda.frames import frame_of, read_cell, read_video, video_header
+from ml_eda.frames import (
+    DEPTH_LAST, depth_millimeters, frame_of, read_cell, read_video,
+    video_header
+)
 from ml_eda.loaders import (
     FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, guess_encoding,
     option_flag, outside_message, points_outside, read_head, register_loader
@@ -920,9 +923,10 @@ def image_header(path: Path) -> dict:
     try:
         frame = frame_of(path)
         if frame is not None and frame.seconds is not None:
-            return dict(video_header(
-                frame.file, frame.file.stat().st_mtime_ns
-            ))
+            header = video_header(frame.file, frame.file.stat().st_mtime_ns)
+            return {**header, **(
+                {} if frame.depth is None else {"channels": 1, "mode": "F"}
+            )}
         with Image.open(path if frame is None else read_cell(frame)) as image:
             mode = image.mode
             channels = len(image.getbands())
@@ -996,6 +1000,10 @@ def read_image(path: Path) -> np.ndarray:
     frame = frame_of(path)
     if frame is not None and frame.seconds is not None:
         array = read_video(frame)
+        if frame.depth is not None:
+            # 見るための明るさは, 番号の大きさ
+            pixels = (array * (255 / DEPTH_LAST)).astype(np.uint8)
+            array = picture_of(pixels, depth_millimeters(array, frame.depth))
         return array
 
     # EXIF の向きを直し, パレットは RGB, 16 ビットと浮動小数は値の範囲を

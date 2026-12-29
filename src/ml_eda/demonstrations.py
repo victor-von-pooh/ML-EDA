@@ -16,11 +16,15 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.data import Data
-from ml_eda.filepairs import NUMBERS_LIMIT, shown_number
-from ml_eda.frames import cell_frame, import_av, video_frame, video_times
+from ml_eda.filepairs import (
+    MILLIMETER, NUMBERS_LIMIT, numbers_record, shown_number, shown_share
+)
+from ml_eda.frames import (
+    DEPTH_BITS, DepthRange, cell_frame, import_av, video_frame, video_times
+)
 from ml_eda.loaders import Loader, points_outside, register_loader
 from ml_eda.media import NUMBER_MODES, image_header, read_image
-from ml_eda.names import OPTION_NAMES, quoted_step
+from ml_eda.names import OPTION_NAMES, PARAM_NAMES, quoted_step
 from ml_eda.neighbors import NEIGHBOR_STEP
 
 # 形の説明のファイル
@@ -455,12 +459,87 @@ def is_depth(feature: dict) -> bool:
     depth: bool
         深度なら True
     """
-    details = {**feature, **(feature.get("video_info") or {}),
-               **(feature.get("info") or {})}
+    details = camera_details(feature)
     depth = bool(details.get("video.is_depth_map")
                  or details.get("is_depth_map"))
 
     return depth
+
+
+def camera_details(feature: dict) -> dict:
+    """
+    カメラの記録の説明を, 1 つの辞書にまとめる関数
+
+    Parameters
+    ----------
+    feature: dict
+        形の説明の features の 1 つ
+
+    Returns
+    ----------
+    details: dict
+        記録の説明と, その中の動画の説明 (バージョンによって場所が違う)
+    """
+    details = {**feature, **(feature.get("video_info") or {}),
+               **(feature.get("info") or {})}
+
+    return details
+
+
+def recorded_range(feature: dict) -> Optional[DepthRange]:
+    """
+    深度の動画の番号を, 距離に戻すための値を返す関数
+
+    Parameters
+    ----------
+    feature: dict
+        形の説明の features の 1 つ
+
+    Returns
+    ----------
+    depth: Optional[DepthRange]
+        距離に戻すための値 (LeRobot の 12 ビットの深度の動画でないか, 値が書いてい
+        なければ None)
+    """
+    details = camera_details(feature)
+    log = bool(details.get("video.use_log", True))
+    found = [details.get(f"video.{name}")
+             for name in ("depth_min", "depth_max", "shift")]
+    if found[2] is None and not log:
+        found[2] = 0.0
+    if not str(details.get("video.pix_fmt")).endswith(f"{DEPTH_BITS}le") or (
+        not all(isinstance(value, (int, float)) for value in found)
+    ):
+        return None
+    low, high, shift = map(float, found)
+    depth = DepthRange(low, high, shift, log) if low < high and (
+        low + shift > 0 or not log
+    ) else None
+
+    return depth
+
+
+def is_camera(feature: dict) -> bool:
+    """
+    記録が, 使えるカメラかを返す関数
+
+    Parameters
+    ----------
+    feature: dict
+        形の説明の features の 1 つ
+
+    Returns
+    ----------
+    camera: bool
+        写真か, 距離に戻せる深度なら True
+    """
+    kind = feature.get("dtype")
+    camera = kind in CAMERA_TYPES and (
+        kind == "image" or not is_depth(feature)
+        or recorded_range(feature) is not None
+    )
+
+    return camera
 
 
 def is_vector(feature: dict) -> bool:
@@ -535,7 +614,7 @@ def plan_layout(info: dict, settings: Settings) -> Layout:
             feature["shape"][0] == 1
         ):
             outcomes[key] = unique_name(OUTCOME_FEATURES[key], used)
-        elif feature.get("dtype") in CAMERA_TYPES and not is_depth(feature):
+        elif is_camera(feature):
             word = re.sub(r"[^A-Za-z0-9_]+", "_",
                           short.removeprefix("images."))
             found[unique_name(f"camera_{word}", used)] = key
@@ -1067,7 +1146,9 @@ def read_camera(
         動画の場所か, 1 秒の行の数が分からない場合
     """
     # 画像の列なら, 行のある parquet がそのまま画像のファイル
-    video = info["features"][key]["dtype"] == "video"
+    feature = info["features"][key]
+    video = feature["dtype"] == "video"
+    depth = recorded_range(feature) if is_depth(feature) else None
     if video:
         numbers = index["episode_index"]
         places = video_places(root, info, key, numbers.unique().tolist())
@@ -1091,7 +1172,8 @@ def read_camera(
             cell_frame(file, key, row) for row in index["row"][rows]
         ]
         headers[file] = image_header(
-            root / (video_frame(file, 0.0) if cells is None else cells[0])
+            root / (video_frame(file, 0.0, depth) if cells is None
+                    else cells[0])
         )
         if headers[file]["width"] is None:
             matches.append(Match("unreadable", file, len(rows), len(rows)))
@@ -1101,7 +1183,9 @@ def read_camera(
             match, seconds = match_video(root, file, times[rows], fps)
             matches.append(match)
             place[rows] = [
-                None if math.isnan(second) else video_frame(file, second)
+                None if math.isnan(second) else (
+                    video_frame(file, second, depth)
+                )
                 for second in seconds
             ]
     camera = Camera(
@@ -1109,6 +1193,47 @@ def read_camera(
     )
 
     return camera
+
+
+def depth_numbers(
+    root: Path, feature: dict, places: pd.Series
+) -> Optional[dict]:
+    """
+    深度のカメラの, 数の範囲と単位と, 測れなかった所の印を調べる関数
+
+    Parameters
+    ----------
+    root: Path
+        選んだフォルダ
+    feature: dict
+        形の説明の features の 1 つ
+    places: pd.Series
+        行ごとの, 画像を指す場所 (1 行以上)
+
+    Returns
+    ----------
+    record: Optional[dict]
+        組にした深度の画像と同じ記録 (filepairs.numbers_record) に, unit (単位が
+        記録に書いてあれば recorded, LeRobot の決まりで決めたなら assumed) を足し
+        たもの. 深度のカメラでないか, 8 ビットの写真にした深度なら None (写真とし
+        て使う)
+    """
+    mode = image_header(root / places.iloc[0])["mode"] or ""
+    if not is_depth(feature) or not mode.startswith(NUMBER_MODES):
+        return None
+
+    # LeRobot の決まりでは, 整数の画像はミリメートル, 小数の画像はメートル. 動画の
+    # 番号は, 記録に書いてあるメートルの範囲から, ミリメートルに戻して読む
+    video = feature["dtype"] == "video"
+    scale = MILLIMETER if video or not mode.startswith("F") else None
+    chosen = places.iloc[::max(len(places) // NUMBERS_LIMIT, 1)]
+    record = {
+        **numbers_record(root, dict.fromkeys(chosen, mode),
+                         dict.fromkeys(chosen, ("", scale)), depth=True),
+        "unit": "recorded" if video else "assumed",
+    }
+
+    return record
 
 
 def last_places(places: pd.Series, episode: pd.Series) -> np.ndarray:
@@ -1305,6 +1430,11 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
             name: files.map(lambda file: headers[file][name]).to_numpy()
             for name in HEADER_COLUMNS
         })
+    depths = {column: depth_numbers(root, info["features"][key], pd.Series(
+        table[column]
+    )) for column, key in layout.cameras.items()}
+    depths |= {column: depths[camera]
+               for column, camera in layout.goals.items()}
     targets = action_columns(layout.actions, settings.chunk)
     frame = pd.concat([
         pd.DataFrame(table),
@@ -1345,6 +1475,8 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
                        "max": int(lengths.max())},
             "cameras": [*layout.cameras, *layout.goals],
             "goals": layout.goals,
+            "depths": {column: found for column, found in depths.items()
+                       if found is not None},
             "state": [name for names in layout.states.values()
                       for name in names],
             "action": {"names": layout.actions, "steps": settings.chunk},
@@ -1555,15 +1687,23 @@ def camera_steps(data: Data, column: str) -> list[dict]:
     Returns
     ----------
     steps: list[dict]
-        大きさと色の形式をそろえ, 画素の値を正規化する手順
+        写真なら, 大きさと色の形式をそろえ, 画素の値を正規化する手順. 深度なら,
+        測れなかった所を埋めたメートルの距離にし, 平均で縮める手順
     """
     header = image_header(
         Path(data.source["root"]) / data.frame[column].iloc[0]
     )
     width, height = draft_size(header["width"], header["height"])
-    steps: list[dict] = [
-        {"op": "resize", "width": width, "height": height},
-        {"op": "rgb"}, {"op": "normalize"}
+    size = {"op": "resize", "width": width, "height": height}
+    depth = data.source["demonstrations"]["depths"].get(column)
+    steps: list[dict] = [size, {"op": "rgb"}, {"op": "normalize"}] if (
+        depth is None
+    ) else [
+        {"op": "raw_values", **{
+            key: depth[key] for key in ("scale", "missing")
+            if depth[key] is not None
+        }, "fill": "near"},
+        {**size, "method": "mean"}
     ]
 
     return steps
@@ -1676,15 +1816,17 @@ def export_bytes(rows: int, recipe: dict) -> int:
     Returns
     ----------
     size: int
-        バイト数 (画素は 3 チャンネルの 4 バイトの小数)
+        バイト数 (画素は 3 チャンネルの 4 バイトの小数. 深度は 1 チャンネル)
     """
     steps = [recipe.get("item_steps") or [], *(
         item["item_steps"] for item in recipe.get("materials") or []
         if item["kind"] == "image"
     )]
-    size = sum(rows * 3 * 4 * step["width"] * step["height"]
-               for found in steps for step in found
-               if step["op"] == "resize")
+    size = sum(
+        rows * (3 if {"op": "rgb"} in found else 1) * 4
+        * step["width"] * step["height"]
+        for found in steps for step in found if step["op"] == "resize"
+    )
 
     return size
 
@@ -1799,7 +1941,8 @@ def number_findings(data: Data) -> list[dict]:
     数を書いた画像を写真として読むと, 値の違いが消えるか, 画像ごとに明るさが変わ
     るカメラの気付きを返す関数
 
-    深度の印のあるカメラは使わない (plan_layout) ので, 印の無いものだけが当たる
+    深度の印のあるカメラは元の数で使う (camera_steps) ので, 印の無いものだけが当た
+    る
 
     Parameters
     ----------
@@ -1816,7 +1959,8 @@ def number_findings(data: Data) -> list[dict]:
     # 目標の写真は, 撮ったカメラの写真と同じもの
     findings, demos = [], data.source["demonstrations"]
     for name in demos["cameras"]:
-        record = None if name in demos["goals"] else camera_numbers(
+        known = name in demos["goals"] or name in demos["depths"]
+        record = None if known else camera_numbers(
             Path(data.source["root"]), data.frame[name]
         )
         if record is None:
@@ -1844,10 +1988,56 @@ def number_findings(data: Data) -> list[dict]:
         findings.append(finding(
             "warning", "camera_numbers",
             f"{name} は、1 色の 16 ビットか 32 ビットの画像です。写真として読む"
-            f"ので、{told}深度のように値の違いを使う画像なら、使う範囲を 0 から "
-            "255 に伸ばした 8 ビットの画像で記録し直してください。学習した後に渡す"
-            "画像も、同じ範囲で伸ばします。使わないカメラなら、読み込みの設定の「"
+            f"ので、{told}深度のカメラなら、{INFO_FILE} にあるこのカメラの info "
+            "に \"is_depth_map\": true を書き足すと、測った距離のまま使います。深"
+            "度でなく、値の違いを使う画像なら、使う範囲を 0 から 255 に伸ばした "
+            "8 ビットの画像で記録し直してください。学習した後に渡す画像も、同じ範"
+            "囲で伸ばします。使わないカメラなら、読み込みの設定の「"
             f"{OPTION_NAMES['cameras']}」から外してください。", [name]
+        ))
+
+    return findings
+
+
+def depth_findings(record: dict) -> list[dict]:
+    """
+    深度のカメラの数の範囲と単位と, 測れなかった所の扱いの気付きを返す関数
+
+    Parameters
+    ----------
+    record: dict
+        読み込みの記録 (source の demonstrations)
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付きの並び (深度のカメラが無ければ空)
+    """
+    from ml_eda.profile import finding
+
+    findings = []
+    for name, numbers in record["depths"].items():
+        if name in record["goals"]:
+            continue
+        scale, known = numbers["scale"], numbers["unit"] == "recorded"
+        lost = numbers["zeros"] + (numbers["marks"] if numbers["missing"]
+                                   else 0)
+        unit = "" if known else (
+            "単位は記録に書いていないので、LeRobot の決まりどおり、"
+            + ("整数の画像はミリメートルとみなし、0.001 を掛けます。" if scale
+               else "小数の画像はメートルとみなします。")
+            + f"距離が合わなければ、{quoted_step('raw_values')}の「"
+            f"{PARAM_NAMES['scale']}」を直してください。"
+        )
+        findings.append(finding(
+            "info" if known else "warning", "depth_camera",
+            f"{name} は、深度のカメラです。測った距離をメートルで使います (調べ"
+            f"た {numbers['seen']} 枚では {numbers['least'] * (scale or 1):.2f}"
+            f" から {numbers['most'] * (scale or 1):.2f} m)。{unit}" + (
+                f"画素の約 {shown_share(lost)} % は測れていないので、周りの測れ"
+                "た値で埋めます。" if lost else
+                "測れなかった画素があれば、周りの測れた値で埋めます。"
+            ) + "画像を縮めるときは、測れた画素だけを平均します。", [name]
         ))
 
     return findings
@@ -1913,7 +2103,7 @@ def describe_demonstrations(data: Data, seed: int = 0) -> dict:
         TASK_COLUMN in data.frame.columns
     ) else pd.Series(dtype=int)
     findings = [*video_findings(record), *number_findings(data),
-                *goal_findings(record)]
+                *depth_findings(record), *goal_findings(record)]
     if record["infinite"]["rows"]:
         columns = record["infinite"]["columns"]
         named = "、".join(columns[:LISTED_COLUMNS]) + (
