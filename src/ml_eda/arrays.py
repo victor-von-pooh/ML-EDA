@@ -2417,7 +2417,8 @@ def beside_inputs(
 
 
 def common_file_form(
-    forms: list[tuple[tuple, str]], places: list[str], framed: bool = False
+    forms: list[tuple[tuple, str]], places: list[str], framed: bool = False,
+    root: Optional[Path] = None
 ) -> tuple[tuple, bool]:
     """
     1 件の配列の形と, 複素数かを, 全ての件で同じことを確かめて返す関数
@@ -2430,6 +2431,9 @@ def common_file_form(
         読むディレクトリからの場所 (エラーの文に書く件の名前)
     framed: bool = False
         時刻ごとに分けるか (先頭の軸を除いた形を比べる)
+    root: Optional[Path] = None
+        1 つのファイルを 1 件として読むディレクトリ (エラーの文に, 1 件に 2 種類以
+        上の配列を使う読み方を書く. 組として読むときは None)
 
     Returns
     ----------
@@ -2481,10 +2485,13 @@ def common_file_form(
     mixed = [f"{place} は{kind}" for place, kind in zip(places, kinds)
              if kind != usual]
     if mixed:
+        # 種類の部品は, この部品を使う側なので使うときに読む
+        from ml_eda.arraykinds import mixed_advice
+
         raise ValueError(
             f"複素数の件と実数の件が混ざっています。{usual}でない件が "
-            f"{len(mixed)} 件あります (例: {named_examples(mixed)})。全ての"
-            "件を、複素数か実数のどちらかにそろえて保存し直してください。"
+            f"{len(mixed)} 件あります (例: {named_examples(mixed)})。"
+            f"{mixed_advice(root, places, kinds)}"
         )
     form = (common, usual == "複素数")
 
@@ -2642,7 +2649,8 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         frame_counts(*map(list, zip(*beside)), options)
     )
     framed = counts is not None
-    forms = [common_file_form(side, listed, framed)
+    forms = [common_file_form(side, listed, framed,
+                              root if kinds is None else None)
              for side, listed in zip(held, places)]
     shapes = [shape for shape, _ in forms]
     marks = [mark for _, mark in forms]
