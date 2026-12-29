@@ -1209,7 +1209,7 @@ def test_depth_camera_is_used(
     [told] = [item for item in found["findings"]
               if item["code"] == "depth_camera"]
     assert "0.70 から 1.50 m" in told["message"], told["message"]
-    assert "測れていない" in told["message"]
+    assert "測れていません" in told["message"]
     known = store in RANGES
     assert told["severity"] == ("info" if known else "warning")
     assert ("単位は記録に書いていない" in told["message"]) != known

@@ -2034,10 +2034,10 @@ def depth_findings(record: dict) -> list[dict]:
             f"{name} は、深度のカメラです。測った距離をメートルで使います (調べ"
             f"た {numbers['seen']} 枚では {numbers['least'] * (scale or 1):.2f}"
             f" から {numbers['most'] * (scale or 1):.2f} m)。{unit}" + (
-                f"画素の約 {shown_share(lost)} % は測れていないので、周りの測れ"
-                "た値で埋めます。" if lost else
-                "測れなかった画素があれば、周りの測れた値で埋めます。"
-            ) + "画像を縮めるときは、測れた画素だけを平均します。", [name]
+                f"画素の約 {shown_share(lost)} % は測れていません。" if lost
+                else ""
+            ) + "モデルの入力だけに使うなら、測れなかった画素を周りの測れた値で埋"
+            "め、測れた画素だけの平均で縮めます。", [name]
         ))
 
     return findings
