@@ -531,6 +531,27 @@ def needed_share(parts: pd.DataFrame) -> float:
     return share
 
 
+def previous_ends(parts: pd.DataFrame) -> pd.Series:
+    """
+    同じ録音の 1 つ前の区間の終わりを返す関数
+
+    Parameters
+    ----------
+    parts: pd.DataFrame
+        区間の表 (録音ごとに, 始まりの順に並んでいる)
+
+    Returns
+    ----------
+    ends: pd.Series
+        終わりの秒 (初めの区間では欠損)
+    """
+    ends = (parts[START_COLUMN] + parts["duration"]).groupby(
+        parts[FILE_COLUMN], sort=False
+    ).shift()
+
+    return ends
+
+
 def is_lapped(parts: pd.DataFrame) -> pd.Series:
     """
     1 つ前の区間と重なる区間かを返す関数
@@ -545,10 +566,7 @@ def is_lapped(parts: pd.DataFrame) -> pd.Series:
     lapped: pd.Series
         重なるなら True (録音の終わりに合わせて手前へずらした区間)
     """
-    ends = (parts[START_COLUMN] + parts["duration"]).groupby(
-        parts[FILE_COLUMN], sort=False
-    ).shift()
-    lapped = ends > parts[START_COLUMN] + 1e-6
+    lapped = previous_ends(parts) > parts[START_COLUMN] + 1e-6
 
     return lapped
 
@@ -769,8 +787,7 @@ def split_messages(data: Data) -> list[tuple[str, str, str, list[str]]]:
     messages = [("info", "split_sounds", (
         f"録音 {record['files']:,} 本を、{record['seconds']:g} 秒ごとの "
         f"{len(parts):,} 件に分けて読みました。"
-        + (f"隣の区間と {record['overlap']:g} 秒ずつ重ねました。"
-           if record.get("overlap") else
+        + (overlap_text(parts, record["overlap"]) if record.get("overlap") else
            "最後の余りは、録音の終わりに合わせて手前へずらした区間にしました (1 つ前の"
            "区間と重なります)。" if is_lapped(parts).any() else "")
         + "同じ録音の区間はよく似ているので、分割は"
@@ -786,6 +803,41 @@ def split_messages(data: Data) -> list[tuple[str, str, str, list[str]]]:
         ), [FILE_COLUMN]))
 
     return messages
+
+
+def overlap_text(parts: pd.DataFrame, chosen: float) -> str:
+    """
+    隣の区間と重ねた実際の長さを伝える文を作る関数
+
+    区間の始まりをそろえるので, 設定の秒数から少し変わる
+
+    Parameters
+    ----------
+    parts: pd.DataFrame
+        区間の表 (録音ごとに, 始まりの順に並んでいる)
+    chosen: float
+        設定で選んだ, 重ねる長さ (秒)
+
+    Returns
+    ----------
+    text: str
+        画面の文 (重なる区間が無ければ空)
+    """
+    laps = previous_ends(parts) - parts[START_COLUMN]
+
+    # 最後の区間は録音の終わりに合わせるので, ほかより長く重なることがある
+    inner = laps[parts[FILE_COLUMN].duplicated(keep="last")].dropna()
+    laps = (inner if len(inner) else laps.dropna()).round(3)
+    if laps.empty:
+        return ""
+    low, high = laps.min(), laps.max()
+    told = f"{low:g} 秒" if low == high else f"{low:g} 秒から {high:g} 秒"
+    changed = "" if low == high == round(chosen, 3) else (
+        f" (区間の始まりをそろえるので、入れた {chosen:g} 秒とは少し違います)"
+    )
+    text = f"隣の区間と {told}ずつ重ねました{changed}。"
+
+    return text
 
 
 def length_messages(data: Data) -> list[tuple[str, str, str, list[str]]]:
