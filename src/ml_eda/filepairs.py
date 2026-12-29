@@ -56,7 +56,7 @@ MAIN_WORDS = (
 ANSWER_WORDS = (
     "target", "targets", "y", "output", "outputs", "gt", "truth", "label",
     "labels", "clean", "sharp", "hr", "hq", "high", "after", "second", "next",
-    "right", "original", "正解", "出力", "元", "きれい", "後",
+    "right", "original", "depth", "正解", "出力", "元", "きれい", "後", "深度",
 )
 
 # 件と相手が似ているかを調べる組の数の上限と, 似ていると言うのに要る組の数
@@ -403,9 +403,11 @@ def guess_pairs(path: Union[str, Path], kind: str) -> Optional[dict]:
     guess: Optional[dict]
         main (件にする側の名前), others (相手の名前), names (組として読んだと
         きの相手の材料の名前. ほかの列と重なれば変わる), way (名前の違う所),
-        count (相手のそろった組の数), alike (同じ組どうしの中身が, ほかの組より
-        似ているか. 組が少なくて分からなければ None). 組の形でないか, 相手の
-        欠けた件があって中身が似ていなければ None
+        count (相手のそろった組の数), alike (組とみなすか. 写真と深度の組は, 明
+        るさの分かれ方が似ないことも多いので, 名前で分かれば True. ほかは, 同じ
+        組どうしの中身が, ほかの組より似ているかで, 組が少なくて分からなければ
+        None). 組の形でないか, 相手の欠けた件があって alike が True でなければ
+        None
     """
     path = Path(path)
     if not path.is_dir():
@@ -440,14 +442,16 @@ def described_guess(
     guess: Optional[dict]
         guess_pairs の記録
     """
-    # 相手の欠けた件があれば, 中身も似ているときだけ組とみなす (枚数の違うクラスの
-    # フォルダに, 同じ番号を付けたデータが多いため)
+    # 相手の欠けた件があれば, 中身も似ているか, 名前で写真と深度の組と分かるときだけ
+    # 組とみなす (枚数の違うクラスのフォルダに, 同じ番号を付けたデータが多いため)
     depths = scene_depths(root, places, None) if kind == "image" else {}
     whole = find_parts(places, True, depths)
     parts = whole or find_parts(places, False, depths)
     if parts is None:
         return None
-    alike = is_alike(root, kind, parts)
+    alike = (kind == "image" and bool(
+        depth_parts([parts.main, *parts.others])
+    )) or is_alike(root, kind, parts)
     if whole is None and not alike:
         return None
     used: set[str] = set()
@@ -862,6 +866,26 @@ def is_depth(name: str) -> bool:
     )
 
     return depth
+
+
+def depth_parts(names: list[str]) -> list[str]:
+    """
+    組の名前のうち, 写真などと組にした深度の画像の名前を返す関数
+
+    Parameters
+    ----------
+    names: list[str]
+        組の名前
+
+    Returns
+    ----------
+    depths: list[str]
+        深度の画像の名前 (どの名前も深度なら, 深度ごとのクラスかもしれないので空)
+    """
+    depths = [name for name in names if is_depth(name)]
+    depths = [] if len(depths) == len(names) else depths
+
+    return depths
 
 
 def numbers_record(
@@ -1394,12 +1418,20 @@ def class_findings(data: Data) -> list[dict]:
     else:
         head = (f"名前の{names}の所だけが違う{noun}が {guess['count']:,} 組あり"
                 "ますが、1 つずつ別のデータとして読みました。")
+    depths = depth_parts([guess["main"], *guess["others"]]) if (
+        data.kind == "image"
+    ) else []
     look = "その中身がよく似ているので、" if guess["alike"] else ""
+    likely = (
+        f"「{'」「'.join(depths)}」は深度の画像によくある名前です。写真と深度の"
+        "組なら"
+    ) if depths else (
+        f"{look}{KIND_WORDS[data.kind]['example']}のような組なら"
+    )
     message = (
-        f"{head}{look}{KIND_WORDS[data.kind]['example']}のような組なら、読み込み"
-        f"の設定「{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['pair']}」にして"
-        "ください。片方を 1 件ずつのデータ、もう片方をその相手として読み直し"
-        "ます。"
+        f"{head}{likely}、読み込みの設定「{OPTION_NAMES['folders']}」を「"
+        f"{FOLDER_WAYS['pair']}」にしてください。片方を 1 件ずつのデータ、もう片"
+        "方をその相手として読み直します。"
     )
     findings = [{
         "severity": "warning" if guess["alike"] else "info",
