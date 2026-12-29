@@ -235,7 +235,10 @@ def model_columns(
     known = set(names)
     for spec in steps:
         if spec["op"] == NEIGHBOR_STEP:
-            known.difference_update(neighbor_names(spec))
+            # (columns が auto なら, 選んだ列は当てはめた値 state にある)
+            known.difference_update(
+                neighbor_names({**spec, **(spec.get("state") or {})})
+            )
         for name, origin in made_columns(spec).items():
             if origin in known:
                 known.add(name)

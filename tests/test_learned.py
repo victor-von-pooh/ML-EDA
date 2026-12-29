@@ -2,7 +2,7 @@
 書き出しが学習用と検証用に入った元の行の指紋を書くことのテスト
 """
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -284,7 +284,7 @@ USED: dict[str, tuple[list[dict], Optional[list[str]]]] = {
           "value": 0, "name": "shop"},
          {"op": "drop_columns", "columns": ["b", "b_prev1"]}], None
     ),
-    "外した列と同じ名前で作り直した列も元の列をたどらない": (
+    "外した列と同じ名前の回の番号も元の列をたどらない": (
         [{"op": "drop_columns", "columns": ["shop"]},
          {"op": "neighbor_rows", "columns": ["b"], "offsets": [-1],
           "edge": "repeat", "run": "shop"},
@@ -339,6 +339,41 @@ def test_used_columns_follow_steps(
         set() if used is None
         else {"used_columns", "used_train", "used_valid"}
     )
+
+
+@pytest.mark.parametrize("chosen", [["b"], "b", "auto"])
+def test_remade_column_is_not_the_original(
+    tmp_path: Path, chosen: Union[str, list[str]]
+) -> None:
+    """
+    外した元の列と同じ名前の列を, 前後の行の値から作り直したときに, 元の列と
+    取り違えて指紋を書かないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    chosen: Union[str, list[str]]
+        値を並べる列の書き方
+
+    Returns
+    ----------
+    None
+    """
+    frame = write_visits(tmp_path / "visits.csv")
+    frame.assign(b_prev1=frame["a"] * 2).to_csv(
+        tmp_path / "visits.csv", index=False
+    )
+    recipe = {**RECIPE, "steps": [
+        {"op": "drop_columns", "columns": ["memo", "day", "a", "b_prev1"]},
+        {"op": "neighbor_rows", "columns": chosen, "offsets": [-1],
+         "edge": "repeat"},
+        {"op": "drop_columns", "columns": ["b"]},
+    ]}
+    info = export_dataset(load_data(tmp_path / "visits.csv"), recipe,
+                          tmp_path / "dataset")
+    assert "b_prev1" in [item["name"] for item in info["features"]]
+    assert "used_columns" not in stored_arrays(tmp_path / "dataset")
 
 
 def test_no_used_columns(tmp_path: Path) -> None:
