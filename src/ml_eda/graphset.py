@@ -12,7 +12,7 @@ import re
 import unicodedata
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, NamedTuple, Optional, Union
+from typing import Any, Callable, Iterable, NamedTuple, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -1704,25 +1704,11 @@ class GraphDataset:
         starts = {name: self.starts(name, split)
                   for name in self.info["spans"]}
         starts[GRAPH] = np.arange(count + 1)
-        convert = converter(numpy)
-        values: dict[str, Any] = {
-            NODE: Joined(count, starts[NODE], convert=convert),
-            GRAPH: Owners(count, starts[NODE], convert=convert),
-            NODE_COUNT: Counts(count, starts[NODE], convert=convert),
-            EDGE_COUNT: Counts(count, starts["edge"], convert=convert),
-        }
-        for item in self.info["arrays"]:
-            held = self.read(
+        values = joined_values(count, starts, (
+            (item["name"], item["per"], item["points_to"], self.read(
                 item["file"] if item["shared"] else item["files"][split], numpy
-            )
-            # グラフごとの値は, 番号をずらさないなら配列のまま渡す
-            if item["per"] == GRAPH and item["points_to"] is None:
-                values[item["name"]] = held
-                continue
-            values[item["name"]] = Joined(
-                count, starts[item["per"]], held,
-                starts.get(item["points_to"]), convert
-            )
+            )) for item in self.info["arrays"]
+        ), converter(numpy))
 
         return values
 
@@ -1811,6 +1797,44 @@ class GraphDataset:
         frame.insert(0, GRAPH_COLUMN, names[owners])
 
         return frame
+
+
+def joined_values(
+    count: int, starts: dict[str, Union[np.ndarray, int]],
+    arrays: Iterable[tuple[str, str, Optional[str], Any]],
+    convert: Callable[[np.ndarray], Any]
+) -> dict[str, Any]:
+    """
+    つながりと値の配列を, グラフの番号で選べる入れ物にする関数
+
+    Parameters
+    ----------
+    count: int
+        グラフの数
+    starts: dict[str, Union[np.ndarray, int]]
+        何ごとの値か (node, edge, graph) から, グラフごとの始まりの位置
+    arrays: Iterable[tuple[str, str, Optional[str], Any]]
+        値の名前, 何ごとの値か, 番号が指す先 (番号でなければ None), 値
+    convert: Callable[[np.ndarray], Any]
+        numpy の配列を, 渡す形に直す関数
+
+    Returns
+    ----------
+    values: dict[str, Any]
+        名前から入れ物 (グラフごとの値は, 番号をずらさないなら配列のまま)
+    """
+    values: dict[str, Any] = {
+        NODE: Joined(count, starts[NODE], convert=convert),
+        GRAPH: Owners(count, starts[NODE], convert=convert),
+        NODE_COUNT: Counts(count, starts[NODE], convert=convert),
+        EDGE_COUNT: Counts(count, starts["edge"], convert=convert),
+    }
+    for name, per, into, held in arrays:
+        values[name] = held if per == GRAPH and into is None else Joined(
+            count, starts[per], held, starts.get(into), convert
+        )
+
+    return values
 
 
 def converter(numpy: bool) -> Callable[[np.ndarray], Any]:

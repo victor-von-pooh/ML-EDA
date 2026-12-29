@@ -44,6 +44,7 @@ from ml_eda.names import (
     STEP_NAMES, STEP_PARAM_NAMES, TYPE_NAMES, UNIT_NAMES, UNLABELED_NAMES,
     param_name
 )
+from ml_eda.newgraphs import NewGraphs, read_new_graphs
 from ml_eda.place import check_place
 from ml_eda.pipeline import (
     DATASET_FORMAT_VERSION, GRAPHS_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS,
@@ -94,7 +95,7 @@ __all__ = [
     "UNIT_NAMES",
     "TRAJECTORY_FORMAT_VERSION", "TYPE_NAMES", "WRITTEN_FORMAT_VERSION",
     "Data", "Dataset", "GraphDataset", "Graphs", "ItemDataset", "ItemSplit",
-    "Loader",
+    "Loader", "NewGraphs",
     "Prepared", "Reactions", "Step", "Trajectory", "Written",
     "align_target_array",
     "align_target_audio",
@@ -121,7 +122,8 @@ __all__ = [
     "polar_channels",
     "prepare", "preview",
     "preview_items", "read_audio", "read_capture", "read_cloud",
-    "read_conversation", "read_image", "read_written", "readable_version",
+    "read_conversation", "read_image", "read_new_graphs", "read_written",
+    "readable_version",
     "profile", "readable_as_datetime",
     "register_loader", "register_step", "row_digests", "suggest_shape",
     "suggest_target_length", "target_tokenizer",

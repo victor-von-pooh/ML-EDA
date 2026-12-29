@@ -419,7 +419,7 @@ written:
 | 項目 | 型 | 意味 |
 | --- | --- | --- |
 | `format_version` | 整数 | 5 |
-| `name`, `created_at`, `source`, `recipe`, `notes` | | バージョン 1 と同じ. `source.name_columns` は, 元の表で辺の両端, 頂点の名前, グラフの番号に使った列 |
+| `name`, `created_at`, `source`, `recipe`, `notes` | | バージョン 1 と同じ. `source.name_columns` は, 元の表で辺の両端, 頂点の名前, グラフの番号に使った列. 推論で新しいグラフの表を読むときも, この名前の列を探す |
 | `kind` | 文字列 | `graph` |
 | `task` | 文字列 | `none`. 何を小さくするかは, 学習の式で決める |
 | `unit` | 文字列 | 1 件が何か. `whole` か `graph` |
