@@ -940,7 +940,7 @@ def load_images(
         files, pointed = split_pointed(written, root, files)
     parts = None
     if folder_way(options.get("folders")) == "pair" and path.is_dir():
-        files, parts = main_files(root, files, "image", bool(pointed))
+        files, parts = main_files(root, files, "image", bool(pointed), base)
 
     # ラベルは, クラスのフォルダで決まればフォルダ (今まで読めた置き方の
     # ラベルを変えないため), 決まらず直下のラベルの表が 1 つならその表.
@@ -988,12 +988,21 @@ def load_images(
     paired: dict = {}
     if path.is_dir():
         # 配列の部品は, この部品を使う側なので使うときに読む
+        from ml_eda.cameras import is_scene_label
         from ml_eda.paired import attach_arrays
 
         frame, paired = attach_arrays(
             frame, root, "image", items,
             metadata["columns"] if metadata else [], base
         )
+
+        # 場面のフォルダの名前は, 場面の列に入っているのでクラスにしない (設定で
+        # クラスを選んでいれば残す)
+        scenes = (paired.get("cameras") or {}).get("scenes")
+        if labels and record is None and scenes and (
+            options.get("folders") != "class"
+        ) and is_scene_label(labels, frame[scenes["column"]].tolist()):
+            labels, frame = None, frame.drop(columns="label")
         # 組の相手の画像
         frame = attach_files(
             frame, root, "image", parts,

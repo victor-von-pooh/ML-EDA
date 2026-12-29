@@ -7,13 +7,14 @@ import json
 import math
 import struct
 from pathlib import Path
-from typing import Any, Union
+from typing import Any, Optional, Union
 
 import numpy as np
 import pytest
 
 from ml_eda import (
-    Data, detect, export_dataset, load_data, load_dataset, prepare, profile
+    Data, detect, export_dataset, guess_pairs, load_data, load_dataset,
+    prepare, profile
 )
 
 Image = pytest.importorskip("PIL.Image")
@@ -662,8 +663,8 @@ def test_half_colmap(tmp_path: Path, suffix: str) -> None:
 
 def test_scene_below(tmp_path: Path) -> None:
     """
-    カメラの位置を書いたファイルが下のフォルダにだけあるときに, そのフォルダを
-    選ぶように伝えることを確かめる関数
+    カメラの位置を書いたファイルが下のフォルダにだけあっても読めることを確かめる
+    関数
 
     Parameters
     ----------
@@ -674,13 +675,242 @@ def test_scene_below(tmp_path: Path) -> None:
     ----------
     None
     """
-    for form in ("blender", "llff"):
+    for form in ("blender", "llff", "colmap"):
         write_scene(tmp_path / form / "scene", form)
         data = as_images(tmp_path / form)
-        assert "camera_pose" not in data.frame
-        assert "場面のフォルダ (scene) を選び直して" in (
-            messages(data)["camera_unused"]
+        assert data.frame["camera_pose"].notna().all()
+
+        # 場面が 1 つなら, 場面の列は要らない
+        assert "scene" not in data.frame
+        assert "距離は" in messages(data)["cameras"]
+
+    # 写真の無いフォルダに置いたファイル
+    root = tmp_path / "apart"
+    names = write_scene(root, "nerfstudio")
+    (root / "camera").mkdir()
+    (root / "transforms.json").unlink()
+    write_transforms(
+        root / "camera" / "transforms.json", [f"../{name}" for name in names]
+    )
+    assert as_images(root).frame["camera_pose"].notna().all()
+
+
+@pytest.mark.parametrize("forms", [
+    ["colmap"] * 3, ["nerfstudio"] * 3, ["llff"] * 3,
+    ["colmap_text", "nerfstudio", "llff"]
+])
+def test_scenes_side_by_side(tmp_path: Path, forms: list[str]) -> None:
+    """
+    場面のフォルダを並べると, どの場面の写真にも, 元の形によらず同じ決まりのカメ
+    ラの位置が付くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    forms: list[str]
+        場面ごとの形の名前
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "scenes"
+    places = {}
+    for name, form in zip("abc", forms):
+        for index, place in enumerate(write_scene(root / name, form)):
+            places[f"{name}/{place}"] = index
+    data = as_images(root)
+    assert data.frame["scene"].tolist() == [
+        path[0] for path in data.frame["path"]
+    ]
+    held = exported(data, tmp_path / "out")
+    assert sorted(held) == sorted(places)
+    for place, index in places.items():
+        assert np.allclose(
+            held[place]["camera_pose"], POSES[index, :3], atol=1e-6
         )
+        assert np.allclose(held[place]["camera_intrinsics"], RATIOS)
+
+    # 場面のフォルダはクラスでも組でもない. 直す所も無い
+    assert "label" not in data.frame and "label" not in data.roles
+    assert guess_pairs(root, "image") is None
+    found = messages(data)
+    assert not {"pairable_files", "camera_missing", "camera_rest",
+                "camera_scenes"} & {*found}
+    assert "3 個の場面のフォルダ (a、b、c) に" in found["cameras"]
+    assert "場面をまたいで" in found["cameras"]
+
+    # 列を選べば, 場面ごとに分割できる
+    export_dataset(data, {"task": "none", "split": {
+        "method": "group", "column": "scene", "valid": 0.34, "test": 0.0,
+        "seed": 0
+    }}, tmp_path / "grouped")
+    frames = load_dataset(tmp_path / "grouped").frames
+    assert not {*frames["train"]["scene"]} & {*frames["valid"]["scene"]}
+
+
+def test_scene_folders(tmp_path: Path) -> None:
+    """
+    場面のフォルダの名前だけをクラスから外すことと, 使えない場面を伝えることを確
+    かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 物の種類ごとに場面をまとめたフォルダでは, 種類をクラスとして残す
+    for place in ("car/s0/dense", "car/s1/dense", "chair/s0/dense"):
+        write_scene(tmp_path / "kinds" / place, "colmap")
+    data = as_images(tmp_path / "kinds")
+    assert {*zip(data.frame["label"], data.frame["scene"])} == {
+        ("car", "car/s0"), ("car", "car/s1"), ("chair", "chair/s0")
+    }
+
+    # 設定でクラスを選んでいれば, 場面の名前もクラスにする
+    for name in "ab":
+        write_scene(tmp_path / "chosen" / name, "nerfstudio")
+    data = load_data(
+        tmp_path / "chosen", loader="image_folder", folders="class"
+    )
+    assert data.frame["label"].tolist() == data.frame["scene"].tolist()
+
+    # 壊れた場面と, カメラの位置の無いフォルダがあっても, 残りの場面は使える
+    root = tmp_path / "broken"
+    for name in "abc":
+        write_scene(root / name, "nerfstudio")
+    (root / "b" / "transforms.json").write_text("{")
+    write_photos(root / "d", ["0.png"])
+    data = as_images(root)
+    given = data.frame["camera_pose"].notna()
+    assert {*data.frame["scene"][given]} == {"a", "c"}
+    assert data.frame["scene"].tolist()[-1] is None
+    found = messages(data)
+    assert "2 個の場面のフォルダ (a、c)" in found["cameras"]
+    assert "場面のフォルダ 1 個 (b) には" in found["camera_scenes"]
+    assert "b/transforms.json" not in found["camera_scenes"]
+    assert "transforms.json を読めません" in found["camera_scenes"]
+    assert "13 件には" in found["camera_missing"]
+
+    # 直下にカメラの位置のファイルがあれば, 今までどおり 1 つの場面
+    root = tmp_path / "whole"
+    names = write_scene(root, "nerfstudio")
+    write_scene(root / "parts" / "a", "nerfstudio")
+    data = as_images(root)
+    assert "scene" not in data.frame
+    given = data.frame["camera_pose"].notna()
+    assert data.frame["path"][given].tolist() == names
+
+
+def test_pairs_in_scenes(tmp_path: Path) -> None:
+    """
+    場面ごとの写真と深度は組にし, 違う場面の写真や, 同じ場面を違う向きから撮った
+    写真は組にしないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    names = [f"{index}.png" for index in range(4)]
+    for scene in "abc":
+        folder = tmp_path / scene
+        write_photos(folder / "images", names)
+        write_transforms(
+            folder / "transforms.json", [f"images/{name}" for name in names],
+            range(4)
+        )
+    assert guess_pairs(tmp_path, "image") is None
+    with pytest.raises(ValueError, match="組にできる画像が見つかりません"):
+        load_data(tmp_path, loader="image_folder", folders="pair")
+    for scene in "abc":
+        write_photos(tmp_path / scene / "depth", names)
+    guess = guess_pairs(tmp_path, "image")
+    assert guess is not None
+    assert (guess["main"], guess["others"], guess["count"]) == (
+        "images", ["depth"], 12
+    )
+    data = load_data(tmp_path, loader="image_folder", folders="pair")
+    assert data.frame["camera_pose"].notna().all()
+    assert data.frame["scene"].tolist() == [*"aaaabbbbcccc"]
+    for path, depth in zip(data.frame["path"], data.frame["depth"]):
+        assert depth == path.replace("images", "depth")
+    assert "label" not in data.frame
+
+
+@pytest.mark.parametrize("form", ["nerfstudio", "colmap", "llff"])
+@pytest.mark.parametrize("scale, size", [(1, None), (2, (40, 90))])
+def test_points_stay_on_photos(
+    tmp_path: Path, form: str, scale: int, size: Optional[tuple[int, int]]
+) -> None:
+    """
+    写真の大きさを変えても, 3D の点を写す位置が写真の上の点とずれないことを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    form: str
+        形の名前
+    scale: int
+        カメラの記録に対する写真の大きさ
+    size: Optional[tuple[int, int]]
+        書き出しでそろえる幅と高さ (縦横の比も変える. None なら変えない)
+
+    Returns
+    ----------
+    None
+    """
+    # 写真の右上の寄りに写る 3D の点と, そこを白く塗った写真
+    root = tmp_path / "scene"
+    names = write_scene(root, form)
+    column, row = 8.5, 1.5
+    rays = np.array([(column - WIDTH / 2) / FOCAL,
+                     -(row - HEIGHT / 2) / FOCAL, -1.0])
+    points = np.stack([pose[:3, :3] @ (3 * rays) + pose[:3, 3]
+                       for pose in POSES])
+    for name in names:
+        pixels = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+        pixels[int(row), int(column)] = 255
+        Image.fromarray(pixels.repeat(scale, 0).repeat(scale, 1)).save(
+            root / name
+        )
+    data = as_images(root)
+    drafted = profile(data)["items"]["recommended"]
+    steps = [] if size is None else [
+        {"op": "resize", "width": size[0], "height": size[1]}
+    ]
+    export_dataset(
+        data, {**SPLIT, **drafted, "item_steps": steps}, tmp_path / "out"
+    )
+    dataset = load_dataset(tmp_path / "out")
+    held = dataset.materials("train")
+    for index, place in enumerate(dataset.frames["train"]["path"]):
+        pose = held["camera_pose"][index]
+        fx, fy, cx, cy = held["camera_intrinsics"][index]
+        seen = pose[:, :3].T @ (points[names.index(place)] - pose[:, 3])
+        spot = np.array([fx * seen[0] / -seen[2] + cx,
+                         cy - fy * seen[1] / -seen[2]])
+
+        # 白い所の中心 (左上が 0, 右下が 1)
+        photo = held["x"][index].mean(axis=0)
+        height, width = photo.shape
+        rows, columns = np.mgrid[:height, :width] + 0.5
+        middle = np.array([
+            (photo * columns).sum() / photo.sum() / width,
+            (photo * rows).sum() / photo.sum() / height
+        ])
+        assert np.allclose(spot, middle, atol=0.01)
 
 
 def test_new_camera(tmp_path: Path) -> None:
