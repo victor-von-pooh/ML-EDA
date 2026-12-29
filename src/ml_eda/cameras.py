@@ -111,15 +111,17 @@ KNOWN_KEYS = {
     "camera_model", "tracking_state", *DISTORTIONS,
 }
 
-# transforms.json の, 深度の画像の場所のキー (後のものを優先する) と, その数をメー
-# トルにする倍率のキー (先のものを優先する)
+# transforms.json の, Nerfstudio の深度の画像の場所のキー (後のものを優先する) と,
+# 深度の数をメートルにする倍率のキー (先のものを優先する)
 DEPTH_FILES = ("raw_depth_file_path", "depth_file_path")
 DEPTH_SCALES = ("integer_depth_scale", "depth_unit_scale_factor")
 
 # transforms.json の 1 枚の項目のうち, 写真の場所のキーと, 写真のほかに指すファイル
-# (深度, マスクなど) の場所のキーの終わり
+# (深度, マスクなど) の場所のキーの終わりと, 深度のキーの名前に入る語. NeRFCapture
+# と instant-ngp は, 深度の場所を depth_path に, 倍率を integer_depth_scale に書く
 PHOTO_KEY = "file_path"
 PLACE_KEY = "_path"
+DEPTH_WORD = "depth"
 
 # カメラの記録と写真の, 縦横の比のずれの上限 (縮めたときの端数は通す)
 RATIO_GAP = 0.02
@@ -354,7 +356,7 @@ def read_transforms_file(
         scale = depth_unit(content)
         depths.update({
             str(entry[key]): (key, scale)
-            for entry in frames for key in DEPTH_FILES if entry.get(key)
+            for entry in frames for key in depth_keys(entry) if entry[key]
         })
         others += [
             (key, str(entry.get(PHOTO_KEY) or ""), place)
@@ -399,6 +401,28 @@ def read_transforms_file(
     )
 
     return source
+
+
+def depth_keys(entry: dict) -> list[str]:
+    """
+    transforms.json の 1 枚の項目のうち, 深度の画像の場所を書くものを返す関数
+
+    Parameters
+    ----------
+    entry: dict
+        1 枚の項目
+
+    Returns
+    ----------
+    keys: list[str]
+        名前に depth が入り, _path で終わるもの (優先するものほど後)
+    """
+    keys = [key for key in entry
+            if DEPTH_WORD in key.lower() and key.endswith(PLACE_KEY)
+            and key not in DEPTH_FILES]
+    keys += [key for key in DEPTH_FILES if key in entry]
+
+    return keys
 
 
 def depth_unit(content: dict) -> Optional[float]:

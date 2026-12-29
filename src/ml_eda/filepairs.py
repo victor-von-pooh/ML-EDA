@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.cameras import (
-    PLACE_KEY, FrameFiles, frame_files, match_photos, scene_depths
+    DEPTH_FILES, PLACE_KEY, FrameFiles, frame_files, match_photos, scene_depths
 )
 from ml_eda.data import Data
 from ml_eda.loaders import check_inside, error_reason
@@ -846,12 +846,13 @@ def numbers_record(
         None), seen (調べた画像の数), least と most (0 でない値の最小と最大. 掛
         ける前の数), zeros (0 か, 数でない画素の割合)
     """
-    # 単位を書いていない整数の深度は, Nerfstudio の決まりのミリメートルとみなす
+    # Nerfstudio のキーに書いた整数の深度は, 単位が無ければ, 決まりのミリメートル
+    # とみなす. ほかのキー (depth_path など) には, 単位の決まりが無い
     known = set()
     for place, mode in modes.items():
-        scale = depths.get(place, ("", None))[1]
+        key, scale = depths.get(place, ("", None))
         known.add(MILLIMETER if (
-            scale is None and place in depths and not mode.startswith("F")
+            scale is None and key in DEPTH_FILES and not mode.startswith("F")
         ) else scale)
     places = [*modes]
     step = max(len(places) // NUMBERS_LIMIT, 1)
