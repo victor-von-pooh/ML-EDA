@@ -217,9 +217,9 @@ def match_files(
     return matched
 
 
-def numbered(places: list[str]) -> dict[tuple, dict[tuple, list[str]]]:
+def digit_names(places: list[str]) -> dict[tuple, list]:
     """
-    場所を, 番号だけが違う名前の並びに分ける関数
+    場所を, 番号を除いた名前ごとにまとめる関数
 
     Parameters
     ----------
@@ -228,9 +228,8 @@ def numbered(places: list[str]) -> dict[tuple, dict[tuple, list[str]]]:
 
     Returns
     ----------
-    series: dict[tuple, dict[tuple, list[str]]]
-        フォルダと番号を除いた名前の組から, 番号ごとの場所. 全てのファイルで
-        同じ番号 (場面の番号など) は比べない. 1 つしか無い名前は入れない
+    held: dict[tuple, list]
+        フォルダと番号を除いた名前の組から, 番号の並びと場所の組の並び
     """
     held: dict[tuple, list] = {}
     for place in places:
@@ -239,15 +238,74 @@ def numbered(places: list[str]) -> dict[tuple, dict[tuple, list[str]]]:
         held.setdefault((tuple(folder), tuple(parts[::2])), []).append(
             (parts[1::2], place)
         )
+
+    return held
+
+
+def has_lone(places: list[str]) -> bool:
+    """
+    番号の数が同じほかの名前から件の番号が分かる, 1 つしか無い名前があるかを返す
+    関数
+
+    Parameters
+    ----------
+    places: list[str]
+        ファイルの場所
+
+    Returns
+    ----------
+    found: bool
+        あれば True (無ければ, numbered の結果は lone で変わらない)
+    """
+    held = digit_names(places).values()
+    known = {len(entries[0][0]) for entries in held if len(entries) > 1}
+    found = any(len(entries) == 1 and entries[0][0]
+                and len(entries[0][0]) in known for entries in held)
+
+    return found
+
+
+def numbered(
+    places: list[str], lone: bool = False
+) -> dict[tuple, dict[tuple, list[str]]]:
+    """
+    場所を, 番号だけが違う名前の並びに分ける関数
+
+    Parameters
+    ----------
+    places: list[str]
+        ファイルの場所
+    lone: bool = False
+        1 つしか無い名前も, 番号の数が同じほかの名前と同じ所を件の番号とみて入れ
+        るか
+
+    Returns
+    ----------
+    series: dict[tuple, dict[tuple, list[str]]]
+        フォルダと番号を除いた名前の組から, 番号ごとの場所. 全てのファイルで
+        同じ番号 (場面の番号など) は比べない. 1 つしか無い名前は, どの番号が件の
+        番号か分からないので, lone でなければ入れない
+    """
+    held = digit_names(places)
     series: dict[tuple, dict[tuple, list[str]]] = {}
+    # 名前にある番号の数ごとの, 件の番号の所
+    known: dict[int, set] = {}
+    singles = []
     for key, entries in held.items():
         if len(entries) < 2:
+            singles.append((key, *entries[0]))
             continue
         spots = [spot for spot in range(len(entries[0][0]))
                  if len({digits[spot] for digits, _ in entries}) > 1]
+        known.setdefault(len(entries[0][0]), set()).add(tuple(spots))
         for digits, place in entries:
             number = tuple(int(digits[spot]) for spot in spots)
             series.setdefault(key, {}).setdefault(number, []).append(place)
+    for key, digits, place in singles if lone else []:
+        found = known.get(len(digits), set())
+        if len(found) == 1 and digits:
+            number = tuple(int(digits[spot]) for spot in next(iter(found)))
+            series[key] = {number: [place]}
 
     return series
 
@@ -1099,7 +1157,8 @@ def paired_recipe(source: dict) -> Optional[dict]:
     ----------
     recipe: Optional[dict]
         materials (組にした配列と, 画像か音声の全て. 一部の写真にしか書いていな
-        い時刻と深度の範囲は除く). 相手の無い件があれば, その行を除く steps. カ
+        い時刻と深度の範囲と, 少しの件にしか無い種類の配列 (is_sparse) は除く).
+        相手の無い件があれば, その行を除く steps. カ
         メラの位置に分け方が書いてあれば, そのとおりに分ける split. 組にしたも
         のが無ければ None
     """
@@ -1110,7 +1169,7 @@ def paired_recipe(source: dict) -> Optional[dict]:
     records = [
         item for item in source.get("paired_arrays") or []
         if not (item["layout"] == "camera" and item["missing"]
-                and item["name"] in (TIME, BOUNDS))
+                and item["name"] in (TIME, BOUNDS)) and not is_sparse(item)
     ]
     materials = [
         {"name": item["name"], "kind": "array", "column": item["column"]}
@@ -1133,6 +1192,30 @@ def paired_recipe(source: dict) -> Optional[dict]:
         recipe["split"] = {"method": "given", "column": column}
 
     return recipe
+
+
+def is_sparse(item: dict) -> bool:
+    """
+    1 件に 2 種類以上の配列を使うデータで, 半分より少ない件にしか無い種類かを返す
+    関数
+
+    混ざった 1 つの配列のために, 残りの件を全て除かないように, 使う人が選ぶまで材
+    料に入れない. カメラの位置は, 位置の分かる写真だけを使うので当てはめない
+
+    Parameters
+    ----------
+    item: dict
+        describe_group の記録
+
+    Returns
+    ----------
+    sparse: bool
+        半分より少なければ True
+    """
+    lost = item["missing"] + item["unreadable"]
+    sparse = "main" in item and item["count"] < lost
+
+    return sparse
 
 
 def check_paired_recipe(data: Data, recipe: dict) -> None:
@@ -1272,6 +1355,14 @@ def group_warnings(
                 for key in ("missing", "extra", "unreadable", "odd")}
     shape = " x ".join(map(str, item["shape"]))
     keep = KEEP_ROWS.format(column=item["column"])
+    if is_sparse(item):
+        total = item["count"] + item["missing"] + item["unreadable"]
+        keep = (
+            f"{name} を使えるのは {total:,} 件のうち {item['count']:,} 件なの"
+            "で、書き出しの材料には、選ぶまで入れません。使うなら、材料に選んで"
+            f"から、{quoted_step('filter_rows')}で列「{item['column']}」に値の"
+            "ある行だけを残してください。"
+        )
     lone = f"カメラの位置のファイルに組になる{noun}が書いていない" if (
         item["layout"] == "frame"
     ) else f"組になる{' ' if noun[:1].isascii() else ''}{noun}が無い"

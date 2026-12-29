@@ -37,7 +37,7 @@ from ml_eda.names import OPTION_NAMES
 from ml_eda.packed import ARRAY_WAY, EXTRA_OPTION, extra_names
 from ml_eda.paired import (
     KEEP_ROWS, STACKED_PLACE, Group, array_form, describe_group, free_column,
-    group_warnings, material_name
+    group_warnings, has_lone, material_name
 )
 
 # 1 件に並べる配列の種類の数の上限 (これより多い名前は, 件の名前とみる)
@@ -92,6 +92,42 @@ class Kinds(NamedTuple):
     doubt: bool
 
 
+def kinds_seen(
+    places: list[str], options: dict, found: list[Reading]
+) -> list[str]:
+    """
+    入力に選んだ種類が無いときに, 代わりに何を渡したかが分かる名前を返す関数
+
+    Parameters
+    ----------
+    places: list[str]
+        読むディレクトリからの, 配列のファイルの場所
+    options: dict
+        読み込みの設定 (folders, target)
+    found: list[Reading]
+        種類として読める分け方 (readings)
+
+    Returns
+    ----------
+    names: list[str]
+        種類の名前. 正解に選んだ種類のある分け方 (正解の配列だけを渡したとき) を先
+        にし, 無ければ, 番号だけの違いでない名前の分け方 (どれも無ければ空)
+    """
+    ways = [names_of(groups) for _, groups in divisions(
+        places, chosen=options["folders"]
+    )]
+    ways = [names for names in ways if options.get("target") in names] + [
+        item.names for item in found
+        # 名前が 1 つだけの分け方は, 深い所のものほど配列の種類に近い
+    ] + ways[::-1]
+    names = next((
+        names for names in ways if names and "" not in names
+        and len(names) <= KIND_LIMIT and not is_series(names)
+    ), found[0].names if found else [])
+
+    return names
+
+
 def choose_kinds(
     root: Path, places: list[str], options: dict, base: Optional[Path]
 ) -> Kinds:
@@ -128,14 +164,16 @@ def choose_kinds(
             "ださい。"
         )
     found = readings(root, places, options, base)
+    if asked is not None and not any(asked in item.names for item in found):
+        names = kinds_seen(places, options, found)
+        if names:
+            raise ValueError(
+                f"読み込みの設定「{OPTION_NAMES['input']}」で選んだ「{asked}」の"
+                f"配列がありません (今ある種類: {named(names)})。"
+            )
     if not found:
         raise ValueError(
             no_parts_message(places[0], "array", options["folders"])
-        )
-    if asked is not None and not any(asked in item.names for item in found):
-        raise ValueError(
-            f"読み込みの設定「{OPTION_NAMES['input']}」で選んだ「{asked}」の"
-            f"配列がありません (今ある種類: {named(found[0].names)})。"
         )
 
     # 同じ順位の分け方が残れば, 種類どうしで値の大きさがより違うものを選ぶ (力と
@@ -313,6 +351,25 @@ def full_count(
     return count
 
 
+def joined_count(groups: dict) -> int:
+    """
+    組の相手のある件の数を返す関数
+
+    Parameters
+    ----------
+    groups: dict
+        残りの名前から, 種類ごとの場所への辞書
+
+    Returns
+    ----------
+    count: int
+        2 種類以上がある件の数
+    """
+    count = sum(len(held) > 1 for held in groups.values())
+
+    return count
+
+
 def readings(
     root: Path, places: list[str], options: dict, base: Optional[Path]
 ) -> list[Reading]:
@@ -349,6 +406,11 @@ def readings(
                  if full_count(held, given["input"]) > least]
         if words:
             ways = [*(item for item in ways if item[0] != "name"), *words]
+    if given["input"] is not None and has_lone(places):
+        # 1 件にしか無い種類も入れた分け方
+        ways += [item for item in divisions(
+            places, chosen=options["folders"], lone=True
+        ) if item not in ways]
     found = []
     for way, groups in ways:
         # 設定で選んだ入力の種類があれば, 種類が 1 つでも, 相手の無い件が多くても
@@ -368,12 +430,18 @@ def readings(
         target = target if target in names else None
         rest = [name for name in names if name != target]
         main = given["input"] if given["input"] in rest else main_part(rest)
+        owners = [held for held in groups.values() if main in held]
+        met = {name for held in owners for name in held} | {main, target}
+        if not {*names} <= met:
+            # 入力の件と 1 つも組にならない名前は, 種類ではなく, 混ざったファイル
+            names = [name for name in names if name in met]
+            groups = {key: {name: place for name, place in held.items()
+                            if name in met} for key, held in groups.items()}
         if given["target"] is None and target is None and len(names) == 2:
             # 1 つの .npz と同じく, 残りが 1 つだけなら正解とみなす
             target = next(name for name in names if name != main)
 
         # 相手のある件が半分に満たない分け方は, 組の置き方ではない
-        owners = [held for held in groups.values() if main in held]
         joined = sum(len(held) > 1 for held in owners)
         full = sum(len(held) == len(names) for held in owners)
         if not known and (not joined or 2 * joined < len(owners)):
@@ -383,7 +451,15 @@ def readings(
             not is_series(names), has_forms(root, groups, names, base),
             any(is_known(name, MAIN_WORDS + ANSWER_WORDS) for name in names)
         ), full, full * len(names) == len(places)))
-    found.sort(key=lambda item: (item.rank, item.full), reverse=True)
+    if given["input"] is not None:
+        # 少しの件にしか無い種類 (送り忘れなど) を落とした分け方は選ばない
+        found = [item for item in found if not any(
+            {*item.names} < {*other.names} and joined_count(other.groups)
+            for other in found
+        )]
+    found.sort(key=lambda item: (
+        item.rank, item.full, joined_count(item.groups)
+    ), reverse=True)
 
     return found
 
