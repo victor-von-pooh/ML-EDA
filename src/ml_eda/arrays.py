@@ -49,8 +49,12 @@ from ml_eda.arrayprep import (
 from ml_eda.arraytarget import ARRAY_STEP, TARGET_COLUMN
 from ml_eda.audio import AUDIO_EXTENSIONS, pointed_keys
 from ml_eda.data import Data
+from ml_eda.demonstrations import (
+    FRAME_COLUMN, TEST_RATIO, VALID_RATIO, draft_ratios
+)
 from ml_eda.loaders import (
-    FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, register_loader
+    FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, option_flag,
+    register_loader
 )
 from ml_eda.media import (
     EXAMPLES, IMAGE_EXTENSIONS, LABEL_COLUMNS, MAX_FILES, METADATA_FILE,
@@ -84,6 +88,11 @@ PAIR_LIMIT = 3
 
 # フォルダの名前を入れる列
 FOLDER_COLUMN = "label"
+
+# 1 つのファイルを時刻ごとに分ける設定と, 分けたときにファイル (1 回の計算) の
+# 名前を入れる列
+FRAMES_OPTION = "split_frames"
+FILE_COLUMN = "file"
 
 # 入力のフォルダが無いときの入力の名前 (チャンネルの名前にも使う)
 INPUT_LABEL = "input"
@@ -1333,7 +1342,7 @@ def place_index(place: str, count: int) -> int:
     return index
 
 
-def made_columns(paired: bool) -> tuple:
+def made_columns(paired: bool, framed: bool = False) -> tuple:
     """
     読み込みが作る列の名前を返す関数
 
@@ -1341,6 +1350,8 @@ def made_columns(paired: bool) -> tuple:
     ----------
     paired: bool
         正解の配列があるか
+    framed: bool = False
+        1 つのファイルを時刻ごとに分けたか
 
     Returns
     ----------
@@ -1350,7 +1361,7 @@ def made_columns(paired: bool) -> tuple:
     made = tuple(
         name for name in METADATA_KINDS["array"]["made"]
         if paired or not name.startswith(TARGET_COLUMN)
-    )
+    ) + ((FILE_COLUMN, FRAME_COLUMN) if framed else ())
 
     return made
 
@@ -1373,7 +1384,8 @@ def value_columns(data: Data) -> list[str]:
     # 場所の列は, ファイルの名前をクラスにしてしまわないように除く
     paired = (data.source.get("arrays") or {}).get("target") is not None
     choice = data.source.get("array_choice") or {}
-    unused = {*made_columns(paired), *(choice.get("places") or [])}
+    framed = bool(choice.get("frames"))
+    unused = {*made_columns(paired, framed), *(choice.get("places") or [])}
     names = [str(name) for name in data.frame.columns if name not in unused]
 
     return names
@@ -1422,7 +1434,8 @@ def array_source(sides: list[dict], chosen: dict) -> dict:
         正解の名前), form (.npz, .npy, folder のどれか) と, フォルダなら
         files (入力のファイルの数), places (正解の表のうち, 配列のファイル
         の場所を書いた列), folders (組にした, 決まった名前でないフォルダ),
-        labeled (フォルダの名前を列に入れたか), 1 つのファイルなら
+        labeled (フォルダの名前を列に入れたか), frames (時刻ごとに分けたとき
+        の, ファイルの数と時刻の数の幅. 分けなければ None), 1 つのファイルなら
         choose_arrays の残りの項目と skipped (型のため読まなかった配列)
 
     Returns
@@ -1478,6 +1491,10 @@ def named_options(source: dict, value: Optional[str] = None) -> dict:
         # 値の正解の名前も残す (正解の無い新しいファイルで, 使っていない
         # 配列を正解と推定しないように)
         **({} if value is None else {"target": value}),
+        # 時刻ごとに分けて学んだら, 新しいファイルも形によらず分ける
+        **({FRAMES_OPTION: True} if (
+            source.get("array_choice") or {}
+        ).get("frames") else {}),
     }
 
     return options
@@ -1837,7 +1854,8 @@ def folder_pairs(
         表の列), capped (読むファイルの数の上限に達したか), folders (組に
         した, inputs と targets の他の名前のフォルダ. 無ければ None),
         labels (入力ごとのフォルダの名前. 計算やクラスごとのフォルダでない
-        か, 表に同じ名前の列があれば None)
+        か, 表に同じ名前の列があれば None), inside (入力のフォルダの名前. 無
+        ければ None)
 
     Raises
     ----------
@@ -1922,7 +1940,7 @@ def folder_pairs(
         "folders": list(folders) if foldered and tuple(
             name.lower() for name in folders
         ) != (INPUT_FOLDER, TARGET_FOLDER) else None,
-        "labels": labels,
+        "labels": labels, "inside": folders[0] if inside else None,
     }
     if column is not None:
         pairs["files"].append(pair_table(
@@ -1969,12 +1987,11 @@ def check_stacked(root: Path, files: list[Path]) -> None:
     )
 
 
-def common_file_form(
+def file_forms(
     files: list[Path], places: list[str], base: Optional[Path]
-) -> tuple[tuple, bool]:
+) -> list[tuple[tuple, str]]:
     """
-    1 件 1 ファイルの配列の形と, 複素数かを, 全ての件で同じことを確かめて
-    返す関数
+    配列のファイルごとの形と, 複素数かを, 中身を読まずに返す関数
 
     Parameters
     ----------
@@ -1987,18 +2004,16 @@ def common_file_form(
 
     Returns
     ----------
-    form: tuple[tuple, bool]
-        元の軸の並びの 1 件の形 (1 つの数だけのファイルは (1,)) と,
-        複素数の配列か
+    forms: list[tuple[tuple, str]]
+        元の軸の並びの形 (1 つの数だけのファイルは (1,)) と, 複素数か実数
 
     Raises
     ----------
     ValueError
-        外を指すリンク, 読めないファイル, 数値でない配列, 形の違う件,
-        複素数と実数の混ざった件がある場合
+        外を指すリンク, 読めないファイル, 数値でない配列がある場合
     """
     # 頭だけを読み, 型と形の確認
-    shapes, kinds = [], []
+    forms = []
     for file, place in zip(files, places):
         check_inside(base, file, place)
         try:
@@ -2012,8 +2027,104 @@ def common_file_form(
         reason = dtype_reason(dtype)
         if reason is not None:
             raise ValueError(f"{place} は{reason}")
-        shapes.append(shape or (1,))
-        kinds.append("複素数" if dtype.kind == "c" else "実数")
+        forms.append((shape or (1,),
+                      "複素数" if dtype.kind == "c" else "実数"))
+
+    return forms
+
+
+def frame_counts(
+    forms: list[list[tuple]], places: list[list[str]], options: dict
+) -> Optional[list[int]]:
+    """
+    1 つのファイルに時刻の順に並べた配列を, 時刻ごとの件に分けるかを決める関数
+
+    Parameters
+    ----------
+    forms: list[list[tuple]]
+        入力と, あれば正解の file_forms
+    places: list[list[str]]
+        入力と, あれば正解の, ファイルの場所
+    options: dict
+        読み込みの設定 (split_frames)
+
+    Returns
+    ----------
+    counts: Optional[list[int]]
+        ファイルごとの時刻の数 (先頭の軸の長さ. 分けなければ None). 設定が
+        無ければ, 軸が多くて 1 件としては読めないファイルだけを分ける
+
+    Raises
+    ----------
+    ValueError
+        設定の値が読めない場合, 分けるのに, 入力と正解の時刻の数が違う組か,
+        時刻が 1 つも無いファイルがある場合
+    """
+    # 今まで読めた形は, 設定で選んだときだけ分ける (立体なのか, 時刻ごとの
+    # 平面なのかは, 形だけでは決まらない)
+    given = options.get("split_frames")
+    sides = [[shape for shape, _ in side] for side in forms]
+    counts = [[shape[0] for shape in side] for side in sides]
+    many = [all(len(shape) > SPACE_LIMIT + 1 for shape in side)
+            for side in sides]
+    deep = all(many) or (
+        any(many) and all(side == counts[0] for side in counts)
+    )
+    if not (deep if given in (None, "") else
+            option_flag(options, "split_frames", False)):
+        return None
+
+    # 時刻が対応しないまま組にすると, 違う時刻の正解を学んでしまう
+    how = (f"先頭の軸が時刻でなければ、読み込みの設定の"
+           f"「{OPTION_NAMES[FRAMES_OPTION]}」を false にしてください。")
+    empty = [place for place, count in zip(places[0], counts[0]) if not count]
+    if empty:
+        raise ValueError(
+            f"先頭の軸の長さが 0 の配列が {len(empty)} 件あります (例: "
+            f"{named_examples(empty)})。時刻が 1 つ以上ある配列を保存し直して"
+            f"ください。{how}"
+        )
+    odd = [
+        f"{first} は {one}、{second} は {other}" for first, second, one, other
+        in zip(places[0], places[-1], counts[0], counts[-1]) if one != other
+    ]
+    if odd:
+        raise ValueError(
+            f"入力と正解で、時刻の数 (先頭の軸の長さ) の違う組が {len(odd)} "
+            f"組あります (例: {odd[0]})。同じ時刻を同じ順に並べて保存し直して"
+            f"ください。{how}"
+        )
+
+    return counts[0]
+
+
+def common_file_form(
+    forms: list[tuple[tuple, str]], places: list[str], framed: bool = False
+) -> tuple[tuple, bool]:
+    """
+    1 件の配列の形と, 複素数かを, 全ての件で同じことを確かめて返す関数
+
+    Parameters
+    ----------
+    forms: list[tuple[tuple, str]]
+        file_forms の結果
+    places: list[str]
+        読むディレクトリからの場所 (エラーの文に書く件の名前)
+    framed: bool = False
+        時刻ごとに分けるか (先頭の軸を除いた形を比べる)
+
+    Returns
+    ----------
+    form: tuple[tuple, bool]
+        元の軸の並びの 1 件の形と, 複素数の配列か
+
+    Raises
+    ----------
+    ValueError
+        形の違う件か, 複素数と実数の混ざった件がある場合
+    """
+    kinds = [kind for _, kind in forms]
+    shapes = [(shape[1:] or (1,)) if framed else shape for shape, _ in forms]
 
     # 最も多い形と違う件を挙げる (先頭の件だけが違うときも, その件を
     # 挙げるため)
@@ -2023,15 +2134,25 @@ def common_file_form(
     if odd:
         packed = (
             f"全ての件を 1 つのファイルにまとめた配列なら、{PACK_ARRAYS}"
-            if len(files) <= STACKED_FILES and not any(
+            if len(places) <= STACKED_FILES and not any(
                 "/" in place for place in places
             ) else ""
         )
+        if not framed and len({shape[1:] for shape in shapes}) == 1 and (
+            len(common) > 1
+        ):
+            # 計算ごとに時刻の数が違うとき
+            packed = (
+                "先頭の軸の長さだけが違います。先頭の軸が時刻なら、読み込みの"
+                f"設定の「{OPTION_NAMES[FRAMES_OPTION]}」を true にして"
+                "ください。"
+            )
         shared, _ = shared_folders(places)
         paired = pair_advice(shared) if shared else ""
         other = "組でなければ、" if shared else ""
         raise ValueError(
-            f"件ごとに大きさが違います。最も多い形 {common} と違う件が "
+            f"件ごとに大きさが違います。{'時刻の軸を除いて、' if framed else ''}"
+            f"最も多い形 {common} と違う件が "
             f"{len(odd)} 件あります (例: {named_examples(odd)})。{paired}"
             f"{other}同じ大きさに切り出すか、そろえて保存し直してください。"
             f"{packed}"
@@ -2053,10 +2174,10 @@ def common_file_form(
 
 
 def file_stats(
-    files: list[Path], places: list[str]
+    files: list[Path], places: list[str], counts: Optional[list[int]] = None
 ) -> Iterator[tuple[float, float, float]]:
     """
-    ファイルごとの最小, 最大, 平均を順に返す関数
+    件ごとの最小, 最大, 平均を順に返す関数
 
     Parameters
     ----------
@@ -2064,6 +2185,8 @@ def file_stats(
         .npy のファイル
     places: list[str]
         読むディレクトリからの場所
+    counts: Optional[list[int]] = None
+        時刻ごとに分けるときの, ファイルごとの時刻の数
 
     Returns
     ----------
@@ -2075,9 +2198,15 @@ def file_stats(
     ValueError
         中身を読めない場合 (途中で切れたファイルなど)
     """
-    for file, place in zip(files, places):
+    # 長い計算もメモリに載るように, 時刻ごとに読む
+    items = [
+        (file, place, index) for number, (file, place) in enumerate(zip(
+            files, places
+        )) for index in ([None] if counts is None else range(counts[number]))
+    ]
+    for file, place, index in items:
         try:
-            array = read_array(file)
+            array = read_array(file, index)
         except (ValueError, OSError, EOFError) as error:
             raise ValueError(
                 f"{place} を読めません "
@@ -2104,7 +2233,8 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         推論の入力)
     **options: Any
         target (正解の場所か値を書いた正解の表の列), input_axis, target_axis
-        (チャンネルの軸. none, first, last), follow_links (既定 False.
+        (チャンネルの軸. none, first, last), split_frames (先頭の軸を時刻として
+        分けるか. frame_counts), follow_links (既定 False.
         True なら外を指すリンクの先も読む)
 
     Returns
@@ -2113,7 +2243,8 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         1 行が 1 件の数値の配列のデータ. 列は path (入力の場所), target
         (正解の場所. 正解があるときだけ. 表の列の名前によらず target に
         そろえる), label (計算やクラスごとのフォルダの名前. 分けて置いた
-        ときだけ), 件ごとの最小, 最大, 平均と, 正解の表の残りの列
+        ときだけ), file と frame (時刻ごとに分けたときの, 計算の名前と時刻の
+        番号), 件ごとの最小, 最大, 平均と, 正解の表の残りの列
         (グループや, 1 件に 1 つの値の正解など). 中身の読み方は
         load_array_file と同じ
 
@@ -2139,7 +2270,7 @@ def load_array_folder(path: Path, **options: Any) -> Data:
             "files": [[root]], "names": [INPUT_LABEL], "column": None,
             "candidates": [], "absent": options.get("target") or None,
             "single": None, "places": [], "capped": False,
-            "folders": None, "labels": None,
+            "folders": None, "labels": None, "inside": None,
         }
         root = root.parent
     else:
@@ -2155,11 +2286,15 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     # 頭だけで形と量を確かめてから, 中身を 1 件ずつ読んで値の確認
     axes = {"input_axis": options.get("input_axis"),
             "target_axis": options.get("target_axis")}
-    forms = [common_file_form(files, listed, base)
-             for files, listed in zip(pairs["files"], places)]
+    held = [file_forms(files, listed, base)
+            for files, listed in zip(pairs["files"], places)]
+    counts = frame_counts(held, places, options)
+    framed = counts is not None
+    forms = [common_file_form(side, listed, framed)
+             for side, listed in zip(held, places)]
     shapes = [shape for shape, _ in forms]
     marks = [mark for _, mark in forms]
-    if len(shapes) > 1 and not marks[1] and is_single(
+    if len(shapes) > 1 and not marks[1] and not framed and is_single(
         (len(places[1]), *shapes[1])
     ):
         # 値の正解は配列でなく表の列なので, 件ごとのファイルでは読まない
@@ -2172,15 +2307,28 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     sides = mark_complex(
         describe_sides(pairs["names"], shapes, axes), marks
     )
-    check_memory(len(places[0]), sides)
-    frame = pd.DataFrame(dict(zip(("path", TARGET_COLUMN), places)))
+    items = places if counts is None else [
+        [f"{place}[{index}]" for place, count in zip(listed, counts)
+         for index in range(count)] for listed in places
+    ]
+    check_memory(len(items[0]), sides)
+
+    # 時刻ごとに分けるなら, どのファイルの何番目かの列も足す
+    owners = np.repeat(np.arange(len(places[0])), counts or 1)
+    frame = pd.DataFrame(dict(zip(("path", TARGET_COLUMN), items)))
     if pairs["labels"]:
-        frame[FOLDER_COLUMN] = pairs["labels"]
-    for prefix, files, listed in zip(
-        ("", f"{TARGET_COLUMN}_"), pairs["files"], places
+        frame[FOLDER_COLUMN] = np.array(pairs["labels"], dtype=object)[owners]
+    if counts is not None:
+        names = run_names(places[0], pairs["inside"])
+        frame[FILE_COLUMN] = np.array(names, dtype=object)[owners]
+        frame[FRAME_COLUMN] = [
+            index for count in counts for index in range(count)
+        ]
+    for prefix, files, listed, named in zip(
+        ("", f"{TARGET_COLUMN}_"), pairs["files"], places, items
     ):
-        low, high, mean = np.array(list(file_stats(files, listed))).T
-        check_finite(listed, low, high)
+        low, high, mean = np.array(list(file_stats(files, listed, counts))).T
+        check_finite(named, low, high)
         frame = frame.assign(**stats_columns(low, high, mean, prefix))
 
     # 正解の表の残りの列 (グループなど)
@@ -2188,10 +2336,9 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     if table is not None:
         rest = table.drop(columns=[pairs["column"]] if pairs["column"]
                           else [])
-        frame, record = attach_metadata(
-            frame, rest, "array",
-            {metadata_key(place) for listed in places for place in listed},
-            made_columns(len(sides) > 1)
+        frame, record = attach_file_columns(
+            frame, rest, places, owners,
+            made_columns(len(sides) > 1, framed)
         )
         # 正解の配列があれば, 書き出す表の型とグループの分割を変えない
         # ように文字のまま
@@ -2205,10 +2352,10 @@ def load_array_folder(path: Path, **options: Any) -> Data:
             pairs["names"], pairs["single"], tuple(frame.columns)
         ),
         item_loader=lambda i: read_place(
-            root, frame["path"].iloc[i], base, sides[0]
+            root, frame["path"].iloc[i], base, sides[0], framed
         ),
         file_loader=None if len(sides) < 2 else (
-            lambda place: read_place(root, place, base, sides[1])
+            lambda place: read_place(root, place, base, sides[1], framed)
         )
     )
     data.source = {
@@ -2220,6 +2367,10 @@ def load_array_folder(path: Path, **options: Any) -> Data:
             "single": pairs["single"], "places": pairs["places"],
             "form": "folder", "files": len(places[0]),
             "folders": pairs["folders"], "labeled": bool(pairs["labels"]),
+            "frames": None if counts is None else {
+                "files": len(counts), "least": min(counts),
+                "most": max(counts),
+            },
         }),
     }
     if record is not None:
@@ -2367,8 +2518,78 @@ def with_missing_values(data: Data, recipe: dict) -> Data:
     return read
 
 
+def run_names(places: list[str], folder: Optional[str]) -> list[str]:
+    """
+    1 回の計算の名前を, ファイルの場所から作る関数
+
+    Parameters
+    ----------
+    places: list[str]
+        読むディレクトリからの, 入力のファイルの場所
+    folder: Optional[str]
+        入力のフォルダの名前 (無ければ None)
+
+    Returns
+    ----------
+    names: list[str]
+        入力のフォルダの名前と拡張子を除いた場所
+    """
+    start = "" if folder is None else f"{folder}/"
+    names = [
+        str(Path(place.removeprefix(start)).with_suffix("").as_posix())
+        for place in places
+    ]
+
+    return names
+
+
+def attach_file_columns(
+    frame: pd.DataFrame, table: pd.DataFrame, places: list[list[str]],
+    owners: np.ndarray, made: tuple
+) -> tuple[pd.DataFrame, dict]:
+    """
+    正解の表の列を, ファイルごとに引いて件の行に足す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        件の行
+    table: pd.DataFrame
+        正解の表 (file_name を持つ. 1 行が 1 つのファイル)
+    places: list[list[str]]
+        入力と, あれば正解の, ファイルの場所
+    owners: np.ndarray
+        件ごとの, 入力のファイルの位置
+    made: tuple
+        読み込みが作る列の名前
+
+    Returns
+    ----------
+    attached: tuple[pd.DataFrame, dict]
+        列を足した行と, 表の記録 (attach_metadata の結果)
+
+    Raises
+    ----------
+    ValueError
+        attach_metadata が止める場合
+    """
+    # 1 つのファイルから分けた件は, 全て同じ値になる
+    files = pd.DataFrame({"path": places[0]})
+    if FOLDER_COLUMN in frame:
+        files[FOLDER_COLUMN] = ""
+    joined, record = attach_metadata(
+        files, table, "array",
+        {metadata_key(place) for listed in places for place in listed}, made
+    )
+    added = joined[record["columns"]].iloc[owners].reset_index(drop=True)
+    attached = (pd.concat([frame, added], axis=1), record)
+
+    return attached
+
+
 def read_place(
-    root: Path, place: str, base: Optional[Path], side: dict
+    root: Path, place: str, base: Optional[Path], side: dict,
+    framed: bool = False
 ) -> np.ndarray:
     """
     読むディレクトリからの場所の 1 件を, (チャンネル, 空間...) で読む関数
@@ -2383,14 +2604,20 @@ def read_place(
         外を指すリンクを確かめるときのルート (None なら確かめない)
     side: dict
         入力か正解の説明 (describe_side)
+    framed: bool = False
+        時刻ごとに分けた件か (場所が「ファイル[時刻の番号]」の形)
 
     Returns
     ----------
     item: np.ndarray
         (チャンネル, 空間...) の配列 (型は to_float と同じ)
     """
+    index = None
+    if framed:
+        place, _, number = place.removesuffix("]").rpartition("[")
+        index = int(number)
     item = channels_first(
-        read_array(check_inside(base, root / place, place)),
+        read_array(check_inside(base, root / place, place), index),
         side["channel_axis"]
     )
 
@@ -2769,7 +2996,8 @@ def describe_arrays(
     # 今の目的の列は, 件の元の計算ではないので除く
     choice = data.source.get("array_choice") or {}
     unused = {*made_columns(arrays["target"] is not None),
-              target or data.roles.get("target")}
+              target or data.roles.get("target"),
+              *([FRAME_COLUMN] if choice.get("frames") else [])}
     groups = [
         str(name) for name in data.frame.columns
         if name not in unused
@@ -2804,7 +3032,7 @@ def recommended_recipe(data: Data, target: Optional[str] = None) -> dict:
     recipe: dict
         レシピの item_steps と, 目的の列が決まっていれば task と target,
         正解が配列なら target_steps, 正解が文字で読んだ数の列なら steps
-        (小数への型の変換)
+        (小数への型の変換), 時刻ごとに分けたデータなら split (frames_split)
     """
     from ml_eda.profile import guess_task, infer_type
 
@@ -2834,8 +3062,65 @@ def recommended_recipe(data: Data, target: Optional[str] = None) -> dict:
     elif data.source["arrays"]["target"] is not None:
         recipe = {"task": "regression", "target": TARGET_COLUMN,
                   "item_steps": steps, "target_steps": [{"op": ARRAY_STEP}]}
+    if (data.source.get("array_choice") or {}).get("frames"):
+        recipe["split"] = frames_split(data.frame)
 
     return recipe
+
+
+def frames_split(frame: pd.DataFrame) -> dict:
+    """
+    時刻ごとに分けたデータの, 分割の下書きを返す関数
+
+    隣の時刻どうしはよく似ているので, 件ごとに無作為に分けると, 新しい計算での
+    誤差が実際より小さく出る
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        ファイルの名前と時刻の番号の列を持つ表
+
+    Returns
+    ----------
+    split: dict
+        ファイル (1 回の計算) ごとの分割. ファイルが 1 つなら, 時刻の後ろを検証用
+        とテスト用にする分割
+    """
+    if frame[FILE_COLUMN].nunique() > 1:
+        split = {"method": "group", "column": FILE_COLUMN,
+                 **draft_ratios(frame[FILE_COLUMN]), "seed": 0}
+    else:
+        split = {"method": "time", "time": FRAME_COLUMN,
+                 "valid": VALID_RATIO, "test": TEST_RATIO, "seed": 0}
+
+    return split
+
+
+def split_files(data: Data, rows: Any, splits: pd.Series) -> int:
+    """
+    時刻が複数の分割に分かれたファイル (1 回の計算) の数を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    rows: Any
+        元の行の位置
+    splits: pd.Series
+        行ごとの分割の名前 (rows と同じ並び)
+
+    Returns
+    ----------
+    count: int
+        ファイルの数 (時刻ごとに分けていないか, ファイルが 1 つなら 0)
+    """
+    frames = (data.source.get("array_choice") or {}).get("frames") or {}
+    if frames.get("files", 0) < 2:
+        return 0
+    names = data.frame[FILE_COLUMN].iloc[rows].to_numpy()
+    count = int((splits.groupby(names).nunique() > 1).sum())
+
+    return count
 
 
 def value_target(result: dict) -> Optional[str]:
@@ -3123,10 +3408,13 @@ def reading_findings(
         if choice.get("form") == "folder" else
         ("先頭の軸を件として", "件の軸が別の位置にある場合は、先頭に移して")
     )
-    findings = [array_finding(
-        "info", "item_axis",
-        f"{head}、{read}と読みました。{fix}保存し直してください。"
-    )]
+    frames = choice.get("frames")
+    findings = [
+        array_finding(
+            "info", "item_axis",
+            f"{head}、{read}と読みました。{fix}保存し直してください。"
+        ) if frames is None else frames_finding(frames, read)
+    ]
     turned = [f"{label} {side['name']}" for _, label, side in sides
               if is_complex(side)]
     if turned:
@@ -3168,11 +3456,18 @@ def reading_findings(
             f"{'先頭' if axis == 0 else '最後'}の軸をチャンネル (数は "
             f"{side['shape'][0]})、残りを {space} 次元の空間"
         )
+        # 先頭の長い軸は, 時刻のこともある
+        timed = choice.get("form") == "folder" and frames is None and (
+            len(raw_shape(side)) > 2
+            and raw_shape(side)[0] > (CHANNEL_LIMIT if axis == 0 else 1)
+        )
+        again = (f"先頭の軸が時刻なら、「{OPTION_NAMES[FRAMES_OPTION]}」を "
+                 "true にしてください。" if timed else "")
         findings.append(array_finding(
             "info", "channel_axis",
             f"{label}の 1 件の形 {raw_shape(side)} は、{how}として読みました。"
             "違う場合は、読み込みの設定の"
-            f"「{OPTION_NAMES[f'{key}_axis']}」で選び直してください。"
+            f"「{OPTION_NAMES[f'{key}_axis']}」で選び直してください。{again}"
         ))
     if any(len(side["shape"]) == 4 for _, _, side in sides):
         findings.append(array_finding(
@@ -3183,6 +3478,37 @@ def reading_findings(
         ))
 
     return findings
+
+
+def frames_finding(frames: dict, read: str) -> dict:
+    """
+    1 つのファイルを時刻ごとの件に分けたことを伝える気付きを返す関数
+
+    Parameters
+    ----------
+    frames: dict
+        ファイルの数と時刻の数の幅 (array_choice の frames)
+    read: str
+        読んだ配列の名前と件数と形の文
+
+    Returns
+    ----------
+    found: dict
+        item_axis の気付き
+    """
+    least, most = frames["least"], frames["most"]
+    counted = f"{least}" if least == most else f"{least} から {most}"
+    found = array_finding(
+        "info", "item_axis",
+        f"1 つのファイルを 1 回の計算とし、先頭の軸を時刻として分けて、{read}と"
+        f"読みました。ファイルは {frames['files']:,} 個で、時刻の数は {counted} "
+        f"です。計算の名前を列 {FILE_COLUMN}、時刻の番号を列 {FRAME_COLUMN} に"
+        "入れました。先頭の軸が時刻でない場合は、読み込みの設定の"
+        f"「{OPTION_NAMES[FRAMES_OPTION]}」を false にしてください。",
+        [FILE_COLUMN, FRAME_COLUMN]
+    )
+
+    return found
 
 
 def choice_findings(
@@ -3282,6 +3608,27 @@ def group_finding(
     # 使える列があればその名前, 無ければ列の足し方
     choice = data.source.get("array_choice") or {}
     method = SPLIT_METHOD_NAMES["group"]
+    frames = choice.get("frames")
+    if frames is not None and frames["files"] == 1:
+        # 新しい計算での当たり方は, 1 回の計算からは測れない
+        found = array_finding(
+            "warning", "grouped_items",
+            "計算が 1 回分だけなので、時刻の順に並べて、後ろの時刻を検証用と"
+            "テスト用にする下書きにしました。分かるのは同じ計算の先の時刻での"
+            "誤差です。境目の時刻は学習に使った時刻とよく似ているので、別の計算で"
+            "は、誤差がこれより大きくなることがあります。計算を 2 回分以上入れると"
+            "、計算ごとに分けて確かめられます。", [FRAME_COLUMN]
+        )
+        return found
+    if frames is not None:
+        found = array_finding(
+            "info", "grouped_items",
+            "同じ計算の隣の時刻どうしはよく似ているので、計算ごと (列 "
+            f"{FILE_COLUMN}) に分ける下書きにしました。無作為に分けると、よく"
+            "似た件が学習用とテスト用の両方に入り、誤差が実際より小さく出ます。",
+            [FILE_COLUMN, *(name for name in groups if name != FILE_COLUMN)]
+        )
+        return found
     if groups:
         how = (f"分割を「{method}」にし、グループの列を選んでください "
                f"(選べる列: {'、'.join(groups)})。")
@@ -3347,7 +3694,11 @@ def register_arrays() -> None:
         {"target": "正解の配列の場所か、正解の値を書いた metadata.csv の列 "
                    "(省略すると y や target などの名前の列か、場所を書いた"
                    "1 つだけの列)",
-         **axes, "follow_links": FOLLOW_LINKS_HELP},
+         **axes,
+         "split_frames": "1 つの .npy に 1 回の計算の全ての時刻が並ぶとき (先頭の"
+                        "軸が時刻)、時刻ごとの件に分けるか (true か false。省略"
+                        "すると、軸が 5 つ以上ある .npy だけを分ける)",
+         "follow_links": FOLLOW_LINKS_HELP},
         f"数値の配列のフォルダ ({INPUT_FOLDER} と {TARGET_FOLDER} に、1 件 "
         "1 ファイルの .npy を同じファイル名で置く。直下の metadata.csv の列 "
         "file_name に入力の場所、別の列に正解の場所か値を書いてもよい。計算や"

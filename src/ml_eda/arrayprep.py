@@ -185,7 +185,7 @@ def to_float(array: np.ndarray) -> np.ndarray:
     return converted
 
 
-def read_array(path: Path) -> np.ndarray:
+def read_array(path: Path, index: Optional[int] = None) -> np.ndarray:
     """
     .npy のファイルから数値の配列を読む関数
 
@@ -193,6 +193,8 @@ def read_array(path: Path) -> np.ndarray:
     ----------
     path: Path
         .npy のファイル
+    index: Optional[int] = None
+        先頭の軸の何番目だけを読むか (None なら全て)
 
     Returns
     ----------
@@ -211,7 +213,14 @@ def read_array(path: Path) -> np.ndarray:
     reason = dtype_reason(dtype)
     if reason is not None:
         raise ValueError(f"{path.name} は{reason}")
-    array = np.atleast_1d(to_float(np.load(path, allow_pickle=False)))
+    if index is None:
+        held = np.load(path, allow_pickle=False)
+    else:
+        # 残りの時刻をメモリに置かない
+        held = np.array(
+            np.load(path, mmap_mode="r", allow_pickle=False)[index]
+        )
+    array = np.atleast_1d(to_float(held))
 
     return array
 
