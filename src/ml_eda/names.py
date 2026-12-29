@@ -207,7 +207,7 @@ PARAM_NAMES = {
     "width": "幅",
     "height": "高さ",
     "scale": "掛ける数",
-    "missing": "測れなかった所の数",
+    "missing": "測れなかった所の印",
     "points": "点の数",
     "seed": "乱数のシード",
     "rate": "標本化の周波数",

@@ -1272,10 +1272,10 @@ def test_plain_pictures_stay(tmp_path: Path) -> None:
     ([{"op": "raw_values"}, {"op": "raw_values"}], "1 つだけ置き"),
     ([{"op": "raw_values", "scale": 0}], "0 より大きい数"),
     ([{"op": "raw_values", "scale": "mm"}], "0 より大きい数"),
-    ([{"op": "raw_values", "missing": "mm"}], "測れなかった所の数」は、数"),
-    ([{"op": "raw_values", "missing": True}], "測れなかった所の数」は、数"),
+    ([{"op": "raw_values", "missing": "mm"}], "測れなかった所の印」は、数"),
+    ([{"op": "raw_values", "missing": True}], "測れなかった所の印」は、数"),
     ([{"op": "raw_values", "missing": float("nan")}],
-     "測れなかった所の数」は、数")
+     "測れなかった所の印」は、数")
 ])
 def test_raw_value_mistakes(steps: list, message: str) -> None:
     """
