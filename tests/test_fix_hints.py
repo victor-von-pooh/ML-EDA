@@ -96,7 +96,9 @@ def assert_unreadable(path: Path, words: str) -> str:
 
 @pytest.mark.parametrize(("name", "content", "words"), [
     ("voice.m4a", b"\0\0\0\x20ftypM4A ", "ffmpeg -i 入力.m4a 出力.wav"),
-    ("clip.mp4", b"\0\0\0\x20ftypisom", "1 コマずつ画像に書き出し"),
+    ("clip.mp4", b"\0\0\0\x20ftypisom", "動画 1 本につき 1 つのフォルダを作り"),
+    ("move.mov", b"\0\0\0\x14ftypqt  ",
+     "ffmpeg -i 入力.mov 動画1/%05d.png)。1 枚ずつの写真として使うなら"),
     ("scan.dcm", b"\0" * 128 + b"DICM", "3D Slicer"),
     ("scan", b"\0" * 128 + b"DICM", "pydicom"),
     ("brain.nii", b"\x5c\x01\0\0", "ITK-SNAP"),
