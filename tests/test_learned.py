@@ -235,24 +235,18 @@ def test_used_columns_find_edited_rows(tmp_path: Path) -> None:
         assert found == ([split] if split in LEARNED_SPLITS else [])
 
 
-# 手順と, その手順でモデルが値を使う元の列 (None は, 使う列の指紋を書かない
-# 場合). memo と day は, 最後に外す
+# 手順と, その手順で値がモデルの入力に届く元の列 (None は, 使う列の指紋を書か
+# ない場合). memo と day は, 最後に外す
 USED: dict[str, tuple[list[dict], Optional[list[str]]]] = {
-    "日時の一部だけを使う列は入れない": (
+    "日時の一部だけが届く列は入れない": (
         [{"op": "datetime_parts", "columns": ["day"], "drop": False}],
         ["shop", "a", "b"]
     ),
-    "条件の印だけを使う数の列は入れる": (
+    "条件の印だけが届く列は数でも入れない": (
         [{"op": "condition", "column": "b", "compare": ">", "value": 0,
           "name": "高い"},
          {"op": "drop_columns", "columns": ["b"]}],
-        ["shop", "a", "b"]
-    ),
-    "条件の印だけを使う文字の列は入れない": (
-        [{"op": "condition", "column": "shop", "compare": "==",
-          "value": "東", "name": "東か"},
-         {"op": "drop_columns", "columns": ["shop"]}],
-        ["a", "b"]
+        ["shop", "a"]
     ),
     "行を選ぶためだけに読む列は入れない": (
         [{"op": "drop_missing", "columns": ["b"]},
@@ -265,6 +259,11 @@ USED: dict[str, tuple[list[dict], Optional[list[str]]]] = {
          {"op": "drop_columns", "columns": ["shop", "a"]}],
         ["a", "b"]
     ),
+    "目的の列の過去の値は比べる列に無い": (
+        [{"op": "lag", "columns": ["label"], "lags": [1]},
+         {"op": "one_hot", "columns": ["label_lag1"]}],
+        ["shop", "a", "b"]
+    ),
     "使う列では行を見分けられない": (
         [{"op": "drop_columns", "columns": ["a", "b"]}], None
     ),
@@ -272,7 +271,16 @@ USED: dict[str, tuple[list[dict], Optional[list[str]]]] = {
         [{"op": "neighbor_rows", "columns": ["a"], "offsets": [-1],
           "edge": "repeat"}], None
     ),
-    "自分で足した手順は元の列をたどれない": ([{"op": "twice"}], None),
+    "前後の行の値から作った列も元の列をたどらない": (
+        [{"op": "neighbor_rows", "columns": ["shop"], "offsets": [-1],
+          "edge": "repeat"},
+         {"op": "one_hot", "columns": ["shop_prev1"]},
+         {"op": "drop_columns", "columns": ["shop"]}], None
+    ),
+    "自分で足した手順は元の列をたどれない": ([{"op": "mixed"}], None),
+    "同じ名前で置き換えた手順もたどれない": (
+        [{"op": "log"}], None
+    ),
 }
 
 
@@ -281,7 +289,7 @@ def test_used_columns_follow_steps(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     """
-    前処理の手順をたどって, モデルが値を使う元の列だけで指紋を書くことを
+    前処理の手順をたどって, 値がモデルの入力に届く元の列だけで指紋を書くことを
     確かめる関数
 
     Parameters
@@ -297,11 +305,13 @@ def test_used_columns_follow_steps(
     ----------
     None
     """
-    monkeypatch.setitem(STEPS, "twice", Step(
-        "twice", None, lambda frame, params, state: frame.assign(
-            double=frame["a"] * 2
-        ), {}, "2 倍の列を足す"
-    ))
+    # 列を増やさずに, ほかの列の値を混ぜる手順
+    step = Step("mixed", None, lambda frame, params, state: frame.assign(
+        a=frame["a"] + frame["b"].fillna(0)
+    ), {}, "2 つの列を足す")
+    monkeypatch.setitem(STEPS, "mixed", step)
+    if case.startswith("同じ名前"):
+        monkeypatch.setitem(STEPS, "log", step)
     steps, used = USED[case]
     write_visits(tmp_path / "visits.csv")
     recipe = {**RECIPE, "steps": [
@@ -339,9 +349,15 @@ def test_no_used_columns(tmp_path: Path) -> None:
     recipe = {**RECIPE, "steps": [
         {"op": "drop_columns", "columns": ["memo", "day", "b"]}
     ]}
-    export_dataset(data, recipe, tmp_path / "derived")
-    arrays = stored_arrays(tmp_path / "derived")
-    assert not any(name.startswith("used_") for name in arrays)
+    for steps in ([], [{"op": "condition", "column": "多い", "value": 1,
+                        "name": "印"},
+                       {"op": "drop_columns", "columns": ["多い"]}]):
+        path = tmp_path / f"derived{len(steps)}"
+        export_dataset(data, {
+            **recipe, "steps": [*steps, *recipe["steps"]]
+        }, path)
+        assert not any(name.startswith("used_")
+                       for name in stored_arrays(path))
 
     data.frame.drop(columns=["day", "多い"]).to_csv(
         tmp_path / "plain.csv", index=False

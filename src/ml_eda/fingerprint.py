@@ -10,10 +10,8 @@ from typing import Any, Sequence
 import numpy as np
 import pandas as pd
 
-from ml_eda.names import STEP_NAMES
-from ml_eda.written import (
-    MARKED_TYPES, made_columns, used_columns, value_type
-)
+from ml_eda.recipe import BUILTIN_STEPS, STEPS
+from ml_eda.written import made_columns, used_columns
 
 # 書き出したデータセットに置く指紋のファイルと, その形のバージョン
 LEARNED_FILE = "learned.npz"
@@ -196,7 +194,11 @@ def model_columns(
     columns: list[str], targets: list[str]
 ) -> list[str]:
     """
-    元の行で比べる列から, モデルが値を使う列を選ぶ関数
+    元の行で比べる列から, 値がモデルの入力に届く列を選ぶ関数
+
+    条件の印か, 日時の一部だけが届く列は入れない. データセットは人に渡すことが
+    あり, 外した列 (生年月日や年収など) の値を, 残した列の値と指紋から総当たりで
+    当てられるため
 
     Parameters
     ----------
@@ -214,28 +216,31 @@ def model_columns(
     Returns
     ----------
     used: list[str]
-        値がモデルの入力に届く列と, 条件の印だけが届く数と真偽の列 (columns
-        の順). 使う列を全て選べなければ空 (足りない列で比べると, 違う行を
-        同じ行と読むため). 選べないのは, 材料を足した表, register_step で
-        足した手順か neighbor_rows が作った列を使う表と, 読み込みで作る列を
-        使う表
+        列の名前 (columns の順). 使う列を全て選べなければ空 (足りない列で
+        比べると, 違う行を同じ行と読むため). 選べないのは, 材料を足した表,
+        register_step で足した手順のある表と, neighbor_rows か読み込みで作る
+        列を使う表
     """
     steps = recipe.get("steps") or []
-    names = [str(name) for name in frame.columns]
-    known = {*names, *(name for spec in steps for name in made_columns(spec))}
-    if recipe.get("materials") or not known.issuperset(features) or any(
-        spec["op"] not in STEP_NAMES for spec in steps
+    if recipe.get("materials") or any(
+        spec["op"] not in BUILTIN_STEPS
+        or STEPS[spec["op"]] is not BUILTIN_STEPS[spec["op"]]
+        for spec in steps
     ):
         return []
-    # 印か日時の一部だけを残して外した, 文字と日時の列 (氏名や生年月日など) は
-    # 入れない. データセットは人に渡すことがあり, 列が少ないと, 指紋から元の
-    # 値を総当たりで当てられるため (dataset.yaml の written と同じ決まり)
+    # 元の列が分からない列から作った列も, 元の列が分からない
+    names = [str(name) for name in frame.columns]
+    known = set(names)
+    for spec in steps:
+        for name, origin in made_columns(spec).items():
+            if origin in known:
+                known.add(name)
+            else:
+                known.discard(name)
+    if not known.issuperset(features):
+        return []
     reached, marked, _ = used_columns(names, steps, features)
-    reached |= {name for name in marked
-                if value_type(frame.iloc[:, names.index(name)])
-                in MARKED_TYPES}
-    reached -= set(targets)
-    if not reached <= set(columns):
+    if not (reached | marked) - set(targets) <= set(columns):
         return []
     used = [name for name in columns if name in reached]
 

@@ -2677,3 +2677,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
 
 
 register_builtin_steps()
+
+# このライブラリの手順 (後から register_step で足した手順か, 同じ名前で置き換え
+# た手順かを見分けるため)
+BUILTIN_STEPS = dict(STEPS)
