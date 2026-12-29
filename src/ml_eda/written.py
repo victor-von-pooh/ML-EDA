@@ -380,7 +380,8 @@ def describe_columns(
     Returns
     ----------
     columns: dict[str, dict]
-        元の表の列の名前から describe_column の結果 (元の表の順)
+        元の表の列の名前から describe_column の結果 (元の表の順). 値を並べきれな
+        い文字の列を数に直して使うなら, spelled_range の結果も足す
     """
     names = [str(name) for name in frame.columns]
     reached, marked, others = used_columns(
@@ -401,7 +402,41 @@ def describe_columns(
         )
         columns[name] = describe_column(rows, listed)
 
+        # 一緒に置いた表の列は, 数でも文字のまま読むので, 値を並べきれなければ,
+        # 前処理で数にした後の範囲を書く
+        if name in reached and not {"values", "min"} & {*columns[name]}:
+            columns[name].update(spelled_range(rows, steps))
+
     return columns
+
+
+def spelled_range(column: pd.Series, steps: list[dict]) -> dict:
+    """
+    前処理で数か日時に直して使う列の, 直した後の範囲を返す関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        元の表の列 (学習に残った行だけ)
+    steps: list[dict]
+        当てはめた値を含むレシピの手順
+
+    Returns
+    ----------
+    ends: dict
+        min と max (数にも日時にも直さない列では空)
+    """
+    specs = changing_steps(steps, column.name)
+    try:
+        values = applied(column, specs[:spelling_count(specs)]).dropna()
+    except (KeyError, ValueError, TypeError):
+        # 別の時点の表では, 手順をかけられないことがある
+        return {}
+    if values.empty or value_type(values) not in RANGED_TYPES:
+        return {}
+    ends = {"min": plain_value(values.min()), "max": plain_value(values.max())}
+
+    return ends
 
 
 @lru_cache(maxsize=4096)
