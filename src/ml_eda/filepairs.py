@@ -86,6 +86,17 @@ MARK = 65535
 # 39 %, 0.25 mm の単位で 9 m まで測っても 45 % 空く. その間の値にする
 MARK_GAP = 0.25
 
+# 浮動小数の画像で, 一番大きい値を印とみなす, 次に大きい値に対する倍率. 背景を
+# 1e10 と書く CG の深度や, 65,504 と書く深度がある
+FAR_TIMES = 10
+
+# 浮動小数の深度で, 調べた画像に印が無いときに, 残りの画像や新しい写真のために書い
+# ておく印. 深度は 0 より小さくならないので, 測った値とは重ならない
+NEGATIVE_MARK = -1
+
+# 印を整数で書く大きさの上限 (浮動小数の最大の値は 39 桁になる)
+PLAIN_LIMIT = 1e15
+
 # 間が狭くても, 印かもしれないと伝える, 65,535 の画素の割合. 伸ばした画像で
 # 65,535 になるのは, 一番大きい画素だけ (32 x 24 の 1 枚で 0.13 %) のため
 MARK_SHARE = 0.01
@@ -100,6 +111,15 @@ KIND_WORDS = {
     "image": {"base": "picture", "example": "ぼけた画像ときれいな画像"},
     "audio": {"base": "sound", "example": "混ざった音と元の音"},
 }
+
+
+class Top(NamedTuple):
+    # 0 と数でない値を除いた, 一番大きい値, その値の画素の数と割合, 次に大きい値
+    # (無ければ -inf)
+    value: float
+    count: int
+    share: float
+    rest: float
 
 
 class Parts(NamedTuple):
@@ -888,6 +908,99 @@ def depth_parts(names: list[str]) -> list[str]:
     return depths
 
 
+def top_of(numbers: np.ndarray) -> Top:
+    """
+    画像 1 枚の, 一番大きい値と次に大きい値を調べる関数
+
+    Parameters
+    ----------
+    numbers: np.ndarray
+        元の数
+
+    Returns
+    ----------
+    top: Top
+        0 と数でない値を除いた値 (1 つも無ければ, 値は -inf で画素の数は 0)
+    """
+    held = numbers[np.isfinite(numbers) & (numbers != 0)]
+    value = float(held.max(initial=-np.inf))
+    below = held[held < value]
+    count = int(held.size - below.size)
+    top = Top(value, count, count / max(numbers.size, 1),
+              float(below.max(initial=-np.inf)))
+
+    return top
+
+
+def joined_top(tops: list[Top]) -> Top:
+    """
+    画像ごとの一番大きい値を, 1 つにまとめる関数
+
+    Parameters
+    ----------
+    tops: list[Top]
+        画像ごとの値
+
+    Returns
+    ----------
+    top: Top
+        全ての画像の中の値 (割合は, 画像ごとの割合の平均)
+    """
+    value = max((top.value for top in tops), default=-np.inf)
+    same = [top for top in tops if top.value == value]
+    joined = Top(
+        value, sum(top.count for top in same),
+        sum(top.share for top in same) / max(len(tops), 1),
+        max((top.rest if top.value == value else top.value for top in tops),
+            default=-np.inf)
+    )
+
+    return joined
+
+
+def numbers_mark(
+    top: Top, low: Top, whole: bool, depth: bool
+) -> tuple[Optional[float], float, bool]:
+    """
+    測れなかった所の印に見える数を決める関数
+
+    Parameters
+    ----------
+    top: Top
+        調べた画像の一番大きい値
+    low: Top
+        符号を逆にした画像の一番大きい値 (元の一番小さい値)
+    whole: bool
+        整数の画像だけか
+    depth: bool
+        名前から深度と分かるか
+
+    Returns
+    ----------
+    result: tuple[Optional[float], float, bool]
+        印に見える数 (無ければ None), その画素の割合, ほかの値から離れているか
+    """
+    share = top.share if top.value == MARK else 0.0
+    if whole:
+        # 0 と 65,535 しか無い画像は, 測った値が無いので, 離れているとしない (マ
+        # スクなど)
+        most = top.rest if share else top.value
+        apart = -np.inf < most <= MARK * (1 - MARK_GAP)
+        return MARK, share, apart
+    if (share and 0 < top.rest <= MARK * (1 - MARK_GAP)) or (
+        top.count > 1 and 0 < FAR_TIMES * top.rest < top.value
+    ):
+        return top.value, top.share, True
+    if depth and low.value > 0:
+        # 負の数が 1 通りで, 測った値もあるときだけ
+        single = -np.inf < low.rest <= 0
+        found = (-low.value, low.share, True) if single else (None, 0.0, False)
+        return found
+    found = (NEGATIVE_MARK if depth and top.count else None, 0.0, depth)
+
+    return found
+
+
 def numbers_record(
     root: Path, modes: Mapping[str, str],
     depths: Mapping[str, tuple[str, Optional[float]]], depth: bool
@@ -911,10 +1024,11 @@ def numbers_record(
     ----------
     record: dict
         scale (メートルにするために掛ける数. 分からないか, 画像ごとに違えば
-        None), missing (測れなかった所の印とみなす数. 無ければ None), seen (調
-        べた画像の数), least と most (0 でない値の最小と最大. 65,535 がほかの値
-        から離れていれば, 65,535 も除く. 掛ける前の数), zeros (0 か, 数でない画
-        素の割合), marks (65,535 の画素の割合. 浮動小数なら 0)
+        None), missing (測れなかった所の印とみなして 0 に直す数. 無ければ
+        None), mark (印に見える数. 深度と分からない画像では, 伝えるだけ. 無けれ
+        ば None), seen (調べた画像の数), least と most (0 でない値の最小と最大.
+        印がほかの値から離れていれば, 印も除く. 掛ける前の数), zeros (0 か, 数で
+        ない画素の割合), marks (印に見える数の画素の割合)
     """
     # Nerfstudio のキーに書いた整数の深度は, 単位が無ければ, 決まりのミリメートル
     # とみなす. ほかのキー (depth_path など) には, 単位の決まりが無い
@@ -927,38 +1041,34 @@ def numbers_record(
     places = [*modes]
     step = max(len(places) // NUMBERS_LIMIT, 1)
     whole = not any(mode.startswith("F") for mode in modes.values())
-    seen, zeros, marks, least, most = 0, [], [], np.inf, -np.inf
+    zeros, tops, lows = [], [], []
     for place in places[::step][:NUMBERS_LIMIT]:
         try:
             numbers = read_image(root / place).numbers
         except Exception:
             # 途中で切れた画像は, 書き出すときに理由と一緒に伝える
             continue
-        seen += 1
-        given = numbers[np.isfinite(numbers) & (numbers != 0)]
-        zeros.append(1 - given.size / max(numbers.size, 1))
-        if whole:
-            rest = given[given != MARK]
-            marks.append((given.size - rest.size) / max(numbers.size, 1))
-            given = rest
-        if given.size:
-            least = min(least, float(given.min()))
-            most = max(most, float(given.max()))
+        given = np.isfinite(numbers) & (numbers != 0)
+        zeros.append(1 - int(given.sum()) / max(numbers.size, 1))
+        tops.append(top_of(numbers))
+        lows.append(top_of(-numbers))
+    top, low = joined_top(tops), joined_top(lows)
+    mark, marks, apart = numbers_mark(top, low, whole, depth)
+    lost = bool(marks) and apart
+    least = -(low.rest if lost and mark == -low.value else low.value)
+    most = top.rest if lost and mark == top.value else top.value
+    if mark is not None and is_plain(mark):
+        mark = int(mark)
 
-    # 0 と 65,535 しか無い画像は, 測った値が無いので, 印とみなさない (マスクなど)
-    apart = whole and least <= most <= MARK * (1 - MARK_GAP)
-    if any(marks) and not apart:
-        least, most = min(least, MARK), max(most, MARK)
-
-    # 調べた画像に 65,535 が無くても, 残りの画像や新しい写真にあれば同じように直
-    # るように, 印とみなす数を必ず書く
+    # 調べた画像に印が無くても, 残りの画像や新しい写真にあれば同じように直るよう
+    # に, 印とみなす数を必ず書く
     record = {
         "scale": known.pop() if len(known) == 1 else None,
-        "missing": MARK if depth and apart else None, "seen": seen,
+        "missing": mark if depth and apart else None, "mark": mark,
+        "seen": len(tops),
         "least": float(least) if least <= most else 0.0,
         "most": float(most) if least <= most else 0.0,
-        "zeros": float(np.mean(zeros)) if zeros else 0.0,
-        "marks": float(np.mean(marks)) if marks else 0.0,
+        "zeros": float(np.mean(zeros)) if zeros else 0.0, "marks": marks,
     }
 
     return record
@@ -1263,6 +1373,44 @@ def shown_number(value: float) -> str:
     return shown
 
 
+def is_plain(mark: float) -> bool:
+    """
+    印に見える数を, 整数で書くかを返す関数
+
+    Parameters
+    ----------
+    mark: float
+        元の数
+
+    Returns
+    ----------
+    plain: bool
+        整数で, 桁が多すぎなければ True
+    """
+    plain = float(mark).is_integer() and abs(mark) < PLAIN_LIMIT
+
+    return plain
+
+
+def mark_text(mark: float) -> str:
+    """
+    印に見える数を, 画面に出す文字にする関数
+
+    Parameters
+    ----------
+    mark: float
+        元の数
+
+    Returns
+    ----------
+    shown: str
+        桁を区切った整数 (整数でないか, 桁が多すぎれば, 指数の形)
+    """
+    shown = f"{mark:,.0f}" if is_plain(mark) else f"{mark:g}"
+
+    return shown
+
+
 def shown_share(share: float) -> str:
     """
     画素の割合を, 画面に出すパーセントの数にする関数
@@ -1299,9 +1447,12 @@ def number_messages(item: dict) -> list[tuple[str, str, str]]:
     """
     name, numbers = item["name"], item["numbers"]
     scale, most = numbers["scale"], numbers["most"]
-    zeros, marks = numbers["zeros"], numbers["marks"]
+    zeros, marks, mark = numbers["zeros"], numbers["marks"], numbers["mark"]
     step = f"「書き出す材料」の {name} にある{quoted_step('raw_values')}"
-    apart = marks and most < MARK
+    told = "" if mark is None else mark_text(mark)
+    apart = bool(marks) and not numbers["least"] <= mark <= most
+    reason = ("16 ビットの最大の値" if mark == MARK else
+              f"ほかの値の {FAR_TIMES} 倍より大きい同じ数")
     unit = (
         f"カメラの位置のファイルの決まりに合わせて {scale:g} を掛け、メートルに"
         f"します (最大 {most * scale:.4g} m)。カメラの位置の長さの単位とは違うこ"
@@ -1315,22 +1466,28 @@ def number_messages(item: dict) -> list[tuple[str, str, str]]:
     messages = [("info", "paired_numbers", (
         f"{name} は、1 色の 16 ビットか浮動小数の画像です。明るさでなく、深度のよ"
         "うな数を書いた画像とみなし、0 から 1 に縮めずに、元の数で使います。調べ"
-        f"た {numbers['seen']:,} 件では、{f'0 と {MARK:,}' if apart else '0'} で"
+        f"た {numbers['seen']:,} 件では、{f'0 と {told}' if apart else '0'} で"
         f"ない値は {shown_number(numbers['least'])} から {shown_number(most)} で"
         f"す。{unit}"
     ) + (
-        f"{MARK:,} の画素があれば、測れなかった所の印とみなして 0 に直します。"
+        f"{told} の画素があれば、測れなかった所の印とみなして 0 に直します。"
         if numbers["missing"] and not marks else ""
     ))]
     if numbers["missing"] and marks:
-        words = f"0 か {MARK:,}" if zeros else f"{MARK:,}"
+        words = f"0 か {told}" if zeros else told
         messages.append(("warning", "paired_zeros", (
             f"{name} の画素の約 {shown_share(zeros + marks)} % は {words} です。"
-            f"{MARK:,} は 16 ビットの最大の値で、ほかの値から離れているので、測れ"
-            "なかった所の印とみなして 0 に直します。そのまま正解にすると、測れな"
-            "かった所の深度を 0 と学びます。0 より大きい画素だけで、誤差を計算して"
-            f"ください。{MARK:,} も測った値なら、{step}の「"
-            f"{PARAM_NAMES['missing']}」を空にしてください。"
+            + (
+                f"{told} は {reason}で、ほかの値から離れているので、"
+                if mark == MARK else
+                f"深度は 0 より小さくならないので、{told} は" if mark < 0 else
+                f"{told} は{reason}なので、"
+            ) + "測れなかった所の印とみなして 0 に直します。そのまま正解にすると、"
+            "測れなかった所の深度を 0 と学びます。0 より大きい画素だけで、誤差を計"
+            "算してください。" + (
+                f"{told} も測った値なら、{step}の「{PARAM_NAMES['missing']}」を空"
+                "にしてください。" if mark > 0 else ""
+            )
         )))
     elif zeros:
         messages.append(("warning", "paired_zeros", (
@@ -1341,9 +1498,9 @@ def number_messages(item: dict) -> list[tuple[str, str, str]]:
         )))
     if not numbers["missing"] and (apart or marks >= MARK_SHARE):
         messages.append(("warning", "paired_marks", (
-            f"{name} の画素の約 {shown_share(marks)} % は {MARK:,} です。16 ビット"
-            f"の最大の値なので、測れなかった所の印かもしれません。印なら、{step}の"
-            f"「{PARAM_NAMES['missing']}」に {MARK} と書いてください。その画素を 0 "
+            f"{name} の画素の約 {shown_share(marks)} % は {told} です。{reason}な"
+            f"ので、測れなかった所の印かもしれません。印なら、{step}の「"
+            f"{PARAM_NAMES['missing']}」に {mark} と書いてください。その画素を 0 "
             "に直して使います。"
         )))
 
