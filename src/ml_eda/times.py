@@ -34,6 +34,15 @@ TIME_FORMATS = (YEAR_FIRST, *FIXED_FORMATS, *(
 TURNED_DAYS = {**dict(zip(DAY_FIRST, MONTH_FIRST)),
                **dict(zip(MONTH_FIRST, DAY_FIRST))}
 
+# 数字だけの日時の形と書き方 (20261201 と 20261201100003). ほかの桁は, 年 (0001,
+# 1201) や短い時刻とも読めてしまうので, 日時とみなさない
+NUMBER_FORMATS = (
+    (r"(?:19|20)\d{6}", "%Y%m%d"), (r"(?:19|20)\d{12}", "%Y%m%d%H%M%S")
+)
+
+# 数字だけの日時の列が, 欠けた値のために小数の列として書かれたときの形 (20261201.0)
+WHOLE_NUMBER = r"^(\d+)\.0+$"
+
 # 時刻の後に付いた時差 (Z, +09:00, +0900, +09)
 OFFSET = r":\d{2}(?:\.\d+)?\s*(Z|[+-]\d{2}(?::?\d{2})?)$"
 
@@ -48,7 +57,7 @@ def read_times(values: pd.Series, form: str, name: str = "列") -> pd.Series:
     Parameters
     ----------
     values: pd.Series
-        文字の列 (日時の列なら, そのまま返す)
+        文字か, 数字だけの日時の列 (日時の列なら, そのまま返す)
     form: str
         読み方 (YEAR_FIRST か, %d/%m/%Y %H:%M のような書式)
     name: str = "列"
@@ -73,7 +82,7 @@ def read_times(values: pd.Series, form: str, name: str = "列") -> pd.Series:
             f"({mixed[1]} など) が混ざっています。どちらかにそろえてください。"
         )
     offsets = written_offsets(values).dropna().unique()
-    texts = values.where(values.isna(), values.astype(str).str.strip())
+    texts = written_texts(values)
     try:
         times = pd.to_datetime(texts, errors="coerce", format=form,
                                utc=len(offsets) > 1)
@@ -84,6 +93,28 @@ def read_times(values: pd.Series, form: str, name: str = "列") -> pd.Series:
         ) from error
 
     return times
+
+
+def written_texts(values: pd.Series) -> pd.Series:
+    """
+    日時として読む文字を, 前後の空白と, 数字だけの日時に付いた .0 を除いて取り出す
+    関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        文字か数の列
+
+    Returns
+    ----------
+    texts: pd.Series
+        文字の列 (欠けた値は欠損のまま)
+    """
+    texts = values.astype(str).str.strip().str.replace(
+        WHOLE_NUMBER, r"\1", regex=True
+    ).mask(values.isna())
+
+    return texts
 
 
 def written_offsets(values: pd.Series) -> pd.Series:
@@ -148,12 +179,18 @@ def find_time_format(values: pd.Series) -> Optional[dict[str, Any]]:
         組) と, 読めない値があれば unread (件数と初めの値の組), 日と月を入れ替
         えても同じ数だけ読めて違う日時になるなら either (その値と, 2 通りの読み方
         の日時), 時差のある値と無い値が混ざれば offsets (それぞれの初めの値). 1 つ
-        も読めなければ None
+        も読めないか, どれも数字だけで, 全てが年月日か秒まで続けた日時でなければ
+        None
     """
-    held = values.dropna().astype(str).str.strip()
+    held = written_texts(values.dropna())
     some = held.drop_duplicates().head(TRIED_VALUES)
+    forms = TIME_FORMATS if not held.str.fullmatch(r"\d+").all() else [
+        form for shape, form in NUMBER_FORMATS
+        if held.str.fullmatch(shape).all()
+        and compared_times(held, form).notna().all()
+    ]
     counts = {form: int(compared_times(held, form).notna().sum())
-              for form in TIME_FORMATS
+              for form in forms
               if compared_times(some, form).notna().any()}
     if not counts:
         return None
@@ -221,8 +258,9 @@ def read_example(texts: pd.Series, form: str) -> list[str]:
     """
     first = texts.iloc[0]
     time = pd.to_datetime(first, format=form)
+    timed = ":" in first or "時" in first or form.endswith("%d%H%M%S")
     parts = [*(["%Y-%m-%d"] if not form.startswith("%H") else []),
-             *(["%H:%M:%S"] if ":" in first or "時" in first else [])]
+             *(["%H:%M:%S"] if timed else [])]
     example = [first, f"{time:{' '.join(parts)}}"]
 
     return example
