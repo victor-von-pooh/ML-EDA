@@ -863,6 +863,8 @@ def test_stray_array(
     place = root / f"{name}.npy"
     place.parent.mkdir(parents=True, exist_ok=True)
     np.save(place, np.ones(SHAPES["force"]))
+    [guess] = guess_kinds(root)["readings"]
+    assert guess["items"] == COUNT
     data = load_data(root, "array_folder", folders="pair", input="force",
                      target="moved")
     codes = found(data)
@@ -902,6 +904,8 @@ def test_few_items_have_kind(tmp_path: Path, lost: int) -> None:
     recipe = profile(data)["items"]["recommended"]
     names = [item["name"] for item in recipe["materials"]]
     sparse = lost > COUNT // 2
+    [guess] = guess_kinds(root)["readings"]
+    assert guess["items"] == (COUNT if sparse else COUNT - lost)
     assert names == (["shape"] if sparse else ["heat", "shape"])
     assert ("steps" in recipe) != sparse
     if sparse:
@@ -917,6 +921,50 @@ def test_few_items_have_kind(tmp_path: Path, lost: int) -> None:
     assert len(parts["heat"]) == (COUNT - lost) * 6 // 10
     assert np.allclose(parts["heat"][:, 0, 0] / SIZES["heat"],
                        parts["x"][:, 0, 0, 0] / SIZES["force"])
+
+
+@pytest.mark.parametrize("layout", ["kinds", "items"])
+@pytest.mark.parametrize("name", ["aux", "grid", "zeta"])
+@pytest.mark.parametrize("held", [1, COUNT * 5 // 12, COUNT * 7 // 12])
+def test_stray_name_order(
+    tmp_path: Path, held: int, name: str, layout: str
+) -> None:
+    """
+    足りない件の多い種類は, 名前の順で先頭に来ても入力にせず, どの名前でも同じ件を
+    使うことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    held: int
+        混ざった種類がある件の数
+    name: str
+        混ざった種類の名前 (名前の順で先頭, 途中, 末尾)
+    layout: str
+        場所の形
+
+    Returns
+    ----------
+    None
+    """
+    kinds = {kind: SHAPES[kind] for kind in ("force", "heat", "moved")}
+    root = write_kinds(tmp_path / "data", LAYOUTS[layout], shapes=kinds)
+    for index in range(held):
+        place = LAYOUTS[layout].format(kind=name, item=index)
+        (root / place).parent.mkdir(exist_ok=True)
+        np.save(root / f"{place}.npy", np.full((8, 8), index + 1.0))
+    [guess] = guess_kinds(root)["readings"]
+    few = 2 * held < COUNT
+    assert guess["main"] == "force"
+    assert guess["items"] == (COUNT if few else held)
+    data = load_data(root, "array_folder", folders="pair", target="moved")
+    assert len(data.frame) == COUNT
+    held_parts = exported(data, tmp_path / "out")
+    assert (name in held_parts.materials("train")) != few
+    assert sum(len(held_parts.materials(side)["x"]) for side in (
+        "train", "valid", "test"
+    )) == guess["items"]
 
 
 def test_beside_sides(tmp_path: Path) -> None:
