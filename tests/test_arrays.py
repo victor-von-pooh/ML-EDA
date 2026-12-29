@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
-import pandas as pd
 import pytest
 import yaml
 
@@ -960,8 +959,8 @@ def test_folder_label(tmp_path: Path) -> None:
     recipe = {"format_version": 1, "task": "none", "steps": [],
               "item_steps": [], "split": split}
     export_dataset(data, recipe, tmp_path / "out")
-    parts = [set(pd.read_parquet(tmp_path / f"out/{name}.parquet")["label"])
-             for name in ("train", "valid", "test")]
+    parts = [set(frame["label"]) for frame
+             in load_dataset(tmp_path / "out").frames.values()]
     assert set.union(*parts) == set(runs) and sum(map(len, parts)) == 4
 
     # 計算ごとに分けた組
