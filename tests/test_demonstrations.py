@@ -540,8 +540,8 @@ def test_outcomes_are_kept(tmp_path: Path) -> None:
 @pytest.mark.parametrize("chunk", [1, 2])
 def test_infinite_values_become_missing(tmp_path: Path, chunk: int) -> None:
     """
-    測れなかった行の無限大は欠けた値になり, 行の数と列を気付きで伝え, 補完の手
-    順で埋められることを確かめる関数. 整数の列は型も値も変えない
+    測れなかった行の無限大は欠けた値になり, 行の数と列を気付きで伝え, 欠損の手
+    順で除けることを確かめる関数. 整数の列は型も値も変えない
 
     Parameters
     ----------
@@ -602,13 +602,22 @@ def test_infinite_values_become_missing(tmp_path: Path, chunk: int) -> None:
         "state_y.pos", *names
     ]}
     assert found[0]["columns"] == ["state_y.pos", *names]
-    assert "2 行" in found[0]["message"] and "欠損の補完" in found[0]["message"]
-    prepared = prepare(data, {**demonstration_recipe(data), "steps": [
-        {"op": "impute", "columns": ["state_y.pos", *names],
-         "strategy": "median"}
-    ]})
-    assert all(np.isfinite(table[["state_y.pos", *names]]).all(axis=None)
-               for table in prepared.frames.values())
+    assert "2 行" in found[0]["message"]
+    assert "「欠損のある行の削除」の手順で" in found[0]["message"]
+
+    # 勧めたとおり, 前後の行を並べた後に除くと, 離れた行はつながらない
+    prepared = prepare(data, {
+        "format_version": 1, "task": "none", "split": {"method": "none"},
+        "steps": [
+            {"op": "neighbor_rows", "columns": ["state_y.pos"],
+             "offsets": [1], "by": ["episode"]},
+            {"op": "drop_missing",
+             "columns": ["state_y.pos", "state_y.pos_next1", *names]}
+        ]
+    })
+    pairs = pd.concat(prepared.frames.values())
+    steps = pairs["state_y.pos_next1"] - pairs["state_y.pos"]
+    assert np.isfinite(steps).all() and (steps == 1).all()
 
 
 def test_unreadable_videos(tmp_path: Path) -> None:
