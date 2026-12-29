@@ -534,7 +534,11 @@ def chosen_columns(
         if pd.api.types.is_numeric_dtype(column):
             chosen.append((name, None))
             continue
-        kinds = column.nunique()
+        try:
+            kinds = column.nunique()
+        except TypeError:
+            # 並びや辞書の値は, 種類を数えられない
+            kinds = MAX_KINDS + 1
         if is_text(column) and kinds <= MAX_KINDS and (
             kinds < column.notna().sum()
         ):
