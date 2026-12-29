@@ -842,8 +842,9 @@ def attach_arrays(
         記録の並び), array_values (まとめた配列から足した, 1 件に 1 つの値の
         列 columns と, 先頭の件 first, unsorted), unpaired_arrays (組になら
         なかった配列の, 理由 reason ごとの数 count と例 examples), cameras
-        (attach_cameras の記録), modified (配列の最も新しい更新時刻). 配列が
-        無ければ空
+        (attach_cameras の記録), depth_files (深度の画像の場所から, 場所を書い
+        たキーと, メートルにするために掛ける数. attach_files が使って除く),
+        modified (配列の最も新しい更新時刻). 配列が無ければ空
     """
     # 写真ごとのカメラの位置. その配列は, ほかの配列と同じには扱わない
     cameras = attach_cameras(frame, root, items, base) if (
@@ -918,6 +919,7 @@ def attach_arrays(
     )}
     if cameras is not None:
         source["cameras"] = cameras.record
+        source["depth_files"] = cameras.depths
     if records:
         source["paired_arrays"] = records
     if added:

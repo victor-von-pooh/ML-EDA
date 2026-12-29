@@ -25,7 +25,9 @@ from typing import Any, Iterable, Mapping, NamedTuple, Optional
 
 import numpy as np
 
-from ml_eda.capture import TRANSFORMS, forward_sign, is_tracked
+from ml_eda.capture import (
+    TRANSFORMS, depth_scale, forward_sign, is_tracked
+)
 from ml_eda.loaders import check_inside, error_reason
 from ml_eda.media import (
     EXAMPLES, IMAGE_EXTENSIONS, IMAGE_LEVELS, entry_is_file, scan_levels
@@ -107,6 +109,11 @@ KNOWN_KEYS = {
     "camera_model", "tracking_state", *DISTORTIONS,
 }
 
+# transforms.json の, 深度の画像の場所のキー (後のものを優先する) と, その数をメー
+# トルにする倍率のキー (先のものを優先する)
+DEPTH_FILES = ("raw_depth_file_path", "depth_file_path")
+DEPTH_SCALES = ("integer_depth_scale", "depth_unit_scale_factor")
+
 # カメラの記録と写真の, 縦横の比のずれの上限 (縮めたときの端数は通す)
 RATIO_GAP = 0.02
 
@@ -138,6 +145,9 @@ class Cameras(NamedTuple):
     files: list[Path]
     # 写真ごとの場面の名前 (場面のフォルダが並んでいなければ空)
     scenes: list[Optional[str]] = []
+    # 深度の画像の場所から, 場所を書いたキーと, メートルにするために掛ける数 (書い
+    # ていなければ None)
+    depths: dict[str, tuple[str, Optional[float]]] = {}
 
 
 class Source(NamedTuple):
@@ -156,6 +166,9 @@ class Source(NamedTuple):
     broken: list[str]
     # 位置を読めなかった写真の直し方の文 (決まった直し方が無ければ空)
     fix: str = ""
+    # 深度の画像の場所から, 場所を書いたキーと, メートルにするために掛ける数 (書い
+    # ていなければ None)
+    depths: dict[str, tuple[str, Optional[float]]] = {}
 
 
 class Scene(NamedTuple):
@@ -292,6 +305,7 @@ def read_transforms_file(
     """
     shots, broken, fixes = [], [], []
     models, distortion, unused = set(), set(), set()
+    depths: dict[str, tuple[str, Optional[float]]] = {}
     for file in files:
         check_inside(base, file, file.name)
         with file.open(encoding="utf-8") as opened:
@@ -318,6 +332,11 @@ def read_transforms_file(
             for key, name in reversed(SPLIT_LISTS.items())
             for place in content.get(key) or []
         }
+        scale = depth_unit(content)
+        depths.update({
+            str(entry[key]): (key, scale)
+            for entry in frames for key in DEPTH_FILES if entry.get(key)
+        })
         for entry in frames:
             # 写真ごとに書いた値を, 全体に書いた値より先に使う
             held = {**content, **entry}
@@ -351,10 +370,36 @@ def read_transforms_file(
         "nerfstudio" if files[0].name == TRANSFORMS else "nerf", files,
         shots, models - {""}, distortion, unused, broken,
         "".join(dict.fromkeys(fixes)) or "frames に、写真ごとの file_path と "
-        "transform_matrix を書いてください。"
+        "transform_matrix を書いてください。", depths
     )
 
     return source
+
+
+def depth_unit(content: dict) -> Optional[float]:
+    """
+    transforms.json の深度の画像の数を, メートルにするために掛ける数を返す関数
+
+    Parameters
+    ----------
+    content: dict
+        transforms.json の中身
+
+    Returns
+    ----------
+    scale: Optional[float]
+        書いてある倍率か単位から決めた数 (書いていなければ None)
+    """
+    scales = [scale for key in DEPTH_SCALES
+              if (scale := number_of(content.get(key))) and scale > 0]
+    if scales:
+        return scales[0]
+    depth = content.get("depth")
+    scale = depth_scale(depth) if (
+        isinstance(depth, dict) and depth.get("depth_format")
+    ) else None
+
+    return scale
 
 
 def rotation_of(quaternion: np.ndarray) -> np.ndarray:
@@ -1364,7 +1409,9 @@ def read_scenes(
             source = source._replace(
                 shots=[shot._replace(name=shot.name and head + shot.name)
                        for shot in source.shots],
-                broken=[head + name for name in source.broken]
+                broken=[head + name for name in source.broken],
+                depths={head + name: depth
+                        for name, depth in source.depths.items()}
             )
         scenes.append(Scene(
             folder, source,
@@ -1398,7 +1445,9 @@ def join_scenes(scenes: list[Scene]) -> Source:
         set().union(*(source.models for source in held)),
         set().union(*(source.distortion for source in held)),
         set().union(*(source.unused for source in held)),
-        [name for source in held for name in source.broken]
+        [name for source in held for name in source.broken],
+        depths={name: depth for source in held
+                for name, depth in source.depths.items()}
     )
 
     return source
@@ -1575,7 +1624,9 @@ def attach_cameras(
                        ("no_lens", blind), ("odd", odd), ("bent", bent)):
         record[key] = len(found)
         record[f"{key}_examples"] = found[:EXAMPLES]
-    cameras = Cameras(columns, splits, record, source.files, owned)
+    cameras = Cameras(
+        columns, splits, record, source.files, owned, source.depths
+    )
 
     return cameras
 

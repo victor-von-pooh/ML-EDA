@@ -4,9 +4,10 @@
 書き出した配列が, 同じ件の組のままかを, 置き方を変えて確かめる. クラスごとの
 フォルダを今までどおり読むことと, 組にも見えるときの気付きも確かめる
 """
+import json
 import wave
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,8 @@ from ml_eda import (
     Data, detect, export_dataset, guess_pairs, load_data, load_dataset,
     model_inputs, prepare, profile
 )
+from ml_eda.itemprep import check_item_steps
+from ml_eda.media import read_image
 
 Image = pytest.importorskip("PIL.Image")
 
@@ -538,3 +541,262 @@ def test_dataset_without_partner_is_unchanged(tmp_path: Path) -> None:
     info = export_dataset(data, SPLIT, tmp_path / "out")
     assert load_dataset(tmp_path / "out").info["format_version"] == 1
     assert info is not None
+
+
+def write_depth(
+    root: Path, count: int = 12, mode: str = "I;16", main: str = "RGB"
+) -> np.ndarray:
+    """
+    写真と, 同じ名前の深度の画像を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くフォルダ
+    count: int = 12
+        枚数
+    mode: str = "I;16"
+        深度の画像の形式 (I;16 か F)
+    main: str = "RGB"
+        写真の形式
+
+    Returns
+    ----------
+    depths: np.ndarray
+        深度 (枚数, 高さ, 幅). 左上の画素は 0
+    """
+    rng = np.random.default_rng(0)
+    depths = rng.integers(500, 4000, (count, 6, 8)).astype(np.float32)
+    depths[:, 0, 0] = 0
+    if mode == "F":
+        depths = depths / 1000
+    for folder in ("images", "depth"):
+        (root / folder).mkdir(parents=True)
+    tail = "tif" if mode == "F" else "png"
+    for index, depth in enumerate(depths):
+        pixels = depth.astype(np.uint16 if mode == "I;16" else np.float32)
+        Image.fromarray(pixels).save(root / "depth" / f"{index:03}.{tail}")
+        photo = rng.integers(0, 255, (6, 8, 3)).astype(np.uint8)
+        Image.fromarray(photo if main == "RGB" else pixels).save(
+            root / "images" / f"{index:03}.png"
+        )
+
+    return depths
+
+
+def exported_depth(data: Data, out: Path, **changed: Any) -> tuple:
+    """
+    下書きのとおりに書き出し, 写真と深度と, 元の並びでの位置を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        組として読んだデータ
+    out: Path
+        書き出す場所
+    **changed: Any
+        レシピに足すもの
+
+    Returns
+    ----------
+    held: tuple
+        データセット, 写真, 深度, 元の並びでの位置
+    """
+    drafted = profile(data)["items"]["recommended"]
+    export_dataset(data, {
+        "task": "none", "split": {"method": "none"}, **drafted, **changed
+    }, out)
+    dataset = load_dataset(out)
+    arrays = dataset.materials("train")
+    spots = [int(Path(place).stem)
+             for place in dataset.frames["train"]["path"]]
+
+    return dataset, arrays["x"], arrays["depth"], spots
+
+
+@pytest.mark.parametrize("mode", ["I;16", "F"])
+def test_numbers_in_pictures(tmp_path: Path, mode: str) -> None:
+    """
+    組の相手の 16 ビットと浮動小数の画像を, 縮めずに元の数で書き出し, 新しい 1
+    枚にも同じようにかけることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    mode: str
+        深度の画像の形式
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "data"
+    depths = write_depth(root, mode=mode)
+    data = load_data(root, loader="image_folder", folders="pair")
+    dataset, photos, depth, spots = exported_depth(data, tmp_path / "out")
+    assert depth.dtype == np.float32
+    assert np.array_equal(depth, depths[spots][:, None])
+    assert photos.max() <= 1
+
+    # 単位は分からないので, 数の大きさと, 0 の画素のあることだけを伝える
+    found = {item["code"]: item["message"]
+             for item in profile(data)["findings"]}
+    assert "単位はファイルから分からない" in found["paired_numbers"]
+    assert "約 2.1 % は 0" in found["paired_zeros"]
+    place = data.frame["depth"].iloc[3]
+    array = dataset.transform_material("depth", place, data.source)
+    assert np.array_equal(array, depths[3][None])
+
+    # 8 ビットの深度の画像は, 同じ単位の数ではないので断る
+    Image.new("L", (8, 6)).save(root / "depth" / "flat.png")
+    with pytest.raises(ValueError, match="1 色の 16 ビットか浮動小数"):
+        dataset.transform_material("depth", "depth/flat.png", data.source)
+
+
+def test_numbers_keep_when_resized(tmp_path: Path) -> None:
+    """
+    写真と一緒に大きさを変えても, 深度の数を混ぜず, 掛ける数は最後の値だけに効く
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "data"
+    depths = write_depth(root)
+    data = load_data(root, loader="image_folder", folders="pair")
+    for order in (1, -1):
+        material = {
+            "name": "depth", "kind": "image", "column": "depth",
+            "item_steps": [{"op": "resize", "width": 4, "height": 3},
+                           {"op": "raw_values", "scale": 0.001}][::order]
+        }
+        _, photos, depth, spots = exported_depth(
+            data, tmp_path / f"out{order}", materials=[material],
+            item_steps=[{"op": "resize", "width": 4, "height": 3}]
+        )
+        assert photos.shape[2:] == depth.shape[2:] == (3, 4)
+        for index, spot in enumerate(spots):
+            assert np.isin(
+                depth[index], (depths[spot] * 0.001).astype(np.float32)
+            ).all()
+
+
+def test_numbers_unit(tmp_path: Path) -> None:
+    """
+    深度の単位が transforms.json から分かれば, メートルにすることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    pose = np.eye(4).tolist()
+    for index, (shared, scale, above) in enumerate((
+        ({}, 0.001, "./"),
+        ({"depth_unit_scale_factor": 0.0002}, 0.0002, "/home/data/scene/"),
+        ({"depth": {"depth_format": "png16_centimeter"}}, 0.01, "")
+    )):
+        root = tmp_path / str(index)
+        depths = write_depth(root)
+        (root / "transforms.json").write_text(json.dumps({
+            **shared, "fl_x": 9.0, "frames": [{
+                "file_path": f"images/{spot:03}.png",
+                "depth_file_path": f"{above}depth/{spot:03}.png",
+                "transform_matrix": pose
+            } for spot in range(12)]
+        }), encoding="utf-8")
+        data = load_data(root, loader="image_folder", folders="pair")
+        _, _, depth, spots = exported_depth(data, tmp_path / f"out{index}")
+        assert np.allclose(depth[:, 0], depths[spots] * scale)
+        found = {item["code"]: item["message"]
+                 for item in profile(data)["findings"]}
+        assert f"{scale:g} を掛け、メートルに" in found["paired_numbers"]
+        assert "depth_files" not in data.source
+        assert "camera_rest" not in found
+
+    # 小数で書いた深度は, 単位が書いてあるときだけ変える
+    root = tmp_path / "float"
+    depths = write_depth(root, mode="F")
+    (root / "transforms.json").write_text(json.dumps({"frames": [{
+        "file_path": f"images/{spot:03}.png",
+        "depth_file_path": f"depth/{spot:03}.tif", "transform_matrix": pose
+    } for spot in range(12)]}), encoding="utf-8")
+    data = load_data(root, loader="image_folder", folders="pair")
+    _, _, depth, spots = exported_depth(data, tmp_path / "out_float")
+    assert np.array_equal(depth[:, 0], depths[spots])
+
+
+def test_plain_pictures_stay(tmp_path: Path) -> None:
+    """
+    8 ビットの画像と, 件の側も 16 ビットの組と, 組でない 16 ビットの画像の読み方
+    は変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    write_depth(tmp_path / "both", main="I;16")
+    data = load_data(tmp_path / "both", loader="image_folder", folders="pair")
+    [item] = data.source["paired_files"]
+    assert item["steps"] == [] and "numbers" not in item
+    _, photos, depth, _ = exported_depth(data, tmp_path / "out")
+    assert max(photos.max(), depth.max()) < 0.1
+
+    # 手順を選べば, 件の側も元の数で使える
+    raw = {"op": "raw_values"}
+    data = load_data(tmp_path / "both" / "depth", loader="image_folder")
+    export_dataset(data, {
+        "task": "none", "split": {"method": "none"}, "item_steps": [raw]
+    }, tmp_path / "raw")
+    dataset = load_dataset(tmp_path / "raw")
+    assert dataset.materials("train")["x"].max() > 3000
+    place = tmp_path / "both" / "depth" / "000.png"
+    assert dataset.transform_item(place).shape == (1, 6, 8)
+
+    # 写真を 8 ビットで読んだ値は, 元の数を持つ画像でも同じ
+    picture = read_image(place)
+    assert picture.dtype == np.uint8 and picture.max() <= 16
+    assert (picture + 0).numbers is None
+    Image.new("L", (8, 6), 7).save(tmp_path / "gray.png")
+    assert type(read_image(tmp_path / "gray.png")) is np.ndarray
+
+
+@pytest.mark.parametrize("steps, message", [
+    ([{"op": "raw_values"}, {"op": "rgb"}], "一緒に使わないで"),
+    ([{"op": "raw_values"}, {"op": "raw_values"}], "1 つだけ置き"),
+    ([{"op": "raw_values", "scale": 0}], "0 より大きい数"),
+    ([{"op": "raw_values", "scale": "mm"}], "0 より大きい数")
+])
+def test_raw_value_mistakes(steps: list, message: str) -> None:
+    """
+    元の数のまま使う手順の, できない使い方を断ることを確かめる関数
+
+    Parameters
+    ----------
+    steps: list
+        1 件ごとの前処理
+    message: str
+        エラーに入る文
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(ValueError, match=message):
+        check_item_steps(steps, "image")

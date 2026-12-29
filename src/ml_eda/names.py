@@ -34,6 +34,7 @@ STEP_NAMES = {
     "resize": "画像のリサイズ",
     "grayscale": "グレースケール化",
     "rgb": "RGB への変換",
+    "raw_values": "元の数のまま使う",
     "normalize": "画素の正規化",
     "vocabulary": "語彙の作成とトークン化",
     "pretrained_tokenizer": "既製のモデルの tokenizer でトークン化",
@@ -202,6 +203,7 @@ PARAM_NAMES = {
     # 1 件ごとの前処理
     "width": "幅",
     "height": "高さ",
+    "scale": "掛ける数",
     "points": "点の数",
     "seed": "乱数のシード",
     "rate": "標本化の周波数",

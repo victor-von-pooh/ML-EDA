@@ -20,6 +20,7 @@ from ml_eda.loaders import (
     FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, guess_encoding,
     option_flag, outside_message, points_outside, read_head, register_loader
 )
+from ml_eda.itemprep import picture_of
 from ml_eda.names import quoted_step
 
 # 開発者向けのログ (読めなかった元の例外を残す)
@@ -29,6 +30,10 @@ LOGGER = logging.getLogger(__name__)
 IMAGE_EXTENSIONS = (
     ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp"
 )
+
+# 画素の数が明るさとは限らない, 1 色の 16 ビットと浮動小数の画像のモード (Pillow
+# の名前の始まり)
+NUMBER_MODES = ("I", "F")
 
 # 点群の拡張子
 POINT_EXTENSIONS = (".ply", ".pcd", ".xyz", ".pts", ".npy")
@@ -840,7 +845,8 @@ def read_image(path: Path) -> np.ndarray:
     ----------
     array: np.ndarray
         (高さ, 幅) か (高さ, 幅, チャンネル) の uint8 の配列 (書き込める
-        コピー. Pillow の画像の配列は書き込めないため)
+        コピー. Pillow の画像の配列は書き込めないため). 1 色の 16 ビットと浮
+        動小数の画像は, 元の数も numbers に持つ (itemprep.Picture)
     """
     # 動画のコマは, 動画から 1 枚だけを取り出す
     frame = frame_of(path)
@@ -854,13 +860,15 @@ def read_image(path: Path) -> np.ndarray:
 
     with Image.open(path if frame is None else read_cell(frame)) as opened:
         image = ImageOps.exif_transpose(opened)
-        if image.mode.startswith("I") or image.mode == "F":
+        if image.mode.startswith(NUMBER_MODES):
             values = np.asarray(image, dtype=np.float64)
+            numbers = values.astype(np.float32)
+            values = np.nan_to_num(values, posinf=0.0, neginf=0.0)
             top = 65535.0 if image.mode.startswith("I;16") else float(
                 max(values.max(initial=0), 1)
             )
             array = np.clip(values / top * 255, 0, 255).astype(np.uint8)
-            return array
+            return picture_of(array, numbers)
         if image.mode == "1":
             return np.asarray(image, dtype=np.uint8) * 255
         if image.mode in ("P", "PA", "CMYK", "LA", "YCbCr", "LAB", "HSV"):
