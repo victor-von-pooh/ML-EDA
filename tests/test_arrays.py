@@ -2106,13 +2106,20 @@ def test_told_places(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=f"大きさが違います.*{stacked}"):
         load_data(root, folders="class")
 
-    # 1 件に 1 つの値の正解のファイル
-    for index, value in enumerate((np.array(1.0), np.array([1.0]))):
+    # 1 件に 1 つの値の正解は表の列にし, 列にできない複素数は長さ 1 の配列にする.
+    # 表に場所を書いた値のファイルは読まないので, 値を表に書くように伝える
+    for index, value in enumerate((np.array(1j), np.array([[1.0]]))):
         root = tmp_path / f"value{index}"
         write_folder(root, "inputs", x)
         write_folder(root, "targets", np.stack([value] * len(x)))
-        with pytest.raises(ValueError, match="正解 targets は 1 件に 1 つ"):
-            load_data(root)
+        assert load_data(root).roles["target"] == ("target", "targets")[index]
+        places = [f"{item:04}.npy" for item in range(len(x))]
+        write_table(root, [], ["file_name,answer"] + [
+            f"inputs/{place},targets/{place}" for place in places
+        ])
+        if index:
+            with pytest.raises(ValueError, match="正解 answer は 1 件に 1 つ"):
+                load_data(root)
 
     # 組にできる名前でない 2 つのフォルダ. 大きさが違うときも, 名前の変え方を
     # 伝える

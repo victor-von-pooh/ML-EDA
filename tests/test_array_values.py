@@ -485,10 +485,17 @@ def test_folder_values(tmp_path: Path) -> None:
     export_dataset(data, recipe, tmp_path / "named_out")
     assert read_info(tmp_path / "named_out")["arrays"]["target"] is None
 
-    # 1 つの値だけの .npy を並べた正解は, 正解の表への書き方を伝える
+    # 1 つの値だけの .npy を並べた正解は, フォルダの名前の列. 表の列も残る
     root = write_fields(tmp_path / "files", {"run": drag}, arrays["drag"])
-    with pytest.raises(ValueError, match="metadata.csv に、入力の場所の列"):
-        load_data(root)
+    data = load_data(root)
+    assert data.roles["target"] == "targets"
+    np.testing.assert_allclose(data.frame["targets"], arrays["drag"])
+    assert data.frame["run"].isna().sum() == 1
+
+    # 複素数の値は表の列にできないので, 今までどおり配列の正解
+    root = write_fields(tmp_path / "phase", {"run": drag},
+                        arrays["drag"] * 1j)
+    assert load_data(root).roles["target"] == "target"
 
 
 def test_paired_folder_is_unchanged(tmp_path: Path) -> None:

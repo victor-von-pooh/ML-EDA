@@ -554,3 +554,52 @@ def test_only_heads(tmp_path: Path, monkeypatch: Any) -> None:
     guess_kinds(root)
     check_place(root)
     assert len(opened) == COUNT * len(SHAPES)
+
+
+def test_values(tmp_path: Path) -> None:
+    """
+    1 件に 1 つの値 (計算の速さや材料の名前) を一緒に入れた .npz では, その値が表の
+    列になり, 正解にも使えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root, names = tmp_path / "data", ["steel", "copper"]
+    root.mkdir()
+    for index in range(COUNT):
+        held = {"speed": np.float64(index * 0.5)} if index != 3 else {}
+        np.savez(root / f"run_{index:03}.npz", force=np.ones((4, 5)) * index,
+                 heat=np.ones((4, 5)), material=names[index % 2], **held)
+    data = load_data(root)
+    assert data.frame["material"].tolist() == names * (COUNT // 2)
+    assert data.frame["speed"].isna().tolist() == [
+        index == 3 for index in range(COUNT)
+    ]
+    message = found(data)["array_kinds"]["message"]
+    assert "material、speed は 1 件に 1 つの値" in message
+    reading = guess_kinds(root)["readings"][0]
+    assert reading["values"] == ["material", "speed"]
+
+    # 値を正解に選ぶ
+    data = load_data(root, folders="pair", target="material")
+    assert data.roles["target"] == "material"
+    dataset = exported(data, tmp_path / "out", target="material",
+                       task="classification")
+    assert dataset.info["target"] == "material"
+
+    # 名前で正解と分かる値は, 選ばなくても正解になる
+    root = tmp_path / "labels"
+    root.mkdir()
+    for index in range(COUNT):
+        np.savez(root / f"{index:03}.npz", x=np.ones((4, 5)) * index,
+                 y=index % 3)
+    data = load_data(root)
+    assert data.roles["target"] == "y" and "target" not in data.frame
+    assert data.frame["y"].tolist() == [index % 3 for index in range(COUNT)]
+    assert guess_kinds(root) is None
