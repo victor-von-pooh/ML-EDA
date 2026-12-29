@@ -198,6 +198,7 @@ def target_places(frames: dict, target: str) -> dict:
     """
     # 正解の音声の列は, 正解の表が指す音声を読み込みが場所にそろえた列
     from ml_eda.audio import AUDIO_EXTENSIONS
+    from ml_eda.frames import frame_file
     from ml_eda.media import METADATA_TABLE
 
     places = {
@@ -207,7 +208,7 @@ def target_places(frames: dict, target: str) -> dict:
     wrong = [
         value for values in places.values() for value in values
         if not isinstance(value, str)
-        or Path(value).suffix.lower() not in AUDIO_EXTENSIONS
+        or frame_file(Path(value)).suffix.lower() not in AUDIO_EXTENSIONS
     ]
     if wrong:
         raise ValueError(

@@ -33,6 +33,7 @@ from ml_eda.itemprep import (
 from ml_eda.filepairs import check_files_recipe, unused_files_notes
 from ml_eda.fingerprint import compared_columns, write_learned
 from ml_eda.loaders import error_reason, within, written_names
+from ml_eda.longsounds import divided_text, part_boundary
 from ml_eda.materials import (
     MAIN_MATERIAL, MATERIALS_FORMAT_VERSION, align_materials, check_answers,
     chosen_features, cut_material_notes, described_materials, described_well,
@@ -2554,6 +2555,13 @@ def overlap_findings(
             f"{FILE_COLUMN}) にしてください。", [FILE_COLUMN]
         ))
 
+    # 同じ録音の区間 (音がよく似ている)
+    message = "" if method == "time" else divided_text(
+        data, rows, splits, group
+    )
+    if message:
+        findings.append(finding("warning", "group_overlap", message, ["file"]))
+
     # 同じ正解の音声 (1 つの正解の音声に違う雑音を足した件など)
     target = recipe.get("target")
     pointed = ((data.source.get("metadata") or {}).get("target_audio")
@@ -2968,7 +2976,9 @@ def apply_recipe(
 
     # 分割の前の手順, 分割, 分割の後の手順. 分割に使う日時とグループの
     # 列は, 手順で落としても使えるように別の列へのコピー
-    framed = (data.source.get("array_choice") or {}).get("frames")
+    framed = (data.source.get("array_choice") or {}).get("frames") or (
+        data.source.get("sound_split")
+    )
     time = split_time_column(
         frame, recipe["split"], roles, FRAME_COLUMN if framed else None
     ) or roles.get("time")
@@ -3034,7 +3044,10 @@ def apply_recipe(
             days, split, demand_periods(recipe)[0]
         )
     else:
-        frame[SPLIT_COLUMN] = assign_splits(frame, split, split_roles)
+        frame[SPLIT_COLUMN] = part_boundary(
+            data, frame[ROW_COLUMN].tolist(),
+            assign_splits(frame, split, split_roles), BOUNDARY
+        )
         if LEAD_TIME in frame.columns and split.get("method") == "time":
             frame[SPLIT_COLUMN] = lead_boundary(frame, frame[SPLIT_COLUMN])
     frame = frame.drop(
@@ -3521,6 +3534,11 @@ def prepare(
         notes.extend(unused_files_notes(data, recipe))
         notes.extend(overlaps)
         notes.extend(unused_array_notes(data, recipe))
+        if crossed and data.source.get("sound_split"):
+            notes.append(
+                f"学習用と検証用などの分け目で、前の区間と同じ音を含む {crossed} 件"
+                "を除きました。"
+            )
         if target and recipe["task"] == "none" and not target_steps:
             notes.append(NO_TASK_NOTE)
         check_target_values(frames, str(target), target_steps)

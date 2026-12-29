@@ -1558,8 +1558,11 @@ def class_findings(data: Data) -> list[dict]:
         or (source.get("options") or {}).get("folders")
     ):
         return []
+    # 区間に分けた録音は, 元のファイルの名前で見分ける
+    column = "file" if source.get("sound_split") else "path"
     guess = described_guess(
-        Path(source["root"]), data.kind, data.frame["path"].tolist()
+        Path(source["root"]), data.kind,
+        data.frame[column].drop_duplicates().tolist()
     )
     if guess is None:
         return []

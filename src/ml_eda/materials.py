@@ -708,7 +708,9 @@ def sound_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
     ops = {spec["op"] for spec in steps}
     rows = []
     for value in values.unique():
-        if not isinstance(value, str) or points_outside(root, root / value):
+        if not isinstance(value, str) or (
+            points_outside(root, frame_file(root / value))
+        ):
             continue
         try:
             chunks = audio_chunks(root / value)
