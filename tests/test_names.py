@@ -229,7 +229,7 @@ def test_every_param_has_a_name() -> None:
 
     assert params - set(PARAM_NAMES) == set()
     assert set(PARAM_NAMES) - params == set()
-    assert set(STEP_PARAM_NAMES) <= set(STEPS)
+    assert set(STEP_PARAM_NAMES) <= {*STEPS, *ITEM_STEPS}
     assert param_name("value", "impute") == "定数の値"
     assert param_name("value", "filter_rows") == "比べる値"
     assert param_name("other") == "other"
