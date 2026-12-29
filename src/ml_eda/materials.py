@@ -164,8 +164,13 @@ def align_materials(kind: str, recipe: dict) -> None:
     ----------
     None
     """
-    shared = [step for step in recipe.get("item_steps") or []
-              if step["op"] in ALIGNED_STEPS.get(kind, ())]
+    # 元の数の縮め方は, 元の数にする手順を置いた材料だけのもの
+    shared = [
+        {name: value for name, value in step.items()
+         if step["op"] != "resize" or name != "method"}
+        for step in recipe.get("item_steps") or []
+        if step["op"] in ALIGNED_STEPS.get(kind, ())
+    ]
     ops = {step["op"] for step in shared}
     for material in recipe.get("materials") or []:
         if material.get("align") and material["kind"] == kind:
