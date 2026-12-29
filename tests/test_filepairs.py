@@ -7,7 +7,7 @@
 import json
 import wave
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 import numpy as np
 import pandas as pd
@@ -795,6 +795,214 @@ def test_depth_path_scale(
     assert "camera_rest" not in found
 
 
+def mark_images(root: Path, spots: Iterable[int], folder: str) -> None:
+    """
+    write_depth が書いた画像の 2 行目の左の 2 つの画素を, 65,535 に変える関数
+
+    Parameters
+    ----------
+    root: Path
+        write_depth に渡したフォルダ
+    spots: Iterable[int]
+        変える画像の番号
+    folder: str
+        深度の画像のフォルダの新しい名前
+
+    Returns
+    ----------
+    None
+    """
+    for spot in spots:
+        place = root / "depth" / f"{spot:03}.png"
+        numbers = np.array(Image.open(place))
+        numbers[1, :2] = 65535
+        Image.fromarray(numbers).save(place)
+    (root / "depth").rename(root / folder)
+
+
+@pytest.mark.parametrize("spots", [[0], [1], range(36)],
+                         ids=["one", "unseen", "all"])
+@pytest.mark.parametrize("way", ["name", "frames", "both", "table"])
+def test_depth_marks(
+    tmp_path: Path, spots: Iterable[int], way: str
+) -> None:
+    """
+    深度と分かる画像の 65,535 を, 何枚にあっても, 調べなかった画像にだけあっても,
+    0 に直すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    spots: Iterable[int]
+        65,535 の画素を入れる画像の番号 (1 は, 調べる 12 枚に入らない)
+    way: str
+        深度と分かる理由 (フォルダの名前, transforms.json の項目 (組にする読み方
+        が 2 つ), 正解の表の列の名前)
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "data"
+    folder = "depth_mm" if way == "name" else "d"
+    depths = write_depth(root, count=36)
+    mark_images(root, spots, folder)
+    if way in ("frames", "both"):
+        (root / "transforms.json").write_text(json.dumps({"frames": [{
+            "file_path": f"images/{spot:03}.png",
+            "depth_file_path": f"d/{spot:03}.png",
+            "transform_matrix": np.eye(4).tolist()
+        } for spot in range(36)]}), encoding="utf-8")
+    if way == "table":
+        pd.DataFrame({
+            "file_name": [f"images/{spot:03}.png" for spot in range(36)],
+            "深度": [f"d/{spot:03}.png" for spot in range(36)]
+        }).to_csv(root / "metadata.csv", index=False)
+    data = load_data(root, loader="image_folder",
+                     **({"folders": "pair"} if way in ("name", "both")
+                        else {}))
+    [item] = data.source["paired_files"]
+    assert item["steps"] == [{
+        "op": "raw_values", "missing": 65535,
+        **({"scale": 0.001} if way in ("frames", "both") else {})
+    }]
+    assert item["numbers"]["most"] < 4000
+
+    drafted = profile(data)["items"]["recommended"]
+    export_dataset(data, {
+        "task": "none", "split": {"method": "none"}, **drafted
+    }, tmp_path / "out")
+    dataset = load_dataset(tmp_path / "out")
+    held = dataset.materials("train")[item["name"]][:, 0]
+    order = [int(Path(place).stem)
+             for place in dataset.frames["train"]["path"]]
+    wanted = depths * item["steps"][0].get("scale", 1)
+    wanted[[*spots], 1, :2] = 0
+    assert np.allclose(held, wanted[order])
+
+    # 新しい写真の深度にも, 同じようにかける
+    place = data.frame[item["column"]].iloc[1]
+    numbers = np.array(Image.open(root / place))
+    numbers[5, 7] = 65535
+    Image.fromarray(numbers).save(root / place)
+    fresh = dataset.transform_material(item["name"], place, data.source)
+    assert fresh[0, 5, 7] == 0 and np.isclose(fresh[0, 5, 6], wanted[1, 5, 6])
+
+    found = {item["code"]: item["message"]
+             for item in profile(data)["findings"]}
+    seen = 1 not in [*spots] or len([*spots]) > 1
+    assert ("0 か 65,535 です" in found["paired_zeros"]) == seen
+    assert ("65,535 の画素があれば" in found["paired_numbers"]) != seen
+    assert "paired_marks" not in found and "e+0" not in str(found)
+
+
+@pytest.mark.parametrize("folder", ["height", "depth_conf"])
+def test_marks_without_depth(tmp_path: Path, folder: str) -> None:
+    """
+    深度と分からない画像の 65,535 は, 伝えるだけで変えず, 印の数を書けば 0 に直す
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    folder: str
+        画像のフォルダの名前
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "data"
+    write_depth(root)
+    mark_images(root, range(12), folder)
+    data = load_data(root, loader="image_folder", folders="pair")
+    [item] = data.source["paired_files"]
+    assert item["steps"] == [{"op": "raw_values"}]
+    found = {item["code"]: item["message"]
+             for item in profile(data)["findings"]}
+    assert "約 4.2 % は 65,535 です" in found["paired_marks"]
+    assert "約 2.1 % は 0 です" in found["paired_zeros"]
+    for missing, least, most in ((None, 65535, 65535), (65535, 500, 4000)):
+        drafted = profile(data)["items"]["recommended"]
+        if missing:
+            drafted["materials"][0]["item_steps"][0]["missing"] = missing
+        out = tmp_path / str(missing)
+        export_dataset(data, {
+            "task": "none", "split": {"method": "none"}, **drafted
+        }, out)
+        held = load_dataset(out).materials("train")[item["name"]]
+        assert least <= held.max() <= most
+
+
+def test_depth_without_marks(tmp_path: Path) -> None:
+    """
+    0 から 65,535 まで続く深度と, 0 と 65,535 だけの画像と, 浮動小数の深度では, 65,
+    535 を印とみなさないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for kind in ("stretched", "flat", "float"):
+        root = tmp_path / kind
+        depths = write_depth(root, mode="F" if kind == "float" else "I;16")
+        for index, depth in enumerate(depths):
+            place = root / "depth" / f"{index:03}.png"
+            if kind == "stretched":
+                pixels = (depth / depth.max() * 65535).astype(np.uint16)
+            elif kind == "flat":
+                pixels = np.where(depth > 2000, 65535, 0).astype(np.uint16)
+            else:
+                depth[1, :2] = 65535
+                pixels, place = depth, place.with_suffix(".tif")
+            Image.fromarray(pixels).save(place)
+        data = load_data(root, loader="image_folder", folders="pair")
+        [item] = data.source["paired_files"]
+        assert item["steps"] == [{"op": "raw_values"}]
+        assert item["numbers"]["most"] == 65535
+        codes = [found["code"] for found in profile(data)["findings"]]
+        assert ("paired_marks" in codes) == (kind != "float")
+        _, _, held, _ = exported_depth(data, tmp_path / f"out_{kind}")
+        assert held.max() == 65535
+
+
+def test_marks_are_not_mixed_when_resized(tmp_path: Path) -> None:
+    """
+    大きさを変える手順の前でも後でも, 印の数を 0 に直せることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "data"
+    write_depth(root)
+    mark_images(root, range(12), "depth")
+    data = load_data(root, loader="image_folder", folders="pair")
+    for order in (1, -1):
+        material = {
+            "name": "depth", "kind": "image", "column": "depth",
+            "item_steps": [{"op": "resize", "width": 4, "height": 6},
+                           {"op": "raw_values", "missing": 65535}][::order]
+        }
+        _, _, depth, _ = exported_depth(
+            data, tmp_path / f"out{order}", materials=[material],
+            item_steps=[{"op": "resize", "width": 4, "height": 6}]
+        )
+        assert (depth[:, 0, 1, 0] == 0).all() and 500 <= depth.max() < 4000
+
+
 def write_frames(
     root: Path, count: int = 12, photo: str = "images/{i:03}.png",
     bare: bool = False, **others: str
@@ -1063,7 +1271,11 @@ def test_plain_pictures_stay(tmp_path: Path) -> None:
     ([{"op": "raw_values"}, {"op": "rgb"}], "一緒に使わないで"),
     ([{"op": "raw_values"}, {"op": "raw_values"}], "1 つだけ置き"),
     ([{"op": "raw_values", "scale": 0}], "0 より大きい数"),
-    ([{"op": "raw_values", "scale": "mm"}], "0 より大きい数")
+    ([{"op": "raw_values", "scale": "mm"}], "0 より大きい数"),
+    ([{"op": "raw_values", "missing": "mm"}], "測れなかった所の数」は、数"),
+    ([{"op": "raw_values", "missing": True}], "測れなかった所の数」は、数"),
+    ([{"op": "raw_values", "missing": float("nan")}],
+     "測れなかった所の数」は、数")
 ])
 def test_raw_value_mistakes(steps: list, message: str) -> None:
     """

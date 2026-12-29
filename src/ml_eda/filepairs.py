@@ -72,6 +72,24 @@ MILLIMETER = 0.001
 # 数を書いた画像の, 範囲と 0 の割合を調べる枚数の上限
 NUMBERS_LIMIT = 12
 
+# 深度を書いた画像とみなす名前の語と, その語があっても深度でない名前の語
+DEPTH_WORDS = ("depth", "深度")
+NOT_DEPTH_WORDS = ("conf", "mask")
+
+# 測れなかった所の印に使われることのある, 16 ビットの最大の値
+MARK = 65535
+
+# 65,535 を印とみなす, 次に大きい値までの間の広さ (65,535 に対する割合).
+# 0 から 65,535 に伸ばした画像では間が狭い. 部屋の深度と視差, 滑らかな高さの
+# 画像, 雑音の画像で測ると, 32 x 24 の 1 枚だけで最大 15 %, 12 枚をまとめると最
+# 大 1.4 % だった. 印に使う深度では間が広い. ミリメートルなら 40 m まで測っても
+# 39 %, 0.25 mm の単位で 9 m まで測っても 45 % 空く. その間の値にする
+MARK_GAP = 0.25
+
+# 間が狭くても, 印かもしれないと伝える, 65,535 の画素の割合. 伸ばした画像で
+# 65,535 になるのは, 一番大きい画素だけ (32 x 24 の 1 枚で 0.13 %) のため
+MARK_SHARE = 0.01
+
 # 似ているかを調べるときの, 画像の縦横と, 音声から取る点の数と秒
 THUMB_SIDE = 16
 WAVE_POINTS = 4096
@@ -789,12 +807,14 @@ def attach_files(
         ):
             record["numbers"] = numbers_record(
                 root, {place: head["mode"] for place, head in heads.items()
-                       if head["reason"] is None}, written
+                       if head["reason"] is None}, written,
+                any(map(is_depth, [group.place, group.column,
+                                   *{key for key, _ in written.values()}]))
             )
-            scale = record["numbers"]["scale"]
-            record["steps"] = [
-                {"op": "raw_values", **({"scale": scale} if scale else {})}
-            ]
+            record["steps"] = [{"op": "raw_values", **{
+                key: record["numbers"][key] for key in ("scale", "missing")
+                if record["numbers"][key] is not None
+            }}]
         if kind == "audio":
             rates = Counter(head["rate"] for head in read)
             own = frame["sample_rate"].tolist()
@@ -822,9 +842,31 @@ def attach_files(
     return frame
 
 
+def is_depth(name: str) -> bool:
+    """
+    深度を書いた画像の名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        フォルダか列か, カメラの位置のファイルの項目の名前
+
+    Returns
+    ----------
+    depth: bool
+        depth か深度の語が入れば True (深度の信頼度やマスクの名前なら False)
+    """
+    lowered = name.lower()
+    depth = any(word in lowered for word in DEPTH_WORDS) and not any(
+        word in lowered for word in NOT_DEPTH_WORDS
+    )
+
+    return depth
+
+
 def numbers_record(
     root: Path, modes: Mapping[str, str],
-    depths: Mapping[str, tuple[str, Optional[float]]]
+    depths: Mapping[str, tuple[str, Optional[float]]], depth: bool
 ) -> dict:
     """
     1 色の 16 ビットか浮動小数の画像の, 数の範囲と単位を調べる関数
@@ -838,13 +880,17 @@ def numbers_record(
     depths: Mapping[str, tuple[str, Optional[float]]]
         カメラの位置のファイルに書いた深度の画像の場所から, 場所を書いたキーと,
         メートルにするために掛ける数 (書いていなければ None)
+    depth: bool
+        名前から深度と分かるか
 
     Returns
     ----------
     record: dict
         scale (メートルにするために掛ける数. 分からないか, 画像ごとに違えば
-        None), seen (調べた画像の数), least と most (0 でない値の最小と最大. 掛
-        ける前の数), zeros (0 か, 数でない画素の割合)
+        None), missing (測れなかった所の印とみなす数. 無ければ None), seen (調
+        べた画像の数), least と most (0 でない値の最小と最大. 65,535 がほかの値
+        から離れていれば, 65,535 も除く. 掛ける前の数), zeros (0 か, 数でない画
+        素の割合), marks (65,535 の画素の割合. 浮動小数なら 0)
     """
     # Nerfstudio のキーに書いた整数の深度は, 単位が無ければ, 決まりのミリメートル
     # とみなす. ほかのキー (depth_path など) には, 単位の決まりが無い
@@ -856,24 +902,39 @@ def numbers_record(
         ) else scale)
     places = [*modes]
     step = max(len(places) // NUMBERS_LIMIT, 1)
-    seen, zeros, least, most = 0, [], np.inf, -np.inf
+    whole = not any(mode.startswith("F") for mode in modes.values())
+    seen, zeros, marks, least, most = 0, [], [], np.inf, -np.inf
     for place in places[::step][:NUMBERS_LIMIT]:
         try:
             numbers = read_image(root / place).numbers
         except Exception:
             # 途中で切れた画像は, 書き出すときに理由と一緒に伝える
             continue
-        given = numbers[np.isfinite(numbers) & (numbers != 0)]
         seen += 1
+        given = numbers[np.isfinite(numbers) & (numbers != 0)]
         zeros.append(1 - given.size / max(numbers.size, 1))
+        if whole:
+            rest = given[given != MARK]
+            marks.append((given.size - rest.size) / max(numbers.size, 1))
+            given = rest
         if given.size:
             least = min(least, float(given.min()))
             most = max(most, float(given.max()))
+
+    # 0 と 65,535 しか無い画像は, 測った値が無いので, 印とみなさない (マスクなど)
+    apart = whole and least <= most <= MARK * (1 - MARK_GAP)
+    if any(marks) and not apart:
+        least, most = min(least, MARK), max(most, MARK)
+
+    # 調べた画像に 65,535 が無くても, 残りの画像や新しい写真にあれば同じように直
+    # るように, 印とみなす数を必ず書く
     record = {
-        "scale": known.pop() if len(known) == 1 else None, "seen": seen,
-        "least": least if least <= most else 0.0,
-        "most": most if least <= most else 0.0,
+        "scale": known.pop() if len(known) == 1 else None,
+        "missing": MARK if depth and apart else None, "seen": seen,
+        "least": float(least) if least <= most else 0.0,
+        "most": float(most) if least <= most else 0.0,
         "zeros": float(np.mean(zeros)) if zeros else 0.0,
+        "marks": float(np.mean(marks)) if marks else 0.0,
     }
 
     return record
@@ -1159,9 +1220,48 @@ def file_findings(source: dict, kind: str) -> list[dict]:
     return findings
 
 
+def shown_number(value: float) -> str:
+    """
+    元の数を, 画面に出す文字にする関数
+
+    Parameters
+    ----------
+    value: float
+        元の数
+
+    Returns
+    ----------
+    shown: str
+        4 桁の数 (1,000 以上なら, 小数を落として桁を区切った整数)
+    """
+    shown = f"{value:,.0f}" if abs(value) >= 1000 else f"{value:.4g}"
+
+    return shown
+
+
+def shown_share(share: float) -> str:
+    """
+    画素の割合を, 画面に出すパーセントの数にする関数
+
+    Parameters
+    ----------
+    share: float
+        割合 (0 より大きい)
+
+    Returns
+    ----------
+    shown: str
+        パーセントの数 (0.1 より小さければ 0.1)
+    """
+    percent = max(100 * share, 0.1)
+    shown = f"{percent:.0f}" if percent >= 10 else f"{percent:.1f}"
+
+    return shown
+
+
 def number_messages(item: dict) -> list[tuple[str, str, str]]:
     """
-    元の数のまま使う画像の, 数の範囲と単位と, 0 の画素を伝える文を作る関数
+    元の数のまま使う画像の, 数の範囲と単位と, 測れなかった所を伝える文を作る関数
 
     Parameters
     ----------
@@ -1175,30 +1275,52 @@ def number_messages(item: dict) -> list[tuple[str, str, str]]:
     """
     name, numbers = item["name"], item["numbers"]
     scale, most = numbers["scale"], numbers["most"]
+    zeros, marks = numbers["zeros"], numbers["marks"]
+    step = f"「書き出す材料」の {name} にある{quoted_step('raw_values')}"
+    apart = marks and most < MARK
     unit = (
         f"カメラの位置のファイルの決まりに合わせて {scale:g} を掛け、メートルに"
         f"します (最大 {most * scale:.4g} m)。カメラの位置の長さの単位とは違うこ"
         "とがあります。"
     ) if scale else (
         "単位はファイルから分からないので、値の大きさから確かめてください。"
-        f"大きな数のままでは学習が進みにくいので、{quoted_step('raw_values')}の"
-        f"「{PARAM_NAMES['scale']}」で小さくできます (ミリメートルをメートルにす"
-        "るなら 0.001)。"
+        f"大きな数のままでは学習が進みにくいので、{step}の「"
+        f"{PARAM_NAMES['scale']}」で小さくできます (ミリメートルをメートルにする"
+        "なら 0.001)。"
     )
     messages = [("info", "paired_numbers", (
         f"{name} は、1 色の 16 ビットか浮動小数の画像です。明るさでなく、深度のよ"
         "うな数を書いた画像とみなし、0 から 1 に縮めずに、元の数で使います。調べ"
-        f"た {numbers['seen']:,} 件では、0 でない値は {numbers['least']:,.4g} か"
-        f"ら {most:,.4g} です。{unit}"
+        f"た {numbers['seen']:,} 件では、{f'0 と {MARK:,}' if apart else '0'} で"
+        f"ない値は {shown_number(numbers['least'])} から {shown_number(most)} で"
+        f"す。{unit}"
+    ) + (
+        f"{MARK:,} の画素があれば、測れなかった所の印とみなして 0 に直します。"
+        if numbers["missing"] and not marks else ""
     ))]
-    if numbers["zeros"]:
-        share = max(100 * numbers["zeros"], 0.1)
-        shown = f"{share:.0f}" if share >= 10 else f"{share:.1f}"
+    if numbers["missing"] and marks:
+        words = f"0 か {MARK:,}" if zeros else f"{MARK:,}"
         messages.append(("warning", "paired_zeros", (
-            f"{name} の画素の約 {shown} % は 0 です。深度のカメラは、測れな"
-            "かった所を 0 と書くことが多いです。そのまま正解にすると、測れなかった"
-            "所の深度を 0 と学びます。0 より大きい画素だけで、誤差を計算してくださ"
-            "い。"
+            f"{name} の画素の約 {shown_share(zeros + marks)} % は {words} です。"
+            f"{MARK:,} は 16 ビットの最大の値で、ほかの値から離れているので、測れ"
+            "なかった所の印とみなして 0 に直します。そのまま正解にすると、測れな"
+            "かった所の深度を 0 と学びます。0 より大きい画素だけで、誤差を計算して"
+            f"ください。{MARK:,} も測った値なら、{step}の「"
+            f"{PARAM_NAMES['missing']}」を空にしてください。"
+        )))
+    elif zeros:
+        messages.append(("warning", "paired_zeros", (
+            f"{name} の画素の約 {shown_share(zeros)} % は 0 です。深度のカメラ"
+            "は、測れなかった所を 0 と書くことが多いです。そのまま正解にすると、測"
+            "れなかった所の深度を 0 と学びます。0 より大きい画素だけで、誤差を計算"
+            "してください。"
+        )))
+    if not numbers["missing"] and (apart or marks >= MARK_SHARE):
+        messages.append(("warning", "paired_marks", (
+            f"{name} の画素の約 {shown_share(marks)} % は {MARK:,} です。16 ビット"
+            f"の最大の値なので、測れなかった所の印かもしれません。印なら、{step}の"
+            f"「{PARAM_NAMES['missing']}」に {MARK} と書いてください。その画素を 0 "
+            "に直して使います。"
         )))
 
     return messages

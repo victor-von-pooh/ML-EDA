@@ -201,14 +201,16 @@ def raw_values(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     image: np.ndarray
         read_image で読んだ画像
     params: dict
-        scale (元の数に掛ける数. 省けば 1)
+        scale (元の数に掛ける数. 省けば 1), missing (測れなかった所の印に使って
+        いる元の数. 省けば, 印は無いとみなす)
     state: dict
         使わない
 
     Returns
     ----------
     numbers: np.ndarray
-        (高さ, 幅) の float32. 数でない値と無限大は, 測れなかった所なので 0
+        (高さ, 幅) の float32. 数でない値, 無限大, 印の数は, 測れなかった所なの
+        で 0
 
     Raises
     ----------
@@ -222,12 +224,35 @@ def raw_values(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
             "の画像だけです。深度などの数を入れた画像を選び直すか、この手順を外し"
             "てください。"
         )
-    scaled = np.where(np.isfinite(numbers), numbers, 0.0) * float(
-        params.get("scale") or 1.0
-    )
+    lost, missing = ~np.isfinite(numbers), params.get("missing")
+    if missing is not None:
+        lost |= numbers == np.float32(missing)
+    scaled = np.where(lost, 0.0, numbers) * float(params.get("scale") or 1.0)
     numbers = scaled.astype(np.float32)
 
     return numbers
+
+
+def is_finite(value: Any) -> bool:
+    """
+    有限の数かを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        調べる値
+
+    Returns
+    ----------
+    finite: bool
+        有限の数なら True (真偽の値は数とみなさない)
+    """
+    finite = isinstance(value, (int, float)) and (
+        not isinstance(value, bool)
+        and float("-inf") < value < float("inf")
+    )
+
+    return finite
 
 
 def is_positive(value: Any) -> bool:
@@ -244,9 +269,7 @@ def is_positive(value: Any) -> bool:
     positive: bool
         数で, 0 より大きければ True
     """
-    positive = isinstance(value, (int, float)) and (
-        not isinstance(value, bool) and 0 < value < float("inf")
-    )
+    positive = is_finite(value) and value > 0
 
     return positive
 
@@ -1065,13 +1088,15 @@ def check_item_steps(steps: Any, kind: str) -> None:
             f"{quoted_step('raw_values')}は 1 つだけ置き、{quoted_step('rgb')}と"
             f"{quoted_step(image)}とは一緒に使わないでください。"
         )
-    scales = [spec.get("scale") for spec in steps
-              if isinstance(spec, dict) and spec["op"] == "raw_values"]
-    if any(scale is not None and not is_positive(scale) for scale in scales):
-        raise ValueError(
-            f"{quoted_step('raw_values')}の「{PARAM_NAMES['scale']}」は、0 より"
-            "大きい数にしてください。"
-        )
+    for key, check, need in (("scale", is_positive, "0 より大きい数"),
+                             ("missing", is_finite, "数 (65535 など)")):
+        given = [spec.get(key) for spec in steps
+                 if isinstance(spec, dict) and spec["op"] == "raw_values"]
+        if any(value is not None and not check(value) for value in given):
+            raise ValueError(
+                f"{quoted_step('raw_values')}の「{PARAM_NAMES[key]}」は、{need}に"
+                "してください。"
+            )
 
     # 配列の標準化は 1 つだけ (推論は平均と標準偏差の 1 組で値を元の単位に
     # 戻すため)
@@ -1611,7 +1636,9 @@ def register_builtin_item_steps() -> None:
     register_item_step(ItemStep(
         "raw_values", "image", None, raw_values,
         {"scale": "元の数に掛ける数 (ミリメートルをメートルにするなら 0.001。"
-                  "既定は 1)"},
+                  "既定は 1)",
+         "missing": "測れなかった所の印に使っている元の数 (65535 など)。この数"
+                    "の画素を 0 に直す。空なら直さない"},
         "1 色の 16 ビットか浮動小数の画像を、0 から 1 に縮めずに元の数で使う "
         "(深度など)"
     ))
