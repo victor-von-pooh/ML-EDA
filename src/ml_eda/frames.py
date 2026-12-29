@@ -1,10 +1,12 @@
 """
-動画のコマと, parquet の列に入った画像を, 1 枚の画像として読む部品
+動画のコマと, parquet の列に入った画像を, 1 枚の画像として読む部品と, 長い録音の区間
+を指す場所の書き方
 
 表の列には, ファイルの場所の後ろに, どのコマかを付けた文字を入れる
 
 - 動画のコマ: `<動画>#t=<秒>` (動画に書いてある, そのコマの時刻)
 - parquet の列の画像: `<parquet>#column=<列>&row=<行>`
+- 録音の区間: `<音声>#t=<始まりの秒>,<終わりの秒>` (読むのは audio の部品)
 
 元のフォルダに画像を書き出さずに, 読むときに 1 枚ずつ取り出すため
 """
@@ -23,6 +25,12 @@ FRAME_FORM = re.compile(
     r"(?P<name>.+\.(?:mp4|mkv|mov|avi|webm|parquet))#"
     r"(?:t=(?P<seconds>\d+(?:\.\d+)?)|column=(?P<column>.+)&row=(?P<row>\d+))",
     re.IGNORECASE
+)
+
+# 録音の区間を指す場所の, 最後の部分の形
+PART_FORM = re.compile(
+    r"(?P<name>.+\.(?:wav|wave|flac|mp3|ogg|opus|aif|aiff))#"
+    r"t=(?P<start>\d+(?:\.\d+)?),(?P<end>\d+(?:\.\d+)?)", re.IGNORECASE
 )
 
 # 開いたままにする動画の数 (カメラの数だけ並べて読んでも開き直さない数)
@@ -66,6 +74,24 @@ class Frame(NamedTuple):
     seconds: Optional[float] = None
     column: Optional[str] = None
     row: Optional[int] = None
+
+
+class Part(NamedTuple):
+    """
+    録音の区間を指す場所
+
+    Attributes
+    ----------
+    file: Path
+        音声のファイル
+    start: float
+        区間の始まりの, 録音の先頭からの秒
+    end: float
+        区間の終わりの秒 (録音の終わりより先なら, 足りない所は無音)
+    """
+    file: Path
+    start: float
+    end: float
 
 
 def video_frame(file: str, seconds: float) -> str:
@@ -112,6 +138,61 @@ def cell_frame(file: str, column: str, row: int) -> str:
     return place
 
 
+def sound_part(file: str, start: float, end: float) -> str:
+    """
+    録音の区間を指す文字を作る関数
+
+    Parameters
+    ----------
+    file: str
+        音声の場所
+    start: float
+        区間の始まりの秒
+    end: float
+        区間の終わりの秒
+
+    Returns
+    ----------
+    place: str
+        表の列に入れる文字 (秒は小数の 6 桁まで. サンプルの番号に戻せる細かさ)
+    """
+    shown = ",".join(
+        f"{seconds:.6f}".rstrip("0").rstrip(".") for seconds in (start, end)
+    )
+    place = f"{file}#t={shown}"
+
+    return place
+
+
+def part_of(path: Any) -> Optional[Part]:
+    """
+    場所が録音の区間を指すなら, ファイルと区間に分ける関数
+
+    Parameters
+    ----------
+    path: Any
+        場所
+
+    Returns
+    ----------
+    part: Optional[Part]
+        ファイルと区間 (普通のファイルの場所か, 場所でなければ None. その名前のフ
+        ァイルが本当にあれば, 区間とみなさない)
+    """
+    if not isinstance(path, (str, Path)):
+        return None
+    place = Path(path)
+    found = PART_FORM.fullmatch(place.name)
+    if found is None or place.is_file():
+        return None
+    part = Part(
+        place.with_name(found["name"]), float(found["start"]),
+        float(found["end"])
+    )
+
+    return part
+
+
 def frame_of(path: Any) -> Optional[Frame]:
     """
     場所がコマを指すなら, ファイルとコマに分ける関数
@@ -144,7 +225,7 @@ def frame_of(path: Any) -> Optional[Frame]:
 
 def frame_file(path: Path) -> Path:
     """
-    コマを指す場所から, ファイルの場所だけを返す関数
+    コマか録音の区間を指す場所から, ファイルの場所だけを返す関数
 
     Parameters
     ----------
@@ -154,9 +235,9 @@ def frame_file(path: Path) -> Path:
     Returns
     ----------
     file: Path
-        動画か parquet の場所 (普通のファイルの場所はそのまま)
+        動画か parquet か音声の場所 (普通のファイルの場所はそのまま)
     """
-    frame = frame_of(path)
+    frame = frame_of(path) or part_of(path)
     file = path if frame is None else frame.file
 
     return file

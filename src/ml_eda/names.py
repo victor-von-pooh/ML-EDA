@@ -264,6 +264,7 @@ OPTION_NAMES = {
     "digest": "中身のハッシュを求める",
     "follow_links": "外を指すリンクの先も読む",
     "folders": "フォルダの分け方",
+    "split_seconds": "録音を分ける長さ (秒)",
     "min_confidence": "深度の信頼度の下限",
     "input": "入力の配列",
     "target": "正解の配列",
