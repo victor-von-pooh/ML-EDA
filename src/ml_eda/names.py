@@ -267,6 +267,7 @@ OPTION_NAMES = {
     "split_seconds": "録音を分ける長さ (秒)",
     "split_overlap": "録音の区間を重ねる長さ (秒)",
     "min_confidence": "深度の信頼度の下限",
+    "extra_arrays": "残りの配列も読む",
     "input": "入力の配列",
     "target": "正解の配列",
     "input_axis": "入力のチャンネルの軸",

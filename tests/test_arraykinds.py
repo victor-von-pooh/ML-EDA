@@ -776,3 +776,52 @@ def test_few_partners(tmp_path: Path) -> None:
     data = load_data(root, "array_folder", folders="pair", input="force",
                      target="moved")
     assert len(data.frame) == 8 and data.frame["heat"].notna().sum() == 2
+
+
+def test_beside_sides(tmp_path: Path) -> None:
+    """
+    inputs と targets のフォルダの横に 3 つ目の種類のフォルダがあるときに, 読み方を
+    変えずに, 使っていないことと, 一緒に使う設定を伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for kind in ("inputs", "targets", "mask"):
+        (tmp_path / kind).mkdir()
+        for index in range(12):
+            np.save(tmp_path / kind / f"{index:03}.npy",
+                    np.full((4, 5), index + len(kind) / 10))
+    plain = load_data(tmp_path, "array_folder")
+    assert "paired_arrays" not in plain.source and len(plain.frame) == 12
+    message = found(plain)["pairable_files"]["message"]
+    assert "フォルダ mask の配列は使っていません" in message
+
+    # 何も選ばないときの読み方と, 組にしたときの読み方
+    guess = guess_kinds(tmp_path)
+    (reading,) = guess["readings"]
+    assert not guess["clear"]
+    assert guess["plain"] == {"names": ["inputs", "targets"], "items": 12}
+    assert (reading["main"], reading["target"]) == ("inputs", "targets")
+    data = load_data(tmp_path, "array_folder", **reading["options"])
+    assert data.source["array_kinds"]["names"] == reading["names"]
+    assert [item["place"] for item in data.source["paired_arrays"]] == ["mask"]
+    assert data.frame[["path", "target"]].equals(plain.frame[
+        ["path", "target"]
+    ])
+    assert "pairable_files" not in found(data)
+
+    # 同じ番号の配列が無いフォルダと, 分けて置いた検証用のフォルダは伝えない
+    for index in range(12):
+        (tmp_path / f"mask/{index:03}.npy").rename(
+            tmp_path / f"mask/{index + 50:03}.npy"
+        )
+    (tmp_path / "test").mkdir()
+    np.save(tmp_path / "test/000.npy", np.ones((4, 5)))
+    assert guess_kinds(tmp_path) is None
+    assert "pairable_files" not in found(load_data(tmp_path, "array_folder"))

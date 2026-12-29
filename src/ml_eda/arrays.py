@@ -67,6 +67,7 @@ from ml_eda.media import (
 from ml_eda.names import (
     LOADER_NAMES, OPTION_NAMES, SPLIT_METHOD_NAMES, quoted_step
 )
+from ml_eda.packed import EXTRA_OPTION, attach_packed, extra_advice
 
 # 1 件 1 ファイルの配列の拡張子
 ARRAY_EXTENSIONS = (".npy",)
@@ -410,6 +411,28 @@ def pick_named(names: list[str], known: tuple) -> Optional[str]:
     return picked
 
 
+def answer_names(names: list[str]) -> tuple[str, ...]:
+    """
+    1 件に何種類もある配列のうち, 正解とみなす名前を返す関数
+
+    Parameters
+    ----------
+    names: list[str]
+        配列の種類の名前
+
+    Returns
+    ----------
+    answers: tuple[str, ...]
+        TARGET_NAMES の並び. z もあれば, y は正解でなく, 向きごとの成分 (x, y, z)
+        の 1 つなので除く
+    """
+    held = {name.lower() for name in names}
+    answers = tuple(name for name in TARGET_NAMES
+                    if name != "y" or "z" not in held)
+
+    return answers
+
+
 def choose_arrays(headers: dict, given: dict, name: str) -> dict:
     """
     入力と正解に使う配列を, 設定か, 名前と件数から決める関数
@@ -419,7 +442,8 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
     headers: dict
         file_headers の結果
     given: dict
-        設定で選んだ名前 (input と target. 無ければ推定)
+        設定で選んだ名前 (input と target. 無ければ推定) と, 残りの配列も読むか
+        (extra)
     name: str
         エラーの文に書くファイルの名前
 
@@ -484,7 +508,8 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
         single, target = target, None
     elif target is None:
         target = pick_named(
-            rest + [key for key in broken if key != source], TARGET_NAMES
+            rest + [key for key in broken if key != source],
+            answer_names(usable) if given.get("extra") else TARGET_NAMES
         )
         rivals = [key for key in others if not is_held(key)]
         if target is None and single is None and len(rivals) == 1:
@@ -1122,17 +1147,18 @@ def load_array_file(path: Path, **options: Any) -> Data:
         配列でもよい. 配列が 1 つだけの .npy では使わず, .npz に使える
         配列が 1 つだけなら名前が違っても入力にする),
         input_axis, target_axis (チャンネルの軸. none, first, last). 省くと
-        推定する
+        推定する. extra_arrays (既定 False. True なら, 入力と件数の同じ残りの配
+        列も, 1 件ごとの配列として読む. .npy では使わない)
 
     Returns
     ----------
     data: Data
         1 行が 1 件の数値の配列のデータ. 列は path (件の名前. x[0] など),
         target (正解の件の名前. 正解があるときだけ), 件ごとの最小, 最大,
-        平均と, .npz の 1 件に 1 つの値の配列 (グループなど). 入力は
-        load_item, 正解は file_loader に target の値を渡して読む. 正解の
-        配列が決まらなければ入力だけを読む (推論の入力と, 画面で正解を選ぶ
-        前のため)
+        平均と, .npz の 1 件に 1 つの値の配列 (グループなど) と, 残りの配列も読
+        んだときの, その 1 件の場所. 入力は load_item, 正解は file_loader に
+        target の値を渡して読む. 正解の配列が決まらなければ入力だけを読む (推論
+        の入力と, 画面で正解を選ぶ前のため)
 
     Raises
     ----------
@@ -1152,9 +1178,11 @@ def load_array_file(path: Path, **options: Any) -> Data:
     # 形と型だけを先に読み, 使う配列, 件数, 軸, 量の順の確認. .npy の配列は
     # 1 つだけなので, 設定の名前は見ない (.npz で学習して, 推論に .npy を
     # 渡すと, 学習のときの名前が届くため)
-    given = {"input": options.get("input"), "target": options.get("target")}
+    extra = option_flag(options, "extra_arrays", False)
+    given = {"input": options.get("input"), "target": options.get("target"),
+             "extra": extra}
     if path.suffix.lower() == ".npy":
-        given = {}
+        given, extra = {}, False
     try:
         headers = file_headers(path)
     except (zipfile.BadZipFile, ValueError, OSError, EOFError) as error:
@@ -1200,11 +1228,18 @@ def load_array_file(path: Path, **options: Any) -> Data:
         )
         frame = frame.assign(**columns)
         blocks.append(block)
-    extra, skipped = (
+    values, skipped = (
         column_arrays(path, headers, count, names, chosen["single"])
         if path.suffix.lower() == ".npz" else ({}, [])
     )
-    frame = frame.assign(**extra)
+    frame = frame.assign(**values)
+
+    # 入力と正解のほかの配列
+    added: dict = {}
+    if extra:
+        frame, added = attach_packed(frame, path, headers, chosen)
+        check_memory(count, [*sides, *added["paired_arrays"]])
+        chosen = {**chosen, "left": [], "unused": []}
 
     # 入力は行の位置, 正解は列 target の値 (y[3] など) で読む
     data = Data(
@@ -1220,9 +1255,9 @@ def load_array_file(path: Path, **options: Any) -> Data:
             )
         )
     )
-    data.source = array_source(sides, {
+    data.source = {**array_source(sides, {
         **chosen, "skipped": skipped, "form": path.suffix.lower()
-    })
+    }), **added}
 
     return data
 
@@ -3550,7 +3585,7 @@ def folder_findings(data: Data, choice: dict) -> list[dict]:
         の気付き
     """
     # 組の部品は, この部品を使う側なので使うときに読む
-    from ml_eda.arraykinds import pairable_finding
+    from ml_eda.arraykinds import pairable_finding, spare_finding
     from ml_eda.filepairs import FOLDER_WAYS
 
     findings: list[dict] = []
@@ -3566,6 +3601,15 @@ def folder_findings(data: Data, choice: dict) -> list[dict]:
     options = data.source.get("options") or {}
     if data.source.get("array_kinds") is not None or options.get("folders"):
         return findings
+    root = data.source.get("root")
+    if choice.get("form") == "folder" and root and len(data.frame) and (
+        data.frame["path"].iloc[0].startswith(
+            f"{side_folders(Path(root))[0]}/"
+        )
+    ):
+        # 入力と正解のフォルダを読んだときは, 横の使っていないフォルダだけ
+        found = spare_finding(Path(root))
+        return findings + ([] if found is None else [found])
     shared, count = shared_folders(
         data.frame["path"].tolist()
     ) if choice.get("labeled") else ([], 0)
@@ -3774,8 +3818,7 @@ def choice_findings(
             "ください。"
         ))
 
-    # 正解が決まらないときは, 選べる配列を no_target_array で伝えている
-    unused = choice.get("unused") if len(names) > 1 else []
+    unused = choice.get("unused") or []
     if not left and not guessed and not unused:
         return findings
     again = (f"読み込みの設定の「{OPTION_NAMES['input']}」と"
@@ -3796,7 +3839,9 @@ def choice_findings(
             doubt = (f"これより軸の多い配列 {'、'.join(left)} もあります。座標"
                      f"の格子などを選んでいる場合は、{again}")
         elif unused:
-            doubt = (f"使っていない配列 {'、'.join(unused)} もあります。{doubt}")
+            doubt = extra_advice(unused) + (
+                f"入力と正解が違う場合は、{again}"
+            )
         message = f"{head}、{read} として読みました。{doubt}"
     findings.append(array_finding(
         "warning" if left else "info", "guessed_arrays", message
@@ -3904,7 +3949,10 @@ def register_arrays() -> None:
          "target": "正解にする配列の名前 (省略すると y や target などの"
                    "名前か、入力と件数の同じ残りの配列。1 件に 1 つの値の"
                    "配列も選べる)",
-         **axes},
+         **axes,
+         EXTRA_OPTION: "入力と正解のほかの配列も、1 件ごとの配列として読むか "
+                       "(true か false。省略すると false)。力、形、温度から動い"
+                       "た量を求めるように、1 件に何種類もの配列を使うときに選ぶ"},
         "数値の配列 (先頭の軸に件を並べた配列を、入力と正解の 2 つ入れた "
         ".npz。件数と同じ長さの 1 次元の配列は、グループや、1 件に 1 つの値の"
         "正解などの列として読む)"

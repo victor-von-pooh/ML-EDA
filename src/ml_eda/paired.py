@@ -47,6 +47,9 @@ STACKED_PLACE = re.compile(r"(.+)\[(\d+)\]")
 # 組にしない, 配列をまとめたファイルの拡張子 (使っていないことを伝える)
 PACKED_SUFFIX = ".npz"
 
+# .npz の中の配列の書き方 (membrane.npz/heat. 配列の名前にも / を使える)
+PACKED_PLACE = re.compile(r"(.+?\.npz)/(.+)", re.IGNORECASE)
+
 # 1 件に 1 つの値の配列を, 表の列にする numpy の型の種類 (真偽値, 整数, 小数)
 VALUE_KINDS = "biuf"
 
@@ -61,7 +64,7 @@ class Group(NamedTuple):
     column: str
     place: str
     # 置き方 (beside, folder, numbered, stacked, table. カメラの位置は camera,
-    # 画像, 音声, 配列どうしの組では folder, name, inside, table, frame)
+    # 画像, 音声, 配列どうしの組では folder, name, inside, table, frame, array)
     layout: str
     # 件ごとの配列の場所 (無い件は None)
     places: list[Optional[str]]
@@ -981,8 +984,9 @@ def read_paired(root: Path, value: str) -> np.ndarray:
     root: Path
         場所の起点 (外を指す場所は読まない)
     value: str
-        起点からの場所. まとめた配列は poses.npy[3] の形. 数の並びそのもの
-        ([[1, 0], [0, 1]] の形) でもよい
+        起点からの場所. まとめた配列は poses.npy[3], .npz の中の配列は
+        membrane.npz/heat[3] の形. 数の並びそのもの ([[1, 0], [0, 1]] の形) でも
+        よい
 
     Returns
     ----------
@@ -995,6 +999,9 @@ def read_paired(root: Path, value: str) -> np.ndarray:
         数値の配列でない場合, まとめた配列にその件が無い場合と, NaN か, 無限大か,
         float32 で表せない値がある場合
     """
+    # .npz の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.packed import packed_array
+
     packed = STACKED_PLACE.fullmatch(value)
     place = value if packed is None else packed[1]
     if is_written(value):
@@ -1002,10 +1009,15 @@ def read_paired(root: Path, value: str) -> np.ndarray:
     elif packed is None:
         array = read_array(check_inside(root, root / place, place))
     else:
-        file = check_inside(root, root / place, place)
-
         # 1 件だけを読む (まとめた配列は大きいことがある)
-        held = np.load(file, mmap_mode="r", allow_pickle=False)
+        inside = PACKED_PLACE.fullmatch(place)
+        if inside is not None and (root / inside[1]).is_file():
+            held = packed_array(
+                check_inside(root, root / inside[1], inside[1]), inside[2]
+            )
+        else:
+            held = np.load(check_inside(root, root / place, place),
+                           mmap_mode="r", allow_pickle=False)
         index = int(packed[2])
         reason = dtype_reason(held.dtype)
         if reason is not None:
