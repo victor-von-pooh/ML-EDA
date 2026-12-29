@@ -24,17 +24,17 @@ from ml_eda.demand import (
 )
 from ml_eda.demonstrations import EPISODE_COLUMN, split_episodes
 from ml_eda.itemprep import (
-    apply_steps, check_item_steps, fit_item_steps, item_notes,
-    run_item_steps, to_array
+    apply_steps, check_item_steps, cut_text_note, fit_item_steps,
+    item_notes, run_item_steps, to_array
 )
 from ml_eda.filepairs import check_files_recipe, unused_files_notes
 from ml_eda.fingerprint import compared_columns, write_learned
 from ml_eda.loaders import error_reason, within, written_names
 from ml_eda.materials import (
     MAIN_MATERIAL, MATERIALS_FORMAT_VERSION, align_materials, check_answers,
-    chosen_features, described_materials, described_well, last_pretrained,
-    leaking_columns, material_arrays, material_channels, material_notes,
-    material_root, table_material, transform_material
+    chosen_features, cut_material_notes, described_materials, described_well,
+    last_pretrained, leaking_columns, material_arrays, material_channels,
+    material_notes, material_root, table_material, transform_material
 )
 from ml_eda.names import quoted_step
 from ml_eda.pinned import (
@@ -3525,6 +3525,11 @@ def prepare(
             recipe["item_steps"], data.kind, item_dir,
             int(recipe["split"].get("seed", 0))
         )
+        cut = cut_text_note(item_reader(data), recipe["item_steps"],
+                            positions, arrays)
+        notes += [cut] if cut else []
+        added = material_arrays(data, recipe, positions, item_dir)
+        notes.extend(cut_material_notes(data, recipe, positions, added))
         notes.extend(feature_notes(features, result, frames))
         prepared = Prepared(
             frames=frames, recipe=recipe, features=features, target=target,
@@ -3532,9 +3537,7 @@ def prepare(
             target_arrays=target_arrays, target_kinds=kinds, targets=targets,
             # 表の列を足したときだけ, 列の値の記録に元の行の位置を使う
             positions=positions if features else {},
-            material_arrays=material_arrays(
-                data, recipe, positions, item_dir
-            )
+            material_arrays=added
         )
         return prepared
 
@@ -3582,6 +3585,11 @@ def prepare(
                 "削除しました (予測期間の販売数が後の分割の日に入らない"
                 "ように。interval を horizon 以上にすると落ちません)。"
             )
+    added = material_arrays(
+        data, recipe, positions, item_dir
+    ) if read_items else {}
+    if read_items:
+        notes.extend(cut_material_notes(data, recipe, positions, added))
     prepared = Prepared(
         frames=frames, recipe=recipe, features=features, target=target,
         classes=classes, notes=notes, findings=findings, anomaly=summary,
@@ -3591,8 +3599,7 @@ def prepare(
         # 整える手順があれば, 元の行と整えた行が 1 対 1 でない
         positions={} if demanded or shape_count(recipe["steps"])
         else positions,
-        material_arrays=material_arrays(data, recipe, positions, item_dir)
-        if read_items else {}
+        material_arrays=added
     )
 
     return prepared

@@ -215,6 +215,7 @@ PARAM_NAMES = {
     "max_tokens": "語彙の上限",
     "min_count": "最小の出現数",
     "length": "並びの長さ",
+    "prefix": "文の前に付ける言葉",
     "unit": "区切りの単位",
     "model": "既製のモデルの名前",
     "revision": "モデルのリビジョン",
