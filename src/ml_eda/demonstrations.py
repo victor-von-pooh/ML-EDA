@@ -20,6 +20,7 @@ from ml_eda.frames import cell_frame, import_av, video_frame, video_times
 from ml_eda.loaders import Loader, points_outside, register_loader
 from ml_eda.media import image_header, read_image
 from ml_eda.names import OPTION_NAMES, quoted_step
+from ml_eda.neighbors import NEIGHBOR_STEP
 
 # 形の説明のファイル
 INFO_FILE = "meta/info.json"
@@ -731,7 +732,8 @@ def blank_infinite(
     """
     測れなかった行の無限大を, 欠けた値に直す関数
 
-    無限大のままだと欠損として数えられず, 補完の手順でも直せないため
+    無限大のままだと欠損として数えられず, 欠損の手順で除くことも埋めることもで
+    きないため
 
     Parameters
     ----------
@@ -1667,13 +1669,16 @@ def describe_demonstrations(data: Data, seed: int = 0) -> dict:
         named = "、".join(columns[:LISTED_COLUMNS]) + (
             f" など {len(columns)} 列" if len(columns) > LISTED_COLUMNS else ""
         )
+        # 測れなかった状態を補完すると, 間違った今の状態と, 正しい次の状態の組が
+        # でき, 動きの学習が悪くなる
         findings.append(finding(
             "warning", "infinite_values",
             f"無限大の値がある行が {record['infinite']['rows']} 行あり、欠けた"
-            f"値に直しました (列: {named})。{quoted_step('impute')}の手順で埋め"
-            "てください。行を削除すると、続けて動かした記録の途中が抜けて、"
-            "前後の行が続いているように見えます。",
-            columns
+            f"値に直しました (列: {named})。{quoted_step('drop_missing')}の手順"
+            "で除いてください。値を埋めると、その行の状態と次の行の状態が合わな"
+            f"くなります。{quoted_step(NEIGHBOR_STEP)}の手順を使うなら、除く手順"
+            "はその後に置きます。先に除くと、離れた行が続いているように見えます"
+            "。", columns
         ))
     if record["unused"]:
         findings.append(finding(
