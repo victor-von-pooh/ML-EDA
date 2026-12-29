@@ -1,9 +1,11 @@
 import io
 import json
 import shutil
+import struct
 import sys
+import zlib
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
@@ -825,6 +827,122 @@ def test_frame_places(tmp_path: Path) -> None:
     Image.fromarray(scene(0, 0, "top")).save(image)
     assert frame_of(image) is None
     assert read_image(image).shape == (*SIZE, 3)
+
+
+def painted(kind: str, episode: int, step: int) -> bytes:
+    """
+    数を書いた画像か, 色の 16 ビットの画像のファイルの中身を作る関数
+
+    Parameters
+    ----------
+    kind: str
+        mm (ミリメートルの深度), full (0 から 65,535 の全体を使う白黒の写真),
+        color (色ごとに 16 ビットの写真), meters (メートルの深度), whole (32 ビッ
+        トの整数で書いたミリメートルの深度), steady (最も遠い所がほとんど同じメー
+        トルの深度), unit (0 から 1 の白黒の写真)
+    episode: int
+        実演の番号
+    step: int
+        実演の中の番号
+
+    Returns
+    ----------
+    content: bytes
+        PNG (32 ビットの画像は TIFF)
+    """
+    height, width = SIZE
+    slope = np.linspace(0, 1, height * width).reshape(SIZE)
+    stream = io.BytesIO()
+    if kind == "color":
+        # Pillow は色の 16 ビットを書けないので, 1 行ごとに 0 (加工なし) を付けて
+        # PNG の形に並べる
+        pixels = np.repeat(slope[..., None] * 3000, 3, axis=2).astype(">u2")
+        lines = b"".join(b"\0" + line.tobytes() for line in pixels)
+        stream.write(b"\x89PNG\r\n\x1a\n")
+        for name, body in (
+            (b"IHDR", struct.pack(">IIBBBBB", width, height, 16, 2, 0, 0, 0)),
+            (b"IDAT", zlib.compress(lines)), (b"IEND", b"")
+        ):
+            stream.write(struct.pack(">I", len(body)) + name + body)
+            stream.write(struct.pack(">I", zlib.crc32(name + body)))
+        content = stream.getvalue()
+        return content
+    if kind in ("mm", "full"):
+        # 台は 1.5 m 先, 物は 0.7 m から 40 mm ずつ遠い
+        depth = np.full(SIZE, 1500.0)
+        depth[4:20, step:step + 16] = 700 + 40 * episode
+        pixels = (depth if kind == "mm" else slope * 65535).astype(np.uint16)
+        Image.fromarray(pixels).save(stream, "PNG")
+    else:
+        # 行の番号ごとの, 最も遠い所の値の増え方
+        far, grow = {"meters": (1.5, 0.1), "whole": (1500, 100),
+                     "steady": (1.5, 0.001), "unit": (1.0, 0.0)}[kind]
+        Image.fromarray((slope * (far + grow * step)).astype(
+            np.int32 if kind == "whole" else np.float32
+        )).save(stream, "TIFF")
+    content = stream.getvalue()
+
+    return content
+
+
+@pytest.mark.parametrize("kind, camera, told", [
+    ("mm", "wrist", "0 でない値は 700 から 1,500 で、7 種類の値が 3 種類の"),
+    ("mm", "top", "0 でない値は 700 から 1,500 で、7 種類の値が 3 種類の"),
+    ("meters", "wrist", "最も大きい値が 1.5 から 2 まで違う"),
+    ("whole", "wrist", "最も大きい値が 1,500 から 2,000 まで違う"),
+    ("full", "wrist", None), ("unit", "wrist", None), ("color", "wrist", None),
+    ("mark", "wrist", None), ("steady", "wrist", None),
+])
+def test_coarse_depth_is_told(
+    tmp_path: Path, kind: str, camera: str, told: Optional[str]
+) -> None:
+    """
+    深度の印の無い, 数を書いた画像のカメラが, 粗い値になることだけを, 1 度だけ伝
+    えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    kind: str
+        画像の種類 (mark は, 深度の印の付いた mm)
+    camera: str
+        その画像にするカメラ
+    told: Optional[str]
+        伝える文の一部. 伝えないなら None
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records")
+    key = f"observation.images.{camera}"
+    for file in sorted((root / "data").rglob("*.parquet")):
+        table = pd.read_parquet(file)
+        table[key] = [
+            {"bytes": painted("mm" if kind == "mark" else kind, *place),
+             "path": None}
+            for place in zip(table["episode_index"], table["frame_index"])
+        ]
+        table.to_parquet(file, index=False)
+    if kind == "mark":
+        path = root / "meta/info.json"
+        info = json.loads(path.read_text(encoding="utf-8"))
+        info["features"][key]["info"] = {"is_depth_map": True}
+        path.write_text(json.dumps(info), encoding="utf-8")
+    findings = [
+        item for item in profile(load_data(root))["findings"]
+        if f"camera_{camera}" in item["columns"] or camera in item["message"]
+    ]
+    codes = [item["code"] for item in findings]
+    if told is None:
+        assert codes == (["unused_features"] if kind == "mark" else [])
+        return
+    assert codes == ["camera_numbers"]
+    assert findings[0]["severity"] == "warning"
+    message = findings[0]["message"]
+    assert message.startswith(f"camera_{camera} は、1 色の 16 ビットか 32 ビ")
+    assert told in message and "「使うカメラ」から外して" in message
 
 
 def test_draft_values() -> None:
