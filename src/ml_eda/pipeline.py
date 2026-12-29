@@ -44,7 +44,7 @@ from ml_eda.materials import (
     last_pretrained, leaking_columns, material_arrays, material_channels,
     material_notes, material_root, table_material, transform_material
 )
-from ml_eda.names import quoted_step
+from ml_eda.names import quoted_step, unset_params
 from ml_eda.pinned import (
     drop_holder, entry_name, entry_state, make_holder, move_into,
     open_previous, open_under, read_file, same_tree
@@ -2828,6 +2828,9 @@ def run_step(
     step = STEPS[spec["op"]]
     params = {k: v for k, v in spec.items() if k not in ("op", "state")}
     try:
+        missing = [name for name in step.required if params.get(name) is None]
+        if missing:
+            raise ValueError(unset_params(spec["op"], missing))
         if spec["op"] == "lead":
             # 先へずらすのは正解の列だけ (複数なら全て)
             if not roles.get("target"):
@@ -2841,9 +2844,7 @@ def run_step(
             ]
         if spec["op"] == "condition":
             check_condition(params, roles.get("target"))
-        if spec["op"] == "drop_columns" and params.get("columns") in (
-            None, "auto"
-        ):
+        if spec["op"] == "drop_columns" and params["columns"] == "auto":
             raise ValueError("削除する列の名前を columns に書いてください。")
         if "columns" in step.params and spec["op"] not in (
             "drop_missing", "drop_duplicates"

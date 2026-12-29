@@ -15,7 +15,7 @@ from ml_eda.audioprep import (
 )
 from ml_eda.coarsen import COARSE_STEP, check_coarse_params, coarsen_array
 from ml_eda.imageprep import apply_image_processor, fit_image_processor
-from ml_eda.names import PARAM_NAMES, quoted_step
+from ml_eda.names import PARAM_NAMES, quoted_step, unset_params
 
 # 当てはめに使う学習用の件数の上限 (画像の平均など)
 FIT_SAMPLE = 500
@@ -984,9 +984,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
             raise ValueError(f"{kind} に使えない 1 件ごとの前処理です: {op}")
         missing = [name for name in step.required if spec.get(name) is None]
         if missing:
-            raise ValueError(
-                f"{op} の引数 {', '.join(missing)} を決めてください。"
-            )
+            raise ValueError(unset_params(op, missing))
 
         # 文の区切り方 (部分語は tokenizers が要る)
         if op == "vocabulary":
@@ -1571,9 +1569,7 @@ def check_entry_steps(steps: Any, kind: str) -> list[dict]:
             )
         missing = [name for name in step.required if spec.get(name) is None]
         if missing:
-            raise ValueError(
-                f"{op} の引数 {', '.join(missing)} を決めてください。"
-            )
+            raise ValueError(unset_params(op, missing))
         clean = {"op": op}
         for name in step.params:
             if spec.get(name) is None:

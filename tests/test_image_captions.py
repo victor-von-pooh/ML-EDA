@@ -677,7 +677,7 @@ def test_image_processor_placement() -> None:
     ):
         with pytest.raises(ValueError, match="最後に 1 つだけ"):
             check_item_steps(steps, "image")
-    with pytest.raises(ValueError, match="model"):
+    with pytest.raises(ValueError, match="既製のモデルの名前"):
         check_item_steps([{"op": "pretrained_image_processor"}], "image")
 
 

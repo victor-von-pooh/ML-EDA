@@ -244,7 +244,7 @@ def test_pretrained_checks(tmp_path: Path, fake_hub: list) -> None:
     ):
         with pytest.raises(ValueError, match="最後に"):
             check_item_steps(steps, "text")
-    with pytest.raises(ValueError, match="model"):
+    with pytest.raises(ValueError, match="既製のモデルの名前"):
         check_item_steps([{"op": "pretrained_tokenizer"}], "text")
     check_item_steps([{"op": "normalize_text"}, step], "text")
 

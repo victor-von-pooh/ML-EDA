@@ -350,7 +350,7 @@ def test_item_checks(tmp_path: Path) -> None:
     for steps, message in (
         ("resize", "リスト"),
         ([{"op": "sample_points", "points": 8}], "使えない"),
-        ([{"op": "resize", "width": 8}], "height"),
+        ([{"op": "resize", "width": 8}], "「高さ」を決めて"),
     ):
         with pytest.raises(ValueError, match=message):
             prepare(data, {**recipe, "item_steps": steps}, read_items=False)

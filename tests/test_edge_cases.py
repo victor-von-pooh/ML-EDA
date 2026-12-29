@@ -11,6 +11,7 @@ from ml_eda import (
     Data, export_dataset, load_data, load_dataset, load_recipe, prepare,
     preview, profile
 )
+from ml_eda.itemprep import check_entry_steps, check_item_steps
 from ml_eda.loaders import error_reason
 from ml_eda.pipeline import assign_splits
 
@@ -1080,6 +1081,63 @@ def test_empty_step_params() -> None:
     with pytest.raises(ValueError, match=r"1 件ごとの前処理の手順 2 \(vocabulary\) "
                                          r"の引数 max_tokens が空"):
         load_recipe(recipe)
+
+
+@pytest.mark.parametrize(("op", "fields"), [
+    ("drop_columns", "「列の削除」の「列」"),
+    ("filter_rows", "「行の絞り込み」の「列」"),
+    ("condition", "「条件で列を作る」の「列」"),
+    ("lead", "「目的変数を先へずらす」の「何期先」"),
+])
+def test_unset_table_params(op: str, fields: str) -> None:
+    """
+    表の手順の省けない引数を決めていないとき, 画面の欄の名前で伝えることを確か
+    める関数
+
+    Parameters
+    ----------
+    op: str
+        手順の名前
+    fields: str
+        文に出る手順と欄の名前
+
+    Returns
+    ----------
+    None
+    """
+    data = table(pd.DataFrame({"x": range(20), "y": range(20)}))
+    recipe = {"target": "y", "task": "regression", "steps": [{"op": op}]}
+    with pytest.raises(ValueError, match=f"{fields}を決めてください。$"):
+        prepare(data, recipe)
+
+
+def test_unset_item_params() -> None:
+    """
+    1 件ごとの前処理, ファイルの組にかける手順, 正解の手順の省けない引数を決めて
+    いないとき, 決めていない欄だけを画面の名前で伝えることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    size = "「画像のリサイズ」の「幅」と「高さ」を決めてください。"
+    for check in (check_item_steps, check_entry_steps):
+        with pytest.raises(ValueError) as error:
+            check([{"op": "resize"}], "image")
+        assert str(error.value) == size
+        with pytest.raises(ValueError) as error:
+            check([{"op": "resize", "width": 8}], "image")
+        assert str(error.value) == size.replace("「幅」と", "")
+
+    # 手順ごとに名前の違う欄は, その手順での名前で伝える
+    with pytest.raises(ValueError, match="の「1 つにまとめる点の数」を決めて"):
+        check_item_steps([{"op": "coarsen_array"}], "array")
+    with pytest.raises(ValueError, match="の「既製のモデルの名前」を決めて"):
+        load_recipe({"target_steps": [{"op": "pretrained_tokenizer"}]})
 
 
 def test_dataset_recipe_params(tmp_path: Path) -> None:
