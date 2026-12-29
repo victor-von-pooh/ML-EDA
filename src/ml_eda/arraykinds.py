@@ -335,7 +335,8 @@ def readings(
     given = {key: options.get(key) or None for key in ("input", "target")}
     ways = divisions(places, chosen=options["folders"])
     if options["folders"] != "pair_folder" and not any(
-        len(names_of(groups)) > 1 for _, groups in ways
+        len(names_of(groups)) > 1 or given["input"] in names_of(groups)
+        for _, groups in ways
     ):
         ways = [("name", alone_groups(places))]
     for groups in [groups for way, groups in ways if way == "name"]:
@@ -347,8 +348,11 @@ def readings(
             ways = [*(item for item in ways if item[0] != "name"), *words]
     found = []
     for way, groups in ways:
+        # 設定で選んだ入力の種類があれば, 種類が 1 つでも, 相手の無い件が多くても
+        # 種類の分け方とみる (推論に渡すデータには, 正解の配列が無い)
         names = names_of(groups)
-        if not 2 <= len(names) <= KIND_LIMIT or "" in names or any(
+        known = given["input"] in names
+        if not 2 - known <= len(names) <= KIND_LIMIT or "" in names or any(
             name.lower() in SPLIT_NAMES for name in names
         ):
             continue
@@ -368,7 +372,7 @@ def readings(
         owners = [held for held in groups.values() if main in held]
         joined = sum(len(held) > 1 for held in owners)
         full = sum(len(held) == len(names) for held in owners)
-        if not joined or 2 * joined < len(owners):
+        if not known and (not joined or 2 * joined < len(owners)):
             continue
         found.append(Reading(way, groups, names, main, target, (
             sum(name in names for name in given.values()),
