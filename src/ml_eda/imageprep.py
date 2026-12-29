@@ -21,6 +21,9 @@ PROCESSOR_CACHE: dict[tuple[str, Optional[str]], Any] = {}
 # 扱える画像の前処理器の最初の入力
 PROCESSOR_INPUTS = ("pixel_values",)
 
+# 画像の全体が残っているとみなす, 端の画素の場所のずれ (辺の長さとの比)
+EDGE_GAP = 0.02
+
 
 def pretrained_processor(model: str, revision: Optional[str]) -> Any:
     """
@@ -202,3 +205,53 @@ def apply_image_processor(
     array = np.ascontiguousarray(values)
 
     return array
+
+
+def keeps_frame(step: dict, width: int, height: int) -> bool:
+    """
+    画像の前処理器が, 端を切り抜かず, 余白も足さずに, 画像の全体を残すかを返す
+    関数
+
+    Parameters
+    ----------
+    step: dict
+        pretrained_image_processor の手順 (model, revision)
+    width: int
+        画像の幅
+    height: int
+        画像の高さ
+
+    Returns
+    ----------
+    kept: bool
+        全体を残すなら True (1 枚の画像を返さない前処理器は, 確かめられないの
+        で True)
+    """
+    # 左から右と, 上から下へ明るくなる画像をかけ, 黒と白の値で 0 から 1 に戻す
+    across = np.tile((np.arange(width) + 0.5) / width, (height, 1))
+    down = np.tile((np.arange(height) + 0.5) / height, (width, 1)).T
+    pictures = [np.zeros_like(across), np.ones_like(across), across, down]
+    revision = step.get("revision")
+    processor = pretrained_processor(
+        str(step["model"]), None if revision is None else str(revision)
+    )
+    name = (getattr(processor, "model_input_names", None) or [None])[0]
+    if name not in PROCESSOR_INPUTS:
+        return True
+    dark, light, side, fall = (np.asarray(processor(
+        images=rgb_image(255 * picture), return_tensors="np"
+    )[name])[0].astype(np.float32) for picture in pictures)
+    if dark.ndim != 3:
+        return True
+    with np.errstate(divide="ignore", invalid="ignore"):
+        side, fall = ((value - dark) / (light - dark)
+                      for value in (side, fall))
+
+    # 端の画素が, 元の画像の端のままか (余白は割れない値か, 中ほどの値になる)
+    kept = all(
+        abs(line[place] - (place % len(line) + 0.5) / len(line))
+        < EDGE_GAP + 0.5 / len(line)
+        for line in (side[0].mean(0), fall[0].mean(1)) for place in (0, -1)
+    )
+
+    return kept

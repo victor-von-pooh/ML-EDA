@@ -24,15 +24,17 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping, NamedTuple, Optional
 
 import numpy as np
+import pandas as pd
 
 from ml_eda.capture import (
     TRANSFORMS, depth_scale, forward_sign, is_tracked
 )
+from ml_eda.imageprep import keeps_frame
 from ml_eda.loaders import check_inside, error_reason
 from ml_eda.media import (
     EXAMPLES, IMAGE_EXTENSIONS, IMAGE_LEVELS, entry_is_file, scan_levels
 )
-from ml_eda.names import SPLIT_METHOD_NAMES
+from ml_eda.names import SPLIT_METHOD_NAMES, quoted_step
 from ml_eda.recipe import GIVEN_SPLITS
 
 # 学習のコードで使う名前 (表の列の名前も同じ). カメラの位置と向き, 内部
@@ -1853,3 +1855,57 @@ def camera_findings(
         ), []))
 
     return found
+
+
+def check_camera_frame(frame: pd.DataFrame, recipe: dict) -> None:
+    """
+    カメラの焦点距離と主点を使うのに, 写真の端を切り抜く前処理をかけていないか
+    を確かめる関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        書き出す件の, 読み込みの表の行 (width と height の列)
+    recipe: dict
+        読み込んだレシピ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        切り抜くか余白を足すので, 焦点距離と主点が合わなくなる場合
+    """
+    steps = recipe.get("item_steps") or []
+    lens = any(item.get("column") == LENS
+               for item in recipe.get("materials") or [])
+    last = "pretrained_image_processor"
+    if not lens or not steps or steps[-1]["op"] != last or not (
+        {"width", "height"} <= {*frame.columns}
+    ):
+        return
+
+    # 前の手順で大きさをそろえていなければ, 一番細長い写真で確かめる
+    sizes = [(int(step["width"]), int(step["height"])) for step in steps
+             if step["op"] == "resize"]
+    if not sizes:
+        shapes = frame[["width", "height"]].dropna().drop_duplicates()
+        sizes = sorted(
+            ((int(wide), int(high)) for wide, high in shapes.to_numpy()),
+            key=lambda size: max(size) / min(size)
+        )
+    if not sizes or keeps_frame(steps[-1], *sizes[-1]):
+        return
+    width, height = sizes[-1]
+    square = min(width, height)
+    way = (
+        f"その前に{quoted_step('resize')}を置き、幅と高さを同じ数にしてください。"
+        "写真の全体が残ります。" if keeps_frame(steps[-1], square, square) else
+        f"この手順を外し、{quoted_step('resize')}で大きさをそろえてください。"
+    )
+    raise ValueError(
+        f"{quoted_step(last)}は、{width} x {height} の写真の端を切り抜くか、余白"
+        f"を足すので、焦点距離と主点 ({LENS}) が合わなくなります。{way}"
+    )

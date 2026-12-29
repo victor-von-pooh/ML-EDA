@@ -16,6 +16,7 @@ from ml_eda.arrays import (
     check_array_recipe, named_options, unused_array_notes,
     with_missing_values, without_answer
 )
+from ml_eda.cameras import check_camera_frame
 from ml_eda.conversations import conversation_start
 from ml_eda.data import Data
 from ml_eda.demand import (
@@ -3461,6 +3462,8 @@ def prepare(
                 target=target, classes=classes, notes=notes,
                 findings=findings, targets=targets
             )
+        check_camera_frame(rows, recipe)
+
         # 正解の文は既製のモデルの tokenizer で番号の並びに, 区間は刻み
         # ごとのクラスに, 正解の音声は入力と同じ形に, 正解の配列は元の単位の
         # まま (正解の無い unlabeled にはかけない. 長さを超える文や知らない
