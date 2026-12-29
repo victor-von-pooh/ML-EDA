@@ -17,7 +17,10 @@ from ml_eda import (
     Data, detect, export_dataset, guess_pairs, load_data, load_dataset,
     model_inputs, prepare, profile
 )
-from ml_eda.itemprep import check_item_steps
+from ml_eda.itemprep import (
+    apply_steps, check_item_steps, fill_lost, measured_mean, nearest
+)
+from ml_eda.materials import align_materials
 from ml_eda.media import read_image
 
 Image = pytest.importorskip("PIL.Image")
@@ -29,6 +32,9 @@ COUNT = 20
 SPLIT = {"task": "none", "split": {
     "method": "random", "valid": 0.2, "test": 0.2, "seed": 0
 }}
+
+# 画像の大きさをそろえる手順
+SMALL = {"op": "resize", "width": 4, "height": 4}
 
 # 置き方ごとの, 件と相手の場所の形
 LAYOUTS = {
@@ -1218,6 +1224,129 @@ def test_marks_are_not_mixed_when_resized(tmp_path: Path) -> None:
         assert (depth[:, 0, 1, 0] == 0).all() and 500 <= depth.max() < 4000
 
 
+@pytest.mark.parametrize("mark, mode", [
+    (0, "I;16"), (65535, "I;16"), (-1, "F"), (1e10, "F"),
+    (float("nan"), "F"), (float("inf"), "F")
+])
+def test_measured_pixels_only(
+    tmp_path: Path, mark: float, mode: str
+) -> None:
+    """
+    測れなかった所の印がどの数でも, 縮めるときに混ざらず, 埋めるときは周りの測れ
+    た値になることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    mark: float
+        測れなかった所の印
+    mode: str
+        画像の形式
+
+    Returns
+    ----------
+    None
+    """
+    # 縦横 2 つずつの升. 左上は 3 つ, 右上は 1 つ, 左下は全てが測れなかった画素
+    pixels = np.array([[mark, mark, 900, mark], [mark, 500, 1100, 1000],
+                       [mark, mark, 700, 800], [mark, mark, 900, 1000]])
+    place = tmp_path / f"depth.{'png' if mode == 'I;16' else 'tif'}"
+    Image.fromarray(pixels.astype(
+        np.uint16 if mode == "I;16" else np.float32
+    )).save(place)
+    raw = {"op": "raw_values", "scale": 0.01}
+    raw |= {"missing": mark} if mark and np.isfinite(mark) else {}
+    small = {"op": "resize", "width": 2, "height": 2}
+    made = []
+    for fill, method in ((None, None), ("zero", "nearest"), ("zero", "mean"),
+                         ("near", "mean")):
+        steps = [{**raw, "fill": fill}, {**small, "method": method}]
+        check_item_steps(steps, "image")
+        made.append(apply_steps(read_image(place), steps).tolist())
+
+    # 何も選ばなければ, 今までと同じ最も近い 1 画素
+    plain, chosen, mean, filled = made
+    assert plain == chosen == [[5, 10], [0, 10]]
+    assert mean == [[5, 10], [0, 8.5]]
+    assert filled[0] == [5, 10] and filled[1][1] == 8.5
+    assert 5 <= filled[1][0] <= 10
+
+
+def test_fill_lost_shapes() -> None:
+    """
+    縦横が奇数の画像も埋められ, 測れた値は変わらず, 測れた画素が無ければ 0 のまま
+    であることを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    for shape in ((1, 1), (1, 7), (5, 3), (17, 33)):
+        depth = rng.uniform(1, 2, shape).astype(np.float32)
+        lost = rng.random(shape) < 0.7
+        lost.flat[0] = False
+        filled = fill_lost(np.where(lost, 0, depth))
+        assert filled.shape == shape and filled.dtype == np.float32
+        assert np.array_equal(filled[~lost], depth[~lost])
+        assert depth[~lost].min() <= filled.min()
+        assert filled.max() <= depth[~lost].max()
+    assert not fill_lost(np.zeros((5, 3), dtype=np.float32)).any()
+
+    # 大きくする向きと, 縮め方が割り切れない大きさ
+    depth = rng.uniform(1, 2, (6, 8)).astype(np.float32)
+    depth[0, 0] = 0
+    assert np.array_equal(measured_mean(depth, 16, 12),
+                          nearest(depth, 16, 12))
+    small = measured_mean(depth, 5, 4)
+    assert small.shape == (4, 5) and 1 <= small.min() <= small.max() <= 2
+
+
+def test_shrink_way_stays_with_depth(tmp_path: Path) -> None:
+    """
+    組にした深度の下書きの縮め方と埋め方が今までと同じで, 選んだ縮め方が大きさを
+    そろえる相手に移らないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 深度を点に戻す課題と, 深度を正解にする課題があるので, 下書きには入れない
+    root = tmp_path / "data"
+    write_depth(root)
+    data = load_data(root, loader="image_folder", folders="pair")
+    drafts = draft(data)
+    steps = [*(drafts.get("item_steps") or []), *[
+        step for item in drafts["materials"] for step in item["item_steps"]
+    ]]
+    assert any(step["op"] == "raw_values" for step in steps)
+    assert not any({"method", "fill"} & {*step} for step in steps)
+
+    # 先頭が深度で, 相手が写真の組
+    recipe = {
+        "item_steps": [{"op": "raw_values"}, {
+            "op": "resize", "width": 4, "height": 3, "method": "mean"
+        }],
+        "materials": [{"name": "photo", "kind": "image", "align": True,
+                       "item_steps": [{"op": "rgb"}]}],
+    }
+    align_materials("image", recipe)
+    assert recipe["materials"][0]["item_steps"] == [
+        {"op": "resize", "width": 4, "height": 3}, {"op": "rgb"}
+    ]
+    assert recipe["item_steps"][1]["method"] == "mean"
+
+
 def write_frames(
     root: Path, count: int = 12, photo: str = "images/{i:03}.png",
     bare: bool = False, **others: str
@@ -1490,7 +1619,13 @@ def test_plain_pictures_stay(tmp_path: Path) -> None:
     ([{"op": "raw_values", "missing": "mm"}], "測れなかった所の印」は、数"),
     ([{"op": "raw_values", "missing": True}], "測れなかった所の印」は、数"),
     ([{"op": "raw_values", "missing": float("nan")}],
-     "測れなかった所の印」は、数")
+     "測れなかった所の印」は、数"),
+    ([{"op": "raw_values", "fill": "mean"}],
+     "測れなかった所の扱い」は、zero か near"),
+    ([{**SMALL, "method": "area"}], "元の数の縮め方」は、nearest か mean"),
+    ([{**SMALL, "method": "mean"}], "前に「元の数のまま使う」を置いて"),
+    ([{**SMALL, "method": "mean"}, {"op": "raw_values"}],
+     "前に「元の数のまま使う」を置いて")
 ])
 def test_raw_value_mistakes(steps: list, message: str) -> None:
     """

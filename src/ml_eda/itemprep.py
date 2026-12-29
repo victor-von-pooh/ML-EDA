@@ -15,7 +15,9 @@ from ml_eda.audioprep import (
 )
 from ml_eda.coarsen import COARSE_STEP, check_coarse_params, coarsen_array
 from ml_eda.imageprep import apply_image_processor, fit_image_processor
-from ml_eda.names import PARAM_NAMES, quoted_step, unset_params
+from ml_eda.names import (
+    PARAM_NAMES, param_name, quoted_step, unset_params
+)
 
 # 当てはめに使う学習用の件数の上限 (画像の平均など)
 FIT_SAMPLE = 500
@@ -106,6 +108,17 @@ PRETRAINED_STEPS = (
     "pretrained_image_processor"
 )
 
+# 元の数で使う画像の縮め方 (最も近い 1 画素を選ぶ, 測れた画素だけを平均する) と, 測
+# れなかった所の扱い (0 にする, 周りの測れた値で埋める). 先頭が既定
+SHRINK_METHODS = ("nearest", "mean")
+LOST_FILLS = ("zero", "near")
+
+# 決まった値から選ぶ引数 (手順の名前から, 引数の名前と値の並び)
+NUMBER_CHOICES = {
+    "resize": ("method", SHRINK_METHODS),
+    "raw_values": ("fill", LOST_FILLS),
+}
+
 # 整数にそろえる引数 (seed は 0 以上, 他は 1 以上)
 COUNT_PARAMS = ("width", "height", "points", "seed")
 
@@ -161,7 +174,7 @@ def resize(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     image: np.ndarray
         (高さ, 幅) か (高さ, 幅, チャンネル) の配列
     params: dict
-        width, height
+        width, height, method (元の数の縮め方. SHRINK_METHODS のどれか)
     state: dict
         使わない
 
@@ -171,13 +184,15 @@ def resize(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
         大きさを変えた配列
     """
     # Pillow で縮小と拡大 (uint8 にそろえてから). 元の数は, 測れなかった所の 0 や
-    # 物の境目の値を混ぜないように, 最も近い画素を選ぶ
+    # 物の境目の値を混ぜないように, 最も近い画素を選ぶ. 平均を選んだときも, 0 は
+    # 混ぜない
     from PIL import Image
 
     width, height = int(params["width"]), int(params["height"])
     numbers = getattr(image, "numbers", None)
     if numbers is None and image.dtype == np.float32 and image.ndim == 2:
-        resized = nearest(image, width, height)
+        shrink = measured_mean if params.get("method") == "mean" else nearest
+        resized = shrink(image, width, height)
         return resized
     array = np.asarray(image)
     if array.dtype != np.uint8:
@@ -203,7 +218,8 @@ def raw_values(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
         read_image で読んだ画像
     params: dict
         scale (元の数に掛ける数. 省けば 1), missing (測れなかった所の印に使って
-        いる元の数. 省けば, 印は無いとみなす)
+        いる元の数. 省けば, 印は無いとみなす), fill (測れなかった所の扱い.
+        LOST_FILLS のどれか)
     state: dict
         使わない
 
@@ -211,7 +227,7 @@ def raw_values(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     ----------
     numbers: np.ndarray
         (高さ, 幅) の float32. 数でない値, 無限大, 印の数は, 測れなかった所なの
-        で 0
+        で 0. 埋めるなら, その 0 と元からの 0 を, 周りの測れた値にする
 
     Raises
     ----------
@@ -230,8 +246,50 @@ def raw_values(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
         lost |= numbers == np.float32(missing)
     scaled = np.where(lost, 0.0, numbers) * float(params.get("scale") or 1.0)
     numbers = scaled.astype(np.float32)
+    if params.get("fill") == "near":
+        numbers = fill_lost(numbers)
 
     return numbers
+
+
+def check_number_choices(steps: list) -> None:
+    """
+    元の数の縮め方と, 測れなかった所の扱いを, 中身を読まずに確かめる関数
+
+    Parameters
+    ----------
+    steps: list
+        item_steps
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        決まった値でない場合と, 平均で縮める手順の前に, 元の数にする手順が無い
+        場合 (測れなかった所の印が混ざるか, 縮め方が効かないため)
+    """
+    ops = [spec.get("op") if isinstance(spec, dict) else spec
+           for spec in steps]
+    for index, op in enumerate(ops):
+        if op not in NUMBER_CHOICES or not isinstance(steps[index], dict):
+            continue
+        name, usable = NUMBER_CHOICES[op]
+        value = steps[index].get(name)
+        if value is None:
+            continue
+        if value not in usable:
+            raise ValueError(
+                f"{quoted_step(op)}の「{param_name(name, op)}」は、"
+                f"{' か '.join(usable)} にしてください: {value}"
+            )
+        if value == "mean" and "raw_values" not in ops[:index]:
+            raise ValueError(
+                f"{quoted_step(op)}の「{param_name(name, op)}」を {value} に"
+                f"するときは、前に{quoted_step('raw_values')}を置いてください。"
+            )
 
 
 def is_finite(value: Any) -> bool:
@@ -273,6 +331,98 @@ def is_positive(value: Any) -> bool:
     positive = is_finite(value) and value > 0
 
     return positive
+
+
+def fill_lost(numbers: np.ndarray) -> np.ndarray:
+    """
+    測れなかった所の 0 を, 周りの測れた値の平均で埋める関数
+
+    縦横を半分ずつにまとめながら, 測れた画素が入るまで広げた範囲の平均を使う. 測れ
+    た画素の値は変えない
+
+    Parameters
+    ----------
+    numbers: np.ndarray
+        (高さ, 幅) の数 (測れなかった所は 0)
+
+    Returns
+    ----------
+    filled: np.ndarray
+        (高さ, 幅) の float32 (測れた画素が 1 つも無ければ, 全て 0)
+    """
+    # 細かい側から順に, 測れた画素の合計と数
+    total = np.asarray(numbers, dtype=np.float64)
+    count = (total != 0).astype(np.float64)
+    finer = []
+    while not count.all() and count.size > 1:
+        finer.append((total, count))
+        total, count = halved(total), halved(count)
+
+    # 粗い側の平均で, 1 つ細かい側の空いた升を埋める
+    filled = total / np.maximum(count, 1)
+    for total, count in reversed(finer):
+        height, width = total.shape
+        wide = filled.repeat(2, axis=0).repeat(2, axis=1)[:height, :width]
+        filled = np.where(count > 0, total / np.maximum(count, 1), wide)
+    filled = filled.astype(np.float32)
+
+    return filled
+
+
+def halved(array: np.ndarray) -> np.ndarray:
+    """
+    縦横を 2 つずつまとめた合計を返す関数
+
+    Parameters
+    ----------
+    array: np.ndarray
+        (高さ, 幅) の配列
+
+    Returns
+    ----------
+    halves: np.ndarray
+        縦横が半分の配列 (余る端の行と列は, 1 つだけの合計)
+    """
+    height, width = [(size + 1) // 2 for size in array.shape]
+    even = np.pad(array, (
+        (0, 2 * height - array.shape[0]), (0, 2 * width - array.shape[1])
+    ))
+    halves = even.reshape(height, 2, width, 2).sum(axis=(1, 3))
+
+    return halves
+
+
+def measured_mean(array: np.ndarray, width: int, height: int) -> np.ndarray:
+    """
+    元の数の画像の大きさを, 測れた画素だけを平均して変える関数
+
+    Parameters
+    ----------
+    array: np.ndarray
+        (高さ, 幅) の float32 (測れなかった所は 0)
+    width: int
+        変えた後の幅
+    height: int
+        変えた後の高さ
+
+    Returns
+    ----------
+    resized: np.ndarray
+        (height, width) の float32 (測れた画素が 1 つも入らない所は 0)
+    """
+    # 同じ範囲の, 測れた値の平均と, 測れた画素の割合. 大きくする向きでは, 最も近い
+    # 1 画素になる
+    from PIL import Image
+
+    size, array = (width, height), np.asarray(array, dtype=np.float32)
+    values, shares = [
+        np.asarray(Image.fromarray(part).resize(size, Image.BOX))
+        for part in (array, (array != 0).astype(np.float32))
+    ]
+    known = shares > 0
+    resized = np.divide(values, shares, out=np.zeros_like(values), where=known)
+
+    return resized
 
 
 def nearest(array: np.ndarray, width: int, height: int) -> np.ndarray:
@@ -1097,6 +1247,8 @@ def check_item_steps(steps: Any, kind: str) -> None:
                 "してください。"
             )
 
+    check_number_choices(steps)
+
     # 配列の標準化は 1 つだけ (推論は平均と標準偏差の 1 組で値を元の単位に
     # 戻すため)
     if ops.count("standardize_array") > 1:
@@ -1560,18 +1712,21 @@ def check_entry_steps(steps: Any, kind: str) -> list[dict]:
             )
         step = ITEM_STEPS[op]
 
-        # 登録簿の引数だけ (知らない引数は黙って無視しない)
-        unknown = sorted(set(spec) - {"op", *step.params})
+        # 登録簿の引数だけ (知らない引数は黙って無視しない). 元の数の縮め方は, 元の
+        # 数にする手順と組で使うので, ファイルに残す項目では使えない
+        params = [name for name in step.params
+                  if op != "resize" or name != "method"]
+        unknown = sorted(set(spec) - {"op", *params})
         if unknown:
             raise ValueError(
                 f"{op} に対応していない引数があります: {', '.join(unknown)} (使える"
-                f"もの: {', '.join(step.params) or '無し'})"
+                f"もの: {', '.join(params) or '無し'})"
             )
         missing = [name for name in step.required if spec.get(name) is None]
         if missing:
             raise ValueError(unset_params(op, missing))
         clean = {"op": op}
-        for name in step.params:
+        for name in params:
             if spec.get(name) is None:
                 continue
             value = spec[name]
@@ -1630,8 +1785,11 @@ def register_builtin_item_steps() -> None:
     # 画像
     register_item_step(ItemStep(
         "resize", "image", None, resize,
-        {"width": "幅", "height": "高さ"}, "画像の大きさをそろえる",
-        required=("width", "height")
+        {"width": "幅", "height": "高さ",
+         "method": "元の数で使う画像の縮め方。nearest (最も近い 1 画素を選ぶ。既"
+                   "定) か mean (測れた画素だけを平均する。深度をモデルの入力にす"
+                   "るとき)"},
+        "画像の大きさをそろえる", required=("width", "height")
     ))
     register_item_step(ItemStep(
         "grayscale", "image", None, grayscale, {}, "灰色 (1 チャンネル) にする"
@@ -1645,7 +1803,9 @@ def register_builtin_item_steps() -> None:
         {"scale": "元の数に掛ける数 (ミリメートルをメートルにするなら 0.001。"
                   "既定は 1)",
          "missing": "測れなかった所の印に使っている元の数 (65535 や -1 など)。"
-                    "この数の画素を 0 に直す。空なら直さない"},
+                    "この数の画素を 0 に直す。空なら直さない",
+         "fill": "測れなかった所の扱い。zero (0 のまま。既定) か near (周りの測れ"
+                 "た値で埋める。深度をモデルの入力にするとき)"},
         "1 色の 16 ビットか浮動小数の画像を、0 から 1 に縮めずに元の数で使う "
         "(深度など)"
     ))

@@ -209,6 +209,7 @@ PARAM_NAMES = {
     "height": "高さ",
     "scale": "掛ける数",
     "missing": "測れなかった所の印",
+    "fill": "測れなかった所の扱い",
     "points": "点の数",
     "seed": "乱数のシード",
     "rate": "標本化の周波数",
@@ -241,6 +242,7 @@ STEP_PARAM_NAMES = {
     "fill_dates": {"columns": "0 で埋める列", "time": "日付の列"},
     "neighbor_rows": {"by": "回を分ける列"},
     "coarsen_array": {"method": "まとめ方"},
+    "resize": {"method": "元の数の縮め方"},
 }
 
 # 読み込みの設定の名前 (キーは読み込みに渡す options の名前)
