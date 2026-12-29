@@ -15,7 +15,7 @@ from ml_eda import (
     demonstration_recipe, detect, export_dataset, load_data, load_dataset,
     model_inputs, prepare, profile, read_image
 )
-from ml_eda.demonstrations import draft_ratios, draft_size
+from ml_eda.demonstrations import draft_ratios, draft_size, last_places
 from ml_eda.frames import cell_frame, frame_of, video_frame
 
 pytest.importorskip("pyarrow")
@@ -327,6 +327,75 @@ def test_actions_stay_in_episode(tmp_path: Path) -> None:
     thinned = load_data(root, chunk=3, every="4").frame
     assert thinned["frame"].tolist() == [0, 4, 8] * EPISODES
     assert thinned[names].iloc[1].tolist() == [-4, -5, -6]
+
+
+@pytest.mark.parametrize("store", ["image", "video"])
+def test_last_picture_becomes_goal(tmp_path: Path, store: str) -> None:
+    """
+    選んだカメラの実演の最後の写真だけを, 同じ実演の全ての行に付け, 学習用の配列
+    まで書き出せることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    store: str
+        画像の持ち方
+
+    Returns
+    ----------
+    None
+    """
+    root = write_records(tmp_path / "records", store=store)
+    plain = load_data(root)
+    data = load_data(root, goal="wrist", every=2)
+    frame, record = data.frame, data.source["demonstrations"]
+    assert record["goals"] == {"camera_goal": "camera_wrist"}
+    assert record["cameras"] == ["camera_top", "camera_wrist", "camera_goal"]
+
+    # 選ばなければ何も変わらず, 選んでも, 足すのは 1 列だけ
+    assert plain.source["demonstrations"]["goals"] == {}
+    assert "camera_goal" not in plain.frame
+    assert plain.frame.query("frame % 2 == 0").reset_index(drop=True).equals(
+        frame.drop(columns="camera_goal")
+    )
+
+    # 写真を写さずに, 間引いた後の表に無い, 最後の行の写真を指す
+    last = plain.frame.query(f"frame == {STEPS - 1}")["camera_wrist"]
+    assert frame["camera_goal"].tolist() == np.repeat(
+        last.to_numpy(), STEPS // 2
+    ).tolist()
+
+    recipe = demonstration_recipe(data)
+    assert "camera_goal" in [item["name"] for item in recipe["materials"]]
+    export_dataset(data, recipe, tmp_path / "out")
+    materials = load_dataset(tmp_path / "out").materials("train")
+    assert materials["camera_goal"].shape == materials["camera_wrist"].shape
+    [told] = [item for item in profile(data)["findings"]
+              if item["code"] == "goal_pictures"]
+    assert "腕が目標に着いた姿の写真を渡して" in told["message"]
+    assert "camera_wrist の写真" in told["message"]
+
+
+def test_goal_of_lost_picture(tmp_path: Path) -> None:
+    """
+    最後の行の写真が無い実演では, 写真のある一番後ろの行を目標にし, 別の実演の写真
+    を使わないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    places = pd.Series(["a0", "a1", None, None, "b1", None, None])
+    episode = pd.Series([0, 0, 0, 1, 1, 2, 2])
+    lasts = last_places(places, episode)
+    assert lasts[:5].tolist() == ["a1"] * 3 + ["b1"] * 2
+    assert pd.isna(lasts[5:]).all()
 
 
 def test_draft_is_exported(tmp_path: Path) -> None:
@@ -757,6 +826,9 @@ def test_outside_file_is_refused(tmp_path: Path) -> None:
     ({"every": "x"}, "何行おきに使うか"),
     ({"episode_end": "zero"}, "repeat"),
     ({"cameras": "side"}, "top、wrist"),
+    ({"goal": "side"}, "「目標の写真にするカメラ」は、top、wrist から"),
+    ({"goal": "top", "cameras": "wrist"}, "top は、使うカメラの中にありません"),
+    ({"goal": "top", "cameras": "none"}, "使うカメラが無い"),
     ({"chunk": 11, "episode_end": "drop"}, "11 歩の行動がそろう"),
 ])
 def test_settings_are_checked(
