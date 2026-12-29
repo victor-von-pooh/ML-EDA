@@ -373,7 +373,7 @@ def test_last_picture_becomes_goal(tmp_path: Path, store: str) -> None:
     assert materials["camera_goal"].shape == materials["camera_wrist"].shape
     [told] = [item for item in profile(data)["findings"]
               if item["code"] == "goal_pictures"]
-    assert "腕が目標に着いた姿の写真を渡して" in told["message"]
+    assert "ロボットが目標の動作を終えた姿の写真を渡して" in told["message"]
     assert "camera_wrist の写真" in told["message"]
 
 
