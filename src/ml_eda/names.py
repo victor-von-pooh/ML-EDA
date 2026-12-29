@@ -188,6 +188,7 @@ PARAM_NAMES = {
     "windows": "移動平均の幅",
     "lowercase": "小文字にする",
     "match": "時刻の合わせ方",
+    "categories": "カテゴリの順",
     "max_categories": "カテゴリの上限",
     "mode": "正解の作り方",
     "name": "作る列の名前",

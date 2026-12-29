@@ -355,6 +355,83 @@ def test_recipe_errors() -> None:
     }
 
 
+def test_listed_categories(tmp_path: Path) -> None:
+    """
+    並びを書いた label_encode は, 学習用に無いカテゴリにも決めた番号を付け, 書き出
+    した後の新しい表にも同じ番号を付けることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 霧は検証用だけにある
+    frame = pd.DataFrame({
+        "sky": ["雨", "晴れ"] * 6 + ["霧", "雨"], "x": range(14),
+        "part": ["train"] * 12 + ["valid"] * 2
+    })
+    frame.to_csv(tmp_path / "t.csv", index=False)
+    data = load_data(tmp_path / "t.csv")
+    numbers = {}
+    for name, given in (
+        ("learned", {}), ("listed", {"categories": ["晴れ", "雨", "霧"]})
+    ):
+        export_dataset(data, {
+            "format_version": 1, "task": "none",
+            "split": {"method": "given", "column": "part"},
+            "steps": [{"op": "label_encode", "columns": ["sky"], **given}],
+        }, tmp_path / name)
+        made = load_dataset(tmp_path / name)
+        numbers[name] = [*made.frames["valid"]["sky"]]
+    assert numbers == {"learned": [-1, 1], "listed": [2, 1]}
+    fresh = made.transform(pd.DataFrame({
+        "sky": ["霧", "雪"], "x": [1, 2], "part": "valid"
+    }))
+    assert [*fresh["sky"]] == [2, -1]
+
+
+@pytest.mark.parametrize("categories, told", [
+    (["晴れ"], "列 sky に、「カテゴリの順」に無い値があります \\(雨\\)。"),
+    (["晴れ", "雨", "雨"], "同じ値が 2 回以上あります \\(雨\\)。"),
+    ([1, 1.0], "同じ値が 2 回以上あります \\(1\\)。"),
+    ("晴れ", "番号を付けるカテゴリを並べて書いてください。"),
+    ([], "番号を付けるカテゴリを並べて書いてください。"),
+])
+def test_wrong_categories_refused(
+    tmp_path: Path, categories: Any, told: str
+) -> None:
+    """
+    学習用の値が足りない並びと, 番号の決まらない並びを断ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    categories: Any
+        カテゴリの並び
+    told: str
+        エラーの文の一部
+
+    Returns
+    ----------
+    None
+    """
+    pd.DataFrame({"sky": ["雨", "晴れ"] * 6, "x": range(12)}).to_csv(
+        tmp_path / "t.csv", index=False
+    )
+    data = load_data(tmp_path / "t.csv")
+    with pytest.raises(ValueError, match=told):
+        prepare(data, {
+            "format_version": 1, "task": "none", "split": {"method": "none"},
+            "steps": [{"op": "label_encode", "columns": ["sky"],
+                       "categories": categories}],
+        })
+
+
 def test_units_dates_and_series(tmp_path: Path) -> None:
     """
     単位の付いた数, 書き方の混ざった日付, 店ごとの系列 (系列ごとのずらし)

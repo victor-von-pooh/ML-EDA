@@ -11,7 +11,7 @@ import yaml
 from ml_eda.arraytarget import ARRAY_STEP
 from ml_eda.audioprep import whole_number
 from ml_eda.itemprep import ITEM_STEPS
-from ml_eda.names import quoted_step
+from ml_eda.names import param_name, quoted_step
 from ml_eda.neighbors import NEIGHBOR_STEP, apply_neighbor_rows
 from ml_eda.segments import segment_step
 from ml_eda.targetprep import TARGET_STEPS
@@ -501,14 +501,19 @@ def apply_one_hot(
 
 def fit_label_encode(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
     """
-    カテゴリに付ける番号を学習用のデータから求める関数
+    カテゴリに付ける番号を決める関数
+
+    番号を学習用のデータから決めると, 行の少ないカテゴリが検証用だけに入ったとき
+    に, 番号が付かず, ほかのカテゴリの番号もずれる. 番号とカテゴリの組を先に決め
+    ておくときは, categories に並びを書く
 
     Parameters
     ----------
     frame: pd.DataFrame
         学習用の表
     params: dict
-        columns
+        columns と, categories (番号を 0 から付けるカテゴリの並び. どの列にも同じ
+        並びを使う. 省略すると, 列ごとに学習用のデータの値を文字の順に並べる)
     roles: dict
         列の役割
 
@@ -516,6 +521,12 @@ def fit_label_encode(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
     ----------
     state: dict
         列ごとのカテゴリの並び (並びの位置が番号)
+
+    Raises
+    ----------
+    ValueError
+        categories が並びでない場合, 同じカテゴリが 2 回ある場合, 学習用のデータの
+        値が categories に無い場合
     """
     # 値の並びを決める
     names = resolve_columns(frame, params.get("columns"), roles, "categorical")
@@ -523,9 +534,57 @@ def fit_label_encode(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
         name: sorted(frame[name].dropna().map(category_key).unique().tolist())
         for name in names
     }
+    if params.get("categories") is not None:
+        listed = listed_categories(params["categories"])
+        for name, values in categories.items():
+            absent = [value for value in values if value not in listed]
+            if absent:
+                raise ValueError(
+                    f"列 {name} に、「{param_name('categories')}」に無い値があ"
+                    f"ります ({'、'.join(absent[:3])})。値を足すか、先に"
+                    f"{quoted_step('filter_rows')}でその行を除いてください。"
+                )
+        categories = {name: listed for name in names}
     state = {"categories": categories}
 
     return state
+
+
+def listed_categories(values: Any) -> list[str]:
+    """
+    label_encode の categories を, カテゴリの鍵の並びにする関数
+
+    Parameters
+    ----------
+    values: Any
+        カテゴリの並び
+
+    Returns
+    ----------
+    listed: list[str]
+        category_key の並び
+
+    Raises
+    ----------
+    ValueError
+        1 つ以上の値の並びでない場合と, 同じカテゴリが 2 回ある場合
+    """
+    if not isinstance(values, (list, tuple)) or not values:
+        raise ValueError(
+            f"{quoted_step('label_encode')}の「{param_name('categories')}」には"
+            "、番号を付けるカテゴリを並べて書いてください。例: [晴れ, 雨]"
+        )
+    listed = [category_key(value) for value in values]
+    twice = [value for value in dict.fromkeys(listed)
+             if listed.count(value) > 1]
+    if twice:
+        raise ValueError(
+            f"{quoted_step('label_encode')}の「{param_name('categories')}」に、"
+            f"同じ値が 2 回以上あります ({'、'.join(twice[:3])})。1 つずつにして"
+            "ください。"
+        )
+
+    return listed
 
 
 def apply_label_encode(
@@ -546,7 +605,7 @@ def apply_label_encode(
     Returns
     ----------
     result: pd.DataFrame
-        置き換えた表 (学習用に無かった値と欠損は -1)
+        置き換えた表 (並びに無い値と欠損は -1)
     """
     # 並びの位置を番号にする
     result = frame.copy()
@@ -1645,7 +1704,10 @@ def register_builtin_steps() -> None:
     ))
     register_step(Step(
         "label_encode", fit_label_encode, apply_label_encode,
-        {"columns": columns}, "カテゴリを番号にする"
+        {"columns": columns,
+         "categories": "番号を 0 から付けるカテゴリの並び (省略すると学習用のデ"
+                       "ータから決める)"},
+        "カテゴリを番号にする"
     ))
     register_step(Step(
         "datetime_parts", None, apply_datetime_parts,
