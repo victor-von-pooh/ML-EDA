@@ -51,6 +51,12 @@ SPLIT_HELP = (
     "る。最後の余りは、録音の終わりに合わせた区間にする"
 )
 
+# 読み込みの設定 split_overlap の説明
+OVERLAP_HELP = (
+    "録音を分けるときに、隣の区間と重ねる長さ (秒。既定は空で、重ねない)。学習したモ"
+    "デルで新しい録音の答えをつなぐときに、区間の端の答えを使わずに済む"
+)
+
 # MP3 を途中から読むときに, 余分に手前から読むサンプルの数. 前の枠の続きに書かれた値
 # があるので, 22.05 kHz と 24 kHz では, 飛んだ先の初めの 400 サンプルほどが正しく戻ら
 # ない. 1 枠 (1,152 サンプル) 手前から読めば合うが, 余裕を見て 4 枠にする
@@ -772,7 +778,8 @@ def load_audio(path: Path, **options: Any) -> Data:
         follow_links (既定 False. True なら外を指すリンクの先も読む),
         folders (既定 class. pair なら, 名前の 1 か所だけが違う音声を組にし,
         片方だけを行にする), split_seconds (既定は無し. 秒の数なら, 1 つの音声
-        を決まった長さの区間に分けて, 1 行を 1 つの区間にする)
+        を決まった長さの区間に分けて, 1 行を 1 つの区間にする), split_overlap
+        (既定は無し. 分けるときに, 隣の区間と重ねる秒)
 
     Returns
     ----------
@@ -791,8 +798,8 @@ def load_audio(path: Path, **options: Any) -> Data:
     ValueError
         音声のファイルが無い場合, 全ての音声が正解の音声の場合, folders の
         値を知らないか, pair なのに組にできる音声が無い場合, split_seconds が
-        0 より大きい数でないか, 分けられないデータの場合と, 正解の表か区間の表
-        を読めない場合
+        0 より大きい数でないか, 分けられないデータの場合, split_overlap が
+        split_seconds の半分より長い場合と, 正解の表か区間の表を読めない場合
     ImportError
         全てのファイルが soundfile で読む形式で, soundfile が無い場合
     """
@@ -800,10 +807,13 @@ def load_audio(path: Path, **options: Any) -> Data:
     from ml_eda.filepairs import (
         attach_files, folder_way, main_files, pair_labels
     )
-    from ml_eda.longsounds import chosen_seconds, split_sounds
+    from ml_eda.longsounds import (
+        chosen_overlap, chosen_seconds, split_sounds
+    )
 
     # ファイルの一覧. ルートは絶対パス
     seconds = chosen_seconds(options.get("split_seconds"))
+    overlap = chosen_overlap(options.get("split_overlap"), seconds)
     path = path.absolute()
     root = path if path.is_dir() else path.parent
     way = folder_way(options.get("folders"))
@@ -920,7 +930,7 @@ def load_audio(path: Path, **options: Any) -> Data:
             frame, root, seconds, list(dict.fromkeys([
                 *(item["column"] for item in pairs),
                 *(targets.get("columns") or [])
-            ])), pairs
+            ])), pairs, overlap
         )
     roles = {"path": "path"}
     if labels:
@@ -1266,7 +1276,7 @@ def register_audio() -> None:
     register_loader(Loader(
         "audio_folder", "audio", AUDIO_EXTENSIONS, sniff_audio, load_audio,
         {"follow_links": FOLLOW_LINKS_HELP, "folders": FOLDERS_HELP,
-         "split_seconds": SPLIT_HELP},
+         "split_seconds": SPLIT_HELP, "split_overlap": OVERLAP_HELP},
         "音声 (.wav の PCM と 32 bit の浮動小数。.flac, .mp3, .ogg, .opus, "
         ".aif, .aiff は soundfile が必要。1 つか、<クラス>/<音声> の"
         "ディレクトリか、混ざった音と元の音のような音声の組のディレクトリ。"
