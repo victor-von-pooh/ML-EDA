@@ -66,7 +66,7 @@ def shared(messages: list[dict]) -> list[dict]:
 
 # 往復の数, system の有無, 「"」と改行と日本語の違う会話
 TALKS = [
-    talk(f"q{place}", "None", "あ", f'"{place}"\n', first="s")
+    talk(f"q{place}", "None", "あ", f'"{place}"\n"', first="s")
     if place % 3 else talk(f"q{place}", str(place))
     for place in range(24)
 ]
@@ -357,6 +357,22 @@ def test_waiting_user_is_cut() -> None:
     conversation = read_conversation(talk("x", "y", "z"))
     assert conversation.messages == talk("x", "y")
     assert conversation.cut and conversation.fault is None
+
+
+def test_spaces_around_texts_are_dropped() -> None:
+    """
+    発言の前後の空白だけを除き, 途中の空白と改行は残すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    conversation = read_conversation(talk("x  1\n2 ", "\ny\n", first=" z "))
+    assert conversation.messages == talk("x  1\n2", "y", first="z")
 
 
 def test_counts_by_reason() -> None:
