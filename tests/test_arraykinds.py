@@ -683,6 +683,117 @@ def test_guess_kinds(tmp_path: Path) -> None:
         assert guess_kinds(tmp_path / name) is None, name
 
 
+def write_waves(root: Path, layout: str) -> dict[str, np.ndarray]:
+    """
+    複素数の波と実数の厚みから, 複素数の波が出てくる計算の配列を書く関数
+
+    名前からも値の大きさからも, 種類とは分からない配列にする
+
+    Parameters
+    ----------
+    root: Path
+        書くフォルダ
+    layout: str
+        場所の形 ({item} が無ければ, 全ての件を 1 つにまとめる)
+
+    Returns
+    ----------
+    kinds: dict[str, np.ndarray]
+        種類の名前から, (件数, 6, 7) の配列
+    """
+    rng = np.random.default_rng(0)
+    turned = [np.exp(1j * rng.uniform(0, 6, (COUNT, 6, 7))) for _ in range(2)]
+    kinds = {
+        "moved": turned[0].astype(np.complex64),
+        "thick": rng.uniform(0.8, 1.2, (COUNT, 6, 7)).astype(np.float32),
+        "wave": turned[1].astype(np.complex64)
+    }
+    for kind, values in kinds.items():
+        packed = "{item" not in layout
+        for item, held in enumerate([values] if packed else values):
+            place = root / f"{layout.format(kind=kind, item=item)}.npy"
+            place.parent.mkdir(parents=True, exist_ok=True)
+            np.save(place, held)
+
+    return kinds
+
+
+@pytest.mark.parametrize("layout", [
+    LAYOUTS["kinds"], LAYOUTS["items"], LAYOUTS["names"], "{kind}"
+])
+def test_complex_beside_real(tmp_path: Path, layout: str) -> None:
+    """
+    複素数の種類と実数の種類がある計算の結果は, 名前から分からなくても種類と見分け,
+    それぞれの型のまま書き出すことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    layout: str
+        場所の形
+
+    Returns
+    ----------
+    None
+    """
+    kinds = write_waves(tmp_path / "set", layout)
+    guess = guess_kinds(tmp_path / "set")
+    (reading,) = guess["readings"]
+    assert guess["clear"] and reading["names"] == [*sorted(kinds)]
+    assert reading["items"] == COUNT
+
+    # 選ばずに読むと 1 つのファイルが 1 件になるので, 選べる読み方を伝えて止める
+    way = {"pair": "組", "stacked": "まとめた配列"}[
+        reading["options"]["folders"]
+    ]
+    with pytest.raises(ValueError, match=(
+        f"moved、thick、wave を 1 件に一緒に使うなら、.*「{way}」にすると、"
+        f"{COUNT} 件として読めます"
+    )):
+        load_data(tmp_path / "set", "array_folder")
+
+    data = load_data(tmp_path / "set", "array_folder", target="moved",
+                     **reading["options"])
+    main = data.source["array_kinds"]["main"]
+    (beside,) = {"thick", "wave"} - {main}
+    dataset = exported(data, tmp_path / "out")
+    parts, targets = dataset.materials("train"), dataset.arrays("train")[1]
+    chosen = [int(re.search(r"\d+", place).group())
+              for place in dataset.frames["train"]["path"]]
+    for held, name in ((parts["x"][:, 0], main), (parts[beside], beside),
+                       (targets[:, 0], "moved")):
+        assert held.dtype == kinds[name].dtype, name
+        np.testing.assert_array_equal(held, kinds[name][chosen])
+
+
+def test_one_mistaken_item(tmp_path: Path) -> None:
+    """
+    1 件だけ間違えて複素数で保存したクラスのフォルダは, 種類とみなさず, 組にする読
+    み方も勧めないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in ("cube", "ball"):
+        (tmp_path / name).mkdir()
+        for index in range(4):
+            np.save(tmp_path / name / f"{index}.npy", np.ones((4, 5)))
+    for index in (0, 3):
+        np.save(tmp_path / f"ball/{index}.npy", np.ones((4, 5)) * 1j)
+        assert not guess_kinds(tmp_path)["clear"]
+        with pytest.raises(ValueError, match="混ざっています") as caught:
+            load_data(tmp_path, "array_folder")
+        assert "1 件に一緒に使うなら" not in str(caught.value)
+        np.save(tmp_path / f"ball/{index}.npy", np.ones((4, 5)))
+
+
 @pytest.mark.parametrize("layout", ["{item}_{kind}", "{kind}-{item}",
                                     "part/{item}_01_{kind}"])
 def test_word_items(tmp_path: Path, layout: str) -> None:

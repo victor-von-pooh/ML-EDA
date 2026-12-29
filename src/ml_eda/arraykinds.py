@@ -585,11 +585,37 @@ def names_of(groups: dict) -> list[str]:
     return names
 
 
+def kind_form(
+    root: Path, place: str, base: Optional[Path]
+) -> tuple[tuple, bool]:
+    """
+    .npy の形と, 複素数の配列かを, 中身を読まずに調べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    place: str
+        読むディレクトリからの場所
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    form: tuple[tuple, bool]
+        形と, 複素数か (読めなければ () と False)
+    """
+    shape, dtype, _ = array_form(root, place, base)
+    form = (shape, dtype is not None and dtype.kind == "c")
+
+    return form
+
+
 def has_forms(
     root: Path, groups: dict, names: list[str], base: Optional[Path]
 ) -> bool:
     """
-    同じ種類の配列の形が, 件どうしでそろっているかを調べる関数
+    同じ種類の配列の形と, 複素数か実数かが, 件どうしでそろっているかを調べる関数
 
     Parameters
     ----------
@@ -605,11 +631,11 @@ def has_forms(
     Returns
     ----------
     even: bool
-        最初の何件かで, どの種類も形が 1 通りなら True
+        最初の何件かで, どの種類も形と, 複素数か実数かが 1 通りなら True
     """
     chosen = list(groups.values())[:SPREAD_ITEMS]
     even = all(
-        len({array_form(root, held[name], base)[0]
+        len({kind_form(root, held[name], base)
              for held in chosen if name in held}) < 2 for name in names
     )
 
@@ -1132,9 +1158,10 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
     guess: Optional[dict]
         files (配列のファイルの数. フォルダを何も選ばずに読むときの件の数),
         clear (配列の種類と見てよいか. 入力や正解によく使う名前があるか, 種類ど
-        うしで形か値の大きさが違えば True. クラスごとのフォルダのように, どちら
-        とも決まらなければ False. 何も選ばなくても入力と正解の両方が決まるとき
-        も, 残りの配列は座標の格子などかもしれないので False), readings
+        うしで形, 値の大きさ, 複素数か実数かのどれかが違えば True. クラスごとの
+        フォルダのように, どちらとも決まらなければ False. 何も選ばなくても入力と
+        正解の両方が決まるときも, 残りの配列は座標の格子などかもしれないので
+        False), readings
         (読み方. 一番もっともらしいものと, 種類と件を入れ替えても読めればもう一方.
         それぞれ names, main, target, items (件の数) と, その読み方にする読み込み
         の設定 options). 何も選ばなくても入力と正解を決めて読むデータ (inputs
@@ -1165,10 +1192,13 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
     if placed and not {*placed} < {*best.names}:
         return None
     held = max(best.groups.values(), key=len)
-    forms = {array_form(root, place, base)[0] for place in held.values()}
+    forms = [kind_form(root, place, base) for place in held.values()]
+
+    # 1 件だけ間違えて複素数で保存したときに, クラスを種類とみなさない
+    marks = {mark for _, mark in forms} if best.rank[2] else set()
     clear = not kinds.doubt and (
-        best.rank[-1] or len(forms) > 1
-        or value_spread(root, best, base) >= CLEAR_SPREAD
+        best.rank[-1] or len({shape for shape, _ in forms}) > 1
+        or len(marks) > 1 or value_spread(root, best, base) >= CLEAR_SPREAD
     )
     if not best.whole and not clear:
         return None
@@ -1225,11 +1255,11 @@ def guess_stacked(
     files = {name: next(
         held[name] for held in pairs["stacks"].groups.values() if name in held
     ) for name in kinds.names}
+    forms = [kind_form(root, place, base) for place in files.values()]
+    looks = {(shape[1:], mark) for shape, mark in forms}
     clear = decided or any(
         is_known(name, MAIN_WORDS + ANSWER_WORDS) for name in files
-    ) or len({
-        array_form(root, place, base)[0][1:] for place in files.values()
-    }) > 1 or value_spread(root, Reading(
+    ) or len(looks) > 1 or value_spread(root, Reading(
         STACKED_WAY, {"": files}, [*files], kinds.parts.main, None,
         (0, True, True, True), 1, True
     ), base) >= CLEAR_SPREAD
@@ -1273,6 +1303,53 @@ def stacked_finding(root: Path, places: list[str]) -> Optional[dict]:
     ))
 
     return found
+
+
+def mixed_advice(
+    root: Optional[Path], places: list[str], marks: list[str]
+) -> str:
+    """
+    1 つのファイルを 1 件として読むと, 複素数の件と実数の件が混ざるデータの, 直し方
+    を返す関数
+
+    Parameters
+    ----------
+    root: Optional[Path]
+        読むディレクトリ (組として読んだときは None)
+    places: list[str]
+        読むディレクトリからの, 配列のファイルの場所
+    marks: list[str]
+        ファイルごとの, 複素数か実数
+
+    Returns
+    ----------
+    advice: str
+        波は複素数で材質は実数のように, 配列の種類ごとにそろっていれば, 1 件に一緒
+        に使う読み方を先に伝える文
+    """
+    whole = "全ての件を、複素数か実数のどちらかにそろえて保存し直してください。"
+    guess = None if root is None else guess_kinds(root)
+    if guess is None or "plain" in guess:
+        return whole
+    reading, way = guess["readings"][0], STACKED_NAME
+    if reading["options"]["folders"] != STACKED_WAY:
+        # 同じ種類の中で混ざっていれば, 組として読んでも使えない
+        way, known = FOLDER_WAYS["pair"], dict(zip(places, marks))
+        groups = next((
+            item.groups for item in readings(
+                root, places, reading["options"], link_base(root, {})
+            ) if item.names == reading["names"]
+        ), {})
+        if any(len({known[held[name]] for held in groups.values()
+                    if name in held}) > 1 for name in reading["names"]):
+            return whole
+    advice = (
+        f"{named(reading['names'])} を 1 件に一緒に使うなら、読み込みの設定「"
+        f"{OPTION_NAMES['folders']}」を「{way}」にすると、{reading['items']:,} "
+        f"件として読めます。1 つのファイルが 1 件なら、{whole}"
+    )
+
+    return advice
 
 
 def spare_finding(root: Path) -> Optional[dict]:
