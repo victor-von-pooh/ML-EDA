@@ -444,6 +444,47 @@ def test_columns_keep_types_and_values(tmp_path: Path) -> None:
     }
 
 
+def test_texts_used_as_numbers_keep_their_range(tmp_path: Path) -> None:
+    # 文字で読んだ数の列は, 種類が多ければ, 数に直した後の範囲を書く
+    count = 60
+    speeds = [f"{number - 30}.50" for number in range(count)]
+    info = record(
+        tmp_path,
+        {"speed": [*speeds[:-1], None], "size": [*map(str, range(count))],
+         "few": ["1.0", "2.0"] * 30, "word": [*map(str, range(count))],
+         "code": [*map(str, range(count))], "y": [0, 1] * 30}, [
+            {"op": "cast", "columns": ["speed", "few"], "to": "float"},
+            {"op": "cast", "columns": ["size"], "to": "int"},
+            {"op": "label_encode", "columns": ["code"]},
+        ]
+    )
+    text = {"type": "text", "kinds": 60}
+    assert info["written"]["columns"] == {
+        "speed": {**text, "kinds": 59, "missing": True, "min": -30.5,
+                  "max": 28.5},
+        "size": {**text, "min": 0, "max": 59},
+        "few": {"type": "text", "kinds": 2, "values": ["1.0", "2.0"]},
+        "word": text, "code": text
+    }
+
+    # 学習に残った行だけで数え, 列そのものを使わなければ書かない
+    split = {"method": "random", "valid": 0.5, "test": 0.0, "seed": 0}
+    columns = {"speed": [*map(str, range(200))], "born": [
+        str(day.date()) for day in pd.date_range("1990-01-01", periods=200)
+    ], "y": [0, 1] * 100}
+    info = record(tmp_path, columns, [
+        {"op": "cast", "columns": ["speed"], "to": "float"},
+        {"op": "cast", "columns": ["born"], "to": "datetime"},
+        {"op": "datetime_parts", "columns": ["born"], "parts": ["year"]},
+    ], split=split)
+    train = load_dataset(tmp_path / "ds").frames["train"]["speed"]
+    found = info["written"]["columns"]
+    assert len(train) == 100 and found["speed"] == {
+        "type": "text", "kinds": 100, "min": train.min(), "max": train.max()
+    }
+    assert found["born"] == {"type": "text", "kinds": 100}
+
+
 def test_mixed_column_keeps_each_type() -> None:
     # 数の 1 と文字の 1 は別の値. 並びの入った列は型だけ
     mixed = pd.Series([1, "1", "不明", 2.5], dtype=object)
