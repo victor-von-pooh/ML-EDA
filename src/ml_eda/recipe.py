@@ -11,7 +11,7 @@ import yaml
 from ml_eda.arraytarget import ARRAY_STEP
 from ml_eda.audioprep import whole_number
 from ml_eda.itemprep import ITEM_STEPS
-from ml_eda.names import param_name, quoted_step
+from ml_eda.names import param_name, quoted_step, unset_params
 from ml_eda.neighbors import NEIGHBOR_STEP, apply_neighbor_rows
 from ml_eda.segments import segment_step
 from ml_eda.targetprep import TARGET_STEPS
@@ -104,6 +104,8 @@ class Step:
     description: str = ""
     # 行を増やしたり減らしたりするか (目的の列と並べ直す必要)
     changes_rows: bool = False
+    # 省けない引数
+    required: tuple = ()
 
 
 # 手順の登録簿
@@ -1649,7 +1651,8 @@ def register_builtin_steps() -> None:
     # 列と行の手順
     register_step(Step(
         "drop_columns", None, apply_drop_columns,
-        {"columns": "削除する列の名前の並び"}, "列を削除する"
+        {"columns": "削除する列の名前の並び"}, "列を削除する",
+        required=("columns",)
     ))
     register_step(Step(
         "drop_missing", None, apply_drop_missing,
@@ -1670,7 +1673,8 @@ def register_builtin_steps() -> None:
         "filter_rows", None, apply_filter_rows,
         {"column": "列",
          "compare": "==, !=, <, <=, >, >=, in, notna, isna",
-         "value": "比べる値"}, "条件に合う行だけを残す", changes_rows=True
+         "value": "比べる値"}, "条件に合う行だけを残す", changes_rows=True,
+        required=("column",)
     ))
     register_step(Step(
         "cast", None, apply_cast,
@@ -1764,7 +1768,8 @@ def register_builtin_steps() -> None:
          "time": "時刻でずらす場合の時刻の列 (省略すると行でずらす)",
          "freq": "時刻でずらす 1 つ分の間隔 (1D、1h など。既定 1D)"},
         "目的変数を指定した期先の値にずらし、先の値を当てる表にする "
-        "(先の値が無い行は削除する)", changes_rows=True
+        "(先の値が無い行は削除する)", changes_rows=True,
+        required=("horizon",)
     ))
     register_step(Step(
         "condition", None, apply_condition,
@@ -1774,7 +1779,8 @@ def register_builtin_steps() -> None:
          "name": "作る列の名前 (省略すると比べる列を書き換える)",
          "positive": "合う行の値 (既定 1)",
          "negative": "合わない行の値 (既定 0)"},
-        "条件に合うかで 2 つの値の列を作る (しきい値で 2 クラスにするなど)"
+        "条件に合うかで 2 つの値の列を作る (しきい値で 2 クラスにするなど)",
+        required=("column",)
     ))
 
 
@@ -2039,9 +2045,7 @@ def check_target_step_params(steps: Any, empty: bool = True) -> None:
             name for name in TARGET_STEPS[op].required if name not in step
         ]
         if missing:
-            raise ValueError(
-                f"{op} の引数 {', '.join(missing)} を決めてください。"
-            )
+            raise ValueError(unset_params(op, missing))
         if "length" in step:
             whole_number(op, "length", step["length"])
         if "step" in step:

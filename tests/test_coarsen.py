@@ -436,7 +436,7 @@ def test_input_only_and_single_values(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(("params", "reason"), [
-    ({}, "cells を決めてください"),
+    ({}, "「格子を粗くする」の「1 つにまとめる点の数」を決めてください"),
     ({"cells": 0}, "1 以上の整数か"),
     ({"cells": 1.5}, "1 以上の整数か"),
     ({"cells": []}, "1 以上の整数か"),

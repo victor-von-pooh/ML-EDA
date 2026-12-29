@@ -449,7 +449,7 @@ def test_target_recipe_checks(
         ({"target_steps": [{"op": "vocabulary"}]}, "対応していません"),
         ({"target_steps": [{**step, "lowercase": True}]}, "lowercase"),
         ({"target_steps": [{**step, "length": None}]}, "length"),
-        ({"target_steps": [{"op": "pretrained_tokenizer"}]}, "model"),
+        ({"target_steps": [{"op": "pretrained_tokenizer"}]}, "モデルの名前"),
         ({"target_steps": [step, step]}, "1 つだけ"),
         ({"target": None, "target_steps": [step]}, "目的変数"),
         ({"task": "classification", "target_steps": [step]}, "task: none"),

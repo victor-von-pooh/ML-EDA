@@ -319,7 +319,7 @@ def test_extractor_checks(tmp_path: Path, fake_hub: dict) -> None:
     ):
         with pytest.raises(ValueError, match="最後に 1 つだけ"):
             check_item_steps(steps, "audio")
-    with pytest.raises(ValueError, match="model"):
+    with pytest.raises(ValueError, match="既製のモデルの名前"):
         check_item_steps(
             [resample, {"op": "pretrained_feature_extractor"}], "audio"
         )

@@ -377,3 +377,25 @@ def quoted_step(op: str) -> str:
     quoted = f"「{STEP_NAMES[op]}」"
 
     return quoted
+
+
+def unset_params(op: str, names: list[str]) -> str:
+    """
+    決めていない引数を, 画面の欄の名前で伝える文を返す関数
+
+    Parameters
+    ----------
+    op: str
+        手順の名前 (STEP_NAMES のキー)
+    names: list[str]
+        決めていない引数の名前 (1 つ以上)
+
+    Returns
+    ----------
+    text: str
+        「…」の「…」を決めてください, の形の文
+    """
+    fields = "と".join(f"「{param_name(name, op)}」" for name in names)
+    text = f"{quoted_step(op)}の{fields}を決めてください。"
+
+    return text
