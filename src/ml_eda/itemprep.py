@@ -735,7 +735,9 @@ def encode_pretrained(text: str, params: dict, state: dict) -> np.ndarray:
     text: str
         文
     params: dict
-        model, revision, length (トークン列の長さ, 既定 128)
+        model, revision, length (トークン列の長さ, 既定 128), prefix (文の前に
+        付ける言葉. 「query: 」のような決まった言葉を付けて学習したモデルで,
+        同じ言葉を付ける)
     state: dict
         当てはめたモデルと revision (無ければ params のもの)
 
@@ -757,13 +759,63 @@ def encode_pretrained(text: str, params: dict, state: dict) -> np.ndarray:
     )
     length = int(params.get("length", 128))
     encoded = tokenizer(
-        str(text), padding="max_length", truncation=True, max_length=length
+        f"{params.get('prefix') or ''}{text}", padding="max_length",
+        truncation=True, max_length=length
     )
     pair = np.array(
         [encoded["input_ids"], encoded["attention_mask"]], dtype=np.int64
     )
 
     return pair
+
+
+def cut_text_note(
+    load: Callable[[int], Any], steps: list, positions: dict, arrays: dict
+) -> str:
+    """
+    既製のモデルの tokenizer で番号にしたときに, 長すぎて後ろを切った文の件数の
+    注意を作る関数
+
+    Parameters
+    ----------
+    load: Callable[[int], Any]
+        元のデータの位置から文を読む関数
+    steps: list
+        item_steps (当てはめたもの)
+    positions: dict
+        分割の名前から元のデータの位置の並び
+    arrays: dict
+        分割の名前から, 書き出す (件数, 2, 長さ) の配列
+
+    Returns
+    ----------
+    note: str
+        注意 (切った文が無いか, この手順を使わなければ空)
+    """
+    last = steps[-1] if steps else {}
+    if last.get("op") != "pretrained_tokenizer":
+        return ""
+    params = {**last, "length": int(last.get("length", 128)) + 1}
+    count = 0
+    for split, rows in positions.items():
+        if not len(rows):
+            continue
+        # 足した所の無い文だけを 1 つ長く区切り直し, 続きがあるかを見る
+        full = np.flatnonzero(arrays[split][:, 1].all(axis=1))
+        count += sum(
+            bool(encode_pretrained(
+                apply_steps(load(rows[index]), steps[:-1]), params,
+                last.get("state") or {}
+            )[1].all()) for index in full
+        )
+    note = (
+        f"長すぎて後ろを切った文が {count:,} 件あります (並びの長さは "
+        f"{params['length'] - 1})。後ろまで使うなら、"
+        f"{quoted_step('pretrained_tokenizer')}の「並びの長さ」を増やしてくだ"
+        "さい。"
+    ) if count else ""
+
+    return note
 
 
 def sample_points(cloud: Any, params: dict, state: dict) -> dict:
@@ -946,6 +998,13 @@ def check_item_steps(steps: Any, kind: str) -> None:
             "length" in spec
         ):
             whole_number(op, "length", spec["length"])
+        if op == "pretrained_tokenizer" and isinstance(spec, dict) and (
+            not isinstance(spec.get("prefix") or "", str)
+        ):
+            raise ValueError(
+                f"{quoted_step(op)}の「文の前に付ける言葉」は文字で書いてくださ"
+                f"い: {spec['prefix']}"
+            )
 
         # 音声の引数 (中身を読む前に止める)
         if kind == "audio":
@@ -1579,7 +1638,9 @@ def register_builtin_item_steps() -> None:
         "pretrained_tokenizer", "text", fit_pretrained, encode_pretrained,
         {"model": "既製のモデルの名前 (Hugging Face の名前)",
          "revision": "リビジョン (ブランチ、タグ、コミットのハッシュ。既定は main)",
-         "length": "トークン列の長さ (既定 128)"},
+         "length": "トークン列の長さ (既定 128)",
+         "prefix": "文の前に付ける言葉 (「query: 」のような決まった言葉を付け"
+                   "て学習したモデルで使う)"},
         "既製のモデルの tokenizer で、input_ids と attention_mask を決まった"
         "長さの 2 行の配列にする",
         required=("model",)

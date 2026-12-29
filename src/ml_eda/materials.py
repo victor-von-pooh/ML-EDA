@@ -16,8 +16,9 @@ import pandas as pd
 from ml_eda.data import Data
 from ml_eda.frames import frame_file
 from ml_eda.itemprep import (
-    PRETRAINED_STEPS, apply_steps, audio_notes, check_item_steps, grayscale,
-    image_shape_notes, rgb, run_item_steps, to_array, unaligned_image
+    PRETRAINED_STEPS, apply_steps, audio_notes, check_item_steps,
+    cut_text_note, grayscale, image_shape_notes, rgb, run_item_steps, to_array,
+    unaligned_image
 )
 from ml_eda.names import quoted_step
 from ml_eda.profile import SAMPLE_ROWS, association, leak_findings
@@ -766,6 +767,39 @@ def material_arrays(
         }
 
     return arrays
+
+
+def cut_material_notes(
+    data: Data, recipe: dict, positions: dict, arrays: dict
+) -> list[str]:
+    """
+    足した文のうち, 長すぎて後ろを切ったものの件数の注意を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        レシピ (手順を当てはめたもの)
+    positions: dict
+        分割の名前から元のデータの位置
+    arrays: dict
+        material_arrays の結果
+
+    Returns
+    ----------
+    notes: list[str]
+        材料の名前を付けた注意
+    """
+    notes = [
+        (material["name"], cut_text_note(
+            material_reader(data, material), material["item_steps"],
+            positions, arrays[material["name"]]
+        )) for material in recipe.get("materials") or []
+        if material["kind"] == "text"
+    ]
+
+    return [f"材料 {name}: {note}" for name, note in notes if note]
 
 
 def described_materials(kind: str, recipe: dict) -> list[dict]:

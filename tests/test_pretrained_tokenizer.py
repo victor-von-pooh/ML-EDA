@@ -161,6 +161,64 @@ def test_pretrained_export(tmp_path: Path, fake_hub: list) -> None:
     assert fake_hub[-1][1]["revision"] == "a" * 40
 
 
+def test_prefix_and_cut_texts(tmp_path: Path, fake_hub: list) -> None:
+    """
+    文の前に付ける言葉が, 書き出す文と新しい 1 件の両方に付くことと, 長すぎて後
+    ろを切った文の件数を伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    fake_hub: list
+        偽の読み込みの呼び出しの記録
+
+    Returns
+    ----------
+    None
+    """
+    # 文は 5 語. 前に 1 語を付けると 6 語
+    write_reviews(tmp_path / "reviews")
+    (tmp_path / "reviews/pos/0.txt").write_text(
+        "this is good great and long", encoding="utf-8"
+    )
+    step = {"op": "pretrained_tokenizer", "model": "org/bert", "length": 6,
+            "prefix": "is "}
+    recipe = {"target": "label", "task": "classification",
+              "item_steps": [step],
+              "split": {"method": "stratified", "valid": 0.25}}
+    data = load_data(tmp_path / "reviews")
+    export_dataset(data, recipe, tmp_path / "ds")
+    dataset = load_dataset(tmp_path / "ds")
+    x, _ = dataset.arrays("train")
+    assert x[:, 0, :3].tolist() == [[3, 2, 3]] * len(x)
+    assert dataset.transform_item("this is new")[0].tolist() == [
+        3, 2, 3, 1, 0, 0
+    ]
+
+    # ちょうど 6 語の文は切っていないので数えない
+    [note] = prepare(data, recipe).notes
+    assert note.startswith("長すぎて後ろを切った文が 1 件あります (並びの長さ")
+    assert "「並びの長さ」を増やしてください。" in note
+    longer = {**recipe, "item_steps": [{**step, "length": 8}]}
+    assert prepare(data, longer).notes == []
+    with pytest.raises(ValueError, match="文字で書いてください: 3"):
+        check_item_steps([{**step, "prefix": 3}], "text")
+
+    # 表に足した文でも同じ
+    table = tmp_path / "table.csv"
+    table.write_text("\n".join(["説明,値"] + [
+        f"this is{' long' * (index % 7)},{index}" for index in range(28)
+    ]), encoding="utf-8")
+    [note] = [text for text in prepare(load_data(table), {
+        "target": "値", "task": "regression", "split": {"valid": 0.25},
+        "steps": [{"op": "drop_columns", "columns": ["説明"]}],
+        "materials": [{"name": "about", "kind": "text", "column": "説明",
+                       "item_steps": [step]}]
+    }).notes if "切った" in text]
+    assert note.startswith("材料 about: 長すぎて後ろを切った文が 12 件あります")
+
+
 def test_pretrained_checks(tmp_path: Path, fake_hub: list) -> None:
     """
     手順の置き方, パディングトークン, 長さの上限, 読めない tokenizer の
