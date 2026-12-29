@@ -572,10 +572,13 @@ def file_reason(name: str, suffix: str) -> str:
                   " wav に変換してから選び直してください (例: ffmpeg -i "
                   f"入力{suffix} 出力.wav)。")
     elif suffix in VIDEO_EXTENSIONS:
-        reason = (f"{head}は動画の形式 ({suffix}) なので読めません。ffmpeg "
-                  "などで 1 コマずつ画像に書き出し、できたフォルダを選んで"
-                  "ください (1 秒に 1 枚書き出す例: ffmpeg -i "
-                  f"入力{suffix} -vf fps=1 コマ/%05d.png)。")
+        reason = (f"{head}は動画の形式 ({suffix}) なので読めません。動画 1 本"
+                  "につき 1 つのフォルダを作り、ffmpeg などで 1 コマずつ画像に"
+                  "書き出して、そのフォルダを並べたフォルダを選んでください。動"
+                  "きを学ぶなら、全てのコマを書き出します (例: ffmpeg -i "
+                  f"入力{suffix} 動画1/%05d.png)。1 枚ずつの写真として使うなら、"
+                  "似たコマが並ばないように間を空けます (1 秒に 1 枚の例: ffmpeg"
+                  f" -i 入力{suffix} -vf fps=1 動画1/%05d.png)。")
     elif suffix in DICOM_EXTENSIONS:
         reason = (f"{head}は DICOM (医用画像) の形式なので読めません。3D Slicer"
                   " などで 1 枚ずつ png に書き出し (コードなら pydicom)、できた"
