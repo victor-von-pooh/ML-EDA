@@ -6,8 +6,8 @@ import pytest
 import yaml
 
 from ml_eda import (
-    Dataset, export_dataset, load_data, load_dataset, model_inputs, prepare,
-    read_image
+    LEARNED_FILE, Dataset, export_dataset, load_data, load_dataset,
+    model_inputs, prepare, read_image
 )
 from ml_eda.itemprep import apply_steps
 
@@ -201,6 +201,28 @@ def test_photo_beside_table(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         export_dataset(load_data(folder / "metadata.csv"), recipe,
                        tmp_path / "outside")
+
+
+def test_photo_table_has_no_used_columns(tmp_path: Path) -> None:
+    """
+    写真を足した表では, 表の列が同じで写真だけが違う行を同じ行と読まないよう
+    に, 使う列だけの指紋を書かないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    data = load_data(write_goods(tmp_path) / "metadata.csv")
+    export_dataset(data, photo_recipe(IMAGE), tmp_path / "set")
+    with np.load(tmp_path / "set" / LEARNED_FILE,
+                 allow_pickle=False) as stored:
+        assert "file_name" in stored["columns"]
+        assert "used_columns" not in stored.files
 
 
 def write_modes(folder: Path, modes: list[str]) -> None:

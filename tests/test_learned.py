@@ -2,13 +2,15 @@
 書き出しが学習用と検証用に入った元の行の指紋を書くことのテスト
 """
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from ml_eda import (
-    LEARNED_FILE, LEARNED_FORMAT_VERSION, LEARNED_SPLITS, distinguishable,
-    export_dataset, load_data, row_digests
+    LEARNED_FILE, LEARNED_FORMAT_VERSION, LEARNED_SPLITS, STEPS, Step,
+    distinguishable, export_dataset, load_data, row_digests
 )
 from ml_eda.fingerprint import cell_text, column_texts
 from ml_eda.pipeline import ROW_COLUMN, SPLIT_COLUMN, apply_recipe
@@ -135,6 +137,219 @@ def test_few_values_not_distinguishable(tmp_path: Path) -> None:
     assert distinguishable(1000, 990)
     assert not distinguishable(1000, 989)
     assert not distinguishable(0, 0)
+
+
+def write_visits(path: Path) -> pd.DataFrame:
+    """
+    モデルが使わない列のある表を CSV に書く関数
+
+    Parameters
+    ----------
+    path: Path
+        書くファイル
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        書いた表 (a と b は行ごとに違う値. memo は使わない列にする)
+    """
+    rng = np.random.default_rng(0)
+    count = 60
+    frame = pd.DataFrame({
+        "memo": [f"メモ{row}" for row in range(count)],
+        "day": pd.date_range("2024-01-01", periods=count).strftime(
+            "%Y-%m-%d"
+        ),
+        "shop": rng.choice(["東", "西"], size=count),
+        "a": np.round(rng.normal(size=count), 6),
+        "b": np.round(rng.normal(size=count), 6),
+        "label": rng.choice(["犬", "猫"], size=count),
+    })
+    frame.loc[::7, "b"] = np.nan
+    frame.to_csv(path, index=False)
+
+    return frame
+
+
+def stored_arrays(path: Path) -> dict[str, np.ndarray]:
+    """
+    書き出した指紋のファイルの, 全ての配列を読む関数
+
+    Parameters
+    ----------
+    path: Path
+        書き出したデータセット
+
+    Returns
+    ----------
+    arrays: dict[str, np.ndarray]
+        名前から配列
+    """
+    with np.load(path / LEARNED_FILE, allow_pickle=False) as stored:
+        arrays = {name: stored[name] for name in stored.files}
+
+    return arrays
+
+
+def test_used_columns_find_edited_rows(tmp_path: Path) -> None:
+    """
+    モデルが使わない列の値を全て変えた表でも, 使う列の指紋で, 学習に使った行と
+    その分割が分かることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    write_visits(tmp_path / "visits.csv")
+    data = load_data(tmp_path / "visits.csv")
+    recipe = {**RECIPE, "steps": [
+        {"op": "drop_columns", "columns": ["memo", "day"]},
+        {"op": "impute", "columns": ["b"], "strategy": "mean"},
+        {"op": "one_hot", "columns": ["shop"]},
+    ]}
+    export_dataset(data, recipe, tmp_path / "dataset")
+    arrays = stored_arrays(tmp_path / "dataset")
+    assert list(arrays["columns"]) == ["memo", "day", "shop", "a", "b"]
+    assert list(arrays["used_columns"]) == ["shop", "a", "b"]
+    assert int(arrays["format_version"]) == 1
+
+    # 使わない列を変えると, 全ての列の指紋は 1 つも合わない
+    edited = data.frame.assign(memo="直した", day="2030-01-01")
+    whole = row_digests(edited, list(arrays["columns"]))
+    digests = row_digests(edited, list(arrays["used_columns"]))
+    result, _ = apply_recipe(data, recipe)
+    splits = dict(zip(result[ROW_COLUMN], result[SPLIT_COLUMN]))
+    known = {name: {bytes(value).ljust(16, b"\x00")
+                    for value in arrays[f"used_{name}"]}
+             for name in LEARNED_SPLITS}
+    for row, split in splits.items():
+        assert not any(whole[int(row)] in arrays[name]
+                       for name in LEARNED_SPLITS)
+        found = [name for name in LEARNED_SPLITS
+                 if digests[int(row)] in known[name]]
+        assert found == ([split] if split in LEARNED_SPLITS else [])
+
+
+# 手順と, その手順でモデルが値を使う元の列 (None は, 使う列の指紋を書かない
+# 場合). memo と day は, 最後に外す
+USED: dict[str, tuple[list[dict], Optional[list[str]]]] = {
+    "日時の一部だけを使う列は入れない": (
+        [{"op": "datetime_parts", "columns": ["day"], "drop": False}],
+        ["shop", "a", "b"]
+    ),
+    "条件の印だけを使う数の列は入れる": (
+        [{"op": "condition", "column": "b", "compare": ">", "value": 0,
+          "name": "高い"},
+         {"op": "drop_columns", "columns": ["b"]}],
+        ["shop", "a", "b"]
+    ),
+    "条件の印だけを使う文字の列は入れない": (
+        [{"op": "condition", "column": "shop", "compare": "==",
+          "value": "東", "name": "東か"},
+         {"op": "drop_columns", "columns": ["shop"]}],
+        ["a", "b"]
+    ),
+    "行を選ぶためだけに読む列は入れない": (
+        [{"op": "drop_missing", "columns": ["b"]},
+         {"op": "drop_columns", "columns": ["b"]}],
+        ["shop", "a"]
+    ),
+    "過去の値は元の列を使う": (
+        [{"op": "lag", "columns": ["a"], "lags": [1], "by": ["shop"],
+          "time": "day"},
+         {"op": "drop_columns", "columns": ["shop", "a"]}],
+        ["a", "b"]
+    ),
+    "使う列では行を見分けられない": (
+        [{"op": "drop_columns", "columns": ["a", "b"]}], None
+    ),
+    "前後の行の値は元の列をたどらない": (
+        [{"op": "neighbor_rows", "columns": ["a"], "offsets": [-1],
+          "edge": "repeat"}], None
+    ),
+    "自分で足した手順は元の列をたどれない": ([{"op": "twice"}], None),
+}
+
+
+@pytest.mark.parametrize("case", USED)
+def test_used_columns_follow_steps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """
+    前処理の手順をたどって, モデルが値を使う元の列だけで指紋を書くことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        差し替え
+    case: str
+        確かめる場合の名前
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setitem(STEPS, "twice", Step(
+        "twice", None, lambda frame, params, state: frame.assign(
+            double=frame["a"] * 2
+        ), {}, "2 倍の列を足す"
+    ))
+    steps, used = USED[case]
+    write_visits(tmp_path / "visits.csv")
+    recipe = {**RECIPE, "steps": [
+        *steps, {"op": "drop_columns", "columns": ["memo", "day"]}
+    ]}
+    export_dataset(load_data(tmp_path / "visits.csv"), recipe,
+                   tmp_path / "dataset")
+    arrays = stored_arrays(tmp_path / "dataset")
+    written = arrays.get("used_columns")
+    assert (None if written is None else list(written)) == used
+    assert {name for name in arrays if name.startswith("used_")} == (
+        set() if used is None
+        else {"used_columns", "used_train", "used_valid"}
+    )
+
+
+def test_no_used_columns(tmp_path: Path) -> None:
+    """
+    読み込みで作る列をモデルが使うときと, 全ての列をモデルが使うときは, 使う列の
+    指紋を書かないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    write_visits(tmp_path / "visits.csv")
+    data = load_data(tmp_path / "visits.csv", derive=[
+        {"name": "多い", "column": "b", "compare": ">", "value": 0}
+    ])
+    recipe = {**RECIPE, "steps": [
+        {"op": "drop_columns", "columns": ["memo", "day", "b"]}
+    ]}
+    export_dataset(data, recipe, tmp_path / "derived")
+    arrays = stored_arrays(tmp_path / "derived")
+    assert not any(name.startswith("used_") for name in arrays)
+
+    data.frame.drop(columns=["day", "多い"]).to_csv(
+        tmp_path / "plain.csv", index=False
+    )
+    export_dataset(load_data(tmp_path / "plain.csv"),
+                   {**RECIPE, "steps": []}, tmp_path / "all")
+    arrays = stored_arrays(tmp_path / "all")
+    assert not any(name.startswith("used_") for name in arrays)
 
 
 def test_lead_range_skips_original_target(tmp_path: Path) -> None:
