@@ -11,7 +11,8 @@
 向きの決まりは形ごとに違うので, Nerfstudio と同じ 1 つにそろえる. カメラ座標系から
 世界座標系への 3 x 4 の変換行列 (camera-to-world) で, カメラの右が +X, 上が +Y,
 見ている向きが -Z. 世界座標は元のまま. 内部パラメータ (焦点距離と主点) は, 写真の
-大きさを変えても使えるように, 幅と高さに対する比で持つ
+大きさを変えても使えるように, 幅と高さに対する比で持つ. 場面のフォルダが並んでい
+れば, 場面ごとに読み, 場面の名前も写真ごとに残す
 """
 import json
 import math
@@ -20,7 +21,7 @@ import struct
 import unicodedata
 from collections import Counter
 from pathlib import Path, PurePosixPath
-from typing import Any, NamedTuple, Optional
+from typing import Any, Iterable, Mapping, NamedTuple, Optional
 
 import numpy as np
 
@@ -48,6 +49,12 @@ LLFF_FILE = "poses_bounds.npy"
 
 # 元のファイルに書いてある分け方を入れる表の列
 SPLIT = "camera_split"
+
+# 場面のフォルダが並ぶときに, 写真ごとの場面の名前を入れる表の列
+SCENE = "scene"
+
+# 使わなかったファイルを気付きの文に並べる数の上限
+SHOWN_REST = 6
 
 # transforms.json の, 分け方ごとの写真の場所の並び
 SPLIT_LISTS = {"test_filenames": "test", "val_filenames": "valid",
@@ -129,6 +136,8 @@ class Cameras(NamedTuple):
     record: dict
     # 読んだファイル
     files: list[Path]
+    # 写真ごとの場面の名前 (場面のフォルダが並んでいなければ空)
+    scenes: list[Optional[str]] = []
 
 
 class Source(NamedTuple):
@@ -147,6 +156,17 @@ class Source(NamedTuple):
     broken: list[str]
     # 位置を読めなかった写真の直し方の文 (決まった直し方が無ければ空)
     fix: str = ""
+
+
+class Scene(NamedTuple):
+    # 場面のフォルダ
+    folder: Path
+    # 使うカメラ (読めなければ None) と, カメラごとの写真の場所
+    source: Optional[Source]
+    places: list[Optional[str]]
+    # 使わなかったファイルと, 使えなかった理由 (使えれば空の文字)
+    others: list[str]
+    reason: str
 
 
 def numbers_of(value: Any, shapes: tuple) -> Optional[np.ndarray]:
@@ -914,7 +934,7 @@ def find_files(root: Path) -> list[Path]:
 
 
 def find_sources(
-    root: Path, base: Optional[Path]
+    root: Path, files: list[Path], base: Optional[Path]
 ) -> list[tuple[str, list[Path]]]:
     """
     カメラの位置を書いたファイルを, 使う順に並べる関数
@@ -922,42 +942,226 @@ def find_sources(
     Parameters
     ----------
     root: Path
-        読むディレクトリ
+        読むディレクトリか, 場面のフォルダ
+    files: list[Path]
+        その下の, カメラの位置を書く名前のファイル (find_files)
     base: Optional[Path]
         外を指すリンクを確かめるときのルート (None なら確かめない)
 
     Returns
     ----------
     found: list[tuple[str, list[Path]]]
-        形の名前と, 読むファイル (COLMAP は結果ごとに 1 つ). 読めるものが無く,
-        下のフォルダに場面があれば, 名前が below で, そのファイル
+        形の名前と, 読むファイル (COLMAP は結果ごとに 1 つ). 直下のファイルも
+        COLMAP の結果も無ければ, 下のフォルダの中で最も浅い所のファイル
     """
-    files = find_files(root)
-    direct = {file.name: file for file in files if file.parent == root}
+    models = find_colmap(files, base)
+    listed = [file for file in files if file.name in (TRANSFORMS, LLFF_FILE)
+              or SPLIT_TRANSFORMS.fullmatch(file.name)]
+    place = root
+    if listed and not models:
+        place = min((file.parent for file in listed),
+                    key=lambda folder: (len(folder.parts), folder))
+    direct = {file.name: file for file in listed if file.parent == place}
     found: list[tuple[str, list[Path]]] = []
     if TRANSFORMS in direct:
         found.append(("nerfstudio", [direct[TRANSFORMS]]))
 
     # 同じ写真が 2 つのファイルにあれば, 学習用より, テスト用と検証用を先に
     titles = {file: GIVEN_SPLITS.get(title[1].lower())
-              for file in files
+              for file in direct.values()
               if (title := SPLIT_TRANSFORMS.fullmatch(file.name))}
     order = [*SPLIT_LISTS.values()]
     divided = sorted(
-        (file for file in titles if file.parent == root),
-        key=lambda file: order.index(titles[file] or order[-1])
+        titles, key=lambda file: order.index(titles[file] or order[-1])
     )
     if divided:
         found.append(("nerf", divided))
-    found += [("colmap", model) for model in find_colmap(files, base)]
+    found += [("colmap", model) for model in models]
     if LLFF_FILE in direct:
         found.append(("llff", [direct[LLFF_FILE]]))
-    below = [file for file in files
-             if file.name in (TRANSFORMS, LLFF_FILE) or titles.get(file)]
-    if below and not found:
-        found.append(("below", below[:1]))
 
     return found
+
+
+def find_scenes(
+    root: Path, items: list[str], base: Optional[Path]
+) -> dict[Path, list[tuple[str, list[Path]]]]:
+    """
+    場面のフォルダごとに, カメラの位置を書いたファイルを並べる関数
+
+    場面のフォルダは, カメラの位置を書いたファイルから上にたどって, 初めに写真の
+    あるフォルダ (scene/sparse/0/images.bin と scene/images/0.png なら scene)
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    items: list[str]
+        読んだ写真の場所
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    scenes: dict[Path, list[tuple[str, list[Path]]]]
+        場面のフォルダから, find_sources の結果. 読むディレクトリがそのまま 1 つ
+        の場面なら, それだけ. カメラの位置を書いたファイルが無ければ空
+    """
+    files = find_files(root)
+    holders = {folder for item in items
+               for folder in PurePosixPath(item).parents}
+    inside: dict[Path, list[Path]] = {}
+    for file in files:
+        folder = file.parent
+        while folder != root and (
+            PurePosixPath(folder.relative_to(root).as_posix()) not in holders
+        ):
+            folder = folder.parent
+        inside.setdefault(folder, []).append(file)
+    scenes = {folder: found for folder, held in inside.items()
+              if (found := find_sources(folder, held, base))}
+
+    # 直下のファイルか, 直下の写真の COLMAP の結果があれば, 下のフォルダの場面は
+    # 読まない. COLMAP の結果が 1 つなら, 同じ写真の置いてある所を全体から探す
+    top = root in scenes and any(
+        file.parent == root or form == "colmap"
+        for form, held in scenes[root] for file in held
+    )
+    alone = len(scenes) == 1 and all(
+        form == "colmap" for found in scenes.values() for form, _ in found
+    )
+    if top or alone:
+        return {root: find_sources(root, files, base)}
+    if len(scenes) > 1:
+        scenes.pop(root, None)
+
+    return scenes
+
+
+def scene_owners(
+    root: Path, items: list[str], scenes: Iterable[Path]
+) -> list[Optional[Path]]:
+    """
+    写真ごとに, 入っている場面のフォルダを返す関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    items: list[str]
+        写真の場所
+    scenes: Iterable[Path]
+        場面のフォルダ
+
+    Returns
+    ----------
+    owners: list[Optional[Path]]
+        場面のフォルダ (場面の外の写真は None)
+    """
+    known = {PurePosixPath(folder.relative_to(root).as_posix()): folder
+             for folder in scenes}
+    owners = [
+        next((known[folder] for folder in PurePosixPath(item).parents
+              if folder in known), None) for item in items
+    ]
+
+    return owners
+
+
+def scene_depths(
+    root: Path, items: list[str], base: Optional[Path]
+) -> dict[str, int]:
+    """
+    場面のフォルダが並ぶときに, 写真ごとの, 場面のフォルダの深さを返す関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    items: list[str]
+        写真の場所
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    depths: dict[str, int]
+        写真の場所から, 読むディレクトリから場面のフォルダまでの段の数. 場面が 2
+        つ以上並んでいなければ空
+    """
+    scenes = find_scenes(root, items, base)
+    if len(scenes) < 2:
+        return {}
+    depths = {
+        item: len(owner.relative_to(root).parts)
+        for item, owner in zip(items, scene_owners(root, items, scenes))
+        if owner is not None
+    }
+
+    return depths
+
+
+def scene_names(root: Path, scenes: Iterable[Path]) -> dict[Path, str]:
+    """
+    場面のフォルダに, 見分けられる短い名前を付ける関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    scenes: Iterable[Path]
+        場面のフォルダ
+
+    Returns
+    ----------
+    names: dict[Path, str]
+        フォルダから名前. 深さがそろっていれば, 全ての場面で同じ段を除く
+        (a/dense と b/dense なら a と b). そろわなければ, 読むディレクトリから
+        の場所
+    """
+    parts = {folder: folder.relative_to(root).parts for folder in scenes}
+    varied = [len(set(column)) > 1 for column in zip(*parts.values())]
+    even = len({len(held) for held in parts.values()}) == 1 and any(varied)
+    names = {
+        folder: "/".join(part for part, kept in zip(held, varied) if kept)
+        if even else "/".join(held)
+        for folder, held in parts.items()
+    }
+
+    return names
+
+
+def is_scene_label(
+    labels: list[str], scenes: list[Optional[str]]
+) -> bool:
+    """
+    フォルダの名前から付けたクラスが, 場面の名前か, 場面の中のフォルダの名前か
+    を返す関数
+
+    Parameters
+    ----------
+    labels: list[str]
+        写真ごとのクラス
+    scenes: list[Optional[str]]
+        写真ごとの場面の名前
+
+    Returns
+    ----------
+    same: bool
+        場面を分ける段か, その下の段の名前なら True. いくつもの場面をまとめる段
+        の名前 (物の種類など) なら False
+    """
+    owners: dict[str, set] = {}
+    inside: dict[str, set] = {}
+    for label, scene in zip(labels, scenes):
+        if scene is not None:
+            owners.setdefault(label, set()).add(scene)
+            inside.setdefault(scene, set()).add(label)
+    same = all(len(held) == 1 for held in owners.values()) or any(
+        len(held) > 1 for held in inside.values()
+    )
+
+    return same
 
 
 def read_source(
@@ -992,39 +1196,28 @@ def read_source(
     return source
 
 
-def unread_reason(form: str, file: Path, root: Path) -> str:
+def unread_reason(file: Path, root: Path) -> str:
     """
-    見つけても読まないファイルの, 理由と直し方を返す関数
+    COLMAP の結果の片方だけがあるときの, 読まない理由と直し方を返す関数
 
     Parameters
     ----------
-    form: str
-        形の名前 (colmap は images と cameras の片方だけ, below は下のフォルダの
-        場面)
     file: Path
-        見つけたファイル
+        images か cameras のファイル
     root: Path
-        読むディレクトリ
+        読むディレクトリか, 場面のフォルダ
 
     Returns
     ----------
     reason: str
         理由と直し方の文
     """
-    place = file.relative_to(root)
-    if form == "below":
-        reason = (
-            f"{place.as_posix()} は、選んだフォルダの下のフォルダにあるので読んで"
-            f"いません。場面のフォルダ ({place.parent.as_posix()}) を選び直して"
-            "ください。"
-        )
-    else:
-        lost = "cameras" if file.stem == "images" else "images"
-        reason = (
-            f"COLMAP の {file.stem} ({place.as_posix()}) はありますが、{lost} が"
-            f"無いのでカメラの位置を読めません。同じフォルダに {lost}.bin か "
-            f"{lost}.txt を置いて、データを選び直してください。"
-        )
+    lost = "cameras" if file.stem == "images" else "images"
+    reason = (
+        f"COLMAP の {file.stem} ({file.relative_to(root).as_posix()}) はあります"
+        f"が、{lost} が無いのでカメラの位置を読めません。同じフォルダに "
+        f"{lost}.bin か {lost}.txt を置いて、データを選び直してください。"
+    )
 
     return reason
 
@@ -1074,7 +1267,8 @@ def unmatched_reason(shown: str, source: Source, items: list[str]) -> str:
 
 
 def choose_source(
-    root: Path, items: list[str], base: Optional[Path]
+    root: Path, found: list[tuple[str, list[Path]]], items: list[str],
+    base: Optional[Path]
 ) -> tuple[Optional[Source], list[Optional[str]], list[str], str]:
     """
     写真に当たるカメラの位置を選ぶ関数
@@ -1082,7 +1276,9 @@ def choose_source(
     Parameters
     ----------
     root: Path
-        読むディレクトリ
+        読むディレクトリか, 場面のフォルダ
+    found: list[tuple[str, list[Path]]]
+        カメラの位置を書いたファイル (find_sources)
     items: list[str]
         読んだ写真の場所 (名前の順)
     base: Optional[Path]
@@ -1095,15 +1291,14 @@ def choose_source(
         ファイル, 使えなかった理由 (使えれば空の文字). COLMAP の結果がいくつも
         あれば, 最も多くの写真に当たるもの
     """
-    found = find_sources(root, base)
     source: Optional[Source] = None
     places: list[Optional[str]] = []
     reason, most = "", 0
     for form, files in found:
         if source is not None and form != source.form:
             break
-        if form == "below" or (form == "colmap" and len(files) == 1):
-            reason = reason or unread_reason(form, files[0], root)
+        if form == "colmap" and len(files) == 1:
+            reason = reason or unread_reason(files[0], root)
             continue
         shown = "、".join(file.relative_to(root).as_posix()
                           for file in files[:EXAMPLES])
@@ -1131,6 +1326,129 @@ def choose_source(
     return chosen
 
 
+def read_scenes(
+    root: Path, items: list[str], base: Optional[Path]
+) -> list[Scene]:
+    """
+    場面ごとに, 写真に当たるカメラの位置を選ぶ関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    items: list[str]
+        読んだ写真の場所 (名前の順)
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    scenes: list[Scene]
+        場面ごとのカメラ (名前の順). 写真とファイルの場所は, 読むディレクトリから
+        の形にそろえる
+    """
+    found = find_scenes(root, items, base)
+    inside: dict[Path, list[str]] = {folder: [] for folder in found}
+    for item, owner in zip(items, scene_owners(root, items, found)):
+        if owner is not None:
+            inside[owner].append(item)
+    scenes = []
+    for folder in sorted(found):
+        head = folder.relative_to(root).as_posix()
+        head = "" if folder == root else f"{head}/"
+        source, places, others, reason = choose_source(
+            folder, found[folder],
+            [item[len(head):] for item in inside[folder]], base
+        )
+        if source is not None:
+            source = source._replace(
+                shots=[shot._replace(name=shot.name and head + shot.name)
+                       for shot in source.shots],
+                broken=[head + name for name in source.broken]
+            )
+        scenes.append(Scene(
+            folder, source,
+            [None if place is None else head + place for place in places],
+            [head + name for name in others], reason
+        ))
+
+    return scenes
+
+
+def join_scenes(scenes: list[Scene]) -> Source:
+    """
+    読めた場面のカメラを, 1 つにまとめる関数
+
+    Parameters
+    ----------
+    scenes: list[Scene]
+        カメラのある場面 (1 つ以上)
+
+    Returns
+    ----------
+    source: Source
+        全ての場面のカメラ. 形が場面ごとに違えば, 名前は mixed
+    """
+    held = [scene.source for scene in scenes if scene.source is not None]
+    forms = {source.form for source in held}
+    source = Source(
+        held[0].form if len(forms) == 1 else "mixed",
+        [file for source in held for file in source.files],
+        [shot for source in held for shot in source.shots],
+        set().union(*(source.models for source in held)),
+        set().union(*(source.distortion for source in held)),
+        set().union(*(source.unused for source in held)),
+        [name for source in held for name in source.broken]
+    )
+
+    return source
+
+
+def scene_record(
+    scenes: list[Scene], names: Mapping[Path, str], held: Mapping[str, Shot]
+) -> dict:
+    """
+    並んだ場面の記録を作る関数
+
+    Parameters
+    ----------
+    scenes: list[Scene]
+        場面
+    names: Mapping[Path, str]
+        場面のフォルダから名前
+    held: Mapping[str, Shot]
+        写真の場所からカメラ (表にある写真だけ)
+
+    Returns
+    ----------
+    record: dict
+        count (カメラの付いた場面の数), examples (その名前の例), radius (カメラ
+        の位置の平均から最も遠いカメラまでの距離の, 場面ごとの最小と最大),
+        unread (カメラの付かなかった場面の数), unread_examples (その名前の例),
+        reason (その先頭の理由. 分からなければ空)
+    """
+    used, unread, radius = [], [], []
+    for scene in scenes:
+        centers = np.array([held[place].pose[:, 3] for place in scene.places
+                            if place in held])
+        if len(centers):
+            used.append(names[scene.folder])
+            radius.append(float(np.linalg.norm(
+                centers - centers.mean(axis=0), axis=1
+            ).max()))
+        else:
+            unread.append((names[scene.folder], scene.reason))
+    record = {
+        "count": len(used), "examples": used[:EXAMPLES],
+        "radius": [min(radius, default=0.0), max(radius, default=0.0)],
+        "unread": len(unread),
+        "unread_examples": [name for name, _ in unread[:EXAMPLES]],
+        "reason": next((reason for _, reason in unread if reason), ""),
+    }
+
+    return record
+
+
 def attach_cameras(
     frame: Any, root: Path, items: list[str], base: Optional[Path]
 ) -> Optional[Cameras]:
@@ -1154,9 +1472,13 @@ def attach_cameras(
         表の行ごとの値と記録 (カメラの位置を書いたファイルが無ければ None).
         使えなければ, 値は空で, 記録は理由 error だけ
     """
-    source, places, others, reason = choose_source(root, items, base)
-    if source is None:
+    scenes = read_scenes(root, items, base)
+    read = [scene for scene in scenes if scene.source is not None]
+    if not read:
+        reason = next((scene.reason for scene in scenes if scene.reason), "")
         return Cameras({}, [], {"error": reason}, []) if reason else None
+    source = join_scenes(read)
+    places = [place for scene in read for place in scene.places]
     held: dict[str, Shot] = {}
     clash = set()
     for shot, place in zip(source.shots, places):
@@ -1209,21 +1531,35 @@ def attach_cameras(
              if pose is not None and lens is None]
     alone = [shot.name for shot, place in zip(source.shots, places)
              if place is None and shot.name] + source.broken
-    centers = np.array([held[path].pose[:, 3] for path in paths
-                        if path in held]).reshape(-1, 3)
+    placed = {path: held[path] for path in paths if path in held}
+    centers = np.array([shot.pose[:, 3] for shot in placed.values()])
     middle = centers.mean(axis=0)
     record: dict = {
         "format": source.form,
         "files": [file.relative_to(root).as_posix() for file in source.files],
         "columns": list(columns), "count": len(centers),
-        "center": middle.tolist(),
-        "radius": float(np.linalg.norm(centers - middle, axis=1).max()),
         "models": sorted(source.models),
         "distortion": sorted(source.distortion),
-        "unused": sorted(source.unused), "others": others,
+        "unused": sorted(source.unused),
+        "others": [name for scene in scenes for name in scene.others],
     }
-    if source.form == "llff":
-        record["first"] = places[0]
+    owned: list[Optional[str]] = []
+    if len(scenes) > 1:
+        # 世界座標は場面ごとに違うので, カメラの広がりは場面ごとに
+        folders = [scene.folder for scene in scenes]
+        names = scene_names(root, folders)
+        record["scenes"] = scene_record(scenes, names, placed)
+        owned = [None if owner is None else names[owner]
+                 for owner in scene_owners(root, paths, folders)]
+    else:
+        record.update({
+            "center": middle.tolist(),
+            "radius": float(np.linalg.norm(centers - middle, axis=1).max()),
+        })
+    first = [scene.places[0] for scene in read
+             if scene.source and scene.source.form == "llff"]
+    if first:
+        record["first"] = first[0]
 
     # 位置のある全ての写真の分け方が分かり, 学習用があるときだけ使う
     splits = [held[path].split if path in held else None for path in paths]
@@ -1239,7 +1575,7 @@ def attach_cameras(
                        ("no_lens", blind), ("odd", odd), ("bent", bent)):
         record[key] = len(found)
         record[f"{key}_examples"] = found[:EXAMPLES]
-    cameras = Cameras(columns, splits, record, source.files)
+    cameras = Cameras(columns, splits, record, source.files, owned)
 
     return cameras
 
@@ -1288,7 +1624,6 @@ def camera_message(record: dict, noun: str) -> str:
     message: str
         組にした数, 学習のコードでの名前と決まり, カメラの広がり
     """
-    middle = ", ".join(f"{value:.3g}" for value in record["center"])
     forms = {
         POSE: f"{POSE} (カメラ座標系から世界座標系への 3 x 4 の変換行列、"
               "camera-to-world。カメラの右が +X、上が +Y、見ている向きが -Z)",
@@ -1297,14 +1632,33 @@ def camera_message(record: dict, noun: str) -> str:
         TIME: f"{TIME} (撮った時刻)",
         BOUNDS: f"{BOUNDS} (写っている物の深度の範囲。near、far の順)",
     }
+    scenes = record.get("scenes")
+    where = "、".join(record["files"])
+    if scenes:
+        more = " など" * (scenes["count"] > len(scenes["examples"]))
+        where = (f"{scenes['count']:,} 個の場面のフォルダ "
+                 f"({'、'.join(scenes['examples'])}{more})")
     message = (
-        f"{'、'.join(record['files'])} に書いたカメラの位置を、{noun} "
-        f"{record['count']:,} 件と組にしました。書き出しの材料に足すと、学習の"
-        "コードに次の名前で届きます: "
-        f"{'、'.join(forms[name] for name in record['columns'])}。カメラの位置"
-        f"の平均は ({middle}) で、そこから最も遠いカメラまでの距離は "
-        f"{record['radius']:.3g} です。"
+        f"{where} に書いたカメラの位置を、{noun} {record['count']:,} 件と組に"
+        "しました。書き出しの材料に足すと、学習のコードに次の名前で届きます: "
+        f"{'、'.join(forms[name] for name in record['columns'])}。"
     )
+    if scenes:
+        least, most = scenes["radius"]
+        message += (
+            f"場面の名前は、列「{scenes['column']}」に入れました。分割の方法を"
+            f"「{SPLIT_METHOD_NAMES['group']}」にして、この列を選ぶと、同じ場面"
+            f"の{noun}が学習用と検証用に分かれません。世界座標の原点、向き、長さ"
+            "の単位は、場面ごとに違うことがあります。場面をまたいで、カメラの位置"
+            "や距離を比べないでください。カメラの位置の平均から最も遠いカメラまで"
+            f"の距離は、場面ごとに {least:.3g} から {most:.3g} です。"
+        )
+    else:
+        middle = ", ".join(f"{value:.3g}" for value in record["center"])
+        message += (
+            f"カメラの位置の平均は ({middle}) で、そこから最も遠いカメラまでの"
+            f"距離は {record['radius']:.3g} です。"
+        )
     if "first" in record:
         message += (
             f"{noun}の名前が書いていない形なので、名前の順に組にしました "
@@ -1377,6 +1731,14 @@ def camera_warnings(
         )),
     }
     warnings = [message for key, message in messages.items() if record[key]]
+    scenes = record.get("scenes") or {}
+    if scenes.get("unread"):
+        more = " など" * (scenes["unread"] > len(scenes["unread_examples"]))
+        warnings.append(("camera_scenes", (
+            f"場面のフォルダ {scenes['unread']:,} 個 "
+            f"({'、'.join(scenes['unread_examples'])}{more}) には、使えるカメラの"
+            f"位置がありません。{scenes['reason']}"
+        )))
 
     # 魚眼などは, 焦点距離と主点だけでは画素から光線を求められない
     curved = [model for model in record["models"]
@@ -1433,8 +1795,10 @@ def camera_findings(
               for code, message in camera_warnings(record, noun, keep)]
     rest = [*record["others"], *(f"項目 {key}" for key in record["unused"])]
     if rest:
+        shown = "、".join(rest[:SHOWN_REST])
+        more = f" など {len(rest):,} 個" * (len(rest) > SHOWN_REST)
         found.append(("info", "camera_rest", (
-            f"カメラの位置と一緒にある {'、'.join(rest)} は使っていません。"
+            f"カメラの位置と一緒にある {shown}{more} は使っていません。"
         ), []))
 
     return found

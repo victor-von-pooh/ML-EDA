@@ -13,11 +13,13 @@ import re
 import struct
 from collections import Counter
 from pathlib import Path, PurePosixPath
-from typing import Any, NamedTuple, Optional, Union
+from types import MappingProxyType
+from typing import Any, Mapping, NamedTuple, Optional, Union
 
 import numpy as np
 import pandas as pd
 
+from ml_eda.cameras import scene_depths
 from ml_eda.data import Data
 from ml_eda.loaders import check_inside, error_reason
 from ml_eda.media import (
@@ -181,7 +183,9 @@ def natural_key(name: str) -> list[tuple[int, str]]:
     return key
 
 
-def divisions(places: list[str]) -> list[tuple[str, dict]]:
+def divisions(
+    places: list[str], depths: Mapping[str, int] = MappingProxyType({})
+) -> list[tuple[str, dict]]:
     """
     ファイルの場所を, 名前の 1 か所とその残りに分ける分け方を並べる関数
 
@@ -189,6 +193,9 @@ def divisions(places: list[str]) -> list[tuple[str, dict]]:
     ----------
     places: list[str]
         読むディレクトリからの場所
+    depths: Mapping[str, int] = MappingProxyType({})
+        カメラの位置が付いた場面の写真なら, 場面のフォルダの深さ. 違う場面の写真
+        と, 同じ場面を違う向きから撮った写真は, 組の相手ではない
 
     Returns
     ----------
@@ -204,7 +211,7 @@ def divisions(places: list[str]) -> list[tuple[str, dict]]:
     for spot in range(depth):
         groups: dict[Any, dict[str, str]] = {}
         for place, key in keys.items():
-            if len(key) - 1 > spot:
+            if len(key) - 1 > spot >= depths.get(place, 0):
                 rest = key[:spot] + key[spot + 1:]
                 groups.setdefault(rest, {}).setdefault(key[spot], place)
         ways.append(("folder", groups))
@@ -216,7 +223,7 @@ def divisions(places: list[str]) -> list[tuple[str, dict]]:
         groups = {}
         for (folder, _), numbers in series.items():
             for number, found in numbers.items():
-                if len(folder) > spot:
+                if len(folder) > spot >= depths.get(found[0], 0):
                     rest = (folder[:spot] + folder[spot + 1:], number)
                     groups.setdefault(rest, {}).setdefault(
                         folder[spot], found[0]
@@ -236,14 +243,17 @@ def divisions(places: list[str]) -> list[tuple[str, dict]]:
     # 001/voice.wav)
     groups = {}
     for place, key in keys.items():
-        if len(key) > 1:
+        if len(key) > 1 and place not in depths:
             groups.setdefault(key[:-1], {}).setdefault(key[-1], place)
     ways.append(("inside", groups))
 
     return ways
 
 
-def find_parts(places: list[str], whole: bool = True) -> Optional[Parts]:
+def find_parts(
+    places: list[str], whole: bool = True,
+    depths: Mapping[str, int] = MappingProxyType({})
+) -> Optional[Parts]:
     """
     ファイルの場所から, 組にできる名前の分け方を 1 つ選ぶ関数
 
@@ -254,6 +264,8 @@ def find_parts(places: list[str], whole: bool = True) -> Optional[Parts]:
     whole: bool = True
         全てのファイルが, 欠けの無い組になる分け方だけを選ぶか. False なら,
         相手の無い件や, 組に関わらないファイルがあってもよい
+    depths: Mapping[str, int] = MappingProxyType({})
+        場面の写真なら, 場面のフォルダの深さ (divisions)
 
     Returns
     ----------
@@ -261,7 +273,7 @@ def find_parts(places: list[str], whole: bool = True) -> Optional[Parts]:
         分け方 (無ければ None). 学習用やテスト用のフォルダの違いは組にしない
     """
     best, chosen = (False, 0), None
-    for way, groups in divisions(places):
+    for way, groups in divisions(places, depths):
         names = sorted({name for held in groups.values() for name in held},
                        key=natural_key)
         if not 2 <= len(names) <= PART_LIMIT or "" in names or any(
@@ -302,7 +314,10 @@ def find_parts(places: list[str], whole: bool = True) -> Optional[Parts]:
     return parts
 
 
-def choose_parts(places: list[str], kind: str) -> Parts:
+def choose_parts(
+    places: list[str], kind: str,
+    depths: Mapping[str, int] = MappingProxyType({})
+) -> Parts:
     """
     読み込みの設定で組を選んだフォルダの, 名前の分け方を返す関数
 
@@ -312,6 +327,8 @@ def choose_parts(places: list[str], kind: str) -> Parts:
         ファイルの場所
     kind: str
         image か audio
+    depths: Mapping[str, int] = MappingProxyType({})
+        場面の写真なら, 場面のフォルダの深さ (divisions)
 
     Returns
     ----------
@@ -323,7 +340,7 @@ def choose_parts(places: list[str], kind: str) -> Parts:
     ValueError
         組にできるファイルが無い場合
     """
-    parts = find_parts(places, whole=False)
+    parts = find_parts(places, False, depths)
     if parts is None:
         noun = METADATA_KINDS[kind]["noun"]
         tail = PurePosixPath(places[0]).suffix
@@ -393,8 +410,9 @@ def described_guess(
     """
     # 相手の欠けた件があれば, 中身も似ているときだけ組とみなす (枚数の違うクラスの
     # フォルダに, 同じ番号を付けたデータが多いため)
-    whole = find_parts(places)
-    parts = whole or find_parts(places, whole=False)
+    depths = scene_depths(root, places, None) if kind == "image" else {}
+    whole = find_parts(places, True, depths)
+    parts = whole or find_parts(places, False, depths)
     if parts is None:
         return None
     alike = is_alike(root, kind, parts)
@@ -724,7 +742,8 @@ def attach_files(
 
 
 def main_files(
-    root: Path, files: list[Path], kind: str, joined: bool
+    root: Path, files: list[Path], kind: str, joined: bool,
+    base: Optional[Path] = None
 ) -> tuple[list[Path], Optional[Parts]]:
     """
     名前で組を決め, 件にする側のファイルだけを返す関数
@@ -740,6 +759,8 @@ def main_files(
     joined: bool
         正解の表が, 組の相手をもう指しているか (True なら, 名前で決まらなくても
         止めない)
+    base: Optional[Path] = None
+        外を指すリンクを確かめるときのルート (None なら確かめない)
 
     Returns
     ----------
@@ -753,8 +774,9 @@ def main_files(
         組にできるファイルが無い場合
     """
     places = [file.relative_to(root).as_posix() for file in files]
-    parts = (find_parts(places, whole=False) if joined
-             else choose_parts(places, kind))
+    depths = scene_depths(root, places, base) if kind == "image" else {}
+    parts = (find_parts(places, False, depths) if joined
+             else choose_parts(places, kind, depths))
     if parts is None:
         return files, None
     kept = [file for file, place in zip(files, places)

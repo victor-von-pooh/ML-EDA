@@ -23,7 +23,8 @@ from ml_eda.arrayprep import (
     dtype_reason, read_array, read_header, to_float, to_single
 )
 from ml_eda.cameras import (
-    LLFF_FILE, SHAPES, SPLIT, attach_cameras, camera_findings
+    BOUNDS, LLFF_FILE, SCENE, SHAPES, SPLIT, TIME, attach_cameras,
+    camera_findings
 )
 from ml_eda.data import Data
 from ml_eda.loaders import check_inside, error_reason
@@ -886,6 +887,10 @@ def attach_arrays(
         column = free_column(SPLIT, taken)
         cameras.record["split_column"] = column
         frame[column] = pd.Series(cameras.splits, dtype=object)
+    if cameras is not None and cameras.scenes:
+        column = free_column(SCENE, taken)
+        cameras.record["scenes"]["column"] = column
+        frame[column] = pd.Series(cameras.scenes, dtype=object)
     for group in [*named, *groups, *same, *stacked]:
         if group.layout == "table":
             places, record = describe_group(
@@ -1078,14 +1083,20 @@ def paired_recipe(source: dict) -> Optional[dict]:
     Returns
     ----------
     recipe: Optional[dict]
-        materials (組にした配列と, 画像か音声の全て). 相手の無い件があれば, そ
-        の行を除く steps. カメラの位置に分け方が書いてあれば, そのとおりに分け
-        る split. 組にしたものが無ければ None
+        materials (組にした配列と, 画像か音声の全て. 一部の写真にしか書いていな
+        い時刻と深度の範囲は除く). 相手の無い件があれば, その行を除く steps. カ
+        メラの位置に分け方が書いてあれば, そのとおりに分ける split. 組にしたも
+        のが無ければ None
     """
     # 画像と音声の組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.filepairs import files_recipe
 
-    records = source.get("paired_arrays") or []
+    # 一部の写真にしか無い時刻と深度の範囲のために, 残りの写真を除かない
+    records = [
+        item for item in source.get("paired_arrays") or []
+        if not (item["layout"] == "camera" and item["missing"]
+                and item["name"] in (TIME, BOUNDS))
+    ]
     materials = [
         {"name": item["name"], "kind": "array", "column": item["column"]}
         for item in records
