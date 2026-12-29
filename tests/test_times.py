@@ -1,0 +1,139 @@
+from typing import Optional
+
+import pandas as pd
+import pytest
+
+from ml_eda import find_time_format
+from ml_eda.recipe import apply_cast
+
+
+def words(*values: Optional[str]) -> pd.Series:
+    """
+    文字の列を作る関数
+
+    Parameters
+    ----------
+    *values: Optional[str]
+        値
+
+    Returns
+    ----------
+    column: pd.Series
+        表を文字のまま読んだときと同じ型の列
+    """
+    column = pd.Series(list(values), dtype=object)
+
+    return column
+
+
+@pytest.mark.parametrize(("values", "form", "read"), [
+    (("2026-12-01 10:00:03", "2026-12-01 10:00:03.5", "2026-12-02"),
+     "ISO8601", "2026-12-01 10:00:03 | 2026-12-01 10:00:03.500 | 2026-12-02"),
+    (("2026/2/1 9:05", None), "ISO8601", "2026-02-01 09:05 | "),
+    (("2026:12:01 10:00:03", "2026:12:02 10:00:01"), "%Y:%m:%d %H:%M:%S",
+     "2026-12-01 10:00:03 | 2026-12-02 10:00:01"),
+    (("2026年12月1日 10時0分3秒",), "%Y年%m月%d日 %H時%M分%S秒",
+     "2026-12-01 10:00:03"),
+    (("01/02/2026 10:00", "13/02/2026 10:00"), "%d/%m/%Y %H:%M",
+     "2026-02-01 10:00 | 2026-02-13 10:00"),
+    (("01/02/2026 1:00 PM", "02/13/2026 1:00 AM"), "%m/%d/%Y %I:%M %p",
+     "2026-01-02 13:00 | 2026-02-13 01:00"),
+    ((" 2026-12-01T10:00:03Z ", "2026-12-01T19:00:04+09:00"), "ISO8601",
+     "2026-12-01 10:00:03+00:00 | 2026-12-01 10:00:04+00:00")
+])
+def test_formats_are_found(values: tuple, form: str, read: str) -> None:
+    """
+    全ての値を読める読み方を見つけ, その読み方の手順で, どの行も正しい日時になるこ
+    とを確かめる関数
+
+    Parameters
+    ----------
+    values: tuple
+        文字の日時
+    form: str
+        正しい読み方
+    read: str
+        正しい日時 (欠けた値は空)
+
+    Returns
+    ----------
+    None
+    """
+    frame = pd.DataFrame({"at": words(*values)})
+    found = find_time_format(frame["at"])
+    assert found["format"] == form
+    assert not {"unread", "either", "offsets"} & set(found)
+
+    step = {"columns": ["at"], "to": "datetime", "format": form}
+    result = apply_cast(frame, step, {})
+    expected = [pd.Timestamp(value) if value else pd.NaT
+                for value in read.split(" | ")]
+    assert [time is pd.NaT and wanted is pd.NaT or time == wanted
+            for time, wanted in zip(result["at"], expected)] == (
+        [True] * len(values)
+    )
+
+
+def test_unsure_formats_are_told() -> None:
+    """
+    日と月のどちらが先か決まらない値, 読めない値, 時差の付いた値と付かない値の混ざ
+    りを, 値の例と一緒に返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    either = find_time_format(words("02/02/2026", "01/02/2026"))["either"]
+    assert either == ["01/02/2026", "2026-02-01", "2026-01-02"]
+
+    # 日と月が同じ値だけなら, どちらの順で読んでも変わらない
+    assert "either" not in find_time_format(words("01/01/2026", "02/02/2026"))
+
+    unread = find_time_format(words("2026-12-01", "不明", "2026-12-02", "後"))
+    assert unread["unread"] == [2, "不明"]
+    assert unread["example"] == ["2026-12-01", "2026-12-01"]
+    assert find_time_format(words("はじめ", "なか")) is None
+    assert find_time_format(words(None)) is None
+
+    offsets = find_time_format(words(
+        "2026-12-01 10:00:04", "2026-12-01 10:00:03+09:00"
+    ))["offsets"]
+    assert offsets == ["2026-12-01 10:00:03+09:00", "2026-12-01 10:00:04"]
+
+
+@pytest.mark.parametrize(("values", "step", "told"), [
+    (("2026-12-01 10:00:03+09:00", "2026-12-01 10:00:04"),
+     {"to": "datetime", "format": "ISO8601"},
+     "at に、時差の付いた日時 (2026-12-01 10:00:03+09:00 など) と、付かない"),
+    (("2026-12-01",), {"to": "datetime", "format": "%Q"},
+     "日時の書き方を読めません: %Q"),
+    (("2026-12-01",), {"to": "str", "format": "ISO8601"},
+     "変換後の型が datetime のときだけ書けます")
+])
+def test_wrong_formats_are_refused(
+    values: tuple, step: dict, told: str
+) -> None:
+    """
+    比べられない時差の混ざりと, 書式でない読み方では止まることを確かめる関数
+
+    Parameters
+    ----------
+    values: tuple
+        文字の日時
+    step: dict
+        型を変える手順の引数
+    told: str
+        エラーの文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    frame = pd.DataFrame({"at": words(*values)})
+    with pytest.raises(ValueError) as error:
+        apply_cast(frame, {"columns": ["at"], **step}, {})
+    assert told in str(error.value)

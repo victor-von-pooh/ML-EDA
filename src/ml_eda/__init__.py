@@ -66,6 +66,7 @@ from ml_eda.targetprep import (
     describe_target_steps, suggest_target_length, target_tokenizer
 )
 from ml_eda.textunits import compare_tokenizers
+from ml_eda.times import find_time_format
 from ml_eda.trajectory import (
     TRAJECTORY_FORMAT_VERSION, Trajectory, describe_trajectory,
     load_trajectory
@@ -110,6 +111,7 @@ __all__ = [
     "distinguishable",
     "export_dataset",
     "export_group_rows",
+    "find_time_format",
     "frame_view", "graph_recipe", "graph_tables", "guess_pairs",
     "is_conversation",
     "load_data", "load_dataset", "load_items", "load_reactions", "load_recipe",
