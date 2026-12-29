@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
+import pandas as pd
 import pytest
 import yaml
 
@@ -839,6 +840,187 @@ def test_folder_pairs(tmp_path: Path) -> None:
         ValueError, match=r"targets に組の無い入力が 1 件 \(例: 0001.npy\)"
     ):
         load_data(root)
+
+
+@pytest.mark.parametrize("names", [
+    ("input", "target"), ("x", "y"), ("Source", "Target"),
+    ("before", "after"), ("inputs", "labels"),
+])
+def test_other_folder_names(tmp_path: Path, names: tuple[str, str]) -> None:
+    """
+    inputs と targets の他の名前のフォルダも組として読み, 何を入力と正解に
+    したかを伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    names: tuple[str, str]
+        入力と正解のフォルダの名前
+
+    Returns
+    ----------
+    None
+    """
+    # 入力と正解で大きさが違う
+    root = tmp_path / "radar"
+    x = np.random.default_rng(0).normal(size=(6, 8, 4, 4))
+    inputs = write_folder(root, names[0], x)
+    targets = write_folder(root, names[1], x[:, :5])
+    assert detect(root)[0]["loader"] == "array_folder"
+    data = load_data(root)
+    assert data.frame["path"].tolist() == inputs
+    assert data.frame["target"].tolist() == targets
+    sides = data.source["arrays"]
+    assert [sides[key]["name"] for key in ("input", "target")] == [
+        "inputs", "targets"
+    ]
+    told = messages(data)["paired_folders"]
+    assert f"「{names[0]}」を入力、「{names[1]}」を正解として" in told
+    assert load_data(root, target="targets").roles["target"] == "target"
+
+    # 片方だけの件は, 今の名前で伝える
+    (root / targets[2]).unlink()
+    with pytest.raises(ValueError, match=f"{names[1]} に組の無い入力が 1 件"):
+        load_data(root)
+
+
+def test_folders_not_paired(tmp_path: Path) -> None:
+    """
+    組とみなせる名前でも, ほかの配列のフォルダがあるか, 同じ名前のファイルが
+    無ければ組にしないことと, 表に書いた正解を先に使うことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 座標ごとのフォルダ
+    x = np.random.default_rng(0).normal(size=(8, 6, 6))
+    for name in ("x", "y", "z"):
+        write_folder(tmp_path / "axes", name, x)
+    data = load_data(tmp_path / "axes")
+    assert data.source["arrays"]["target"] is None and len(data.frame) == 24
+    assert "「x」「y」「z」" in messages(data)["pairable_files"]
+
+    # 同じ名前のファイルが無い
+    root = tmp_path / "apart"
+    write_folder(root, "before", x[:4])
+    (root / "after").mkdir()
+    np.save(root / "after/last.npy", x[4])
+    data = load_data(root)
+    assert data.source["arrays"]["target"] is None and len(data.frame) == 5
+    assert "pairable_files" not in codes(data)
+
+    # 場所の列のある表
+    root = tmp_path / "table"
+    first = write_folder(root, "input", x)
+    second = write_folder(root, "output", x)
+    lines = ["file_name,truth"] + [
+        f"{one},{other}" for one, other in zip(first, reversed(second))
+    ]
+    (root / "metadata.csv").write_text("\n".join(lines), "utf-8")
+    data = load_data(root)
+    assert data.frame["target"].tolist() == second[::-1]
+    assert data.source["arrays"]["input"]["name"] == "input"
+
+
+def test_folder_label(tmp_path: Path) -> None:
+    """
+    計算ごとのフォルダの名前を列 label に入れることと, 決まった形の置き方と
+    表に書いた値が今までと変わらないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 計算ごとに 3 つの時刻
+    x = np.random.default_rng(0).normal(size=(12, 3, 8, 8, 8))
+    root = tmp_path / "flow"
+    for run in range(4):
+        write_folder(root, f"run{run}", x[run * 3:run * 3 + 3])
+    data = load_data(root)
+    runs = [f"run{run}" for run in range(4) for _ in range(3)]
+    assert data.frame["label"].tolist() == runs
+    assert data.roles == {"path": "path", "target": "label"}
+    assert "列 label" in messages(data)["grouped_items"]
+
+    # 正解を使わない課題で, 計算ごとに分ける
+    split = {"method": "group", "column": "label", "valid": 0.25,
+             "test": 0.25, "seed": 0}
+    recipe = {"format_version": 1, "task": "none", "steps": [],
+              "item_steps": [], "split": split}
+    export_dataset(data, recipe, tmp_path / "out")
+    parts = [set(pd.read_parquet(tmp_path / f"out/{name}.parquet")["label"])
+             for name in ("train", "valid", "test")]
+    assert set.union(*parts) == set(runs) and sum(map(len, parts)) == 4
+
+    # 計算ごとに分けた組
+    pair = tmp_path / "pair"
+    for run in range(2):
+        for name in ("inputs", "targets"):
+            write_folder(pair, f"{name}/run{run}", x[run * 3:run * 3 + 3])
+    data = load_data(pair)
+    assert data.frame["label"].tolist() == runs[:6]
+    assert data.roles["target"] == "target"
+    assert profile(data)["items"]["groups"] == ["label"]
+
+    # 分けていないフォルダと, 学習用とテスト用に分けたフォルダ
+    write_folder(tmp_path / "flat", "inputs", x[:4])
+    for name in ("train", "test"):
+        write_folder(tmp_path / "parts", name, x[:4])
+    for name in ("flat", "parts"):
+        data = load_data(tmp_path / name)
+        assert "label" not in data.frame and "target" not in data.roles
+
+    # 1 つのフォルダに 1 件ずつ. 列は作るが, 正解にはしない
+    for run in range(4):
+        write_folder(tmp_path / "ones", f"run{run}", x[run:run + 1])
+    data = load_data(tmp_path / "ones")
+    assert data.frame["label"].nunique() == 4 and "target" not in data.roles
+
+    # 表の列. label は書いた値を使い, 値の列があれば正解を決めない
+    for name, target in (("label", "label"), ("圧力", None)):
+        lines = [f"file_name,{name}"] + [
+            f"{place},{index % 2}"
+            for index, place in enumerate(data_places(root))
+        ]
+        (root / "metadata.csv").write_text("\n".join(lines), "utf-8")
+        data = load_data(root)
+        assert data.roles.get("target") == target
+        assert data.frame[name].tolist() == [0, 1] * 6
+        assert data.frame["label"].nunique() == (2 if target else 4)
+    assert load_data(root, target="label").roles["target"] == "label"
+
+
+def data_places(root: Path) -> list[str]:
+    """
+    フォルダの中の .npy の場所を, 名前の順に並べる関数
+
+    Parameters
+    ----------
+    root: Path
+        データのフォルダ
+
+    Returns
+    ----------
+    places: list[str]
+        データのフォルダからの場所
+    """
+    places = sorted(
+        path.relative_to(root).as_posix() for path in root.rglob("*.npy")
+    )
+
+    return places
 
 
 def test_folder_metadata(tmp_path: Path) -> None:
@@ -1811,11 +1993,22 @@ def test_told_places(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="正解 targets は 1 件に 1 つ"):
             load_data(root)
 
-    # inputs と targets でない名前のフォルダ
-    split = "入力を inputs、正解を targets のフォルダに、同じファイル名で"
+    # 組にできる名前でない 2 つのフォルダ. 大きさが違うときも, 名前の変え方を
+    # 伝える
+    rename = ("「a」「b」が入力と正解の組なら、入力のフォルダの名前を inputs、"
+              "正解のフォルダの名前を targets に変えて")
     write_folder(tmp_path / "named", "a", x)
     write_folder(tmp_path / "named", "b", x)
     data = load_data(tmp_path / "named")
+    assert rename in messages(data)["pairable_files"]
+    write_folder(tmp_path / "named", "b", x[:, :4])
+    with pytest.raises(ValueError, match=f"大きさが違います.*{rename}"):
+        load_data(tmp_path / "named")
+
+    # 正解の無い入力だけのフォルダ
+    split = "正解の配列を、targets のフォルダに入力 (inputs) と同じファイル名で"
+    write_folder(tmp_path / "alone", "inputs", x)
+    data = load_data(tmp_path / "alone")
     assert split in messages(data)["no_target_array"]
 
     # 1 件 1 つの .npz と, 1 つだけの .npz のフォルダ
