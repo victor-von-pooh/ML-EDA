@@ -991,8 +991,8 @@ def test_marks_without_depth(tmp_path: Path, folder: str) -> None:
 
 def test_depth_without_marks(tmp_path: Path) -> None:
     """
-    0 から 65,535 まで続く深度と, 0 と 65,535 だけの画像と, 浮動小数の深度では, 65,
-    535 を印とみなさないことを確かめる関数
+    0 から 65,535 まで続く深度と, 0 と 65,535 だけの画像では, 65,535 を印とみなさな
+    いことを確かめる関数
 
     Parameters
     ----------
@@ -1013,17 +1013,179 @@ def test_depth_without_marks(tmp_path: Path) -> None:
             elif kind == "flat":
                 pixels = np.where(depth > 2000, 65535, 0).astype(np.uint16)
             else:
-                depth[1, :2] = 65535
-                pixels, place = depth, place.with_suffix(".tif")
+                pixels = depth / depth.max() * np.float32(65535)
+                place = place.with_suffix(".tif")
             Image.fromarray(pixels).save(place)
         data = load_data(root, loader="image_folder", folders="pair")
         [item] = data.source["paired_files"]
-        assert item["steps"] == [{"op": "raw_values"}]
+        assert item["steps"] == [{
+            "op": "raw_values", **({"missing": -1} if kind == "float" else {})
+        }]
         assert item["numbers"]["most"] == 65535
         codes = [found["code"] for found in profile(data)["findings"]]
         assert ("paired_marks" in codes) == (kind != "float")
         _, _, held, _ = exported_depth(data, tmp_path / f"out_{kind}")
         assert held.max() == 65535
+
+
+def float_pairs(
+    root: Path, changes: dict[int, list[float]], folder: str = "depth"
+) -> tuple[Data, np.ndarray]:
+    """
+    write_depth の浮動小数の深度の 2 行目の左の画素を変えて, 組として読む関数
+
+    Parameters
+    ----------
+    root: Path
+        置くフォルダ
+    changes: dict[int, list[float]]
+        画像の番号から, 左から順に書く値
+    folder: str = "depth"
+        深度の画像のフォルダの新しい名前
+
+    Returns
+    ----------
+    pairs: tuple[Data, np.ndarray]
+        読んだデータと, 変える前の深度
+    """
+    depths = write_depth(root, mode="F")
+    for index, values in changes.items():
+        pixels = depths[index].copy()
+        pixels[1, :len(values)] = values
+        Image.fromarray(pixels).save(root / "depth" / f"{index:03}.tif")
+    (root / "depth").rename(root / folder)
+    data = load_data(root, loader="image_folder", folders="pair")
+
+    return data, depths
+
+
+@pytest.mark.parametrize("mark, reason", [
+    (1e10, "10,000,000,000 はほかの値の 10 倍より大きい同じ数なので"),
+    (65504.0, "65,504 はほかの値の 10 倍より大きい同じ数なので"),
+    (65535.0, "65,535 は 16 ビットの最大の値で"),
+    (-1.0, "深度は 0 より小さくならないので、-1 は測れなかった所の印"),
+    (-9999.0, "深度は 0 より小さくならないので、-9,999 は測れなかった")
+])
+def test_float_depth_marks(
+    tmp_path: Path, mark: float, reason: str
+) -> None:
+    """
+    浮動小数の深度の, 測れなかった所の印を 0 に直し, 数と理由を伝えることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    mark: float
+        印の数
+    reason: str
+        気付きに入る理由
+
+    Returns
+    ----------
+    None
+    """
+    data, depths = float_pairs(tmp_path / "data", {
+        index: [mark, mark] for index in range(12)
+    })
+    [item] = data.source["paired_files"]
+    assert item["steps"] == [{"op": "raw_values", "missing": int(mark)}]
+    assert 0 < item["numbers"]["least"] < item["numbers"]["most"] < 4
+    _, _, held, order = exported_depth(data, tmp_path / "out")
+    wanted = depths[order]
+    wanted[:, 1, :2] = 0
+    assert np.array_equal(held[:, 0], wanted)
+    found = {item["code"]: item["message"]
+             for item in profile(data)["findings"]}
+    assert reason in found["paired_zeros"] and "paired_marks" not in found
+    assert ("も測った値なら" in found["paired_zeros"]) == (mark > 0)
+
+
+def test_float_depth_marks_in_new_files(tmp_path: Path) -> None:
+    """
+    調べた画像に印が無い浮動小数の深度でも, 新しい写真の -1 は 0 に直すことを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    data, depths = float_pairs(tmp_path / "data", {})
+    [item] = data.source["paired_files"]
+    assert item["steps"] == [{"op": "raw_values", "missing": -1}]
+    message = next(found["message"] for found in profile(data)["findings"]
+                   if found["code"] == "paired_numbers")
+    assert "-1 の画素があれば、測れなかった所の印とみなして" in message
+    dataset, *_ = exported_depth(data, tmp_path / "out")
+    place = data.frame["depth"].iloc[0]
+    pixels = depths[0].copy()
+    pixels[5, 7] = -1
+    Image.fromarray(pixels).save(tmp_path / "data" / place)
+    fresh = dataset.transform_material("depth", place, data.source)
+    assert fresh[0, 5, 7] == 0 and fresh[0, 5, 6] == pixels[5, 6]
+
+
+@pytest.mark.parametrize("changes, steps", [
+    ({3: [1e10]}, {"missing": -1}), ({3: [-1, -2]}, {})
+])
+def test_float_values_kept(
+    tmp_path: Path, changes: dict, steps: dict
+) -> None:
+    """
+    1 つの画素だけ飛び抜けた値と, 何通りもある負の値は, 印とみなさないことを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    changes: dict
+        書き換える画素
+    steps: dict
+        決まる手順の引数
+
+    Returns
+    ----------
+    None
+    """
+    data, _ = float_pairs(tmp_path / "data", changes)
+    [item] = data.source["paired_files"]
+    assert item["steps"] == [{"op": "raw_values", **steps}]
+    _, _, held, _ = exported_depth(data, tmp_path / "out")
+    assert max(changes[3]) in held or min(changes[3]) in held
+
+
+def test_float_marks_without_depth(tmp_path: Path) -> None:
+    """
+    深度と分からない浮動小数の画像では, 飛び抜けて大きい同じ数を伝えるだけで変え
+    ず, 負の値は印とみなさないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name, values in (("far", [1e10, 1e10]), ("low", [-1, -1])):
+        data, _ = float_pairs(tmp_path / name, {
+            index: values for index in range(12)
+        }, "height")
+        [item] = data.source["paired_files"]
+        assert item["steps"] == [{"op": "raw_values"}]
+        found = {item["code"]: item["message"]
+                 for item in profile(data)["findings"]}
+        assert ("paired_marks" in found) == (name == "far")
+        if name == "far":
+            assert "に 10000000000 と書いてください" in found["paired_marks"]
 
 
 def test_marks_are_not_mixed_when_resized(tmp_path: Path) -> None:
