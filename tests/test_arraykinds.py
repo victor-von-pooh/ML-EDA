@@ -835,6 +835,90 @@ def test_kinds_of_one_item(tmp_path: Path, layout: str) -> None:
         assert len(found) == 1 and f"{only:03}" in found[0]
 
 
+@pytest.mark.parametrize("layout", LAYOUTS)
+@pytest.mark.parametrize("stray", [
+    None, "grid", "other/grid", "grid_1", "other/deep/grid_003"
+])
+def test_stray_array(
+    tmp_path: Path, layout: str, stray: Optional[str]
+) -> None:
+    """
+    関係の無い配列が 1 つ混ざっても, 学習に使う件が減らないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    layout: str
+        場所の形
+    stray: Optional[str]
+        混ざったファイル (None なら, 1 件だけにある, 種類の置き方の配列)
+
+    Returns
+    ----------
+    None
+    """
+    root = write_kinds(tmp_path / "data", LAYOUTS[layout])
+    name = stray or LAYOUTS[layout].format(kind="mask", item=3)
+    place = root / f"{name}.npy"
+    place.parent.mkdir(parents=True, exist_ok=True)
+    np.save(place, np.ones(SHAPES["force"]))
+    data = load_data(root, "array_folder", folders="pair", input="force",
+                     target="moved")
+    codes = found(data)
+    [note] = [codes[code] for code in ("paired_missing", "unpaired_files")
+              if code in codes]
+    held = exported(data, tmp_path / "out")
+    assert sum(len(held.materials(side)["x"]) for side in (
+        "train", "valid", "test"
+    )) == COUNT
+    assert [*held.materials("train")] == ["x", "heat", "shape"]
+    if stray is None:
+        assert "mask を使えるのは 20 件のうち 1 件なので" in note["message"]
+
+
+@pytest.mark.parametrize("lost", [COUNT // 2, COUNT // 2 + 1])
+def test_few_items_have_kind(tmp_path: Path, lost: int) -> None:
+    """
+    半分より少ない件にしか無い種類は, 選ぶまで材料に入れず, 選んで行を絞れば書き
+    出せることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    lost: int
+        温度の無い件の数 (半分までなら, 初めから材料に入れて, 無い件を除く)
+
+    Returns
+    ----------
+    None
+    """
+    root = write_kinds(tmp_path / "data", LAYOUTS["kinds"], skipped=tuple(
+        (index, "heat") for index in range(lost)
+    ))
+    data = load_data(root, "array_folder", folders="pair", input="force",
+                     target="moved")
+    recipe = profile(data)["items"]["recommended"]
+    names = [item["name"] for item in recipe["materials"]]
+    sparse = lost > COUNT // 2
+    assert names == (["shape"] if sparse else ["heat", "shape"])
+    assert ("steps" in recipe) != sparse
+    if sparse:
+        message = found(data)["paired_missing"]["message"]
+        assert "書き出しの材料には、選ぶまで入れません" in message
+        held = exported(data, tmp_path / "all")
+        assert len(held.materials("train")["x"]) == COUNT * 6 // 10
+    chosen = exported(data, tmp_path / "chosen", materials=[
+        {"name": name, "kind": "array", "column": name}
+        for name in ("heat", "shape")
+    ], steps=[{"op": "filter_rows", "column": "heat", "compare": "notna"}])
+    parts = chosen.materials("train")
+    assert len(parts["heat"]) == (COUNT - lost) * 6 // 10
+    assert np.allclose(parts["heat"][:, 0, 0] / SIZES["heat"],
+                       parts["x"][:, 0, 0, 0] / SIZES["force"])
+
+
 def test_beside_sides(tmp_path: Path) -> None:
     """
     inputs と targets のフォルダの横に 3 つ目の種類のフォルダがあるときに, 読み方を

@@ -37,7 +37,7 @@ from ml_eda.names import OPTION_NAMES
 from ml_eda.packed import ARRAY_WAY, EXTRA_OPTION, extra_names
 from ml_eda.paired import (
     KEEP_ROWS, STACKED_PLACE, Group, array_form, describe_group, free_column,
-    group_warnings, material_name
+    group_warnings, has_lone, material_name
 )
 
 # 1 件に並べる配列の種類の数の上限 (これより多い名前は, 件の名前とみる)
@@ -406,7 +406,7 @@ def readings(
                  if full_count(held, given["input"]) > least]
         if words:
             ways = [*(item for item in ways if item[0] != "name"), *words]
-    if given["input"] is not None:
+    if given["input"] is not None and has_lone(places):
         # 1 件にしか無い種類も入れた分け方
         ways += [item for item in divisions(
             places, chosen=options["folders"], lone=True
@@ -430,12 +430,18 @@ def readings(
         target = target if target in names else None
         rest = [name for name in names if name != target]
         main = given["input"] if given["input"] in rest else main_part(rest)
+        owners = [held for held in groups.values() if main in held]
+        met = {name for held in owners for name in held} | {main, target}
+        if not {*names} <= met:
+            # 入力の件と 1 つも組にならない名前は, 種類ではなく, 混ざったファイル
+            names = [name for name in names if name in met]
+            groups = {key: {name: place for name, place in held.items()
+                            if name in met} for key, held in groups.items()}
         if given["target"] is None and target is None and len(names) == 2:
             # 1 つの .npz と同じく, 残りが 1 つだけなら正解とみなす
             target = next(name for name in names if name != main)
 
         # 相手のある件が半分に満たない分け方は, 組の置き方ではない
-        owners = [held for held in groups.values() if main in held]
         joined = sum(len(held) > 1 for held in owners)
         full = sum(len(held) == len(names) for held in owners)
         if not known and (not joined or 2 * joined < len(owners)):
