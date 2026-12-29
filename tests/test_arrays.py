@@ -2082,17 +2082,18 @@ def test_told_places(tmp_path: Path) -> None:
     # 全ての件を入れた .npy を 1 つ選ぶ
     x = np.random.default_rng(0).normal(size=(10, 8, 8))
     np.save(tmp_path / "x.npy", x)
-    pack = "入力を x、正解を y の名前で 1 つの .npz に保存し直し"
+    pack = "x.npy と y.npy のように名前を付けて 1 つのフォルダに入れ"
     assert pack in messages(load_data(tmp_path / "x.npy"))["no_target_array"]
 
-    # 全ての件を入れた .npy を 2 つ置いたフォルダ
+    # 全ての件を入れた .npy を 2 つ置いたフォルダを, 1 件ずつとして読む設定
+    stacked = "「フォルダの分け方」を「まとめた配列」に"
     for names in (("x", "y"), ("X_train", "y_train")):
         root = tmp_path / names[0]
         root.mkdir()
         for name in names:
             np.save(root / f"{name}.npy", x)
-        with pytest.raises(ValueError, match=pack):
-            load_data(root)
+        with pytest.raises(ValueError, match=stacked):
+            load_data(root, folders="class")
 
     # 名前から入力と正解と分からない .npy を 2 つ置いたフォルダ. 大きさが
     # 違うときも同じ
@@ -2100,10 +2101,10 @@ def test_told_places(tmp_path: Path) -> None:
     root.mkdir()
     np.save(root / "a.npy", x)
     np.save(root / "u.npy", x)
-    assert pack in messages(load_data(root))["no_target_array"]
+    assert stacked in messages(load_data(root))["no_target_array"]
     np.save(root / "u.npy", x[:, :4])
-    with pytest.raises(ValueError, match=f"大きさが違います.*{pack}"):
-        load_data(root)
+    with pytest.raises(ValueError, match=f"大きさが違います.*{stacked}"):
+        load_data(root, folders="class")
 
     # 1 件に 1 つの値の正解のファイル
     for index, value in enumerate((np.array(1.0), np.array([1.0]))):

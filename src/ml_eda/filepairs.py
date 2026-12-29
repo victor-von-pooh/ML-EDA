@@ -148,7 +148,7 @@ class Parts(NamedTuple):
     outside: list[str]
 
 
-def folder_way(chosen: Optional[str]) -> str:
+def folder_way(chosen: Optional[str], more: tuple[str, ...] = ()) -> str:
     """
     読み込みの設定 folders の値を確かめて返す関数
 
@@ -156,22 +156,24 @@ def folder_way(chosen: Optional[str]) -> str:
     ----------
     chosen: Optional[str]
         設定の値
+    more: tuple[str, ...] = ()
+        FOLDER_WAYS のほかに選べる値 (数値の配列だけの読み方)
 
     Returns
     ----------
     way: str
-        FOLDER_WAYS のキー (無ければ class)
+        FOLDER_WAYS のキーか more の値 (無ければ class)
 
     Raises
     ----------
     ValueError
         知らない値の場合
     """
-    way = chosen or "class"
-    if way not in FOLDER_WAYS:
+    way, ways = chosen or "class", (*FOLDER_WAYS, *more)
+    if way not in ways:
         raise ValueError(
             f"読み込みの設定「{OPTION_NAMES['folders']}」は "
-            f"{'、'.join(FOLDER_WAYS)} のどれかにしてください: {way}"
+            f"{'、'.join(ways)} のどれかにしてください: {way}"
         )
 
     return str(way)

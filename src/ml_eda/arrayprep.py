@@ -207,22 +207,45 @@ def read_array(path: Path, index: Optional[int] = None) -> np.ndarray:
     ValueError
         .npy でない場合と, 数値の配列でない場合
     """
+    # 1 つの時刻だけを読むなら, 残りの時刻をメモリに置かない
+    held = open_array(path, None if index is None else "r")
+    array = np.atleast_1d(to_float(
+        held if index is None else np.array(held[index])
+    ))
+
+    return array
+
+
+def open_array(path: Path, mode: Optional[str] = "r") -> np.ndarray:
+    """
+    .npy のファイルを, 型を確かめてから開く関数
+
+    Parameters
+    ----------
+    path: Path
+        .npy のファイル
+    mode: Optional[str] = "r"
+        numpy の load の mmap_mode (None なら全てを読む)
+
+    Returns
+    ----------
+    held: np.ndarray
+        元の軸の並びと型の配列
+
+    Raises
+    ----------
+    ValueError
+        .npy でない場合と, 数値の配列でない場合
+    """
     # pickle は読まない. 型は中身より先に頭で確かめる
     with path.open("rb") as file:
         _, dtype = read_header(file)
     reason = dtype_reason(dtype)
     if reason is not None:
         raise ValueError(f"{path.name} は{reason}")
-    if index is None:
-        held = np.load(path, allow_pickle=False)
-    else:
-        # 残りの時刻をメモリに置かない
-        held = np.array(
-            np.load(path, mmap_mode="r", allow_pickle=False)[index]
-        )
-    array = np.atleast_1d(to_float(held))
+    held = np.load(path, mmap_mode=mode, allow_pickle=False)
 
-    return array
+    return held
 
 
 def read_header(file: Any) -> tuple[tuple, np.dtype]:

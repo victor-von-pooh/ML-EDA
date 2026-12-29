@@ -45,8 +45,8 @@ import pandas as pd
 
 from ml_eda.arrayprep import (
     COMPLEX_DTYPE, FLOAT32_LIMIT, channel_stats, channels_first,
-    dtype_reason, is_complex, magnitude, polar_stats, raw_shape, read_array,
-    read_header, to_float
+    dtype_reason, is_complex, magnitude, open_array, polar_stats, raw_shape,
+    read_array, read_header, to_float
 )
 from ml_eda.arraytarget import ARRAY_STEP, TARGET_COLUMN
 from ml_eda.audio import AUDIO_EXTENSIONS, pointed_keys
@@ -173,10 +173,10 @@ INPUT_ONLY = (
     "「決めない」にすると、このまま入力だけを書き出せます。"
 )
 
-# 入力と正解を 1 つのファイルにまとめる直し方
-PACK_ARRAYS = (
-    "入力を x、正解を y の名前で 1 つの .npz に保存し直し (コードなら numpy の "
-    "savez)、そのファイルを選んでください。"
+# 全ての件をまとめた .npy を, 配列ごとに置いたフォルダの読み方の選び方
+USE_STACKED = (
+    f"読み込みの設定「{OPTION_NAMES['folders']}」を「まとめた配列」にしてくだ"
+    "さい。"
 )
 
 # 入力と正解のフォルダの分け方
@@ -1540,6 +1540,8 @@ def named_options(source: dict, value: Optional[str] = None) -> dict:
         だけのファイルからは推定できないので, 推論では arrays の channel_axis で
         そろえる)
     """
+    from ml_eda.stacked import STACKED_WAY
+
     # フォルダの入力は, 組として読んだとき (種類の名前) のほかは, 置き方で決まる
     keys = ("target",) if source.get("root") and (
         source.get("array_kinds") is None
@@ -1555,6 +1557,11 @@ def named_options(source: dict, value: Optional[str] = None) -> dict:
         **({FRAMES_OPTION: True} if (
             source.get("array_choice") or {}
         ).get("frames") else {}),
+        # 設定を選ばずにまとめた配列と分かったときも, 同じ読み方を残す (正解の無い
+        # 新しいデータのファイルは 1 つだけで, 形からは見分けられない)
+        **({"folders": STACKED_WAY} if (
+            source.get("array_choice") or {}
+        ).get("stacked") else {}),
     }
 
     return options
@@ -2089,13 +2096,22 @@ def folder_pairs(
     Raises
     ----------
     ValueError
-        入力のファイルが無い場合, 組にできない場合, 全ての件を入れた
-        x.npy と y.npy を置いた場合
+        入力のファイルが無い場合, 組にできない場合, 全ての件をまとめた配列を置
+        いた場合 (x.npy と y.npy など)
     """
     # 組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.filepairs import folder_way
+    from ml_eda.stacked import STACKED_WAY, with_stacked
 
-    if folder_way(options.get("folders")) != "class":
+    way = folder_way(options.get("folders"), (STACKED_WAY,))
+    if way == STACKED_WAY or with_stacked(root, options) != options:
+        # まとめた配列は stacked_pairs が読む. 1 つのファイルを 1 件とする組にする
+        # と, 学習用とテスト用の件の数の違いを, 時刻の数の違う計算と取り違える
+        raise ValueError(
+            f"{root.name} は、全ての件をまとめた配列を置いたフォルダに見えま"
+            f"す。{USE_STACKED}"
+        )
+    if way != "class":
         return kinds_pairs(root, table, options)
 
     # 表の列が指すファイルは正解の候補なので, 入力の件にしない
@@ -2222,7 +2238,7 @@ def check_stacked(root: Path, files: list[Path]) -> None:
         return
     raise ValueError(
         f"{root.name} の {found[0]}.npy と {found[1]}.npy は、全ての件を"
-        f"まとめた入力と正解の配列に見えます。{PACK_ARRAYS}1 件を 1 つの"
+        f"まとめた入力と正解の配列に見えます。{USE_STACKED}1 件を 1 つの"
         f"ファイルにする場合は、{SPLIT_FOLDERS}ください。"
     )
 
@@ -2405,7 +2421,7 @@ def common_file_form(
            if shape != common]
     if odd:
         packed = (
-            f"全ての件を 1 つのファイルにまとめた配列なら、{PACK_ARRAYS}"
+            f"全ての件を 1 つのファイルにまとめた配列なら、{USE_STACKED}"
             if len(places) <= STACKED_FILES and not any(
                 "/" in place for place in places
             ) else ""
@@ -2476,9 +2492,16 @@ def file_stats(
             files, places
         )) for index in ([None] if counts is None else range(counts[number]))
     ]
+    opened, held = None, np.empty(0)
     for file, place, index in items:
         try:
-            array = read_array(file, index)
+            if index is None:
+                array = read_array(file)
+            else:
+                # 1 つのファイルの件を続けて読む間は, 開き直さない
+                held = held if file == opened else open_array(file)
+                opened = file
+                array = np.atleast_1d(to_float(np.array(held[index])))
         except (ValueError, OSError, EOFError) as error:
             raise ValueError(
                 f"{place} を読めません "
@@ -2533,11 +2556,21 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     """
     # 種類の部品は, この部品を使う側なので使うときに読む
     from ml_eda.arraykinds import attach_kinds, item_names
+    from ml_eda.stacked import (
+        STACKED_WAY, attach_values, stacked_pairs, with_placed_way,
+        with_stacked
+    )
 
     # 正解の表と組. ルートは絶対パス
     root = path.absolute()
     base, table = None, None
-    if root.is_dir():
+    options = with_placed_way(root, options)
+    options = with_stacked(root, options)
+    stacked = root.is_dir() and options.get("folders") == STACKED_WAY
+    if stacked:
+        base = link_base(root, options)
+        pairs = stacked_pairs(root, options)
+    elif root.is_dir():
         base = link_base(root, options)
         if (root / METADATA_TABLE).is_file():
             check_inside(base, root / METADATA_TABLE, METADATA_TABLE)
@@ -2575,7 +2608,9 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         beside_inputs(held[0], *side)
         for side in zip(held[1:], places[1:], kept[1:])
     )]
-    counts = frame_counts(*map(list, zip(*beside)), options)
+    counts = pairs["counts"] if stacked else (
+        frame_counts(*map(list, zip(*beside)), options)
+    )
     framed = counts is not None
     forms = [common_file_form(side, listed, framed)
              for side, listed in zip(held, places)]
@@ -2601,12 +2636,13 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     ]
     check_memory(len(items[0]), sides)
 
-    # 時刻ごとに分けるなら, どのファイルの何番目かの列も足す
+    # 時刻ごとに分けるなら, どのファイルの何番目かの列も足す (まとめた配列の件は,
+    # 場所で分かる)
     owners = np.repeat(np.arange(len(places[0])), counts or 1)
     frame = pd.DataFrame(dict(zip(("path", TARGET_COLUMN), items)))
     if pairs["labels"]:
         frame[FOLDER_COLUMN] = np.array(pairs["labels"], dtype=object)[owners]
-    if counts is not None:
+    if framed and not stacked:
         names = run_names(places[0], pairs["inside"]) if kinds is None else (
             item_names(kinds)
         )
@@ -2646,6 +2682,13 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         frame, added = attach_kinds(frame, root, kinds, counts, shapes[0],
                                     base)
         check_memory(len(items[0]), [*sides, *added["paired_arrays"]])
+    stacks = pairs.get("stacks")
+    if stacks is not None:
+        frame = attach_values(frame, root, stacks, len(sides) > 1)
+        added["array_kinds"] |= {
+            "outside": len(stacks.outside),
+            "outside_examples": stacks.outside[:EXAMPLES],
+        }
 
     # 1 件はファイルから毎回読む (全てをメモリに置かない)
     data = Data(
@@ -2669,9 +2712,12 @@ def load_array_folder(path: Path, **options: Any) -> Data:
             "single": pairs["single"], "places": pairs["places"],
             "form": "folder", "files": len(places[0]),
             "folders": pairs["folders"], "labeled": bool(pairs["labels"]),
-            "frames": None if counts is None else {
+            "frames": None if stacked or counts is None else {
                 "files": len(counts), "least": min(counts),
                 "most": max(counts),
+            },
+            "stacked": None if stacks is None else {
+                "splits": [name for name in stacks.groups if name],
             },
         }), **added,
     }
@@ -3041,13 +3087,14 @@ def missing_target_message(source: dict, columns: list) -> str:
     elif form == "folder" and 1 < choice.get("files", 0) <= STACKED_FILES:
         # 名前から入力と正解と分からない, 全ての件をまとめた .npy のことも
         fix = (f"{ARRAY_TASKS}全ての件を 1 つのファイルにまとめた配列なら、"
-               f"{PACK_ARRAYS}1 件を 1 つのファイルにした配列なら、"
+               f"{USE_STACKED}1 件を 1 つのファイルにした配列なら、"
                f"{SPLIT_FOLDERS}から、読み込み直してください。")
     elif form == "folder":
         fix = f"{ARRAY_TASKS}{SPLIT_FOLDERS}から、読み込み直してください。"
     elif form == ".npy":
-        fix = (f"{ARRAY_TASKS}.npy には配列を 1 つしか入れられないので、"
-               f"{PACK_ARRAYS}")
+        fix = (f"{ARRAY_TASKS}入力の .npy と正解の .npy を、x.npy と y.npy の"
+               "ように名前を付けて 1 つのフォルダに入れ、そのフォルダを選んで"
+               "ください。")
     else:
         fix = (f"{ARRAY_TASKS}入力と同じ件数の正解の配列をファイルに足して"
                "から、読み込み直してください。")
@@ -3691,11 +3738,15 @@ def split_findings(data: Data, choice: dict) -> list[dict]:
     """
     if choice.get("form") != "folder" or not len(data.frame):
         return []
-    names = split_names(data.frame["path"].tolist())
+    stacked = choice.get("stacked")
+    names = split_names(data.frame["path"].tolist()) if stacked is None else (
+        stacked["splits"]
+    )
+    where = "のフォルダの配列" if stacked is None else "に分けた配列"
     findings = [] if len(names) < 2 else [array_finding(
         "info", "merged_splits",
-        f"{'、'.join(names)} のフォルダの配列をまとめて読みました。学習用、検証"
-        "用、テスト用は、前処理で分け直してください。"
+        f"{'、'.join(names)} {where}をまとめて読みました。学習用、検証用、テスト"
+        "用は、前処理で分け直してください。"
     )]
     lost = [] if data.source.get("array_kinds") is not None or (
         TARGET_COLUMN not in data.frame
@@ -3811,10 +3862,11 @@ def reading_findings(
         f"{label} {side['name']} を {result['count']} 件の "
         f"{raw_shape(side)} の配列" for _, label, side in sides
     )
+    stacked = choice.get("stacked") is not None
     head, fix = (
         ("1 つのファイルを 1 件として",
          "1 つのファイルに複数の件が入っている場合は、件ごとに分けて")
-        if choice.get("form") == "folder" else
+        if choice.get("form") == "folder" and not stacked else
         ("先頭の軸を件として", "件の軸が別の位置にある場合は、先頭に移して")
     )
     frames = choice.get("frames")
@@ -3867,7 +3919,7 @@ def reading_findings(
         )
         # 先頭の長い軸は, 時刻のこともある
         timed = choice.get("form") == "folder" and frames is None and (
-            len(raw_shape(side)) > 2
+            not stacked and len(raw_shape(side)) > 2
             and raw_shape(side)[0] > (CHANNEL_LIMIT if axis == 0 else 1)
         )
         again = (f"先頭の軸が時刻なら、「{OPTION_NAMES[FRAMES_OPTION]}」を "
@@ -4046,6 +4098,9 @@ def group_finding(
         how = (f"フォルダの名前 (列 {FOLDER_COLUMN}) が計算や対象の名前なら、"
                f"分割を「{method}」にし、グループの列に {FOLDER_COLUMN} を"
                "選んでください。")
+    elif choice.get("stacked"):
+        how = ("件ごとに、どの計算から取ったかの番号を並べた 1 次元の配列の "
+               f".npy を足し、分割を「{method}」にしてください。")
     elif data.source.get("root"):
         how = (f"直下の {METADATA_TABLE} に、どの計算や対象の件かを書いた列を"
                f"足し、分割を「{method}」にしてください。")
@@ -4108,7 +4163,10 @@ def register_arrays() -> None:
                     "件とし、フォルダの名前をクラスにする。pair は、"
                     "force/0001.npy と heat/0001.npy のように名前の 1 か所だけが"
                     "違う .npy を 1 件にまとめる。pair_folder はフォルダの名前、"
-                    "pair_file はファイルの名前だけを、違う所とみなす)",
+                    "pair_file はファイルの名前だけを、違う所とみなす。stacked "
+                    "は、force.npy と moved.npy のように、全ての件をまとめた "
+                    ".npy を配列ごとに置いたもの。省略しても、入力と正解の名前"
+                    "が X.npy と y.npy のように分かれば stacked にする)",
          "input": "組として読むときの、入力にする配列の種類の名前 (force など。省"
                   "略すると input や x などの名前か、最初の名前)",
          "target": "正解の配列の場所か、正解の値を書いた metadata.csv の列 "

@@ -1,4 +1,5 @@
 import ast
+import importlib
 import inspect
 import json
 import sys
@@ -1251,6 +1252,13 @@ def read_option_names(function: object, seen: set) -> set:
         return names
     seen.add(function)
     tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+    # 部品どうしが使い合うときに, 関数の中で読む部品
+    known = {**function.__globals__, **{
+        item.asname or item.name: getattr(
+            importlib.import_module(node.module), item.name
+        ) for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+        for item in node.names
+    }}
     for node in ast.walk(tree):
         # options["名前"]
         if isinstance(node, ast.Subscript) and isinstance(
@@ -1281,9 +1289,7 @@ def read_option_names(function: object, seen: set) -> set:
         )
         if not given and not keyword:
             continue
-        callee = function.__globals__.get(call.id) if isinstance(
-            call, ast.Name
-        ) else None
+        callee = known.get(call.id) if isinstance(call, ast.Name) else None
         if callee is option_flag and given:
             names.add(node.args[given[0] + 1].value)
         elif inspect.isfunction(callee) and (

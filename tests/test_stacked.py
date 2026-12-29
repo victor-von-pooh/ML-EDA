@@ -1,0 +1,398 @@
+"""
+全ての件を 1 つにまとめた .npy を, 配列ごとに分けて置いたフォルダ (X.npy と y.npy,
+力の force.npy と動いた量の moved.npy など) のテスト
+
+置き方を変えても, 書き出した配列が同じ件の組のままかを確かめる. 1 つのファイルを 1
+件として読めるフォルダの読み方が変わらないことも確かめる
+"""
+from pathlib import Path
+from typing import Any, Optional
+
+import numpy as np
+import pytest
+
+from ml_eda import (
+    Data, export_dataset, guess_kinds, load_data, load_dataset, profile
+)
+from ml_eda.arrays import folder_pairs
+
+# 種類ごとの値の大きさと, 1 件の形
+SIZES = {"x": 1.0, "y": 0.01, "force": 1.0, "heat": 300.0, "moved": 0.01}
+SHAPE = (4, 5)
+
+# 学習用とテスト用の件の数と, 値の始まり (同じ値の件が両方に無いように離す)
+SIDES = {"train": (12, 0), "test": (5, 50)}
+
+
+def stack(name: str, count: int = 12, first: int = 0) -> np.ndarray:
+    """
+    番号の分かる, 全ての件をまとめた配列を作る関数
+
+    Parameters
+    ----------
+    name: str
+        種類の名前 (SIZES のキー)
+    count: int = 12
+        件の数
+    first: int = 0
+        先頭の件の番号
+
+    Returns
+    ----------
+    values: np.ndarray
+        形が (件の数, 4, 5) の配列. 値は (番号 + 1) x 種類の大きさ
+    """
+    numbers = (np.arange(count) + first + 1.0).reshape(-1, 1, 1)
+    values = np.broadcast_to(numbers, (count, *SHAPE)) * SIZES[name]
+
+    return values
+
+
+def write(root: Path, arrays: dict[str, np.ndarray]) -> Path:
+    """
+    配列を, 名前の場所の .npy に書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くフォルダ
+    arrays: dict[str, np.ndarray]
+        場所 (拡張子を除く) から配列
+
+    Returns
+    ----------
+    root: Path
+        書いたフォルダ
+    """
+    for name, values in arrays.items():
+        place = root / f"{name}.npy"
+        place.parent.mkdir(parents=True, exist_ok=True)
+        np.save(place, values)
+
+    return root
+
+
+def messages(data: Data) -> dict[str, str]:
+    """
+    分析の気付きの文を, コードで引けるようにする関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+
+    Returns
+    ----------
+    texts: dict[str, str]
+        コードから文
+    """
+    texts = {item["code"]: item["message"]
+             for item in profile(data)["findings"]}
+
+    return texts
+
+
+def exported(data: Data, folder: Path) -> Any:
+    """
+    分析の下書きで書き出して, 読み直す関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    folder: Path
+        書き出すフォルダ
+
+    Returns
+    ----------
+    dataset: Any
+        書き出したデータセット
+    """
+    export_dataset(data, {
+        **profile(data)["items"]["recommended"], "item_steps": [],
+        "split": {"method": "random", "valid": 0.2, "test": 0.2, "seed": 0}
+    }, folder)
+    dataset = load_dataset(folder)
+
+    return dataset
+
+
+@pytest.mark.parametrize("place", [
+    None, "{upper}_{side}", "{side}_{name}", "{side}/{upper}",
+    "{side}/{side}_{name}"
+])
+def test_places(tmp_path: Path, place: Optional[str]) -> None:
+    """
+    入力と正解に分けた配列を, 設定を選ばずに読み, 学習用とテスト用に分けたものは
+    つなぐことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    place: Optional[str]
+        場所の形 (None なら, 分けていない X.npy と y.npy)
+
+    Returns
+    ----------
+    None
+    """
+    arrays = {"X": stack("x"), "y": stack("y")} if place is None else {
+        place.format(side=side, name=name,
+                     upper="X" if name == "x" else name):
+        stack(name, count, first)
+        for side, (count, first) in SIDES.items() for name in ("x", "y")
+    }
+    data = load_data(write(tmp_path / "data", arrays))
+    total = 12 if place is None else 17
+    assert len(data.frame) == total
+    texts = messages(data)
+    assert ("merged_splits" in texts) == (place is not None)
+    assert "先頭の軸の番号が同じものを 1 件にまとめて" in texts["array_kinds"]
+
+    # 同じ件の組のまま届く
+    held = exported(data, tmp_path / "out")
+    sides = [held.arrays(side) for side in ("train", "valid", "test")]
+    assert sum(len(inputs) for inputs, _ in sides) == total
+    assert all(np.allclose(truth, inputs * SIZES["y"])
+               for inputs, truth in sides)
+    options = held.info["source"]["options"]
+    assert options["folders"] == "stacked" and options["target"] == "y"
+
+
+def test_new_folders(tmp_path: Path) -> None:
+    """
+    学習のときの設定で, 正解の無い新しいフォルダも読めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    options = {"folders": "stacked", "input": "X", "target": "y"}
+    alone = load_data(write(tmp_path / "alone", {"X": stack("x", 3)}),
+                      "array_folder", **options)
+    assert alone.frame["path"].tolist() == [f"X.npy[{i}]" for i in range(3)]
+    assert "target" not in alone.frame
+
+    # 正解が一部の側にだけあれば, 無い件は欠損
+    partly = load_data(write(tmp_path / "partly", {
+        "train/X": stack("x"), "train/y": stack("y"),
+        "test/X": stack("x", 5, 50)
+    }), "array_folder", **options)
+    lost = partly.frame["target"].isna()
+    assert lost.sum() == 5
+    assert partly.frame.loc[lost, "path"].str.startswith("test/").all()
+
+
+def test_items_after_stacks(tmp_path: Path) -> None:
+    """
+    まとめた配列で学習したときの設定のまま, 1 件ずつのファイルに分けた新しいデータ
+    も読めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    options = {"folders": "stacked", "input": "force", "target": "moved"}
+    for place in ("{name}/{index:03}", "run_{index:03}/{name}",
+                  "{index:03}_{name}"):
+        root = write(tmp_path / place.replace("/", "-"), {
+            place.format(name=name, index=index): stack(name)[index]
+            for name in ("force", "heat") for index in range(3)
+        })
+        frame = load_data(root, "array_folder", **options).frame
+        assert len(frame) == 3 and "force" in frame["path"][0]
+        assert "heat" in frame["heat"][0] and "target" not in frame
+
+    # 入力だけの, 番号を名前にしたファイル
+    alone = write(tmp_path / "alone", {
+        f"{index:03}": stack("force")[index] for index in range(3)
+    })
+    data = load_data(alone, "array_folder", **options)
+    assert data.frame["path"].tolist() == ["000.npy", "001.npy", "002.npy"]
+    assert data.load_item(0).shape == (1, *SHAPE)
+
+    # 入力の配列が無ければ, 今ある名前を伝えて止まる
+    lost = write(tmp_path / "lost", {"moved": stack("moved")})
+    with pytest.raises(ValueError, match="「force」の配列がありません"):
+        load_data(lost, "array_folder", **options)
+    options.pop("input")
+    with pytest.raises(ValueError, match="moved のほかに配列がありません"):
+        load_data(lost, "array_folder", **options)
+
+
+def test_three_kinds(tmp_path: Path) -> None:
+    """
+    3 種類の配列は, 今までどおりに読めるなら設定を選ぶまで読み方を変えず, 選べば残
+    りも材料になることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    names = ("force", "heat", "moved")
+    root = write(tmp_path / "data", {name: stack(name) for name in names})
+    plain = load_data(root)
+    assert len(plain.frame) == 3
+    assert "「まとめた配列」" in messages(plain)["pairable_files"]
+    guess = guess_kinds(root)
+    assert guess["readings"] == [{
+        "names": [*names], "main": "force", "target": None, "items": 12,
+        "options": {"folders": "stacked"}
+    }]
+
+    data = load_data(root, "array_folder", **guess["readings"][0]["options"],
+                     target="moved")
+    assert len(data.frame) == 12
+    held = exported(data, tmp_path / "out")
+    parts, truth = held.materials("train"), held.arrays("train")[1]
+    assert [*parts] == ["x", "heat"]
+    assert np.allclose(parts["heat"], parts["x"][:, 0] * SIZES["heat"])
+    assert np.allclose(truth, parts["x"] * SIZES["moved"])
+    [record] = held.info["source"]["paired_arrays"]
+    assert record["layout"] == "array" and record["count"] == 12
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_values(tmp_path: Path, wide: bool) -> None:
+    """
+    1 件に 1 つの値の配列は表の列になり, 正解にも使えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    wide: bool
+        形を (件数, 1) にするか
+
+    Returns
+    ----------
+    None
+    """
+    strength = np.arange(12) * 0.5 + 1
+    data = load_data(write(tmp_path / "data", {
+        "X": stack("x"), "y": strength[:, None] if wide else strength,
+        "run": np.arange(12) // 3, "grid": np.zeros((20, 2))
+    }))
+    assert data.frame["y"].tolist() == strength.tolist()
+    assert data.frame["run"].tolist() == [i // 3 for i in range(12)]
+    assert "grid.npy" in messages(data)["unpaired_files"]
+    held = exported(data, tmp_path / "out")
+    inputs, truth = held.arrays("train")
+    assert np.allclose(truth, (inputs[:, 0, 0, 0] - 1) * 0.5 + 1)
+
+
+def test_other_folders_are_kept(tmp_path: Path) -> None:
+    """
+    1 件ずつのファイル, 長さの違う計算, 決めた設定の読み方は変わらないことを確認す
+    る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    items = write(tmp_path / "items", {
+        f"{index:03}": stack("x") for index in range(5)
+    })
+    assert load_data(items).frame["path"].tolist() == [
+        f"{index:03}.npy" for index in range(5)
+    ]
+    assert guess_kinds(items) is None
+
+    # 入力と正解を同じ名前で置いた 1 件ずつのファイル
+    pairs = write(tmp_path / "pairs", {
+        f"{side}/{index}": stack(name)[index]
+        for side, name in (("inputs", "x"), ("targets", "y"))
+        for index in range(5)
+    })
+    assert len(load_data(pairs).frame) == 5
+
+    # 時刻の数が違う計算は, 時刻で分ける設定を勧めたまま
+    runs = write(tmp_path / "runs", {"wing": stack("x", 12),
+                                     "tail": stack("x", 15)})
+    with pytest.raises(ValueError, match="先頭の軸を時刻として分ける"):
+        load_data(runs)
+    assert len(load_data(runs, "array_folder",
+                         split_frames=True).frame) == 27
+
+    # クラスのフォルダと決めてあれば, まとめた配列を選ぶように伝える
+    both = write(tmp_path / "both", {"X": stack("x"), "y": stack("y")})
+    with pytest.raises(ValueError, match="「まとめた配列」にしてください"):
+        load_data(both, "array_folder", folders="class")
+
+
+@pytest.mark.parametrize("options", [{}, {"folders": "stacked"}])
+def test_not_times(tmp_path: Path, options: dict) -> None:
+    """
+    1 つのファイルを 1 件とする組を聞かれたら, まとめた配列だと伝えて止まることを
+    確認する関数
+
+    学習用とテスト用の件の数の違いを, 時刻の数の違う計算と取り違えないため
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    None
+    """
+    root = write(tmp_path, {
+        f"{side}/{name}": stack(name, count, first)
+        for side, (count, first) in SIDES.items() for name in ("x", "y")
+    })
+    with pytest.raises(ValueError, match="まとめた配列を置いたフォルダ"):
+        folder_pairs(root, None, options)
+
+
+def test_faults(tmp_path: Path) -> None:
+    """
+    件の数が違う入力と正解, 件の無い配列, 置き方の合わないフォルダは, 直し方を伝え
+    て止まることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    uneven = write(tmp_path / "uneven", {"X": stack("x"),
+                                         "y": stack("y", 11)})
+    with pytest.raises(ValueError, match="12 件、正解の配列 y.npy は 11 件"):
+        load_data(uneven)
+    empty = write(tmp_path / "empty", {"X": stack("x", 0),
+                                       "y": stack("y", 0)})
+    with pytest.raises(ValueError, match="件がありません"):
+        load_data(empty)
+    with pytest.raises(ValueError, match="pair_file、stacked のどれか"):
+        load_data(uneven, "array_folder", folders="stack")
+    deep = write(tmp_path / "deep", {"a/force": stack("force"),
+                                     "a/moved": stack("moved")})
+    with pytest.raises(ValueError, match="置き方に合いません"):
+        load_data(deep, "array_folder", folders="stacked")
