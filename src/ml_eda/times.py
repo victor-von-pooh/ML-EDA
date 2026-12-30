@@ -46,6 +46,10 @@ WHOLE_NUMBER = r"^(\d+)\.0+$"
 # 時刻の後に付いた時差 (Z, +09:00, +0900, +09)
 OFFSET = r":\d{2}(?:\.\d+)?\s*(Z|[+-]\d{2}(?::?\d{2})?)$"
 
+# pandas が西暦 1 年より前と読む書き方. 場面とコマの番号 (0000-01) や, 日時でない数
+# (-3, .5) がこの形で, そう読んだ日時は文にして見せることもできない
+BEFORE_YEARS = r"\D|0000"
+
 # 読み方の候補を絞るのに使う, 違う値の数
 TRIED_VALUES = 20
 
@@ -232,8 +236,9 @@ def compared_times(texts: pd.Series, form: str) -> pd.Series:
     Returns
     ----------
     times: pd.Series
-        協定世界時の日時 (読めない値は欠損)
+        協定世界時の日時 (読めない値と, 西暦 1 年より前と読める値は欠損)
     """
+    texts = texts.mask(texts.str.match(BEFORE_YEARS, na=False))
     times = pd.to_datetime(texts, errors="coerce", format=form, utc=True)
 
     return times
@@ -259,8 +264,11 @@ def read_example(texts: pd.Series, form: str) -> list[str]:
     first = texts.iloc[0]
     time = pd.to_datetime(first, format=form)
     timed = ":" in first or "時" in first or form.endswith("%d%H%M%S")
-    parts = [*(["%Y-%m-%d"] if not form.startswith("%H") else []),
-             *(["%H:%M:%S"] if timed else [])]
+    # %Y は, OS によって 999 年までを 4 桁にそろえない (1-01-01 になる)
+    parts = [
+        *([f"{time.year:04}-%m-%d"] if not form.startswith("%H") else []),
+        *(["%H:%M:%S"] if timed else [])
+    ]
     example = [first, f"{time:{' '.join(parts)}}"]
 
     return example
