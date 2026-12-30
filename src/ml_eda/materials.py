@@ -396,7 +396,8 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
     Parameters
     ----------
     material: dict
-        材料 (kind を読む)
+        材料 (kind を読む. 数値の配列では, fitted (lengths の fit_materials) があ
+        れば, その長さにそろえる)
     value: Any
         材料の列 (column) の値. 文は中身そのもの, 画像, 音声, 数値の配列は
         ファイルの場所
@@ -418,6 +419,7 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
         return "" if pd.isna(value) else str(value)
 
     # 画像, 音声, 数値の配列は, 学習のときと同じ読み方で
+    from ml_eda.arrayprep import fit_length
     from ml_eda.audio import read_audio
     from ml_eda.loaders import check_inside
     from ml_eda.media import read_image
@@ -426,14 +428,16 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
     if not isinstance(value, (str, Path)):
         raise ValueError(f"材料 {material['name']} のファイルの場所がありません。")
     if material["kind"] == "array" and is_written(value):
-        item = read_paired(Path(), str(value))
+        item = fit_length(read_paired(Path(), str(value)),
+                          material.get("fitted"))
         return item
     if root is None:
         raise ValueError(
             f"材料 {material['name']} のファイルを探す場所が分かりません。"
         )
     if material["kind"] == "array":
-        item = read_paired(root, str(value))
+        item = fit_length(read_paired(root, str(value)),
+                          material.get("fitted"))
         return item
     place = root / value
     check_inside(root, frame_file(place), str(value))

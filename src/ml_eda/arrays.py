@@ -46,8 +46,8 @@ import pandas as pd
 
 from ml_eda.arrayprep import (
     COMPLEX_DTYPE, FLOAT32_LIMIT, channel_stats, channels_first,
-    dtype_reason, is_complex, magnitude, open_array, polar_stats, raw_shape,
-    read_array, to_float
+    dtype_reason, fit_length, is_complex, magnitude, open_array, polar_stats,
+    raw_shape, read_array, to_float
 )
 from ml_eda.arraytarget import ARRAY_STEP, TARGET_COLUMN
 from ml_eda.audio import AUDIO_EXTENSIONS, pointed_keys
@@ -1501,15 +1501,18 @@ def value_columns(data: Data) -> list[str]:
     Returns
     ----------
     names: list[str]
-        読み込みが作った列 (件の名前と統計) と, 配列のファイルの場所を
-        書いた列 (組の配列の列も) を除く列
+        読み込みが作った列 (件の名前, 統計, 元の長さ) と, 配列のファイルの
+        場所を書いた列 (組の配列の列も) を除く列
     """
+    # 長さの部品は, この部品を使う側なので使うときに読む
+    from ml_eda.lengths import length_columns
+
     # 場所の列は, ファイルの名前をクラスにしてしまわないように除く
     paired = (data.source.get("arrays") or {}).get("target") is not None
     choice = data.source.get("array_choice") or {}
     framed = bool(choice.get("frames"))
     unused = {*made_columns(paired, framed), *(choice.get("places") or []),
-              *paired_columns(data.source)}
+              *paired_columns(data.source), *length_columns(data.source)}
     names = [str(name) for name in data.frame.columns if name not in unused]
 
     return names
@@ -1625,8 +1628,9 @@ def named_options(source: dict, value: Optional[str] = None) -> dict:
         フォルダは両方) を足したもの. 推定したチャンネルの軸は足さない (チャンネ
         ルの位置が学習と違うファイルも読めるように. 正解の形から決めた軸は, 入力
         だけのファイルからは推定できないので, 推論では arrays の channel_axis で
-        そろえる)
+        そろえる). 長さをそろえて読んだら, その長さと軸も足す
     """
+    from ml_eda.lengths import kept_lengths
     from ml_eda.stacked import STACKED_WAY
 
     # フォルダの入力は, 組として読んだとき (種類の名前) のほかは, 置き方で決まる
@@ -1652,6 +1656,8 @@ def named_options(source: dict, value: Optional[str] = None) -> dict:
         # 設定を選ばずにまとめた配列と分かったときも, 同じ読み方を残す (正解の無い
         # 新しいデータのファイルは 1 つだけで, 形からは見分けられない)
         **({"folders": STACKED_WAY} if choice.get("stacked") else {}),
+        # 新しいデータも同じ長さにそろえる
+        **kept_lengths(source),
     }
 
     return options
@@ -2585,7 +2591,7 @@ def beside_inputs(
 
 def common_file_form(
     forms: list[tuple[tuple, str]], places: list[str], framed: bool = False,
-    root: Optional[Path] = None
+    root: Optional[Path] = None, name: Optional[str] = None
 ) -> tuple[tuple, bool]:
     """
     1 件の配列の形と, 複素数かを, 全ての件で同じことを確かめて返す関数
@@ -2601,6 +2607,8 @@ def common_file_form(
     root: Optional[Path] = None
         1 つのファイルを 1 件として読むディレクトリ (エラーの文に, 1 件に 2 種類以
         上の配列を使う読み方を書く. 組として読むときは None)
+    name: Optional[str] = None
+        長さをそろえる設定に書く配列の名前 (配列が 1 種類だけなら None)
 
     Returns
     ----------
@@ -2636,17 +2644,22 @@ def common_file_form(
                 f"設定の「{OPTION_NAMES[FRAMES_OPTION]}」を true にして"
                 "ください。"
             )
-        # 種類の部品は, この部品を使う側なので使うときに読む
+        # 種類と長さの部品は, この部品を使う側なので使うときに読む
         from ml_eda.arraykinds import guess_kinds, kinds_advice
+        from ml_eda.lengths import AUTO_AXES, uneven_advice
 
         shared, _ = shared_folders(places)
         guess = None if root is None or shared else guess_kinds(root)
         paired = pair_advice(shared) if shared else kinds_advice(guess)
-        other = "組でなければ、" if paired else ""
         fix = "同じ大きさに切り出すか、そろえて保存し直してください。"
-        advice = f"{paired}{other}{fix}" if not (guess or {}).get(
-            "unsure"
-        ) else f"1 つのファイルが 1 件なら、{fix}{paired}"
+        even = "" if framed else uneven_advice(shapes, name)
+        if even and len(common) <= AUTO_AXES:
+            advice = f"{paired}{even}"
+        elif (guess or {}).get("unsure"):
+            advice = f"1 つのファイルが 1 件なら、{fix}{even}{paired}"
+        else:
+            other = "組でなければ、" if paired else ""
+            advice = f"{paired}{other}{fix}{even}"
         raise ValueError(
             f"件ごとに大きさが違います。{'時刻の軸を除いて、' if framed else ''}"
             f"最も多い形 {common} と違う件が "
@@ -2742,7 +2755,8 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         ときの, 入力にする種類の名前), target (正解の場所か値を書いた正解の表の
         列. 組として読むときは, 正解にする種類の名前), input_axis, target_axis
         (チャンネルの軸. none, first, last), split_frames (先頭の軸を時刻として
-        分けるか. frame_counts), follow_links (既定 False.
+        分けるか. frame_counts), item_length, length_fill, length_cut (件ごとに
+        長さの違う配列のそろえ方. lengths の部品), follow_links (既定 False.
         True なら外を指すリンクの先も読む)
 
     Returns
@@ -2754,8 +2768,8 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         ときだけ), file と frame (時刻ごとに分けたときの, 計算の名前と時刻の
         番号), 件ごとの最小, 最大, 平均と, 正解の表の残りの列
         (グループや, 1 件に 1 つの値の正解など), 組の配列の場所の列. 組として読
-        んだときに正解の配列が無い件では, target は欠損. 中身の読み方は
-        load_array_file と同じ
+        んだときに正解の配列が無い件では, target は欠損. 長さをそろえたときは, 元の
+        長さの列 length なども. 中身の読み方は load_array_file と同じ
 
     Raises
     ----------
@@ -2765,8 +2779,12 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         1 つの実数だけの場合, メモリに載らない量, 設定と正解の表のエラーの場合
     """
     # 種類の部品は, この部品を使う側なので使うときに読む
-    from ml_eda.arraykinds import attach_kinds, item_names
+    from ml_eda.arraykinds import attach_kinds, item_names, time_form
     from ml_eda.arrayvalues import Values, all_values, read_values
+    from ml_eda.lengths import (
+        add_length_columns, check_unused, fit_folder, fitted_forms,
+        folder_sides, spatial_axes
+    )
     from ml_eda.paired import free_column
     from ml_eda.stacked import (
         STACKED_WAY, attach_values, stacked_pairs, with_placed_way,
@@ -2841,9 +2859,26 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         frame_counts(*map(list, zip(*beside)), options)
     )
     framed = counts is not None
+
+    # 件ごとに長さの違う配列は, 中身を読む前に, そろえる長さを決める
+    read: dict[str, tuple] = {}
+    lengths = [] if framed else folder_sides(
+        pairs["names"], beside, [
+            any(kind == "複素数" for _, kind in side) for side in held
+        ], kinds, lambda place: time_form(read, root, place, base)
+    )
+    if framed:
+        check_unused(options, stacked)
+    plans = [None] * len(held) if framed else fit_folder(
+        lengths, options, root, bool(options.get("folders"))
+        or table is not None or len(held) > 1 or kinds is not None
+    )
+    held = [fitted_forms(*side, plan) for side, plan in zip(beside, plans)]
     forms = [common_file_form(side, listed, framed,
-                              root if kinds is None else None)
-             for side, listed in zip(held, places)]
+                              root if kinds is None else None,
+                              name if len(places) > 1 or kinds is not None
+                              else None)
+             for name, side, listed in zip(pairs["names"], held, places)]
     shapes = [shape for shape, _ in forms]
     marks = [mark for _, mark in forms]
     if len(shapes) > 1 and not marks[1] and not framed and is_single(
@@ -2857,7 +2892,8 @@ def load_array_folder(path: Path, **options: Any) -> Data:
              if name != pairs["names"][1]]
         ))
     sides = mark_complex(
-        describe_sides(pairs["names"], shapes, axes), marks
+        spatial_axes(describe_sides(pairs["names"], shapes, axes), shapes,
+                     axes, plans), marks
     )
     items = [
         [None if not place else f"{place}[{index}]" if framed else place
@@ -2915,7 +2951,10 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         ))
     if kinds is not None:
         frame, added = attach_kinds(frame, root, kinds, counts, shapes[0],
-                                    base)
+                                    base, read, {
+                                        side.word: plan for side, plan
+                                        in zip(lengths, plans)
+                                    })
         if kinds.single is not None:
             pairs["single"] = next(
                 item["column"] for item in added["array_kinds"]["values"]
@@ -2929,6 +2968,17 @@ def load_array_folder(path: Path, **options: Any) -> Data:
             "outside": len(stacks.outside),
             "outside_examples": stacks.outside[:EXAMPLES],
         }
+
+    # 長さをそろえた配列の, 元の長さの列
+    frame, plans = add_length_columns(frame, lengths, plans)
+    for index, plan in enumerate(plans):
+        if plan is None:
+            continue
+        if index < len(sides):
+            sides[index] = {**sides[index], "fitted": plan}
+            continue
+        next(item for item in added["paired_arrays"]
+             if item["place"] == lengths[index].word)["fitted"] = plan
 
     # 1 件はファイルから毎回読む (全てをメモリに置かない)
     data = Data(
@@ -3221,7 +3271,7 @@ def read_place(
     base: Optional[Path]
         外を指すリンクを確かめるときのルート (None なら確かめない)
     side: dict
-        入力か正解の説明 (describe_side)
+        入力か正解の説明 (describe_side. fitted があれば, その長さにそろえる)
     framed: bool = False
         時刻ごとに分けた件か (場所が「ファイル[時刻の番号]」の形)
 
@@ -3234,10 +3284,10 @@ def read_place(
     if framed:
         place, _, number = place.removesuffix("]").rpartition("[")
         index = int(number)
-    item = channels_first(
+    item = channels_first(fit_length(
         read_array(check_inside(base, root / place, place), index),
-        side["channel_axis"]
-    )
+        side.get("fitted")
+    ), side["channel_axis"])
 
     return item
 
@@ -3638,6 +3688,8 @@ def describe_arrays(
         前処理. レシピにそのまま足せる. recommended_recipe), findings
         (気付き)
     """
+    from ml_eda.lengths import length_columns
+
     # 無作為に選んだ件での, チャンネルごとの統計
     count = len(data.frame)
     rng = np.random.default_rng(seed)
@@ -3661,7 +3713,7 @@ def describe_arrays(
     # 今の目的の列は, 件の元の計算ではないので除く
     choice = data.source.get("array_choice") or {}
     unused = {*made_columns(arrays["target"] is not None),
-              *paired_columns(data.source),
+              *paired_columns(data.source), *length_columns(data.source),
               target or data.roles.get("target"),
               *([FRAME_COLUMN] if choice.get("frames") else [])}
     groups = [
@@ -3900,7 +3952,8 @@ def array_findings(data: Data, result: dict) -> list[dict]:
     findings: list[dict]
         no_target_array, too_many_files, constant_channels, constant_phase,
         unlisted_arrays, missing_arrays, paired_folders, pairable_files,
-        組として読んだときの気付き (arraykinds の kinds_findings),
+        組として読んだときの気付き (arraykinds の kinds_findings), 長さをそろえ
+        たときの気付き (lengths の length_findings),
         item_axis, complex_values, held_arrays, guessed_arrays, named_target,
         skipped_arrays, channel_axis, space_3d, grouped_items, neighbor_axes
         の気付き
@@ -3908,6 +3961,7 @@ def array_findings(data: Data, result: dict) -> list[dict]:
     """
     # 種類の部品は, この部品を使う側なので使うときに読む
     from ml_eda.arraykinds import kinds_findings
+    from ml_eda.lengths import length_findings
 
     # 正解が決まっていないと, 予測する課題では書き出せない
     source = data.source
@@ -3955,6 +4009,7 @@ def array_findings(data: Data, result: dict) -> list[dict]:
             ))
     findings.extend(metadata_findings(source.get("metadata"), "array"))
     findings.extend(kinds_findings(source, result["count"]))
+    findings.extend(length_findings(source))
     findings.extend(folder_findings(data, choice))
     findings.extend(reading_findings(source, choice, result))
 
@@ -4538,6 +4593,14 @@ def register_arrays() -> None:
          "split_frames": "1 つの .npy に 1 回の計算の全ての時刻が並ぶとき (先頭の"
                         "軸が時刻)、時刻ごとの件に分けるか (true か false。省略"
                         "すると、軸が 5 つ以上ある .npy だけを分ける)",
+         "item_length": "件ごとに長さの違う配列を、そろえる長さ (短い件は後ろを"
+                        "埋め、長い件は切る。配列の種類ごとに変えるなら、"
+                        "mel=300, wave=76800 のように書く。省略すると、軸が 2 "
+                        "つまでの配列を、一番長い件に合わせる)",
+         "length_fill": "短い件の後ろの埋め方 (zero は 0、edge は端の値。省略する"
+                        "と zero)",
+         "length_cut": "長い件を切るときに残す所 (start は先頭、center は真ん中。"
+                       "省略すると start)",
          "follow_links": FOLLOW_LINKS_HELP},
         f"数値の配列のフォルダ ({INPUT_FOLDER} と {TARGET_FOLDER} に、1 件 "
         "1 ファイルの .npy を同じファイル名で置く。直下の metadata.csv の列 "

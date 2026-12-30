@@ -36,6 +36,7 @@ from ml_eda.filepairs import check_files_recipe, unused_files_notes
 from ml_eda.fingerprint import (
     compared_columns, model_columns, write_learned
 )
+from ml_eda.lengths import fit_materials
 from ml_eda.loaders import error_reason, within, written_names
 from ml_eda.longsounds import divided_text, part_boundary
 from ml_eda.materials import (
@@ -3417,6 +3418,7 @@ def prepare(
     check_files_recipe(data, recipe)
     check_array_recipe(data, recipe)
     align_materials(data.kind, recipe)
+    fit_materials(data.source, recipe)
     data, recipe = without_answer(data, recipe)
     anomaly = recipe["task"] == "anomaly"
     uplift = recipe["task"] == "uplift"

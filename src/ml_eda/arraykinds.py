@@ -1124,6 +1124,34 @@ def time_form(
     return form
 
 
+def fitted_form(
+    form: tuple[tuple, Any, Optional[str]], plan: Optional[dict]
+) -> tuple[tuple, Any, Optional[str]]:
+    """
+    配列の形を, 長さをそろえた後の形にする関数
+
+    Parameters
+    ----------
+    form: tuple[tuple, Any, Optional[str]]
+        time_form の結果
+    plan: Optional[dict]
+        そろえ方 (None ならそろえない)
+
+    Returns
+    ----------
+    fitted: tuple[tuple, Any, Optional[str]]
+        形, 型, 使えない理由 (使えない配列は元のまま)
+    """
+    from ml_eda.lengths import fitted_shape
+
+    shape, dtype, reason = form
+    if plan is None or reason is not None or len(shape) <= plan["axis"]:
+        return form
+    fitted = (fitted_shape(shape, plan["axis"], plan["length"]), dtype, None)
+
+    return fitted
+
+
 def in_times(
     forms: dict[str, tuple], root: Path, files: list[Optional[str]],
     counts: list[int], frame: tuple, base: Optional[Path]
@@ -1163,7 +1191,9 @@ def in_times(
 
 def attach_kinds(
     frame: pd.DataFrame, root: Path, kinds: Kinds,
-    counts: Optional[list[int]], shape: tuple, base: Optional[Path]
+    counts: Optional[list[int]], shape: tuple, base: Optional[Path],
+    forms: Optional[dict[str, tuple]] = None,
+    plans: Optional[dict[str, Optional[dict]]] = None
 ) -> tuple[pd.DataFrame, dict]:
     """
     入力と正解のほかの種類の配列を, 組の配列の列として足す関数
@@ -1182,6 +1212,10 @@ def attach_kinds(
         入力の 1 件の形 (元の軸の並び)
     base: Optional[Path]
         外を指すリンクを確かめるときのルート (None なら確かめない)
+    forms: Optional[dict[str, tuple]] = None
+        ファイルの場所から, 読み終えた array_form の結果 (None なら新しく読む)
+    plans: Optional[dict[str, Optional[dict]]] = None
+        種類の名前から, 長さのそろえ方 (lengths の plan_lengths の結果)
 
     Returns
     ----------
@@ -1197,7 +1231,8 @@ def attach_kinds(
     parts, items = kinds.parts, frame["path"].tolist()
     stacked = parts.way == STACKED_WAY
     lengths = counts or [1] * len(parts.places)
-    taken, used, forms = {*frame.columns, "label"}, set(), {}
+    taken, used = {*frame.columns, "label"}, set()
+    forms = {} if forms is None else forms
     frame, records, values = frame.copy(), [], []
     for name in parts.others:
         files = [held.get(name) for held in parts.places.values()]
@@ -1226,9 +1261,12 @@ def attach_kinds(
             ARRAY_WAY if stacked else parts.way, spots,
             parts.extra.get(name, [])
         )
+        plan = (plans or {}).get(name)
         found, record = describe_group(
             root, items, group, material_name(group.column, used, PAIR_NAME),
-            base, lambda *where: time_form(forms, *where)
+            base, lambda *where, plan=plan: fitted_form(
+                time_form(forms, *where), plan
+            )
         )
         frame[group.column] = pd.Series(found, dtype=object)
         records.append({**record, "main": parts.main})
@@ -1373,10 +1411,10 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
             f"件をまとめた配列とみなして {count:,} 件としました。残りの軸の長さは"
             "ファイルごとに違うので、長さの違うスペクトログラムのように、1 つのフ"
             f"ァイルが 1 件 (全部で {files:,} 件) のことも考えられます。その場合は"
-            "、同じ大きさに切り出すか、そろえて保存し直し、読み込みの設定「"
-            f"{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['class']}」にしてくださ"
-            f"い。まとめた配列で合っていれば、「{STACKED_NAME}」を選ぶと、この注意"
-            "は出なくなります。"
+            f"、読み込みの設定「{OPTION_NAMES['folders']}」を「"
+            f"{FOLDER_WAYS['class']}」にすると、長さをそろえて読めます。まとめた配"
+            f"列で合っていれば、「{STACKED_NAME}」を選ぶと、この注意は出なくなりま"
+            "す。"
         ))
     if record["rival"] is not None:
         findings.append(array_finding(

@@ -406,7 +406,8 @@ def with_stacked(root: Path, options: dict) -> dict:
 
     1 つのファイルを 1 件として読めるフォルダの読み方は変えない. 入力と正解の名前
     のファイルがあるか, ファイルごとに大きさが違って 1 件ずつには読めないときだけ,
-    まとめた配列とみなす
+    まとめた配列とみなす. 1 つのファイルが 1 件のこともあれば, そろえる長さを書いた
+    ときは, まとめた配列とみなさない
 
     Parameters
     ----------
@@ -428,10 +429,18 @@ def with_stacked(root: Path, options: dict) -> dict:
     if not 0 < len(files) <= STACKED_LIMIT:
         return options
     places = [file.relative_to(root).as_posix() for file in files]
-    chosen = {**options, "folders": STACKED_WAY} if (
-        is_split_packs(places)
-        or looks_stacked(root, places, link_base(root, options))
-    ) else options
+    stacked = is_split_packs(places) or looks_stacked(
+        root, places, link_base(root, options)
+    )
+    length = options.get("item_length")
+    if stacked and length:
+        # 学習のときの記録 (辞書) があれば, 1 つのファイルを 1 件として読んだもの
+        from ml_eda.arraykinds import guess_kinds
+
+        stacked = not isinstance(length, dict) and not (
+            guess_kinds(root) or {}
+        ).get("unsure")
+    chosen = {**options, "folders": STACKED_WAY} if stacked else options
 
     return chosen
 

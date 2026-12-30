@@ -594,17 +594,16 @@ def spread(names: str, first: int = 20, step: int = 3) -> dict:
     return arrays
 
 
-@pytest.mark.parametrize(("arrays", "whole"), [
-    (spread("apple cloud ember lemon maple ocean piano river stone"), True),
-    (spread("train/apple train/cloud test/ember test/lemon"), False),
-    (spread("walk run jump turn", 3), False)
-], ids=["many", "sides", "short"])
-def test_uneven_items_are_not_stacked(
-    tmp_path: Path, arrays: dict, whole: bool
+@pytest.mark.parametrize("arrays", [
+    spread("train/apple train/cloud test/ember test/lemon"),
+    spread("walk run jump turn", 3)
+], ids=["sides", "short"])
+def test_few_uneven_items_are_not_guessed(
+    tmp_path: Path, arrays: dict
 ) -> None:
     """
-    長さの違うスペクトログラム (周波数 x 時刻) の先頭の軸を件とみなさず, 1 件ずつの
-    ファイルの直し方を先に伝えることを確かめる関数
+    長さの違う配列が少しだけで, まとめた配列かもしれないときは, 黙って読まずに, 1 件
+    ずつの読み方の選び方を伝えることを確かめる関数
 
     Parameters
     ----------
@@ -612,8 +611,6 @@ def test_uneven_items_are_not_stacked(
         一時ディレクトリ
     arrays: dict
         場所から配列
-    whole: bool
-        まとめた配列の読み方も伝えるか
 
     Returns
     ----------
@@ -622,23 +619,46 @@ def test_uneven_items_are_not_stacked(
     root = write(tmp_path / "mels", arrays)
     with pytest.raises(ValueError, match="件ごとに大きさが違います") as error:
         load_data(root)
-    fix, packed = "そろえて保存し直してください。", "「まとめた配列」にすると、20 件"
-    before, after = str(error.value).split(fix)
-    assert packed not in before and (packed in after) == whole
-    guess = guess_kinds(root)
-    assert (guess is not None) == whole
-    if guess is not None:
-        assert (guess["clear"], guess["unsure"]) == (False, True)
-        assert "plain" not in guess
-        # まとめた配列なら, 設定で選んで読める
-        assert len(load_data(root, "array_folder",
-                             folders="stacked").frame) == 20
+    assert "「まとめた配列」にすると、20 件" not in str(error.value)
+    assert "「クラス」にすると、長さをそろえて読めます" in str(error.value)
+    assert guess_kinds(root) is None
+    assert len(load_data(root, "array_folder",
+                         folders="class").frame) == len(arrays)
 
-    # 長さをそろえれば 1 件ずつ読む
+    # 長さをそろえてあれば, 設定を選ばなくても 1 件ずつ読む
     even = write(tmp_path / "even", {
         name: values[:, :30] for name, values in arrays.items()
     })
     assert len(load_data(even).frame) == len(arrays)
+
+
+def test_uneven_items_are_read_one_by_one(tmp_path: Path) -> None:
+    """
+    長さの違うスペクトログラム (周波数 x 時刻) の先頭の軸を件とみなさず, 1 件ずつ読
+    み, まとめた配列の読み方も伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = write(tmp_path / "mels", spread(
+        "apple cloud ember lemon maple ocean piano river stone"
+    ))
+    data = load_data(root)
+    assert len(data.frame) == 9
+    assert data.source["arrays"]["input"]["shape"] == [1, 20, 54]
+    assert "「まとめた配列」にすると、20 件" in messages(data)["pairable_files"]
+    guess = guess_kinds(root)
+    assert guess is not None and "plain" not in guess
+    assert (guess["clear"], guess["unsure"]) == (False, True)
+
+    # まとめた配列なら, 設定で選んで読める
+    assert len(load_data(root, "array_folder", folders="stacked").frame) == 20
 
 
 @pytest.mark.parametrize(("names", "severity"), [
@@ -680,6 +700,11 @@ def test_unsure_stacks_are_told(
     # 設定で選んでいれば伝えない
     chosen = load_data(root, "array_folder", folders="stacked")
     assert "stacked_unsure" not in messages(chosen)
+
+    # 伝えたとおりに選ぶか, そろえる長さを書けば, 1 件ずつ読む
+    for options in ({"folders": "class"}, {"item_length": 30}):
+        single = load_data(root, "array_folder", **options)
+        assert len(single.frame) == count
 
 
 @pytest.mark.parametrize("arrays", [
