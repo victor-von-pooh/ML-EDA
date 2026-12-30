@@ -36,6 +36,10 @@ STACKED_WAY, STACKED_NAME = "stacked", "まとめた配列"
 # 設定で選んでいないときに, まとめた配列かを調べるファイルの数の上限
 STACKED_LIMIT = 24
 
+# 1 件に使う配列の種類の数の目安. 大きさの違うファイルがこれより多ければ, 1 件ずつの
+# ファイルとみなす
+KINDS_LIMIT = 8
+
 # 配列の名前の前か後ろに付けた, 学習用やテスト用の言葉 (train_x と x_train)
 SPLIT_WORDS = "|".join(sorted(SPLIT_NAMES, key=len, reverse=True))
 SPLIT_MARKS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
@@ -535,8 +539,76 @@ def looks_stacked(
             size[1:] in usual for size in sizes if size[0] != count
         ):
             return False
+    stacked = not looks_single(groups, shapes)
 
-    return True
+    return stacked
+
+
+def looks_single(
+    groups: dict[str, dict[str, str]], shapes: dict[str, tuple]
+) -> bool:
+    """
+    先頭の軸の長さがそろう配列が, まとめた配列でなく, 大きさの違う 1 件ずつのファイル
+    に見えるかを返す関数
+
+    メルスペクトログラム (80 x 212, 80 x 347 など) は, 周波数の軸の長さがどのファイル
+    でも同じなので, 80 件をまとめた配列と形では区別できない
+
+    Parameters
+    ----------
+    groups: dict[str, dict[str, str]]
+        stacked_groups の結果
+    shapes: dict[str, tuple]
+        場所ごとの形
+
+    Returns
+    ----------
+    single: bool
+        uneven_items で, 種類にしては数が多いか, 件の数より種類が多いか, 学習用とテ
+        スト用に同じ名前が 1 つも無ければ True
+    """
+    forms, total = {}, 0
+    for held in groups.values():
+        count = Counter(
+            shapes[place][0] for place in held.values()
+        ).most_common(1)[0][0]
+        total += count
+        forms.update({name: shapes[place][1:] for name, place in held.items()
+                      if shapes[place][0] == count})
+    sides = [len(held) for held in groups.values()]
+    apart = len(sides) > 1 and min(sides) > 1 and (
+        sum(sides) == len({*chain(*groups.values())})
+    )
+    single = uneven_items(forms) and (
+        len(forms) > min(KINDS_LIMIT, total) or apart
+    )
+
+    return single
+
+
+def uneven_items(forms: dict[str, tuple]) -> bool:
+    """
+    まとめた配列とみなしたファイルが, 大きさの違う 1 件ずつのファイルのこともあるかを
+    返す関数
+
+    Parameters
+    ----------
+    forms: dict[str, tuple]
+        配列の名前から, 先頭の軸を除いた形への辞書. 1 件に 1 つの値の配列は見ない
+
+    Returns
+    ----------
+    uneven: bool
+        入力や正解の名前が無く, 軸の数が同じで, 半分より多くの形が違えば True
+    """
+    forms = {name: form for name, form in forms.items() if form}
+    names = [*forms]
+    known = pick_named(names, (*INPUT_NAMES, *answer_names(names)))
+    uneven = known is None and len({*map(len, forms.values())}) == 1 and (
+        2 * len({*forms.values()}) > len(forms) > 1
+    )
+
+    return uneven
 
 
 def mostly_numbered(names: list[str]) -> bool:

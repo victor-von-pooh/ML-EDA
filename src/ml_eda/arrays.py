@@ -2640,16 +2640,17 @@ def common_file_form(
         from ml_eda.arraykinds import guess_kinds, kinds_advice
 
         shared, _ = shared_folders(places)
-        paired = pair_advice(shared) if shared else (
-            kinds_advice(None if root is None else guess_kinds(root))
-        )
+        guess = None if root is None or shared else guess_kinds(root)
+        paired = pair_advice(shared) if shared else kinds_advice(guess)
         other = "組でなければ、" if paired else ""
+        fix = "同じ大きさに切り出すか、そろえて保存し直してください。"
+        advice = f"{paired}{other}{fix}" if not (guess or {}).get(
+            "unsure"
+        ) else f"1 つのファイルが 1 件なら、{fix}{paired}"
         raise ValueError(
             f"件ごとに大きさが違います。{'時刻の軸を除いて、' if framed else ''}"
             f"最も多い形 {common} と違う件が "
-            f"{len(odd)} 件あります (例: {named_examples(odd)})。{paired}"
-            f"{other}同じ大きさに切り出すか、そろえて保存し直してください。"
-            f"{packed}"
+            f"{len(odd)} 件あります (例: {named_examples(odd)})。{advice}{packed}"
         )
 
     # 実数の件を複素数とみなすと, 位相が全て 0 の件を黙って作ってしまう
