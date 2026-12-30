@@ -59,9 +59,9 @@ from ml_eda.price import (
 )
 from ml_eda.profile import finding, invalid_anomaly_labels, to_json
 from ml_eda.recipe import (
-    FIXED_ROLES, GIVEN_SPLITS, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS, WANT,
-    as_text, category_key, check_recipe_steps, load_recipe, resolve_columns,
-    to_plain
+    FIXED_ROLES, GIVEN_SPLITS, HIDDEN, LEAD_TIME, PRICE_STEPS, STEPS,
+    TRAIN_PART, WANT, as_text, category_key, check_recipe_steps, load_recipe,
+    resolve_columns, to_plain
 )
 from ml_eda.audiotarget import ALIGN_STEP
 from ml_eda.neighbors import check_neighbor_steps, edge_notes, made_runs
@@ -235,6 +235,9 @@ class Prepared:
     target_kinds: Optional[list] = None
     # 足した材料の名前から, 分割ごとの配列 (材料が 1 つなら空)
     material_arrays: dict = field(default_factory=dict)
+    # 書いてある分け方に検証用が無く, 学習用から取った行の記録 (writtensplit の
+    # part_record. 取っていなければ None)
+    valid_part: Optional[dict] = None
 
 
 def split_counts(count: int, valid: float, test: float) -> tuple[int, int]:
@@ -2546,14 +2549,27 @@ def overlap_findings(
     if method == "none":
         return findings
 
-    # グループの列の同じ値
-    group = group_column(source, recipe)
+    # グループの列の同じ値. 列に書いた分け方では, 分け方の列でなく, 学習用から検証用に
+    # 取るときのまとまりの列
+    given = method == "given"
+    group = (recipe["split"].get(TRAIN_PART) or {}).get("column") if (
+        given
+    ) else group_column(source, recipe)
     if group in source.columns and not (
         group == EPISODE_COLUMN and data.source.get("demonstrations")
     ):
         keys = source[group].iloc[rows].reset_index(drop=True)
         overlap = count_overlap(keys, splits)
-        if overlap["values"]:
+        if overlap["values"] and given:
+            findings.append(finding(
+                "info", "group_overlap",
+                f"{group} の同じ値が {overlap['values']} 個、学習用か検証用と、"
+                f"テスト用の両方にあります (例: {', '.join(overlap['examples'])}"
+                ")。データに書いてある分け方なので、そのままにしています。新しい "
+                f"{group} に当てはめたときの値は、テスト用での値より悪くなるこ"
+                "とがあります。", [group]
+            ))
+        elif overlap["values"]:
             usual = (
                 "時刻の順の分割では、同じものが過去と未来にまたがるのは普通"
                 "です。" if method == "time" else ""
@@ -3148,9 +3164,14 @@ def apply_recipe(
             days, split, demand_periods(recipe)[0]
         )
     else:
+        # 書いた分け方の部品は, この部品を使う側なので使うときに読む
+        from ml_eda.writtensplit import take_valid
+
+        assigned = take_valid(
+            data, frame, split, assign_splits(frame, split, split_roles)
+        )
         frame[SPLIT_COLUMN] = part_boundary(
-            data, frame[ROW_COLUMN].tolist(),
-            assign_splits(frame, split, split_roles), BOUNDARY
+            data, frame[ROW_COLUMN].tolist(), assigned, BOUNDARY
         )
         if LEAD_TIME in frame.columns and split.get("method") == "time":
             frame[SPLIT_COLUMN] = lead_boundary(frame, frame[SPLIT_COLUMN])
@@ -3564,10 +3585,16 @@ def prepare(
         for n in names
     }
 
+    # 書いた分け方の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.writtensplit import part_record, part_text
+
     # 分割をまたぐグループと画像の重なり (文は注意にも足す)
     findings = overlap_findings(data, recipe, result)
     overlaps = [item["message"] for item in findings]
     overlaps += split_notes(recipe["split"], result)
+    part = part_record(data, recipe["split"], result)
+    if part is not None:
+        overlaps.append(part_text(part))
     overlaps += edge_notes(recipe["steps"])
 
     # 学習に使う列 (画像などは中身の配列を使うので無し. 役割の列を除く)
@@ -3659,7 +3686,7 @@ def prepare(
             return Prepared(
                 frames=frames, recipe=recipe, features=features,
                 target=target, classes=classes, notes=notes,
-                findings=findings, targets=targets
+                findings=findings, targets=targets, valid_part=part
             )
         check_camera_frame(rows, recipe)
         notes.extend(settle_coarse(
@@ -3693,7 +3720,7 @@ def prepare(
             target_arrays=target_arrays, target_kinds=kinds, targets=targets,
             # 表の列を足したときだけ, 列の値の記録に元の行の位置を使う
             positions=positions if features else {},
-            material_arrays=added
+            material_arrays=added, valid_part=part
         )
         return prepared
 
@@ -3755,7 +3782,7 @@ def prepare(
         # 整える手順があれば, 元の行と整えた行が 1 対 1 でない
         positions={} if demanded or shape_count(recipe["steps"])
         else positions,
-        material_arrays=added
+        material_arrays=added, valid_part=part
     )
 
     return prepared
@@ -4458,6 +4485,8 @@ def export_dataset(
                           "shape": list(arrays[split].shape)}
                     for key, arrays in prepared.material_arrays.items()
                 }
+        if prepared.valid_part is not None:
+            splits["valid"]["from_train"] = to_plain(prepared.valid_part)
         (target / "recipe.yaml").write_text(
             yaml.safe_dump(to_plain(prepared.recipe), allow_unicode=True,
                            sort_keys=False),
