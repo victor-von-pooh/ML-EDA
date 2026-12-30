@@ -10,7 +10,8 @@ import pytest
 import yaml
 
 from ml_eda import (
-    align_target_array, export_dataset, load_data, load_dataset, profile
+    align_target_array, export_dataset, guess_kinds, load_data, load_dataset,
+    profile
 )
 from ml_eda.arrayprep import array_item, fit_length
 from ml_eda.arrays import value_columns
@@ -18,6 +19,9 @@ from ml_eda.lengths import Side, plan_lengths
 
 # 件ごとの長さ
 TIMES = [40, 55, 30, 62, 48, 35, 51, 44, 58, 33, 47, 60]
+
+# ほとんどの件が同じ長さで, 一部だけ短い件 (1 秒に切った音など)
+CUT = [60, 60, 41, 60, 60, 52, 60, 60, 60, 38, 60, 60]
 
 
 def write(root: Path, arrays: dict) -> Path:
@@ -440,6 +444,59 @@ def test_pairs_are_not_read_as_items(tmp_path: Path) -> None:
     assert "「クラス」にすると" in str(error.value)
     data = load_data(root, "array_folder", folders="class")
     assert len(data.frame) == 24 and {*data.frame["label"]} == {"mel", "clean"}
+
+
+@pytest.mark.parametrize(("rows", "times", "clear"), [
+    # 1 件に一緒に使う組: どの件もそろう, 1 件だけ違う, 比が決まっている
+    ((8, 8), (TIMES, TIMES), True),
+    ((8, 8), (TIMES, [*TIMES[:-1], 20]), True),
+    ((8, 8), (TIMES, [-(-time // 4) for time in TIMES]), True),
+    ((8, 8), (CUT, CUT), True),
+    # 3 つのうち 2 つだけがそろう組と, 残りの形が違う組
+    ((8, 8, 8), (TIMES, TIMES[::-1], TIMES), True),
+    ((8, 6), (TIMES, TIMES[::-1]), True),
+    # 別々に録ったクラス: 長さが関係しない, ほとんどの件が同じ長さ
+    ((8, 8), (TIMES, TIMES[::-1]), False),
+    ((8, 8), (CUT, CUT[::-1]), False),
+    ((8, 8, 8), (TIMES, TIMES[::-1], TIMES[5:] + TIMES[:5]), False)
+])
+def test_lengths_tell_kinds_from_classes(
+    tmp_path: Path, rows: tuple[int, ...], times: tuple[list[int], ...],
+    clear: bool
+) -> None:
+    """
+    同じ名前のファイルの長さが対応するフォルダは 1 件に一緒に使う組とみなし, 対応しな
+    いフォルダはクラスとみなして 1 つのファイルを 1 件として読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    rows: tuple[int, ...]
+        フォルダごとの, 時刻でない軸の長さ
+    times: tuple[list[int], ...]
+        フォルダごとの, 件ごとの長さ
+    clear: bool
+        組とみなすか
+
+    Returns
+    ----------
+    None
+    """
+    names = ("rain", "wind", "bell")[:len(rows)]
+    root = write(tmp_path / "data", {
+        place: array for name, row, held in zip(names, rows, times)
+        for place, array in waves(name, row, held).items()
+    })
+    guess = guess_kinds(root)
+    assert guess["clear"] == clear and guess["readings"][0]["items"] == 12
+    if clear:
+        with pytest.raises(ValueError, match="件ごとに大きさが違います"):
+            load_data(root)
+    else:
+        data = load_data(root)
+        assert len(data.frame) == 12 * len(rows)
+        assert {*data.frame["label"]} == {*names}
 
 
 def test_new_items_get_the_same_length(tmp_path: Path) -> None:

@@ -13,6 +13,7 @@ import math
 import re
 import zipfile
 from collections import Counter
+from itertools import combinations
 from pathlib import Path, PurePosixPath
 from statistics import median
 from typing import Any, NamedTuple, Optional, Union
@@ -67,6 +68,13 @@ SPREAD_GAP = math.log10(2)
 # 種類どうしの値の大きさの違いだけから, 配列の種類と見てよい大きさ (10 倍. クラス
 # や条件どうしでは, 2, 3 倍の違いはよくある)
 CLEAR_SPREAD = 1.0
+
+# 1 件の中で配列の長さが対応しているかを調べる件の数と, 組とみなす, 対応する件の割合の
+# 下限 (偶然に対応する分を除く. 少しの件だけ短く切れていても組とみなす)
+SHARED_ITEMS, SHARED_PART = 20, 0.4
+
+# 長さの比が決まっている配列 (標本化の細かさが 2 倍の音など) で, 端数とみなす割合と差
+SHARED_SLACK = {"rtol": 0.02, "atol": 1}
 
 # 種類の配列が全ての件で同じ値かを調べるときに, 初めから終わりまでに散らして先に比べ
 # る件の数. 違う値の配列の多くは, 残りの件を読まずに分かる
@@ -1644,9 +1652,10 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
     guess: Optional[dict]
         files (配列のファイルの数. フォルダを何も選ばずに読むときの件の数),
         clear (配列の種類と見てよいか. 入力や正解によく使う名前があるか, 種類ど
-        うしで形, 値の大きさ, 複素数か実数かのどれかが違えば True. クラスごとの
-        フォルダのように, どちらとも決まらなければ False. 何も選ばなくても入力と
-        正解の両方が決まるときも, 残りの配列は座標の格子などかもしれないので
+        うしで形, 値の大きさ, 複素数か実数かのどれかが違えば True. 件ごとに長さの
+        違う同じ形の配列は, 1 件の中で長さが対応すれば True (shares_lengths). クラス
+        ごとのフォルダのように, どちらとも決まらなければ False. 何も選ばなくても入
+        力と正解の両方が決まるときも, 残りの配列は座標の格子などかもしれないので
         False), readings
         (読み方. 一番もっともらしいものと, 種類と件を入れ替えても読めればもう一方.
         それぞれ names, main, target, items (件の数) と, その読み方にする読み込み
@@ -1694,9 +1703,13 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
 
     # 1 件だけ間違えて複素数で保存したときに, クラスを種類とみなさない
     marks = {mark for _, mark in forms} if best.rank[2] else set()
+    shared = shares_lengths(root, best, base)
+    apart = shared if shared is not None else (
+        len({shape for shape, _ in forms}) > 1
+    )
     clear = not kinds.doubt and (
-        best.rank[-1] or len({shape for shape, _ in forms}) > 1
-        or len(marks) > 1 or value_spread(root, best, base) >= CLEAR_SPREAD
+        best.rank[-1] or apart or len(marks) > 1
+        or value_spread(root, best, base) >= CLEAR_SPREAD
     )
     if not best.whole and not clear:
         return None
@@ -1717,6 +1730,85 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
                   "plain": {"names": placed, "items": count}}
 
     return guess
+
+
+def shares_lengths(
+    root: Path, reading: Reading, base: Optional[Path]
+) -> Optional[bool]:
+    """
+    件ごとに長さの違う同じ形の配列で, 1 件の中の長さが対応しているかを返す関数
+
+    音の特徴と口の動きのように, 1 件に一緒に使う配列は, 長さがそろうか, 比が決まって
+    いることが多い. 話し声と音楽のように, 別々に録ったクラスのフォルダでは, 同じ番号
+    のファイルでも長さは関係しない
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    reading: Reading
+        種類の分け方
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    shared: Optional[bool]
+        同じ間隔で選んだ SHARED_ITEMS 件ほどで, どれか 2 つの種類の長さが対応してい
+        れば True (follows_length). 長さの違う軸が 1 つだけで残りの形が同じ配列でな
+        いか, いつも同じ長さの種類があって, 残りの種類の長さがそれと違えば None
+    """
+    from ml_eda.lengths import varied_axes
+
+    names = [name for name in reading.names if name not in reading.values]
+    groups = [group for group in reading.groups.values()
+              if {*names} <= {*group}]
+    groups = groups[::max(len(groups) // SHARED_ITEMS, 1)]
+    kinds = [[kind_form(root, group[name], base)[0] for group in groups]
+             for name in names]
+    axes = varied_axes([shape for shapes in kinds for shape in shapes])
+    if axes is None or len(axes) != 1:
+        return None
+    lengths = np.array(kinds)[..., axes[0]]
+    fixed = lengths[np.ptp(lengths, axis=1) == 0, :1]
+    if (fixed != np.median(lengths, axis=1)).any():
+        return None
+    shared = any(follows_length(*pair) for pair in combinations(lengths, 2))
+
+    return shared
+
+
+def follows_length(one: np.ndarray, other: np.ndarray) -> bool:
+    """
+    2 つの種類の長さが, 件どうしで対応しているかを返す関数
+
+    ほとんどの件が同じ長さのデータ (1 秒に切った音など) では, 関係の無い件どうしでも
+    長さがそろう. 別の件と比べたときに対応する割合を求めて, その分を除く
+
+    Parameters
+    ----------
+    one: np.ndarray
+        1 つ目の種類の, 件ごとの長さ
+    other: np.ndarray
+        2 つ目の種類の, 同じ件の長さ
+
+    Returns
+    ----------
+    follows: bool
+        長さがそろうか比が決まっている件の割合が, 偶然の分を除いて SHARED_PART 以上
+        なら True
+    """
+    ratio = np.median(other / np.maximum(one, 1))
+    pairs = [(match.diagonal().mean(), match.mean()) for match in (
+        one[:, None] == other,
+        np.isclose(one[:, None] * ratio, other, **SHARED_SLACK)
+    )]
+    follows = any(
+        chance < 1 and held - chance >= SHARED_PART * (1 - chance)
+        for held, chance in pairs
+    )
+
+    return follows
 
 
 def varied_options(reading: Reading) -> dict[str, str]:
