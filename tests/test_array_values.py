@@ -662,6 +662,50 @@ def test_paired_folder_numbers(tmp_path: Path) -> None:
         }
 
 
+def test_paired_folder_is_analyzed_by_number(tmp_path: Path) -> None:
+    """
+    正解の配列があるフォルダでも, 数の列を正解に選ぶと, 分析の結果が, 正解の配
+    列が無いフォルダと同じになり, 勧める前処理とそろうことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    arrays = flow_fields()
+    drag = [f"{value:.4f}" for value in arrays["drag"]]
+    columns: dict[str, list] = {
+        "drag": drag, "lost": ["", "N/A", *drag[2:]],
+        "kind": [index % 3 for index in range(20)],
+        "code": [f"{index // 2:03d}" for index in range(20)],
+        "regime": ["", *arrays["regime"].tolist()[1:]],
+    }
+    paired = load_data(write_fields(tmp_path / "a", columns, arrays["x"]))
+    alone = load_data(write_fields(tmp_path / "b", columns))
+    kept = paired.frame.copy()
+    expected = {"drag": ("regression", 0), "lost": ("regression", 2),
+                "kind": ("classification", 0), "code": ("classification", 0),
+                "regime": ("classification", 1)}
+    for name, (task, missing) in expected.items():
+        results = [profile(data, name) for data in (paired, alone)]
+        for result in results:
+            assert result["target"]["task"] == task
+            assert result["items"]["recommended"]["task"] == task
+            found = [item["message"] for item in result["findings"]
+                     if item["code"] == "target_missing"]
+            assert [f"欠損が {missing} 件" in text for text in found] == (
+                [True] if missing else []
+            )
+        assert results[0]["columns"][name] == results[1]["columns"][name]
+
+    # 書き出す行は, 文字のまま変えない
+    pd.testing.assert_frame_equal(paired.frame, kept)
+
+
 def test_missing_texts(tmp_path: Path) -> None:
     """
     正解の表の数の列に混ざった NaN や N/A を, 表の CSV と同じく欠損として

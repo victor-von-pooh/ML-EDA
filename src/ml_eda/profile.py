@@ -107,6 +107,10 @@ def profile(
 
     # 列の名前を重ならない文字にそろえる
     frame = data.frame.copy(deep=False)
+    if data.kind == "array":
+        from ml_eda.arrays import analyzed_frame
+
+        frame = analyzed_frame(data).copy(deep=False)
     frame.columns = unique_names(list(frame.columns))
 
     # 大きなデータは見本で分析 (時系列は間隔を保つように等間隔に間引く)
