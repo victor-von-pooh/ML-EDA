@@ -268,6 +268,71 @@ def test_three_kinds(tmp_path: Path) -> None:
     assert record["layout"] == "array" and record["count"] == 12
 
 
+@pytest.mark.parametrize("waves", [False, True])
+def test_series_are_asked(tmp_path: Path, waves: bool) -> None:
+    """
+    件数 x 長さの波形をまとめた配列は, 選ばなければ 1 つのファイルを 1 件として読
+    み, まとめた配列としての読み方も伝えることを確認する関数
+
+    値の大きさが違うだけでは, 明るさの違う画像を 1 枚ずつ置いたものと区別できない
+    ので, どちらとも決めない. 複素数と実数が混ざれば, 1 件ずつには読めないので決め
+    る
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    waves: bool
+        受けた波だけを複素数にするか
+
+    Returns
+    ----------
+    None
+    """
+    arrays = {name: stack(size)[:, 0] for name, size in (
+        ("sent", "force"), ("path", "heat"), ("got", "moved")
+    )}
+    if waves:
+        arrays["got"] = arrays["got"] * (1 + 2j)
+    root = write(tmp_path / "waves", arrays)
+    guess = guess_kinds(root)
+    [reading] = guess["readings"]
+    assert {*reading["names"]} == {*arrays} and "plain" not in guess
+    assert (reading["items"], guess["clear"]) == (12, waves)
+    if waves:
+        with pytest.raises(ValueError, match="「まとめた配列」にすると、12 件"):
+            load_data(root)
+    else:
+        data = load_data(root)
+        assert len(data.frame) == 3
+        assert "12 件として読めます" in messages(data)["pairable_files"]
+    held = exported(load_data(root, "array_folder", **{
+        **reading["options"], "input": "sent", "target": "got"
+    }), tmp_path / "out")
+    sent, got = held.materials("train")["x"], held.arrays("train")[1]
+    assert got.shape[1:] == (1, 5)
+    assert np.allclose(got, sent * SIZES["moved"] * (1 + 2j * waves))
+
+
+def test_single_values_are_not_series(tmp_path: Path) -> None:
+    """
+    1 件に 1 つの値だけの配列は, 波形をまとめた配列とみなさないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root = write(tmp_path / "values", {
+        name: stack("x")[:, 0, :1] for name in ("speed", "load")
+    })
+    assert guess_kinds(root) is None
+
+
 @pytest.mark.parametrize("wide", [False, True])
 def test_values(tmp_path: Path, wide: bool) -> None:
     """
