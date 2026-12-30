@@ -78,6 +78,7 @@ from ml_eda.uplift import describe_uplift
 from ml_eda.written import (
     WRITTEN_FORMAT_VERSION, Written, describe_written, read_written
 )
+from ml_eda.writtensplit import written_splits
 
 __version__ = "0.1.4"
 
@@ -131,6 +132,6 @@ __all__ = [
     "profile", "readable_as_datetime",
     "register_loader", "register_step", "row_digests", "suggest_shape",
     "suggest_target_length", "target_tokenizer",
-    "transform_entry",
+    "transform_entry", "written_splits",
     "__version__",
 ]

@@ -582,7 +582,8 @@ def test_given_split() -> None:
     )} == {"train": [1, 3, 5], "valid": [2, 4], "test": [0]}
     assert prepared.notes == [] and prepared.findings == []
     assert profile(table(frame))["splits"] == [
-        {"column": "part", "counts": {"train": 3, "valid": 2, "test": 1}}
+        {"column": "part", "counts": {"train": 3, "valid": 2, "test": 1},
+         "split": recipe["split"]}
     ]
 
     # 日本語の値

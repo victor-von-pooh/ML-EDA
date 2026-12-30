@@ -47,6 +47,12 @@ GIVEN_SPLITS = {
     "test": "test", "testing": "test", "テスト": "test", "テスト用": "test",
 }
 
+# 分け方の列に検証用が無いときに, 学習用から検証用に取る取り方を書く分割の鍵と, 取り
+# 方の種類と, 取る割合の既定
+TRAIN_PART = "from_train"
+PART_METHODS = ("random", "group", "time")
+PART_RATIO = 0.2
+
 # 目的の列の欠けた行の扱い (落とすか, unlabeled の分割に残すか. normal
 # は異常の検知で正常と見なす)
 UNLABELED_MODES = ("drop", "keep", "normal")
@@ -2479,6 +2485,48 @@ def check_demand_recipe(recipe: dict, task: str, method: str) -> None:
         )
 
 
+def check_train_part(part: Any) -> None:
+    """
+    学習用から検証用に取る取り方の, 書き方を確かめる関数
+
+    Parameters
+    ----------
+    part: Any
+        レシピの split.from_train (書いていなければ None)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        知らない取り方か, 割合が 0 以上 1 未満の数でないか, 要る列が無い場合
+    """
+    if part is None:
+        return
+    method = part.get("method", "random") if isinstance(part, dict) else None
+    if method not in PART_METHODS:
+        raise ValueError(
+            f"学習用から検証用に取る取り方 (split.{TRAIN_PART}) の method は "
+            f"{', '.join(PART_METHODS)} のどれかにしてください。"
+        )
+    ratio = part.get("valid", PART_RATIO)
+    if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or (
+        not 0 <= ratio < 1
+    ):
+        raise ValueError(
+            "学習用から検証用に取る割合は、0 以上 1 未満の数にしてください: "
+            f"{ratio}"
+        )
+    key = {"group": "column", "time": "time"}.get(method)
+    if key is not None and not part.get(key):
+        raise ValueError(
+            f"学習用から検証用に取る取り方が {method} なら、使う列 "
+            f"(split.{TRAIN_PART}.{key}) を書いてください。"
+        )
+
+
 def check_targets(loaded: dict, task: str, unlabeled: str) -> None:
     """
     複数の正解の列 (targets と lead の mode: range) の決まりを確かめ,
@@ -2578,6 +2626,11 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
               (既定 0.2, 0, 0)
             - column: group, group_time, stratified_group で同じ分割に
               入れる行を決める列. given では分け方を書いた列
+            - from_train: given の列に valid の行が無いとき, 学習用から検証
+              用に取る取り方. 鍵は method (random, group, time. 省くと
+              random), valid (学習用のうちの割合. 省くと 0.2), seed, column
+              (group のまとまりの列), time (time の時刻の列). 省くと取らず,
+              valid の行があれば使わない
             - time: time と group_time で時刻の順に並べる日時の列
             - unlabeled: 正解の欠けた行の扱い. drop は除き (既定), keep
               は unlabeled の分割に残し, normal は正常と見なす (異常の
@@ -2644,6 +2697,8 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
             "列に書いた分け方 (given) には、train、valid、test のどれかを書いた"
             "列 (split.column) が必要です。"
         )
+    if method == "given":
+        check_train_part(loaded["split"].get(TRAIN_PART))
     if method == "stratified_group" and task in ("regression", "forecasting"):
         raise ValueError(
             "グループの層化 (stratified_group) は目的の値で層を作るので、"

@@ -151,9 +151,13 @@ def test_split_folders_are_not_classes(
     assert "train が 8 個" in told["message"]
     assert f"列「{FOLDER_SPLIT}」" in told["message"]
     assert "「列に書いた分け方」" in told["message"]
-    assert profile(data)["splits"] == [
-        {"column": FOLDER_SPLIT, "counts": COUNTS}
-    ]
+    [draft] = profile(data)["splits"]
+    assert (draft["column"], draft["counts"]) == (FOLDER_SPLIT, COUNTS)
+    taken = split_numbers(data, tmp_path / "taken", {**GIVEN, **{
+        "split": draft["split"]
+    }})
+    assert taken["test"] == [*range(9, 13)] and len(taken["valid"]) == 2
+    assert sorted(taken["train"] + taken["valid"]) == [*range(1, 9)]
     assert split_numbers(data, tmp_path / "out", GIVEN) == {
         "train": [*range(1, 9)], "test": [*range(9, 13)]
     }
