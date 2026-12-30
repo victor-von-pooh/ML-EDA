@@ -20,9 +20,9 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.arrays import (
-    ARRAY_EXTENSIONS, TARGET_FOLDERS, answer_names, array_finding,
-    choose_arrays, file_headers, folder_files, pick_named, place_columns,
-    side_folders, split_sides
+    TARGET_FOLDERS, answer_names, array_finding, choose_arrays, file_headers,
+    folder_files, pick_named, place_columns, side_folders, split_sides,
+    with_items
 )
 from ml_eda.filepairs import (
     ANSWER_WORDS, FOLDER_WAYS, MAIN_WORDS, Parts, divisions, is_known,
@@ -30,10 +30,13 @@ from ml_eda.filepairs import (
 )
 from ml_eda.loaders import check_inside, error_reason
 from ml_eda.media import (
-    EXAMPLES, IMAGE_LEVELS, METADATA_TABLE, SPLIT_NAMES, link_base, list_files,
+    EXAMPLES, IMAGE_LEVELS, METADATA_TABLE, SPLIT_NAMES, link_base,
     read_metadata
 )
 from ml_eda.names import OPTION_NAMES
+from ml_eda.npzfiles import (
+    NPZ_SUFFIX, array_paths, item_place, load_array, npz_groups
+)
 from ml_eda.packed import ARRAY_WAY, EXTRA_OPTION, extra_names
 from ml_eda.stacked import (
     STACKED_NAME, STACKED_WAY, even_counts, stacked_pairs, with_stacked
@@ -168,6 +171,7 @@ def choose_kinds(
             f"入力と正解に同じ配列 {asked} を選んでいます。別の配列を選んでく"
             "ださい。"
         )
+    ways = ways or npz_ways(places)
     found = readings(root, places, options, base, ways)
     if asked is not None and not any(asked in item.names for item in found):
         names = kinds_seen(ways or divisions(
@@ -377,6 +381,66 @@ def joined_count(groups: dict) -> int:
     return count
 
 
+def npz_ways(places: list[str]) -> Optional[list[tuple[str, dict]]]:
+    """
+    1 件を 1 つの .npz に入れて並べたフォルダの, 決まった分け方を返す関数
+
+    Parameters
+    ----------
+    places: list[str]
+        読むディレクトリからの, 配列の場所
+
+    Returns
+    ----------
+    ways: Optional[list[tuple[str, dict]]]
+        計算ごとのフォルダ (inside) と同じ分け方 1 つ. .npz の中の配列の名前が種類
+        で, .npz が件 (.npz の中の場所が無ければ None)
+    """
+    groups = npz_groups(places)
+    ways = [("inside", groups)] if groups else None
+
+    return ways
+
+
+def kind_paths(
+    root: Path, options: dict, base: Optional[Path]
+) -> list[Path]:
+    """
+    組にして読む配列の場所を並べる関数
+
+    配列が 1 つだけの .npz は, 種類ごとのフォルダ (force/000.npz) に分けたものか,
+    1 件に使う配列の 1 つだけを入れたもの (正解の無い新しいデータ) か, どちらかになる
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    options: dict
+        読み込みの設定 (folders, input, target)
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    paths: list[Path]
+        場所 (学習用とテスト用や条件のフォルダの下に組を置けるように, 画像と同じ深
+        さまで探す)
+    """
+    paths = array_paths(root, IMAGE_LEVELS, (
+        options.get("input"), options.get("target")
+    ))
+    places = [path.relative_to(root).as_posix() for path in paths]
+    if npz_groups(places) or not any(
+        path.suffix.lower() == NPZ_SUFFIX for path in paths
+    ):
+        return paths
+    found = readings(root, places, options, base)
+    if not found or is_series(found[0].names):
+        paths = array_paths(root, IMAGE_LEVELS, each=True)
+
+    return paths
+
+
 def name_ways(places: list[str], options: dict) -> list[tuple[str, dict]]:
     """
     ファイルの場所の分け方を, 名前の違う所から探して並べる関数
@@ -394,6 +458,9 @@ def name_ways(places: list[str], options: dict) -> list[tuple[str, dict]]:
         名前の違う所 (Parts の way) と, 残りの名前から種類ごとの場所への辞書
     """
     asked = options.get("input") or None
+    packed = npz_ways(places)
+    if packed is not None:
+        return packed
     ways = divisions(places, chosen=options["folders"])
     if options["folders"] != "pair_folder" and not any(
         len(names_of(groups)) > 1 or asked in names_of(groups)
@@ -443,6 +510,7 @@ def readings(
     """
     given = {"input": options.get("input") or None,
              "target": options.get("target") or None}
+    fixed = fixed or npz_ways(places)
     ways = fixed or name_ways(places, options)
     found = []
     for way, groups in ways:
@@ -452,8 +520,9 @@ def readings(
         known = given["input"] in names or (
             fixed is not None and given["input"] is None
         )
-        if not 2 - known <= len(names) <= KIND_LIMIT or "" in names or any(
-            name.lower() in SPLIT_NAMES for name in names
+        if not 2 - known <= len(names) or "" in names or fixed is None and (
+            len(names) > KIND_LIMIT
+            or any(name.lower() in SPLIT_NAMES for name in names)
         ):
             continue
         target = given["target"]
@@ -696,8 +765,7 @@ def value_size(root: Path, place: str, base: Optional[Path]) -> float:
         が伝える)
     """
     try:
-        held = np.load(check_inside(base, root / place, place),
-                       mmap_mode="r", allow_pickle=False)
+        held = load_array(check_inside(base, root / place, place), "r")
         if held.dtype.kind not in "biufc" or not held.size:
             return 0.0
         spots = np.linspace(0, held.size - 1,
@@ -729,7 +797,11 @@ def item_names(kinds: Kinds) -> list[str]:
     main, way = kinds.parts.main, kinds.parts.way
     names = []
     for place in kinds.parts.places:
-        path = PurePosixPath(place).with_suffix("")
+        item = item_place(place)
+        path = PurePosixPath(item).with_suffix("")
+        if item != place:
+            names.append(path.as_posix())
+            continue
         folders = list(path.parts[:-1])
         if way == "folder" and main in folders:
             folders.remove(main)
@@ -838,7 +910,8 @@ def attach_kinds(
         の記録に main (入力の種類の名前) を足したもの) と, array_kinds (分け方の
         記録. way, main, names, target, items (件の数), 正解の配列の無い件と例,
         入力の無い正解の数と例, 組に入らないファイルの数と例, もう一方の分け方の
-        rival. その doubt は, 件の多さだけで選んだか)
+        rival. その doubt は, 件の多さだけで選んだか. packed は, 種類の名前が .npz の
+        中の配列の名前か)
     """
     parts, items = kinds.parts, frame["path"].tolist()
     stacked = parts.way == STACKED_WAY
@@ -886,6 +959,7 @@ def attach_kinds(
             "extra": len(extra), "extra_examples": extra[:EXAMPLES],
             "outside": len(parts.outside),
             "outside_examples": parts.outside[:EXAMPLES], "rival": rival,
+            "packed": bool(npz_groups([*parts.places])),
         },
     }
 
@@ -968,9 +1042,16 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
     joined = "先頭の軸の番号が同じもの" if (
         record["way"] in (ARRAY_WAY, STACKED_WAY)
     ) else "残りの名前が同じもの"
+    stacked, packed = record["way"] == STACKED_WAY, record.get("packed")
+    kinds = way_text(ARRAY_WAY if packed else record["way"], record["names"])
+    unit = "1 回の計算" if (
+        (source.get("array_choice") or {}).get("frames")
+    ) else "1 件"
+    read = f"1 つの .npz を {unit}とし、{kinds}とみなして" if (
+        packed and not stacked
+    ) else f"{kinds}とみなし、{joined}を 1 件にまとめて"
     findings = [array_finding("info", "array_kinds", (
-        f"{way_text(record['way'], record['names'])}とみなし、{joined}を 1 件"
-        f"にまとめて、{count:,} 件として読みました。入力は {main}"
+        f"{read}、{count:,} 件として読みました。入力は {main}"
         f"{answer} です。{rest}入力と正解が違う場合は、読み込みの設定の「"
         f"{OPTION_NAMES['input']}」と「{OPTION_NAMES['target']}」で選び直して"
         "ください。"
@@ -1168,9 +1249,9 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
         と targets のフォルダか .npz) では, そのときに使う配列の names と, 件の
         数の items を持つ plain も付ける. 全ての件をまとめた配列のフォルダも同じ
         形で返し, 何も選ばなくてもそう読むなら, plain の names は全ての配列にな
-        る. 1 件に 2 種類以上がそろう形でないか, 名前が番号だけの違いか, 種類の
-        足りない件があって clear でないか, 何も選ばなくても入力と正解の 2 つだけ
-        を使うなら None
+        る. 1 件を 1 つの .npz に入れて並べたフォルダも同じ. 1 件に 2 種類以上が
+        そろう形でないか, 名前が番号だけの違いか, 種類の足りない件があって clear
+        でないか, 何も選ばなくても入力と正解の 2 つだけを使うなら None
     """
     root = Path(path).absolute()
     if not root.is_dir():
@@ -1178,10 +1259,12 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
     placed = placed_names(root)
     if placed is None:
         return None
-    files = list_files(root, ARRAY_EXTENSIONS, IMAGE_LEVELS)
+    files = array_paths(root, IMAGE_LEVELS)
     places = [file.relative_to(root).as_posix() for file in files]
     options, base = {"folders": "pair"}, link_base(root, {})
     stacked = with_stacked(root, {}) != {}
+    if not stacked and with_items(root, {}) != {}:
+        return guess_items(root, places, base)
     if stacked or not placed and even_counts(root, places, base):
         return guess_stacked(root, places, base, stacked)
     found = readings(root, places, options, base) if places else []
@@ -1215,6 +1298,51 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
         count = len(folder_files(root, placed[0]) or split_sides(root)[0])
         guess |= {"clear": clear and len(placed) < 2,
                   "plain": {"names": placed, "items": count}}
+
+    return guess
+
+
+def guess_items(
+    root: Path, places: list[str], base: Optional[Path]
+) -> Optional[dict]:
+    """
+    1 件を 1 つの .npz に入れて並べたフォルダの, 1 件に使う配列を調べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    places: list[str]
+        読むディレクトリからの, 配列の場所
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    guess: Optional[dict]
+        guess_kinds の結果と同じ形. 何も選ばなくても同じ配列を組として読むので,
+        plain も同じ配列にする (読めないか, 件か配列が 1 つだけか, 正解が名前から決
+        まり, 配列が入力と正解だけなら None)
+    """
+    options = {"folders": "pair"}
+    try:
+        kinds = choose_kinds(root, places, options, base)
+    except ValueError:
+        return None
+    best = readings(root, places, options, base)[0]
+    known = pick_named(best.names, (
+        *answer_names(best.names), *TARGET_FOLDERS
+    ))
+    if best.full < 2 or len(best.names) < (3 if known else 2):
+        return None
+    guess = {
+        "files": len(npz_groups(places)), "clear": True,
+        "readings": [{
+            "names": best.names, "main": best.main, "target": best.target,
+            "items": best.full, "options": options
+        }],
+        "plain": {"names": best.names, "items": len(kinds.parts.places)},
+    }
 
     return guess
 

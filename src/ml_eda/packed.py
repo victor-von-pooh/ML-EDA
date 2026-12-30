@@ -5,17 +5,12 @@
 読み込みの設定 extra_arrays を選んだときだけ使う. 件の数が入力と同じ配列が, 組の配
 列 (paired) になる. 表の列に書く 1 件の場所は membrane.npz/heat[3] の形
 """
-import re
-import struct
-import zipfile
-from functools import lru_cache, partial
+from functools import partial
 from pathlib import Path
 from typing import Any, Optional
 
-import numpy as np
 import pandas as pd
 
-from ml_eda.arrayprep import dtype_reason
 from ml_eda.names import OPTION_NAMES
 from ml_eda.paired import (
     PACKED_PLACE, Group, describe_group, free_column, material_name
@@ -29,9 +24,6 @@ ARRAY_WAY = "array"
 
 # 種類の名前が使えない (英数字が無い) ときの, 学習のコードでの名前
 EXTRA_NAME = "other"
-
-# zip の中の 1 つのファイルの頭の長さと, 名前と追加の情報の長さを書いた場所
-ZIP_HEAD, ZIP_SIZES = 30, 26
 
 
 def packed_form(
@@ -156,86 +148,3 @@ def extra_advice(names: list[str]) -> str:
     )
 
     return text
-
-
-def packed_array(path: Path, name: str) -> np.ndarray:
-    """
-    .npz の中の配列の 1 つを開く関数
-
-    1 件ずつ読むたびに全体を読まないように, 圧縮していないファイルでは中身をディス
-    クに置いたまま開き, 圧縮したファイルでは広げた配列を覚えておく
-
-    Parameters
-    ----------
-    path: Path
-        .npz のファイル
-    name: str
-        配列の名前
-
-    Returns
-    ----------
-    held: np.ndarray
-        配列 (先頭の軸が件)
-
-    Raises
-    ----------
-    ValueError
-        その名前の配列が無い場合, 数値の配列でない場合, 中身を読めない場合
-    """
-    try:
-        with zipfile.ZipFile(path) as archive:
-            entry = archive.getinfo(f"{name}.npy")
-    except KeyError as error:
-        raise ValueError(f"{path.name} に配列 {name} がありません。") from error
-    except zipfile.BadZipFile as error:
-        raise ValueError(f"{path.name} を読めません。") from error
-    if entry.compress_type != zipfile.ZIP_STORED:
-        state = path.stat()
-        held = unpacked_arrays(path, state.st_mtime_ns, state.st_size)
-        if name not in held:
-            with np.load(path, allow_pickle=False) as archive:
-                held[name] = archive[name]
-        return held[name]
-
-    # 圧縮していなければ, .npy がそのまま入っている. 頭の形式は, 読み込みのときに
-    # file_headers が確かめている
-    with path.open("rb") as file:
-        file.seek(entry.header_offset + ZIP_SIZES)
-        sizes = struct.unpack("<HH", file.read(ZIP_HEAD - ZIP_SIZES))
-        file.seek(entry.header_offset + ZIP_HEAD + sum(sizes))
-        reader = {
-            (1, 0): np.lib.format.read_array_header_1_0,
-            (2, 0): np.lib.format.read_array_header_2_0
-        }[np.lib.format.read_magic(file)]
-        shape, fortran, dtype = reader(file)
-        reason = dtype_reason(dtype)
-        if reason is not None:
-            raise ValueError(f"{path.name} の配列 {name} は{reason}")
-        opened = np.memmap(path, dtype=dtype, mode="r", offset=file.tell(),
-                           shape=shape, order="F" if fortran else "C")
-
-    return opened
-
-
-@lru_cache(maxsize=1)
-def unpacked_arrays(path: Path, modified: int, size: int) -> dict:
-    """
-    圧縮した .npz の, 広げた配列を覚えておく辞書を返す関数
-
-    Parameters
-    ----------
-    path: Path
-        .npz のファイル
-    modified: int
-        更新時刻 (書き直したファイルの古い中身を返さないため)
-    size: int
-        ファイルの大きさ (同じ理由)
-
-    Returns
-    ----------
-    held: dict
-        配列の名前から, 広げた配列 (呼んだ側が足す. 別のファイルを読むと忘れる)
-    """
-    held: dict = {}
-
-    return held

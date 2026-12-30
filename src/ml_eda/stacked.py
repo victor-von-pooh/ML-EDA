@@ -16,16 +16,18 @@ import pandas as pd
 
 from ml_eda.arrayprep import dtype_reason
 from ml_eda.arrays import (
-    ARRAY_EXTENSIONS, COLUMN_KINDS, INPUT_NAMES, SINGLE_NAMES,
+    COLUMN_KINDS, INPUT_NAMES, SINGLE_NAMES,
     TARGET_FOLDERS, answer_names, decode_column, file_forms, is_column,
     made_columns, named_examples, pick_named, placed_header, side_folders
 )
 from ml_eda.loaders import check_inside
 from ml_eda.media import (
-    IMAGE_LEVELS, MAX_FILES, METADATA_TABLE, SPLIT_NAMES, link_base,
-    list_files
+    IMAGE_LEVELS, MAX_FILES, METADATA_TABLE, SPLIT_NAMES, link_base
 )
 from ml_eda.names import OPTION_NAMES
+from ml_eda.npzfiles import (
+    NPZ_SUFFIX, array_paths, is_split_packs, item_place, load_array
+)
 
 # 読み込みの設定 folders の値と, 画面の名前
 STACKED_WAY, STACKED_NAME = "stacked", "まとめた配列"
@@ -69,8 +71,11 @@ def split_mark(place: str) -> Optional[tuple[str, str]]:
         言葉 (小文字. 分けていなければ空) と配列の名前. 学習用とテスト用のほかの
         フォルダに入っていれば None
     """
-    *folders, name = PurePosixPath(place).with_suffix("").parts
-    split = folders[0].lower() if folders else ""
+    # .npz の中の配列の名前には, 拡張子が無い
+    path = PurePosixPath(place)
+    path = path if item_place(place) != place else path.with_suffix("")
+    *folders, name = path.parts
+    split = folders[0].lower().removesuffix(NPZ_SUFFIX) if folders else ""
     if len(folders) > 1 or folders and split not in SPLIT_NAMES:
         return None
     found = next(filter(None, (
@@ -371,9 +376,7 @@ def attach_values(
             if name not in held:
                 parts.append(pd.Series([np.nan] * count))
                 continue
-            values = np.load(
-                root / held[name], allow_pickle=False
-            ).reshape(count)
+            values = load_array(root / held[name]).reshape(count)
             if values.dtype.kind == "S":
                 values = decode_column(values, held[name])
             column = pd.Series(values)
@@ -411,12 +414,13 @@ def with_stacked(root: Path, options: dict) -> dict:
         None, ""
     ) or not root.is_dir() or (root / METADATA_TABLE).is_file():
         return options
-    files = list_files(root, ARRAY_EXTENSIONS)
+    files = array_paths(root)
     if not 0 < len(files) <= STACKED_LIMIT:
         return options
     places = [file.relative_to(root).as_posix() for file in files]
     chosen = {**options, "folders": STACKED_WAY} if (
-        looks_stacked(root, places, link_base(root, options))
+        is_split_packs(places)
+        or looks_stacked(root, places, link_base(root, options))
     ) else options
 
     return chosen
@@ -449,7 +453,7 @@ def with_placed_way(root: Path, options: dict) -> dict:
     ):
         return options
     places = [file.relative_to(root).as_posix()
-              for file in list_files(root, ARRAY_EXTENSIONS, IMAGE_LEVELS)]
+              for file in array_paths(root, IMAGE_LEVELS, (main,))]
     names = {name for held in stacked_groups(places).values()
              for name in held}
     if main in names:
@@ -615,7 +619,9 @@ def stacked_pairs(root: Path, options: dict) -> dict:
     """
     from ml_eda.arraykinds import choose_kinds
 
-    every = list_files(root, ARRAY_EXTENSIONS, IMAGE_LEVELS)
+    every = array_paths(root, IMAGE_LEVELS, (
+        options.get("input"), options.get("target")
+    ))
     if not every:
         raise ValueError(f"{root.name} に配列 (.npy) がありません。")
     places = [file.relative_to(root).as_posix() for file in every]

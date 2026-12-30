@@ -192,7 +192,7 @@ def read_array(path: Path, index: Optional[int] = None) -> np.ndarray:
     Parameters
     ----------
     path: Path
-        .npy のファイル
+        .npy のファイルか, .npz の中の配列の場所 (run_000.npz/heat)
     index: Optional[int] = None
         先頭の軸の何番目だけを読むか (None なら全て)
 
@@ -223,7 +223,7 @@ def open_array(path: Path, mode: Optional[str] = "r") -> np.ndarray:
     Parameters
     ----------
     path: Path
-        .npy のファイル
+        .npy のファイルか, .npz の中の配列の場所 (run_000.npz/heat)
     mode: Optional[str] = "r"
         numpy の load の mmap_mode (None なら全てを読む)
 
@@ -237,13 +237,15 @@ def open_array(path: Path, mode: Optional[str] = "r") -> np.ndarray:
     ValueError
         .npy でない場合と, 数値の配列でない場合
     """
+    # .npz の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.npzfiles import array_header, load_array
+
     # pickle は読まない. 型は中身より先に頭で確かめる
-    with path.open("rb") as file:
-        _, dtype = read_header(file)
+    _, dtype = array_header(path)
     reason = dtype_reason(dtype)
     if reason is not None:
         raise ValueError(f"{path.name} は{reason}")
-    held = np.load(path, mmap_mode=mode, allow_pickle=False)
+    held = load_array(path, mode)
 
     return held
 
