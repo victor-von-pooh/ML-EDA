@@ -28,9 +28,9 @@ from ml_eda.cameras import (
 from ml_eda.data import Data
 from ml_eda.loaders import check_inside, error_reason
 from ml_eda.media import (
-    EXAMPLES, IMAGE_EXTENSIONS, IMAGE_LEVELS, METADATA_FILE, METADATA_KINDS,
-    METADATA_TABLE, NUMBER_MODES, SPLIT_NAMES, image_header, labels_of,
-    list_files, metadata_key, read_image
+    CLOUD_EXTENSIONS, EXAMPLES, IMAGE_EXTENSIONS, IMAGE_LEVELS, METADATA_FILE,
+    METADATA_KINDS, METADATA_TABLE, NUMBER_MODES, SPLIT_NAMES, image_header,
+    labels_of, list_files, metadata_key, read_cloud, read_image
 )
 from ml_eda.names import OPTION_NAMES, PARAM_NAMES, quoted_step
 from ml_eda.paired import (
@@ -38,7 +38,7 @@ from ml_eda.paired import (
     material_name, numbered, stem_key
 )
 from ml_eda.partnersteps import (
-    fit_text, is_scattered, large_message, partner_fit
+    fit_text, is_scattered, large_message, partner_fit, uneven_text
 )
 
 # 読み込みの設定 folders の値 (フォルダの名前をクラスにするか, 名前の 1 か所だけが
@@ -126,6 +126,9 @@ WAVE_SECONDS = 10.0
 KIND_WORDS = {
     "image": {"base": "picture", "example": "ぼけた画像ときれいな画像"},
     "audio": {"base": "sound", "example": "混ざった音と元の音"},
+
+    # 点群は, 写真の相手にするときだけ
+    "pointcloud": {"base": "cloud", "example": ""},
 }
 
 
@@ -611,7 +614,7 @@ def kind_of(place: str) -> Optional[str]:
     Returns
     ----------
     kind: Optional[str]
-        KIND_WORDS のキー (画像でも音声でもなければ None)
+        KIND_WORDS のキー (画像でも音声でも点群でもなければ None)
     """
     suffix = PurePosixPath(place).suffix.lower()
     kind = next((name for name in KIND_WORDS
@@ -627,7 +630,7 @@ def extensions_of(kind: str) -> tuple:
     Parameters
     ----------
     kind: str
-        image か audio
+        image, audio, pointcloud のどれか
 
     Returns
     ----------
@@ -637,7 +640,8 @@ def extensions_of(kind: str) -> tuple:
     # 音声の部品は, この部品を使う側なので使うときに読む
     from ml_eda.audio import AUDIO_EXTENSIONS
 
-    extensions = IMAGE_EXTENSIONS if kind == "image" else AUDIO_EXTENSIONS
+    kinds = {"image": IMAGE_EXTENSIONS, "pointcloud": CLOUD_EXTENSIONS}
+    extensions = kinds.get(kind, AUDIO_EXTENSIONS)
 
     return extensions
 
@@ -736,7 +740,7 @@ def outline(path: Path, kind: str) -> np.ndarray:
 
 def file_head(root: Path, place: str, kind: str, base: Optional[Path]) -> dict:
     """
-    組の相手の 1 件の形を, 中身を読まずに調べる関数
+    組の相手の 1 件の形を調べる関数 (画像と音声は, 中身を読まずに調べる)
 
     Parameters
     ----------
@@ -745,17 +749,17 @@ def file_head(root: Path, place: str, kind: str, base: Optional[Path]) -> dict:
     place: str
         読むディレクトリからの場所
     kind: str
-        image か audio
+        image, audio, pointcloud のどれか
     base: Optional[Path]
         外を指すリンクを確かめるときのルート (None なら確かめない)
 
     Returns
     ----------
     head: dict
-        shape (画像は色の数, 高さ, 幅. 音声はチャンネルの数, サンプルの数),
-        rate (音声のサンプリング周波数. 画像は None), mode (画像の色の形式. 音
-        声は空), reason (読めない理由.
-        読めれば None)
+        shape (画像は色の数, 高さ, 幅. 音声はチャンネルの数, サンプルの数. 点群は点
+        の数と 3), rate (音声のサンプリング周波数. ほかは None), mode (画像の色の形
+        式. ほかは空), reason (読めない理由. 読めれば None) と, 点群では lost (位置
+        が数でない点の数)
     """
     head: dict = {"shape": (), "rate": None, "reason": None, "mode": ""}
     try:
@@ -766,13 +770,20 @@ def file_head(root: Path, place: str, kind: str, base: Optional[Path]) -> dict:
                 raise ValueError("壊れているか、読めない形式の画像です。")
             head["shape"] = (info["channels"], info["height"], info["width"])
             head["mode"] = info["mode"]
+        elif kind == "pointcloud":
+            points = read_cloud(file)["points"]
+            lost = int((~np.isfinite(points).all(axis=1)).sum())
+            if lost == len(points):
+                raise ValueError("使える点が無い点群です。")
+            head.update({"shape": (len(points), 3), "lost": lost})
         else:
             from ml_eda.audio import audio_chunks
 
             chunks = audio_chunks(file)
             head.update({"shape": (chunks["channels"], chunks["frames"]),
                          "rate": chunks["sample_rate"]})
-    except (ValueError, OSError, ImportError, struct.error) as error:
+    except (ValueError, OSError, ImportError, IndexError,
+            struct.error) as error:
         head["reason"] = error_reason(error).removesuffix("。")
 
     return head
@@ -1750,6 +1761,9 @@ def odd_message(item: dict) -> str:
     message: str
         数, 例, そろえ方
     """
+    if item["kind"] == "pointcloud":
+        message = uneven_text(item)
+        return message
     noun = METADATA_KINDS[item["kind"]]["noun"]
     steps = quoted_step("resize") if item["kind"] == "image" else (
         f"{quoted_step('resample')}{quoted_step('fix_length')}"

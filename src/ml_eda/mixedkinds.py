@@ -1,5 +1,6 @@
 """
-画像と音声のように, 種類の違うファイルの組 (写真と, 同じ所で録った音など)
+画像と音声や, 画像と点群のように, 種類の違うファイルの組 (写真と, 同じ所で録った音
+や, 写した物の 3D の形など)
 
 組の決め方は, 同じ種類のファイルの組 (filepairs) と同じで, 名前の 1 か所だけが違
 うファイルか, 正解の表 metadata.csv の列に場所を書いたファイル. 同じ名前で拡張子だ
@@ -24,13 +25,14 @@ from ml_eda.filepairs import (
 from ml_eda.loaders import check_inside
 from ml_eda.media import (
     IMAGE_LEVELS, METADATA_FILE, METADATA_KINDS, METADATA_TABLE, SPLIT_NAMES,
-    list_files, metadata_key, read_image, read_metadata
+    list_files, metadata_key, read_cloud, read_image, read_metadata
 )
 from ml_eda.names import LOADER_NAMES, OPTION_NAMES
 from ml_eda.paired import material_name, stem_key
 
-# 件の種類ごとの, 組の相手にできる種類
-PARTNER_KINDS = {"image": ("audio",), "audio": ("image",)}
+# 件の種類ごとの, 組の相手にできる種類. 点群は写真の相手にだけできる (写真から形を作
+# る課題では写真を渡すので, 点群の側から読む組は作らない)
+PARTNER_KINDS = {"image": ("audio", "pointcloud"), "audio": ("image",)}
 
 
 class Mixed(NamedTuple):
@@ -557,11 +559,15 @@ def read_partner(
     Returns
     ----------
     item: Any
-        画像は画素の配列, 音声は samples と sample_rate の辞書
+        画像は画素の配列, 音声は samples と sample_rate の辞書, 点群は points,
+        colors, normals の辞書
     """
-    item = read_inside(base, root, place) if (
-        (kind_of(place) or kind) == "audio"
-    ) else read_image(check_inside(base, root / place, place))
+    own = kind_of(place) or kind
+    if own == "audio":
+        item = read_inside(base, root, place)
+    else:
+        read = read_cloud if own == "pointcloud" else read_image
+        item = read(check_inside(base, root / place, place))
 
     return item
 
@@ -674,6 +680,41 @@ def mixed_findings(data: Data) -> list[dict]:
             "す。"
         ), "columns": [name for name in guess["others"]
                        if guess["way"] == "table" and name in data.frame],
+    }]
+
+    return findings
+
+
+def cloud_findings(data: Data) -> list[dict]:
+    """
+    点群だけを読んだフォルダに, 組にできる画像があるときの気付きを返す関数
+
+    Parameters
+    ----------
+    data: Data
+        点群のデータ
+
+    Returns
+    ----------
+    findings: list[dict]
+        画像の側から組として読む選び方の気付き (画像と点群の組にできなければ空)
+    """
+    root = Path(data.source["root"])
+    guess = mixed_guess(root, "image") if (
+        root.is_dir() and "path" in data.frame
+    ) else None
+    if guess is None or "pointcloud" not in guess["kinds"]:
+        return []
+    owner, noun = (METADATA_KINDS[kind]["noun"]
+                   for kind in ("image", "pointcloud"))
+    findings = [{
+        "severity": "info", "code": "pairable_files", "message": (
+            f"この{noun}と組になる{owner}もありますが、{noun}だけを読みました。"
+            f"{owner}から{noun}を作る課題のように、組にして使うなら、「"
+            f"{LOADER_NAMES['image_folder']}」として読み込み、読み込みの設定「"
+            f"{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['pair']}」にしてくだ"
+            f"さい。{owner}を 1 件ずつのデータ、{noun}をその相手として読みます。"
+        ), "columns": [],
     }]
 
     return findings
