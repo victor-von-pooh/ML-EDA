@@ -74,6 +74,8 @@ def profile(
         JSON にできる分析の結果. 鍵は次の通り
         - overview: 行数, 列数, 重複した行などの概要
         - columns: 列ごとの型と統計量
+        - splits: 学習用とテスト用などの分け方を書いた列の並び
+          (written_splits)
         - correlations: 数値の列どうしの相関
         - associations: カテゴリの列どうしの関連
         - target: 目的変数の分布と, 各列との関連の強さの順位 (目的変数が
@@ -176,6 +178,7 @@ def profile(
     result = {
         "overview": overview,
         "columns": columns,
+        "splits": written_splits(data.frame),
         "correlations": correlations,
         "associations": associations,
         "target": target_result,
@@ -242,6 +245,47 @@ def profile(
     result = to_json(result)
 
     return result
+
+
+def written_splits(frame: pd.DataFrame) -> list[dict]:
+    """
+    学習用とテスト用などの分け方を書いた列を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        読み込んだ表 (間引かないもの. 1 行でも分割の名前でない値があると, その列
+        では分けられないため)
+
+    Returns
+    ----------
+    splits: list[dict]
+        レシピの分割を given にするときに選べる列の, 名前 column と, 分割の名前
+        (train, valid, test) から行の数 counts. 全ての行に分割の名前が書いてあ
+        り, 学習用と, ほかの分割の両方がある列だけ
+    """
+    # 分割の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.pipeline import read_splits
+
+    splits = []
+    for column in frame.columns:
+        # 大きな表の全ての列を読まないように, 先頭の値で見分ける
+        values = frame[column]
+        if not isinstance(values, pd.Series) or (
+            read_splits(values.iloc[:1]).isna().any()
+        ):
+            continue
+        named = read_splits(values)
+        counts = {
+            name: int((named == name).sum())
+            for name in ("train", "valid", "test")
+        }
+        known = {name: count for name, count in counts.items() if count}
+        if named.isna().any() or "train" not in known or len(known) < 2:
+            continue
+        splits.append({"column": str(column), "counts": known})
+
+    return splits
 
 
 def describe_overview(

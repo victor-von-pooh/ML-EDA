@@ -1240,37 +1240,25 @@ def paired_recipe(source: dict) -> Optional[dict]:
     Returns
     ----------
     recipe: Optional[dict]
-        materials (組にした配列と, 画像か音声の全て. 一部の写真にしか書いていな
-        い時刻と深度の範囲と, 少しの件にしか無い種類の配列 (is_sparse) と, 使う人
-        が選ぶまで足さない点ごとの値 (aside_text) は除く). 相手の無い件があれば,
-        その行を除く steps. カメラの位置に分け方が書いてあれば, そのとおりに分け
-        る split. 組にしたものが無ければ None
+        materials (組にした配列と, 画像か音声の全て. 使う人が選ぶまで足さない配列
+        (is_optional) は除く). 相手の無い件があれば, その行を除く steps. カメラの
+        位置に分け方が書いてあれば, そのとおりに分ける split. 組にしたものが無け
+        れば None
     """
     # 画像と音声の組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.filepairs import files_recipe
 
-    # 一部の写真にしか無い時刻と深度の範囲のために, 残りの写真を除かない
-    records = [
-        item for item in source.get("paired_arrays") or []
-        if not (item["layout"] == "camera" and item["missing"]
-                and item["name"] in (TIME, BOUNDS)) and not is_sparse(item)
-        and not aside_text(item)
-    ]
-    materials = [
-        {"name": item["name"], "kind": "array", "column": item["column"],
-         **({"align": True} if item.get("along") else {})}
-        for item in records
-    ] + files_recipe(source)
+    records = [item for item in source.get("paired_arrays") or []
+               if not is_optional(item)]
+    materials = array_materials(records) + files_recipe(source)
     if not materials:
         return None
     recipe: dict = {"materials": materials}
     chosen = {item["column"] for item in materials}
-    steps = [
-        {"op": "filter_rows", "column": item["column"], "compare": "notna"}
-        for item in [*records, *(source.get("paired_files") or [])]
+    steps = missing_steps([
+        item for item in [*records, *(source.get("paired_files") or [])]
         if item["column"] in chosen
-        and (item["missing"] or item["unreadable"])
-    ]
+    ])
     if steps:
         recipe["steps"] = steps
     column = (source.get("cameras") or {}).get("split_column")
@@ -1278,6 +1266,101 @@ def paired_recipe(source: dict) -> Optional[dict]:
         recipe["split"] = {"method": "given", "column": column}
 
     return recipe
+
+
+def optional_recipe(source: dict) -> Optional[dict]:
+    """
+    下書きには入れていないが, 選べば使える配列を足す所だけのレシピを返す関数
+
+    Parameters
+    ----------
+    source: dict
+        読み込みの記録 (Data.source)
+
+    Returns
+    ----------
+    recipe: Optional[dict]
+        materials (is_optional の配列) と, その配列の無い件を除く steps (どの件に
+        もあれば無し). そのような配列が無ければ None
+    """
+    records = [item for item in source.get("paired_arrays") or []
+               if is_optional(item)]
+    if not records:
+        return None
+    steps = missing_steps(records)
+    recipe = {"materials": array_materials(records),
+              **({"steps": steps} if steps else {})}
+
+    return recipe
+
+
+def array_materials(records: list[dict]) -> list[dict]:
+    """
+    組にした配列を書き出す材料の並びを返す関数
+
+    Parameters
+    ----------
+    records: list[dict]
+        describe_group の記録
+
+    Returns
+    ----------
+    materials: list[dict]
+        レシピの materials (点ごとの値は, 点群と同じ点を選ぶ align も)
+    """
+    materials = [
+        {"name": item["name"], "kind": "array", "column": item["column"],
+         **({"align": True} if item.get("along") else {})}
+        for item in records
+    ]
+
+    return materials
+
+
+def missing_steps(records: list[dict]) -> list[dict]:
+    """
+    相手が無いか, 読めない件の行を除く手順を返す関数
+
+    Parameters
+    ----------
+    records: list[dict]
+        組にしたものの記録
+
+    Returns
+    ----------
+    steps: list[dict]
+        列ごとの filter_rows (どの件にも相手のある列には無い)
+    """
+    steps = [
+        {"op": "filter_rows", "column": item["column"], "compare": "notna"}
+        for item in records if item["missing"] or item["unreadable"]
+    ]
+
+    return steps
+
+
+def is_optional(item: dict) -> bool:
+    """
+    使う人が選ぶまで, 書き出しの材料に足さない配列かを返す関数
+
+    Parameters
+    ----------
+    item: dict
+        describe_group の記録
+
+    Returns
+    ----------
+    optional: bool
+        一部の写真にしか書いていない時刻と深度の範囲 (残りの写真を除かないため)
+        か, 少しの件にしか無い種類 (is_sparse) か, 正解がほかにあるときなどの点ご
+        との値 (aside_text) なら True
+    """
+    partial = item["layout"] == "camera" and item["missing"] and (
+        item["name"] in (TIME, BOUNDS)
+    )
+    optional = bool(partial or is_sparse(item) or aside_text(item))
+
+    return optional
 
 
 def is_sparse(item: dict) -> bool:

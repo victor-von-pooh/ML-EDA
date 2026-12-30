@@ -311,9 +311,12 @@ def test_other_answers_keep_their_draft(tmp_path: Path, answer: str) -> None:
                 if "intensity" in item["columns"]]
     assert len(messages) == 1 and "ほかにあるので、" in messages[0]
     assert "選ぶまで入れません" in messages[0]
-    recipe = {**SPLIT, "item_steps": PICK, "materials": [
-        {"name": "intensity", "kind": "array", "column": "intensity"}
-    ]}
+    optional = profile(data)["items"]["optional"]
+    assert optional == {"materials": [{
+        "name": "intensity", "kind": "array", "column": "intensity",
+        "align": True
+    }]}
+    recipe = {**SPLIT, "item_steps": PICK, **optional}
     check_pairs(written(data, tmp_path / "out", recipe), "intensity")
 
 
@@ -331,6 +334,8 @@ def test_values_same_everywhere_are_not_drafted(tmp_path: Path) -> None:
     )
     assert [item.get("aside") for item in records] == [None, "constant"]
     assert [item["name"] for item in draft(data)["materials"]] == ["pressure"]
+    optional = profile(data)["items"]["optional"]["materials"]
+    assert [item["name"] for item in optional] == ["flags"]
     messages = [item["message"] for item in profile(data)["findings"]
                 if item["columns"] == ["flags"]]
     assert "全ての点で値が同じなので、" in messages[0]
@@ -354,7 +359,10 @@ def test_clouds_without_the_value(tmp_path: Path) -> None:
     check_pairs(written(data, tmp_path / "out", recipe), "pressure")
 
     data, _ = load_fields(write_fields(tmp_path / "b", without=range(8)))
-    assert "recommended" not in profile(data)["items"]
+    items = profile(data)["items"]
+    assert "recommended" not in items and items["optional"] == {
+        key: recipe[key] for key in ("materials", "steps")
+    }
     message = found_codes(data)["paired_missing"]["message"]
     assert "選ぶまで入れません" in message
 

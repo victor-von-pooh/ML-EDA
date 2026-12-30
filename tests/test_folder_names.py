@@ -13,7 +13,9 @@ import pytest
 from test_cloud_fields import write_table
 from test_filepairs import SPLIT, found_codes, write_picture, write_sound
 
-from ml_eda import Data, detect, export_dataset, load_data, load_dataset
+from ml_eda import (
+    Data, detect, export_dataset, load_data, load_dataset, profile
+)
 from ml_eda.media import FOLDER_SPLIT
 
 KINDS = ("audio", "pointcloud")
@@ -149,6 +151,9 @@ def test_split_folders_are_not_classes(
     assert "train が 8 個" in told["message"]
     assert f"列「{FOLDER_SPLIT}」" in told["message"]
     assert "「列に書いた分け方」" in told["message"]
+    assert profile(data)["splits"] == [
+        {"column": FOLDER_SPLIT, "counts": COUNTS}
+    ]
     assert split_numbers(data, tmp_path / "out", GIVEN) == {
         "train": [*range(1, 9)], "test": [*range(9, 13)]
     }
