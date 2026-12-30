@@ -574,6 +574,7 @@ def test_whole_numbers_are_filled_with_zero(
         "短い件の後ろは、入力をその件の平均、正解を 0 で埋めました"
     ) in message
     assert ("zero と書くと" in message) == (not options)
+    assert "edge" not in message
 
     export_dataset(data, {
         **profile(data)["items"]["recommended"],
@@ -591,6 +592,53 @@ def test_whole_numbers_are_filled_with_zero(
     ):
         np.testing.assert_array_equal(item[:, 30], mean)
     assert not again.file_loader("targets/a.npy")[:, 4:].any()
+
+
+@pytest.mark.parametrize(("options", "fill"), [
+    ({}, "zero"), ({"length_fill": "edge"}, "edge")
+])
+def test_whole_measurements_are_told(
+    tmp_path: Path, options: dict, fill: str
+) -> None:
+    """
+    センサーの記録のように整数で保存した測った値は, 0 で埋めたことと, 端の値で埋める
+    直し方を伝え, そう書けばその値で埋めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    options: dict
+        読み込みの設定
+    fill: str
+        入力の埋め方
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    counts = {
+        name: rng.normal(2048, 30, array.shape).astype("int16")
+        for name, array in waves("inputs", 20, TIMES).items()
+    }
+    data = load_data(write(tmp_path / "data", {
+        **counts, **waves("targets", 6, TIMES)
+    }), "array_folder", **options)
+    assert data.source["arrays"]["input"]["fitted"]["fill"] == fill
+    raw = counts["inputs/w002"]
+    np.testing.assert_array_equal(
+        data.load_item(2)[:, 30:].T,
+        [raw[:, -1] if options else np.zeros(20)] * 32
+    )
+    message = told(data)["fitted_lengths"]["message"]
+    assert ("入力は値が全て整数なので 0 で埋めました" in message) == (
+        not options
+    )
+    assert (
+        "短い件は、後ろを端の値で埋めました" if options else
+        "短い件の後ろは、入力を 0、正解をその件の平均で埋めました"
+    ) in message
 
 
 def test_mean_is_taken_from_finite_values() -> None:

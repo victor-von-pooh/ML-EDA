@@ -227,15 +227,15 @@ def fit_folder(
     plans = plan_lengths(
         sides, options, None if memory is None else memory * MEMORY_SHARE,
         None if chosen else lambda counts: looks_other(root, sides[0], counts),
-        lambda side: is_whole(root, side)
+        lambda side: whole_range(root, side)
     )
 
     return plans
 
 
-def is_whole(root: Path, side: Side) -> bool:
+def whole_range(root: Path, side: Side) -> Optional[tuple[float, float]]:
     """
-    値が全て整数の配列かを返す関数
+    値が全て整数の配列なら, 値の範囲を返す関数
 
     番号の並びや, 0 と 1 の印のことがあり, 途中の値で埋めると意味が無くなる. 先頭か
     ら最後までの件から, 同じ間隔で LOOKED 件までを読む
@@ -249,12 +249,13 @@ def is_whole(root: Path, side: Side) -> bool:
 
     Returns
     ----------
-    whole: bool
-        読んだ値が全て整数なら True (複素数の配列と, 1 件も読めないときは False)
+    found: Optional[tuple[float, float]]
+        読んだ値の最小と最大 (整数でない値があるか, 複素数の配列か, 1 件も読めない
+        ときは None)
     """
     places = [place for place, shape in zip(side.places, side.shapes)
               if place is not None and shape is not None]
-    read = 0
+    ends: list[float] = []
     for place in places[::ceil(len(places) / LOOKED) or 1]:
         try:
             array = read_array(root / place)
@@ -262,10 +263,11 @@ def is_whole(root: Path, side: Side) -> bool:
             # 読めない件は, 値の範囲を読むときに名前を挙げて伝える
             continue
         if np.iscomplexobj(array) or (array != np.rint(array)).any():
-            return False
-        read += 1
+            return None
+        ends += [float(array.min()), float(array.max())]
+    found = (min(ends), max(ends)) if ends else None
 
-    return read > 0
+    return found
 
 
 def spatial_axes(
@@ -961,7 +963,7 @@ def check_room(
 def plan_lengths(
     sides: list[Side], options: dict, room: Optional[float] = None,
     doubt: Optional[Callable[[list[Optional[int]]], bool]] = None,
-    whole: Optional[Callable[[Side], bool]] = None
+    whole: Optional[Callable[[Side], Optional[tuple]]] = None
 ) -> list[Optional[dict]]:
     """
     件ごとに長さの違う配列を, どの長さにそろえるかを決める関数
@@ -977,9 +979,9 @@ def plan_lengths(
     doubt: Optional[Callable[[list[Optional[int]]], bool]] = None
         長さを選んでいないときに, 件ごとの長さから, ほかの読み方のデータに見えるか
         を返す関数 (True ならそろえない. None なら見ない)
-    whole: Optional[Callable[[Side], bool]] = None
-        値が全て整数の配列かを返す関数 (True なら, 平均でなく 0 で埋める. None なら
-        見ない)
+    whole: Optional[Callable[[Side], Optional[tuple]]] = None
+        値が全て整数の配列なら, 値の最小と最大を返す関数 (返せば, 平均でなく 0 で埋
+        める. None なら見ない)
 
     Returns
     ----------
@@ -989,7 +991,8 @@ def plan_lengths(
         median, longest (元の長さの, 一番短い, 真ん中, 一番長い値), long_items
         (length より長い件の数), blank (埋めた所の割合). 長い件が一部だけなら
         advised (勧める長さ) も持つ. 同じ長さの組の配列で, 少しの件だけ長さが違え
-        ば, apart (その件の数) と apart_examples も持つ
+        ば, apart (その件の数) と apart_examples も持つ. 値が全て整数なので平均の代
+        わりに 0 で埋めた配列は, 0 と 1 だけでなければ whole (True) も持つ
 
     Raises
     ----------
@@ -1055,16 +1058,19 @@ def plan_lengths(
     check_room(sides, axes, lengths, groups, chosen, room)
     for index, apart in (item for group in groups for item in group.items()):
         filled = given[index].fill if index in given else None
+        found = whole(sides[index]) if (
+            filled is None and fill == "mean" and whole is not None
+        ) else None
         if filled is None:
-            filled = "zero" if fill == "mean" and whole is not None and (
-                whole(sides[index])
-            ) else fill
+            filled = fill if found is None else "zero"
         plans[index] = {
             "axis": axes[index], "length": chosen[index], "fill": filled,
             "cut": cut, **length_counts(lengths[index], chosen[index]),
             **({"apart": len(apart), "apart_examples": [
                 str(sides[index].places[item]) for item in apart[:3]
             ]} if apart else {}),
+            **({} if found is None or 0 <= found[0] <= found[1] <= 1
+               else {"whole": True}),
         }
 
     return plans
@@ -1535,7 +1541,7 @@ def filled_text(
     text = "短い件は、後ろを" + FILLS[next(iter(held))] if len(held) == 1 else (
         "短い件の後ろは、" + "、".join(
             f"{joined(names)}を{FILLS[fill]}" for fill, names in held.items()
-        )
+        ).replace(" 、", "、")
     )
     text = f"{text}で埋めました"
 
@@ -1603,6 +1609,14 @@ def fitted_finding(
         "ろを切って、埋める所を減らせます。" if long else
         f"長さを変えるときは、{option}{form}書いてください。"
     )
+    zeros = [shown_name(kind, word, kinds)
+             for kind, word, _, item in items if item.get("whole")]
+    if blank and zeros:
+        parts.append(
+            f"{joined(zeros)}は値が全て整数なので 0 で埋めました。番号や印でない"
+            f"なら、「{OPTION_NAMES[FILL_OPTION]}」に edge と書くと、端の値で埋め"
+            "ます。"
+        )
     if blank and any(item["fill"] == "mean" for _, _, _, item in items):
         parts.append(
             "音の波形のように、0 が無音や動きの無いことを表すなら、「"
