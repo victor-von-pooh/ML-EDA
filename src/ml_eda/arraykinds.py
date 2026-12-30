@@ -1344,7 +1344,12 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
     if not found or found[0].full < 2 or is_series(found[0].names) or (
         found[0].main in found[0].values
     ):
-        return None
+        # 軸が 2 つの配列 (件数 x 長さの波形など) は, 1 件ずつのファイルの形でもある
+        # ので, 名前から組が見つからないときだけ, まとめた配列かを調べる
+        guess = guess_stacked(root, places, base, False) if (
+            not placed and even_counts(root, places, base, 2)
+        ) else None
+        return guess
     kinds = choose_kinds(root, places, options, base, found=found)
     best = next(item for item in found if item.names == kinds.names)
     if placed and not {*placed} < {*best.names}:
@@ -1467,10 +1472,15 @@ def guess_stacked(
     looks = {(shape[1:], mark) for shape, mark in forms}
     clear = decided or any(
         is_known(name, MAIN_WORDS + ANSWER_WORDS) for name in files
-    ) or len(looks) > 1 or value_spread(root, Reading(
-        STACKED_WAY, {"": files}, [*files], kinds.parts.main, None,
-        (0, True, True, True), 1, True, []
-    ), base) >= CLEAR_SPREAD
+    ) or len(looks) > 1
+
+    # 値の大きさの違いを見るのは, 軸が 3 つ以上のときだけ. 軸が 2 つなら, 明るさの
+    # 違う画像を 1 枚ずつ置いたものかもしれない
+    if not clear and max(len(shape) for shape, _ in forms) > 2:
+        clear = value_spread(root, Reading(
+            STACKED_WAY, {"": files}, [*files], kinds.parts.main, None,
+            (0, True, True, True), 1, True, []
+        ), base) >= CLEAR_SPREAD
     guess = {"files": len(places), "clear": clear, "readings": [{
         "names": kinds.names, "main": kinds.parts.main,
         "target": kinds.target, "items": count,

@@ -18,7 +18,8 @@ from ml_eda.arrayprep import dtype_reason
 from ml_eda.arrays import (
     COLUMN_KINDS, INPUT_NAMES, SINGLE_NAMES,
     TARGET_FOLDERS, answer_names, decode_column, file_forms, is_column,
-    made_columns, named_examples, pick_named, placed_header, side_folders
+    is_single, made_columns, named_examples, pick_named, placed_header,
+    side_folders
 )
 from ml_eda.loaders import check_inside
 from ml_eda.media import (
@@ -552,7 +553,9 @@ def mostly_numbered(names: list[str]) -> bool:
     return numbered
 
 
-def even_counts(root: Path, places: list[str], base: Optional[Path]) -> bool:
+def even_counts(
+    root: Path, places: list[str], base: Optional[Path], axes: int = 3
+) -> bool:
     """
     1 つのファイルを 1 件としても, まとめた配列としても読めるかを返す関数
 
@@ -564,12 +567,14 @@ def even_counts(root: Path, places: list[str], base: Optional[Path]) -> bool:
         読むディレクトリからの, 配列のファイルの場所
     base: Optional[Path]
         外を指すリンクを確かめるときのルート (None なら確かめない)
+    axes: int = 3
+        配列の軸の数の下限
 
     Returns
     ----------
     even: bool
-        番号だけの違いでない名前が 2 つ以上あり, どの配列も軸が 3 つ以上で, 側ごと
-        に先頭の軸の長さがそろうなら True
+        番号だけの違いでない名前が 2 つ以上あり, どの配列も軸が axes 個以上で, 側
+        ごとに先頭の軸の長さがそろうなら True. 1 件に 1 つの値の配列があれば False
     """
     from ml_eda.arraykinds import is_series
 
@@ -585,7 +590,10 @@ def even_counts(root: Path, places: list[str], base: Optional[Path]) -> bool:
     except ValueError:
         return False
     shapes = dict(zip(listed, (shape for shape, _ in forms)))
-    even = all(len(shape) > 2 and shape[0] > 1 for shape in shapes.values())
+    even = all(
+        len(shape) >= axes and shape[0] > 1 and not is_single(shape)
+        for shape in shapes.values()
+    )
     even = even and all(
         len({shapes[place][0] for place in held.values()}) == 1
         for held in groups.values()
