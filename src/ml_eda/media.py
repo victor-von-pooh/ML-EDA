@@ -6,7 +6,7 @@ import os
 import re
 import struct
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Optional, Union
@@ -457,6 +457,28 @@ def has_classes(labels: Optional[list[str]]) -> bool:
     return found
 
 
+def split_levels(places: Iterable[str]) -> list[tuple[str, ...]]:
+    """
+    フォルダの段のうち, 分割の名前だけが並ぶものを返す関数
+
+    Parameters
+    ----------
+    places: Iterable[str]
+        件ごとの, 読むディレクトリからの場所
+
+    Returns
+    ----------
+    levels: list[tuple[str, ...]]
+        上の段から順の, 件ごとのフォルダの名前 (SPLIT_NAMES. 1 種類だけの段も入れ
+        る. 浅い所に置いた件があれば, それより深い段は見ない)
+    """
+    folders = [place.split("/")[:-1] for place in places]
+    levels = [level for level in zip(*folders)
+              if all(name.lower() in SPLIT_NAMES for name in level)]
+
+    return levels
+
+
 def attach_splits(
     frame: pd.DataFrame, names: Optional[list[str]] = None
 ) -> tuple[pd.DataFrame, dict]:
@@ -482,10 +504,10 @@ def attach_splits(
     # 列の名前の部品は, この部品を使う側なので使うときに読む
     from ml_eda.paired import free_column
 
-    folders = [place.split("/")[:-1] for place in frame["path"]]
-    levels = [*zip(*folders)] if names is None else [tuple(names)]
-    found = [level for level in levels if len(set(level)) > 1
-             and all(name.lower() in SPLIT_NAMES for name in level)]
+    levels = split_levels(frame["path"] if names is None else [
+        f"{name}/" for name in names
+    ])
+    found = [level for level in levels if len(set(level)) > 1]
     if not found:
         return frame, {}
     names = [*found[0]]

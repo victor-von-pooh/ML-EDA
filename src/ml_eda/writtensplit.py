@@ -5,6 +5,7 @@
 学習用とテスト用だけに分けて配るデータは多いが, 検証用が無いと, 学習の途中で最も良
 いモデルを選べない. テスト用は最後の確認に残し, 学習用から取る
 """
+from dataclasses import replace
 from typing import Any, Optional
 
 import pandas as pd
@@ -12,10 +13,13 @@ import pandas as pd
 from ml_eda.data import Data
 from ml_eda.demonstrations import EPISODE_COLUMN, FRAME_COLUMN
 from ml_eda.longsounds import group_name
+from ml_eda.media import FOLDER_SPLIT, METADATA_KINDS, split_levels
+from ml_eda.paired import free_column
 from ml_eda.pipeline import (
     ROW_COLUMN, SPLIT_COLUMN, assign_splits, read_splits
 )
 from ml_eda.recipe import PART_RATIO, TRAIN_PART
+from ml_eda.stacked import split_mark
 
 
 def written_splits(data: Data) -> list[dict]:
@@ -60,6 +64,60 @@ def written_splits(data: Data) -> list[dict]:
                        "split": split})
 
     return splits
+
+
+def with_lone_split(data: Data, split: dict) -> tuple[Data, list[str]]:
+    """
+    分割のフォルダが 1 つだけになったデータに, レシピの使う分け方の列を足す関数
+
+    フォルダの名前の列 (media.attach_splits) は, train と test のように 2 つ以上に
+    分けたデータにだけ付く. 評価に使う件を取り分けた残りのように, train だけになっ
+    たデータでも, 同じレシピで書き出せるようにする
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    split: dict
+        レシピの分割
+
+    Returns
+    ----------
+    held: tuple[Data, list[str]]
+        列を足したデータと, テスト用が無いことを伝える文 (レシピがこの列を使ってい
+        ないか, 列があるか, 分割のフォルダに置いていなければ, 渡したものと空)
+
+    Raises
+    ----------
+    ValueError
+        全ての件が, 学習用でない分割のフォルダにある場合
+    """
+    column, columns = split.get("column"), {*map(str, data.frame.columns)}
+    if split.get("method") != "given" or data.kind not in METADATA_KINDS or (
+        column in columns or column != free_column(FOLDER_SPLIT, {*columns})
+        or "path" not in columns or not len(data.frame)
+    ):
+        return data, []
+    places = data.frame["path"]
+    if (data.source.get("array_choice") or {}).get("stacked") is not None:
+        # まとめた配列は, ファイルの名前で分けてあることもある
+        places = [f"{(split_mark(place) or [''])[0]}/" for place in places]
+    names = next((level for level in split_levels(places)
+                  if len(set(level)) == 1), None)
+    if names is None:
+        return data, []
+    name = names[0]
+    if read_splits(pd.Series([name]))[0] != "train":
+        raise ValueError(
+            f"分け方の列「{column}」は、学習用とテスト用などに分けたフォルダかファ"
+            f"イルの名前の列ですが、今のデータは {name} の件だけで、学習用がありま"
+            "せん。分割の方法を選び直してください。"
+        )
+    held = replace(data, frame=data.frame.assign(**{column: names})), [
+        f"データが {name} の件だけなので、テスト用はありません。"
+    ]
+
+    return held
 
 
 def part_draft(data: Data, rows: pd.DataFrame) -> dict:
