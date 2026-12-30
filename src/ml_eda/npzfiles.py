@@ -273,18 +273,19 @@ def load_array(path: Path, mode: Optional[str] = None) -> np.ndarray:
         with np.load(spot[0], allow_pickle=False) as archive:
             array = archive[spot[1]]
         return array
-    held = packed_array(*spot)
-    array = np.array(held) if mode is None else held
+    array = packed_array(*spot, whole=mode is None)
 
     return array
 
 
-def packed_array(path: Path, name: str) -> np.ndarray:
+def packed_array(path: Path, name: str, whole: bool = False) -> np.ndarray:
     """
     .npz の中の配列の 1 つを開く関数
 
     1 件ずつ読むたびに全体を読まないように, 圧縮していないファイルでは中身をディス
-    クに置いたまま開き, 圧縮したファイルでは広げた配列を覚えておく
+    クに置いたまま開き, 圧縮したファイルでは広げた配列を覚えておく. ディスクに置い
+    たまま開くと, PC がほかの作業でディスクに書いている間は 1 回に数ミリ秒待つの
+    で, 全て使うなら, その所をそのまま読む
 
     Parameters
     ----------
@@ -292,11 +293,13 @@ def packed_array(path: Path, name: str) -> np.ndarray:
         .npz のファイル
     name: str
         配列の名前
+    whole: bool = False
+        全てをメモリに読むか
 
     Returns
     ----------
     held: np.ndarray
-        配列
+        配列 (whole なら, 書き換えてもほかの読み込みに影響しない)
 
     Raises
     ----------
@@ -316,14 +319,15 @@ def packed_array(path: Path, name: str) -> np.ndarray:
         if name not in held:
             with np.load(path, allow_pickle=False) as archive:
                 held[name] = archive[name]
-        return held[name]
+        return np.array(held[name]) if whole else held[name]
 
     # 圧縮していなければ, .npy がそのまま入っている. 頭の形式は, 読み込みのときに
     # file_headers が確かめている
     with path.open("rb") as file:
         file.seek(entry.header_offset + ZIP_SIZES)
         sizes = struct.unpack("<HH", file.read(ZIP_HEAD - ZIP_SIZES))
-        file.seek(entry.header_offset + ZIP_HEAD + sum(sizes))
+        start = entry.header_offset + ZIP_HEAD + sum(sizes)
+        file.seek(start)
         reader = {
             (1, 0): np.lib.format.read_array_header_1_0,
             (2, 0): np.lib.format.read_array_header_2_0
@@ -332,6 +336,9 @@ def packed_array(path: Path, name: str) -> np.ndarray:
         reason = dtype_reason(dtype)
         if reason is not None:
             raise ValueError(f"{path.name} の配列 {name} は{reason}")
+        if whole:
+            file.seek(start)
+            return np.lib.format.read_array(file, allow_pickle=False)
         opened = np.memmap(path, dtype=dtype, mode="r", offset=file.tell(),
                            shape=shape, order="F" if fortran else "C")
 
