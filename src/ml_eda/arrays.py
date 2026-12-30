@@ -31,6 +31,7 @@
   正解を使わない (圧縮, 生成, 式から学ぶ課題など) なら, タスクを none にし,
   目的変数と正解の手順は置かない. 入力の配列だけを書く
 """
+import math
 import os
 import re
 import zipfile
@@ -129,6 +130,9 @@ STACKED_FILES = 4
 
 # 1 件に 1 つの値 (クラスか数) の正解とみなす配列の名前
 SINGLE_NAMES = (*TARGET_NAMES, *LABEL_COLUMNS)
+
+# .npz の 1 つの配列だけを表として読んだときに, 使っていない配列を並べる数
+UNREAD_LIMIT = 6
 
 # 1 件に 1 つの値の列を正解にできるタスク
 VALUE_TASKS = ("classification", "regression")
@@ -343,6 +347,38 @@ def is_held(name: str) -> bool:
     return held
 
 
+def field_counts(headers: dict, usable: list[str]) -> set[int]:
+    """
+    場や断面のような 3 次元以上の配列に, 件数の同じ相手の配列があるときの件数を
+    返す関数
+
+    Parameters
+    ----------
+    headers: dict
+        file_headers の結果
+    usable: list[str]
+        array_names の結果
+
+    Returns
+    ----------
+    counts: set[int]
+        件数 (3 次元以上の配列が無いか, 相手が無ければ空). 1 件の値の数が 3 次元以
+        上の配列と同じ 2 次元の配列は, 同じ画像の画素を 1 列に並べた特徴の表 (手書
+        きの数字のデータなど) とみなし, 相手に数えない
+    """
+    shapes = [headers[name][0] for name in usable]
+    counts = {
+        shape[0] for index, shape in enumerate(shapes) if len(shape) >= 3
+        and any(
+            other[0] == shape[0]
+            and other[1:] != (math.prod(shape[1:]),)
+            for other in shapes[:index] + shapes[index + 1:]
+        )
+    }
+
+    return counts
+
+
 def sniff_array_file(path: Path) -> float:
     """
     数値の配列を集めた 1 つのファイルとして読めるかの確率を返す関数
@@ -358,9 +394,9 @@ def sniff_array_file(path: Path) -> float:
         確率
     """
     # 表としての読み込み (0.8) より先にするのは, 入力か, 名前で決まった
-    # 正解が 3 次元以上か, 表の列にできない複素数のときだけ. 表として読めた
-    # .npz (特徴の 2 次元の配列の後に, 元の画像の 3 次元の配列を持つもの
-    # など) は, 表のまま読む
+    # 正解が 3 次元以上か, 表の列にできない複素数のときと, 寸法や条件の
+    # 2 次元の配列を, 件数の同じ場や断面より先に保存したときだけ. 特徴の
+    # 2 次元の配列の後に, 同じ画像の 3 次元の配列を持つものは, 表のまま読む
     if not path.is_file() or path.suffix.lower() not in (".npz", ".npy"):
         return 0.0
     headers = file_headers(path)
@@ -373,7 +409,9 @@ def sniff_array_file(path: Path) -> float:
     if chosen["target"] and "target" not in chosen["guessed"]:
         picked.append(chosen["target"])
     if any(len(headers[name][0]) >= 3 or headers[name][1].kind == "c"
-           for name in picked):
+           for name in picked) or field_counts(
+        headers, array_names(headers)
+    ):
         return 0.85
 
     # 2 次元だけの .npz は, 選び直せるように候補に残す
@@ -623,6 +661,13 @@ def choose_input(
                 "ください。"
             )
         source = min(others, key=is_held)
+
+        # 座標の格子のように件数の違う 2 次元の配列を先に保存していても, 場や
+        # 断面と件数の同じ配列を入力にする
+        counts = field_counts(headers, usable)
+        paired = [key for key in others if {*headers[key][0][:1]} & counts]
+        if paired and source not in paired and len(headers[source][0]) == 2:
+            source = min(paired, key=is_held)
     found = (source, ordered and len(pool) > 1)
 
     return found
@@ -4133,6 +4178,8 @@ def choice_findings(
         if left:
             doubt = (f"これより軸の多い配列 {'、'.join(left)} もあります。座標"
                      f"の格子などを選んでいる場合は、{again}")
+            if {*left} <= {*unused}:
+                doubt += extra_advice(unused)
         elif unused:
             doubt = extra_advice(unused) + (
                 f"入力と正解が違う場合は、{again}"
@@ -4143,6 +4190,54 @@ def choice_findings(
     ))
 
     return findings
+
+
+def unread_finding(data: Data) -> Optional[dict]:
+    """
+    .npz の 1 つの配列だけを表として読んだときに, 使っていないほかの配列を伝える気
+    付きを返す関数
+
+    Parameters
+    ----------
+    data: Data
+        表のデータ
+
+    Returns
+    ----------
+    found: Optional[dict]
+        unread_arrays の気付き (使っていない配列が無ければ None). 表の行と件数の同
+        じ配列か, 場のような 3 次元以上の配列があれば, 使うつもりのことが多いので
+        警告にし, 名前も先に並べる
+    """
+    record = data.source.get("unread_arrays")
+    if not record:
+        return None
+    rows = len(data.frame)
+    wanted = [item for item in record["arrays"]
+              if item["shape"][:1] == [rows] or len(item["shape"]) >= 3]
+    others = [item for item in record["arrays"] if item not in wanted]
+    names = [
+        "{} ({})".format(item["name"], " x ".join(
+            f"{size:,}" for size in item["shape"]
+        ) or "1 つの値") for item in wanted + others
+    ]
+    more = len(names) - UNREAD_LIMIT
+    listed = "、".join(names[:UNREAD_LIMIT]) + (
+        f" と、ほかの {more:,} 個の配列" if more > 0 else ""
+    )
+    how = (
+        f"「読み込み」で「{LOADER_NAMES['array_file']}」を選んで、登録し直して"
+        "ください。1 行を 1 件とする表で使う場合は、" if record["as_arrays"]
+        else ""
+    )
+    found = array_finding(
+        "warning" if wanted else "info", "unread_arrays",
+        f"このファイルのうち、配列 {record['read']} だけを表として読みました。"
+        f"{listed} は使っていません。一緒に使う場合は、{how}全ての列を 1 つの "
+        "csv にまとめて、登録し直してください。"
+    )
+
+    return found
 
 
 def group_finding(
