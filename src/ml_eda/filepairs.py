@@ -37,6 +37,9 @@ from ml_eda.paired import (
     KEEP_ROWS, Group, describe_group, free_column, group_warnings,
     material_name, numbered, stem_key
 )
+from ml_eda.partnersteps import (
+    fit_text, is_scattered, large_message, partner_fit
+)
 
 # 読み込みの設定 folders の値 (フォルダの名前をクラスにするか, 名前の 1 か所だけが
 # 違うファイルを組にするか) と, 画面に出す名前. pair は名前の違う所を推定し, 続く 2
@@ -1001,6 +1004,10 @@ def attach_files(
             ) if kind == own else sum(
                 head["rate"] != common for head in read
             )})
+        if own != kind:
+            record["fit"] = partner_fit(record, [
+                heads[place] for place in places if place is not None
+            ])
         frame[group.column] = pd.Series(places, dtype=object)
         records.append(record)
     source["paired_files"] = records
@@ -1384,14 +1391,17 @@ def files_recipe(source: dict) -> list[dict]:
     Returns
     ----------
     materials: list[dict]
-        レシピの materials の要素 (先頭の材料と同じ種類なら, 大きさをそろえる
-        align を付ける). 正解の表が指す音声は, 目的変数にもできるので入れない
+        レシピの materials の要素. 先頭の材料と同じ種類なら, 大きさをそろえる
+        align を付ける. 種類が違えば, その材料だけをそろえる手順を入れる. 正解の表
+        が指す音声は, 目的変数にもできるので入れない
     """
     materials = [
         {"name": item["name"], "kind": item["kind"],
          "column": item["column"],
          **({} if "main_kind" in item else {"align": True}),
-         "item_steps": [dict(step) for step in item["steps"]]}
+         "item_steps": [dict(step) for step in (
+             *item["steps"], *(item.get("fit") or {}).get("steps", [])
+         )]}
         for item in source.get("paired_files") or [] if not is_answer(item)
     ]
 
@@ -1541,8 +1551,10 @@ def file_findings(source: dict, kind: str) -> list[dict]:
             found.append(("warning", "paired_rates", (
                 f"{METADATA_KINDS[item['kind']]['noun']} {item['name']} のうち "
                 f"{item['rates']:,} 件は、サンプリング周波数がほかと違います (最も"
-                f"多いのは {item['rate']:,} Hz)。材料 {item['name']} の 1 件ごとの"
-                f"前処理に{quoted_step('resample')}を足してください。"
+                f"多いのは {item['rate']:,} Hz)。" + (
+                    # 形の気付きがあれば, 手順はそこで伝える
+                    "" if item["odd"] else fit_text(item)
+                )
             ), columns))
         elif item.get("rates"):
             found.append(("warning", "paired_rates", (
@@ -1550,6 +1562,9 @@ def file_findings(source: dict, kind: str) -> list[dict]:
                 "サンプリング周波数が違います。同じ時刻の音を比べられるように、"
                 f"1 件ごとの前処理に{quoted_step('resample')}を足してください。"
             ), columns))
+        large = large_message(item)
+        if large is not None:
+            found.append(("info", "paired_large", large, columns))
     outside = source.get("unpaired_files")
     if outside:
         # 種類の違う組では, 余ったファイルに両方の種類が混ざる
@@ -1739,15 +1754,17 @@ def odd_message(item: dict) -> str:
     steps = quoted_step("resize") if item["kind"] == "image" else (
         f"{quoted_step('resample')}{quoted_step('fix_length')}"
     )
-    message = (
-        f"{noun} {item['name']} のうち {item['odd']:,} 件は、形がほかと違います "
-        f"(最も多い形は {' x '.join(map(str, item['shape']))}、例: "
-        f"{'、'.join(item['odd_examples'])})。" + (
-            f"材料 {item['name']} の 1 件ごとの前処理に{steps}を足してそろえてく"
-            "ださい。" if "main_kind" in item else
-            f"1 件ごとの前処理に{steps}を足すと、組の両方を同じ手順でそろえま"
-            "す。"
-        )
+    shape = " x ".join(map(str, item["shape"]))
+    examples = "、".join(item["odd_examples"])
+    if "main_kind" in item and is_scattered(item):
+        told = (f"{noun} {item['name']} は、形が 1 件ごとに違います (先頭の件は "
+                f"{shape}、例: {examples})。")
+    else:
+        told = (f"{noun} {item['name']} のうち {item['odd']:,} 件は、形がほかと違"
+                f"います (最も多い形は {shape}、例: {examples})。")
+    message = told + (
+        fit_text(item) if "main_kind" in item else
+        f"1 件ごとの前処理に{steps}を足すと、組の両方を同じ手順でそろえます。"
     )
 
     return message

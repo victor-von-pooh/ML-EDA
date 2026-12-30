@@ -1,0 +1,376 @@
+"""
+件と種類の違う組の相手 (写真の件の音声など) をそろえる, 1 件ごとの前処理の下書き
+
+件の側の手順は, 種類の違う相手にはかからない. 実際に録った音声は長さがほとんどそろわ
+ないので, 相手だけにかける手順を, 書き出しの下書きに初めから入れる. 手順の順と数は,
+ML-Quest の式で組み立てる課題の下書きと同じにする (同じデータを, どちらから始めても,
+同じ長さと大きさにするため)
+"""
+import math
+from typing import Optional
+
+from ml_eda.names import quoted_step
+
+# これより長い (サンプルの数) 音声は, 1 件でもメモリに入らないことがあるので, 始めの
+# 所だけを使う. 使う長さは, 候補 (秒. 長い順) のうち, 1 件のサンプルの数が上限までの
+# もの
+WHOLE_SAMPLES, PART_SAMPLES = 10 * 44_100, 100_000
+WAYS = (8, 4, 2, 1, 0.5, 0.25)
+
+# 長い辺がこれより大きい画像は, この長さまで縮める. 縮めた後の辺をそろえる倍数と, 大き
+# さのそろった画像を縮めてよい, 縮めた後の短い辺の下限 (細長い画像は縮めない)
+LONG_SIDE, SIDE_STEP, SHORT_SIDE = 256, 8, 64
+
+# 色の数ごとの, 色の形式をそろえる手順
+COLOR_STEPS = {3: "rgb", 1: "grayscale"}
+
+# 縦横の比がこの割合より違う画像は, そろえると形がゆがむとみなす
+BENT_RATE = 0.02
+
+# 手順ごとの, 何をどうそろえるかの文
+STEP_TEXTS = {
+    "resample": "で {rate:,} Hz に",
+    "mix_channels": "で {channels} チャンネルに",
+    "fix_length": "で {seconds:g} 秒に",
+    "rgb": "で 3 つの色に",
+    "grayscale": "で白黒に",
+    "resize": "で {width:,} x {height:,} に",
+}
+
+
+def partner_fit(record: dict, heads: list[dict]) -> dict:
+    """
+    種類の違う相手をそろえる手順と, その手順で変わる件の数を調べる関数
+
+    Parameters
+    ----------
+    record: dict
+        paired_files の 1 つ (kind, shape, odd, steps と, 音声なら rate, rates)
+    heads: list[dict]
+        読めた相手の, 件ごとの形 (filepairs.file_head の返り値)
+
+    Returns
+    ----------
+    fit: dict
+        steps (手順. そろっていて, 長くも大きくもなければ空), large (長いので始めの
+        所だけにするか, 大きいので縮めるか) と, 音声なら cut (終わりを切る件の数),
+        filled (無音を足す件の数), 画像なら changed (大きさを変える件の数), bent (
+        そのうち, 縦横の比が変わる件の数)
+    """
+    fit = (sound_fit if record["kind"] == "audio" else picture_fit)(
+        record, heads
+    )
+
+    return fit
+
+
+def sound_fit(record: dict, heads: list[dict]) -> dict:
+    """
+    音声の相手の周波数, チャンネルの数, 長さをそろえる手順を決める関数
+
+    Parameters
+    ----------
+    record: dict
+        paired_files の 1 つ
+    heads: list[dict]
+        読めた相手の, 件ごとの形
+
+    Returns
+    ----------
+    fit: dict
+        steps, large, cut, filled (partner_fit を参照)
+    """
+    fit: dict = {"steps": [], "large": False, "cut": 0, "filled": 0}
+    if not heads:
+        return fit
+    rate, (channels, count) = record["rate"], record["shape"]
+    fit["large"] = count > WHOLE_SAMPLES
+    if record["rates"]:
+        fit["steps"].append({"op": "resample", "rate": rate})
+    if record["rates"] or record["odd"]:
+        fit["steps"].append({"op": "mix_channels", "channels": channels})
+    elif not fit["large"]:
+        return fit
+    seconds = next(
+        (way for way in WAYS if way * rate <= PART_SAMPLES), WAYS[-1]
+    ) if fit["large"] else even_seconds(count, rate)
+    fit["steps"].append({"op": "fix_length", "seconds": seconds})
+
+    # 周波数をそろえた後の長さとの比べ
+    length = samples_of(seconds, rate)
+    lengths = [-(-head["shape"][1] * rate // head["rate"]) for head in heads]
+    fit["cut"] = sum(size > length for size in lengths)
+    fit["filled"] = sum(size < length for size in lengths)
+
+    return fit
+
+
+def samples_of(seconds: float, rate: int) -> int:
+    """
+    長さを決まった秒にそろえた後の, サンプルの数を返す関数
+
+    Parameters
+    ----------
+    seconds: float
+        秒
+    rate: int
+        サンプリング周波数
+
+    Returns
+    ----------
+    count: int
+        サンプルの数 (audioprep.fix_length と同じ四捨五入)
+    """
+    count = max(math.floor(seconds * rate + 0.5), 1)
+
+    return count
+
+
+def even_seconds(count: int, rate: int) -> float:
+    """
+    サンプルの数を, 同じ数に戻せる短い小数の秒数にする関数
+
+    Parameters
+    ----------
+    count: int
+        1 件のサンプルの数
+    rate: int
+        サンプリング周波数
+
+    Returns
+    ----------
+    seconds: float
+        秒数
+    """
+    exact = count / rate
+    shorts = [round(exact, digits) for digits in range(1, 9)]
+    seconds = next(
+        (short for short in shorts if samples_of(short, rate) == count), exact
+    )
+
+    return seconds
+
+
+def picture_fit(record: dict, heads: list[dict]) -> dict:
+    """
+    画像の相手の大きさと色の形式を, そろえる手順を決める関数
+
+    Parameters
+    ----------
+    record: dict
+        paired_files の 1 つ
+    heads: list[dict]
+        読めた相手の, 件ごとの形
+
+    Returns
+    ----------
+    fit: dict
+        steps, large, changed, bent (partner_fit を参照)
+    """
+    fit: dict = {"steps": [], "large": False, "changed": 0, "bent": 0}
+    if not heads:
+        return fit
+    channels, *common = record["shape"]
+    small = [
+        max(round(side * LONG_SIDE / max(common) / SIDE_STEP), 1) * SIDE_STEP
+        for side in common
+    ]
+    fit["large"] = max(common) > LONG_SIDE and (
+        bool(record["odd"]) or min(small) >= SHORT_SIDE
+    )
+    if not record["odd"] and not fit["large"]:
+        return fit
+    height, width = small if fit["large"] else common
+
+    # 色は, 形がそろわないときだけそろえる. 読み込みが付けた手順 (色をそろえる手順か, 元
+    # の数で使う手順) があれば変えない
+    if record["odd"] and channels in COLOR_STEPS and not record["steps"]:
+        fit["steps"].append({"op": COLOR_STEPS[channels]})
+    fit["steps"].append({"op": "resize", "width": width, "height": height})
+    sizes = [head["shape"][1:] for head in heads]
+    fit["changed"] = sum([*size] != [height, width] for size in sizes)
+    fit["bent"] = sum(
+        abs(tall * common[1] / (wide * common[0]) - 1) > BENT_RATE
+        for tall, wide in sizes
+    )
+
+    return fit
+
+
+def fit_text(item: dict) -> str:
+    """
+    相手をそろえる手順を下書きに入れたことと, 変わる件の数を伝える文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ (fit の手順があるもの)
+
+    Returns
+    ----------
+    text: str
+        手順, 変わる件の数, 理由
+    """
+    # ML-Quest は, この文の「材料 … の 1 件ごとの前処理に」から後ろを, 自分の下書きの文
+    # に替える. 書き出しを変えるときは, ML-Quest も一緒に変える
+    fit = item["fit"]
+    steps = [step for step in [*item["steps"], *fit["steps"]]
+             if step["op"] in STEP_TEXTS]
+    text = (
+        f"材料 {item['name']} の 1 件ごとの前処理に、{steps_text(steps)}そろえる"
+        f"手順を下書きに入れてあります。{reason_text(item)}"
+    ) + (sound_text(item) if item["kind"] == "audio" else picture_text(item))
+
+    return text
+
+
+def steps_text(steps: list[dict]) -> str:
+    """
+    手順ごとに, 何をどうそろえるかを並べた文を作る関数
+
+    Parameters
+    ----------
+    steps: list[dict]
+        手順 (STEP_TEXTS にあるもの)
+
+    Returns
+    ----------
+    text: str
+        手順の名前と, そろえた後の値を「、」で並べた文
+    """
+    text = "、".join(
+        quoted_step(step["op"]) + STEP_TEXTS[step["op"]].format(**step)
+        for step in steps
+    )
+
+    return text
+
+
+def reason_text(item: dict) -> str:
+    """
+    どの件の形に合わせたかの文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ
+
+    Returns
+    ----------
+    text: str
+        文 (形がそろっているか, 長いか大きいので小さくするなら空)
+    """
+    if not item["odd"] or item["fit"]["large"]:
+        text = ""
+    elif is_scattered(item):
+        text = "同じ形の件が無いので、先頭の件に合わせてあります。"
+    else:
+        text = "一番多い形に合わせてあります。"
+
+    return text
+
+
+def is_scattered(item: dict) -> bool:
+    """
+    相手の形が, 1 件ごとに全て違うかを返す関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ
+
+    Returns
+    ----------
+    scattered: bool
+        2 件以上あり, 同じ形の件が 1 組も無ければ True
+    """
+    scattered = item["odd"] > 0 and item["count"] - item["odd"] == 1
+
+    return scattered
+
+
+def sound_text(item: dict) -> str:
+    """
+    音声の相手で, 切る件と無音を足す件の数を伝える文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ
+
+    Returns
+    ----------
+    text: str
+        文 (どの件の長さも変わらなければ空)
+    """
+    fit, seconds = item["fit"], item["shape"][1] / item["rate"]
+    parts = [text.format(count=count) for text, count in (
+        ("長い {count:,} 件は終わりを切り", fit["cut"]),
+        ("短い {count:,} 件は足りない所を無音にし", fit["filled"]),
+    ) if count]
+    text = f"{'、'.join(parts)}ます。" if parts else ""
+    if fit["large"]:
+        length = f"{seconds:,.0f} 秒" if seconds < 120 else (
+            f"{seconds / 60:,.0f} 分"
+        )
+        text += (
+            f"元の音声は {length}と長く、そのままでは 1 件でもメモリが足りなくなる"
+            "ことがあるので、始めの所だけを使います。長い音が要る課題なら、秒数を大"
+            "きくしてください。"
+        )
+
+    return text
+
+
+def picture_text(item: dict) -> str:
+    """
+    画像の相手で, 大きさを変える件の数を伝える文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ
+
+    Returns
+    ----------
+    text: str
+        文 (どの件の大きさも変わらなければ空)
+    """
+    fit = item["fit"]
+    height, width = item["shape"][1:]
+    text = f"大きさの違う {fit['changed']:,} 件を伸び縮みさせます。" if (
+        fit["changed"] and not fit["large"]
+    ) else ""
+    if fit["bent"]:
+        text += f"縦横の比が違う {fit['bent']:,} 件は、形がゆがみます。"
+    if fit["large"]:
+        text += (
+            f"元の画像は {width:,} x {height:,} と大きいので、縮めてあります。細か"
+            "い所を見る課題なら、大きさを書き直してください。"
+        )
+
+    return text
+
+
+def large_message(item: dict) -> Optional[str]:
+    """
+    形のそろった長い音声か大きい画像を, 小さくする下書きを伝える文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ
+
+    Returns
+    ----------
+    message: Optional[str]
+        文 (形か周波数がそろっていなければ, ほかの気付きが伝えるので None. 長くも大
+        きくもなければ None)
+    """
+    fit = item.get("fit") or {}
+    if item["odd"] or item.get("rates") or not fit.get("large"):
+        return None
+    noun = "長い音声" if item["kind"] == "audio" else "大きい画像"
+    message = f"組にした {item['name']} は{noun}です。{fit_text(item)}"
+
+    return message
