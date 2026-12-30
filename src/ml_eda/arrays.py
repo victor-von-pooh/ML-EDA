@@ -1883,7 +1883,7 @@ def sniff_array_folder(path: Path) -> float:
     if pointed and rows - pointed and files - pointed:
         return 0.85
     inputs = files - pointed
-    others = count_files(path) - len(files & pointed)
+    others = count_files(path, noted=False) - len(files & pointed)
     score = 0.4 if inputs and len(inputs) >= 0.5 * others else 0.0
 
     return score
