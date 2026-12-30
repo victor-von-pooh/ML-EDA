@@ -375,6 +375,9 @@ def test_given_splits(tmp_path: Path) -> None:
     write_photos(root, ["test/r_10_depth.png"])
     data = as_images(root)
     assert "学習用 8 件、検証用 2 件、テスト用 2 件" in messages(data)["cameras"]
+    # (フォルダの名前からは, 分け方の列をもう 1 つ作らない)
+    assert "folder_split" not in data.frame
+    assert "folder_split" not in data.source
     exported(data, tmp_path / "out")
     dataset = load_dataset(tmp_path / "out")
     wanted = {"train": names[:8], "valid": names[8:10], "test": names[10:]}

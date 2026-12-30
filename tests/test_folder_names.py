@@ -1,5 +1,5 @@
 """
-学習用とテスト用に分けたフォルダと, 1 件ずつのフォルダに置いた音声と点群のテスト
+学習用とテスト用に分けたフォルダと, 1 件ずつのフォルダに置いた画像と音声と点群のテスト
 
 分割の名前 (train, test など) をクラスと取り違えずに, 書き出しの分け方に使えるか, 1 件
 ずつのフォルダの名前をクラスとみなさないか, 前のバージョンのレシピが同じ分け方になるか
@@ -108,18 +108,22 @@ def split_numbers(
     numbers: dict[str, list[int]]
         分割の名前から, 小さい順の番号 (write_items が書いた 1 からの数)
     """
+    # (画像の画素は, 255 で割った値で届く)
+    scale = 255 if data.kind == "image" else 100
     export_dataset(data, recipe, folder)
     dataset = load_dataset(folder)
     numbers = {}
     for name in dataset.info["splits"]:
         items = np.asarray(dataset.arrays(name)[0])
         tops = items.reshape(len(items), -1).max(axis=1)
-        numbers[name] = sorted(int(round(top * 100)) for top in tops.tolist())
+        numbers[name] = sorted(
+            int(round(top * scale)) for top in tops.tolist()
+        )
 
     return numbers
 
 
-@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("kind", ("image", *KINDS))
 @pytest.mark.parametrize("form, classes", [
     ("{split}/{item}", None),
     ("{split}/{kind}/{item}", {"chair", "desk"}),

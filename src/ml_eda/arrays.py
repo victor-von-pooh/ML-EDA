@@ -62,8 +62,9 @@ from ml_eda.loaders import (
 from ml_eda.media import (
     EXAMPLES, IMAGE_EXTENSIONS, IMAGE_LEVELS, LABEL_COLUMNS, MAX_FILES,
     METADATA_FILE, METADATA_KINDS, METADATA_TABLE, SPLIT_NAMES,
-    attach_metadata, count_files, entry_is_dir, labels_of, link_base,
-    metadata_findings, metadata_key, read_metadata, scan_dir
+    attach_metadata, attach_splits, count_files, entry_is_dir, labels_of,
+    link_base, metadata_findings, metadata_key, read_metadata, scan_dir,
+    split_advice
 )
 from ml_eda.names import (
     LOADER_NAMES, OPTION_NAMES, SPLIT_METHOD_NAMES, quoted_step
@@ -1501,8 +1502,8 @@ def value_columns(data: Data) -> list[str]:
     Returns
     ----------
     names: list[str]
-        読み込みが作った列 (件の名前, 統計, 元の長さ) と, 配列のファイルの
-        場所を書いた列 (組の配列の列も) を除く列
+        読み込みが作った列 (件の名前, 統計, 元の長さ, 学習用やテスト用のフォルダ
+        の名前) と, 配列のファイルの場所を書いた列 (組の配列の列も) を除く列
     """
     # 長さの部品は, この部品を使う側なので使うときに読む
     from ml_eda.lengths import length_columns
@@ -1512,7 +1513,8 @@ def value_columns(data: Data) -> list[str]:
     choice = data.source.get("array_choice") or {}
     framed = bool(choice.get("frames"))
     unused = {*made_columns(paired, framed), *(choice.get("places") or []),
-              *paired_columns(data.source), *length_columns(data.source)}
+              *paired_columns(data.source), *length_columns(data.source),
+              (data.source.get("folder_split") or {}).get("column")}
     names = [str(name) for name in data.frame.columns if name not in unused]
 
     return names
@@ -2787,8 +2789,8 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     )
     from ml_eda.paired import free_column
     from ml_eda.stacked import (
-        STACKED_WAY, attach_values, stacked_pairs, with_placed_way,
-        with_stacked
+        STACKED_WAY, attach_values, split_mark, stacked_pairs,
+        with_placed_way, with_stacked
     )
 
     # 正解の表と組. ルートは絶対パス
@@ -2980,6 +2982,11 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         next(item for item in added["paired_arrays"]
              if item["place"] == lengths[index].word)["fitted"] = plan
 
+    # 学習用とテスト用などに分けた, フォルダかファイルの名前
+    frame, divided = attach_splits(frame, None if stacks is None else [
+        (split_mark(place) or ("", ""))[0] for place in frame["path"]
+    ]) if path.is_dir() else (frame, {})
+
     # 1 件はファイルから毎回読む (全てをメモリに置かない)
     data = Data(
         kind="array", frame=frame,
@@ -3010,7 +3017,7 @@ def load_array_folder(path: Path, **options: Any) -> Data:
                 "splits": [name for name in stacks.groups if name],
             },
             "skipped": [] if stacks is None else stacks.skipped,
-        }), **added,
+        }), **added, **divided,
     }
     if record is not None:
         # 正解の表だけを書き直したときも, 更新時刻が変わるように
@@ -3714,6 +3721,7 @@ def describe_arrays(
     choice = data.source.get("array_choice") or {}
     unused = {*made_columns(arrays["target"] is not None),
               *paired_columns(data.source), *length_columns(data.source),
+              (data.source.get("folder_split") or {}).get("column"),
               target or data.roles.get("target"),
               *([FRAME_COLUMN] if choice.get("frames") else [])}
     groups = [
@@ -4094,11 +4102,17 @@ def split_findings(data: Data, choice: dict) -> list[dict]:
         stacked["splits"]
     )
     where = "のフォルダの配列" if stacked is None else "に分けた配列"
-    findings = [] if len(names) < 2 else [array_finding(
-        "info", "merged_splits",
-        f"{'、'.join(names)} {where}をまとめて読みました。学習用、検証用、テスト"
-        "用は、前処理で分け直してください。"
-    )]
+    findings = []
+    record = data.source.get("folder_split")
+    if record is not None:
+        shown = "、".join(f"{name} が {count:,} 件"
+                         for name, count in record["counts"].items())
+        findings.append(array_finding(
+            "info", "merged_splits",
+            f"{'、'.join(record['counts'])} {where}をまとめて読みました ({shown})。"
+            f"{split_advice('分けた名前', record['column'])}",
+            [record["column"]]
+        ))
     # 1 件に 1 つの値の正解は, フォルダの名前の列. 表に書いた列は, 正解のフォルダ
     # が無くても値があるので見ない
     listed = (data.source.get("metadata") or {}).get("columns") or []
