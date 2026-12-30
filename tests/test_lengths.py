@@ -447,11 +447,16 @@ def test_pairs_are_not_read_as_items(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(("rows", "times", "clear"), [
-    # 1 件に一緒に使う組: どの件もそろう, 1 件だけ違う, 比が決まっている
+    # 1 件に一緒に使う組: どの件もそろう, 1 件だけ違う, 比が決まっている, ほとんど
+    # の件が同じ長さ
     ((8, 8), (TIMES, TIMES), True),
     ((8, 8), (TIMES, [*TIMES[:-1], 20]), True),
     ((8, 8), (TIMES, [-(-time // 4) for time in TIMES]), True),
     ((8, 8), (CUT, CUT), True),
+    # 文と, それを読む声のように, 比が 4 から 6 の間で揺れる組
+    ((8, 8), (TIMES, [
+        time * (4 + index % 3) for index, time in enumerate(TIMES)
+    ]), True),
     # 3 つのうち 2 つだけがそろう組と, 残りの形が違う組
     ((8, 8, 8), (TIMES, TIMES[::-1], TIMES), True),
     ((8, 6), (TIMES, TIMES[::-1]), True),
@@ -497,6 +502,41 @@ def test_lengths_tell_kinds_from_classes(
         data = load_data(root)
         assert len(data.frame) == 12 * len(rows)
         assert {*data.frame["label"]} == {*names}
+
+
+@pytest.mark.parametrize(("form", "times"), [
+    ("s{index:03d}/{kind}", TIMES), ("s{index:03d}/{kind}", TIMES[::-1]),
+    ("{kind}_{index:03d}", [time + 1 for time in TIMES[::-1]])
+])
+def test_named_files_are_not_classes(
+    tmp_path: Path, form: str, times: list[int]
+) -> None:
+    """
+    1 件ごとのフォルダか, 1 つのフォルダに, 種類の名前の配列を置いたときは, 長さが対
+    応しなくても, 1 件のフォルダをクラスとみなさずに読み方を聞くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    form: str
+        ファイルの置き方
+    times: list[int]
+        2 つ目の種類の, 件ごとの長さ
+
+    Returns
+    ----------
+    None
+    """
+    root = write(tmp_path / "data", {
+        form.format(kind=kind, index=index): np.zeros((8, time))
+        for kind, held in (("mel", TIMES), ("mouth", times))
+        for index, time in enumerate(held)
+    })
+    guess = guess_kinds(root)
+    assert guess["clear"] and guess["readings"][0]["items"] == 12
+    with pytest.raises(ValueError, match="「組」にすると、12 件として読めます"):
+        load_data(root)
 
 
 def test_new_items_get_the_same_length(tmp_path: Path) -> None:
