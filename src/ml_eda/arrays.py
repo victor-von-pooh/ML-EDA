@@ -2997,6 +2997,31 @@ def numbered(frame: pd.DataFrame, columns: list) -> pd.DataFrame:
     return frame
 
 
+def analyzed_frame(data: Data) -> pd.DataFrame:
+    """
+    数値の配列のデータの行を, 分析に使う型にして返す関数
+
+    正解の配列があるデータは, 書き出す表を変えないように, 正解の表の列を文字
+    のまま読んでいる. 分析では, 正解の配列が無いデータと同じく数の列を数にし,
+    測った値を 1 つずつクラスとして数えないようにする
+
+    Parameters
+    ----------
+    data: Data
+        数値の配列のデータ
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        数の列を数の型にした行 (data の行は変えない)
+    """
+    texts = [name for name in value_columns(data)
+             if not pd.api.types.is_numeric_dtype(data.frame[name])]
+    frame = numbered(data.frame, texts)
+
+    return frame
+
+
 def as_numbers(column: pd.Series) -> Optional[pd.Series]:
     """
     文字で読んだ列を, 値が全て数なら数の型にして返す関数
