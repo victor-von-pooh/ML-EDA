@@ -3,9 +3,10 @@
 深度, 点ごとの圧力など). 数値の配列どうしの組 (arraykinds) の相手も, 同じ形の記録で
 残す
 
-置き方は 3 つ. 件と同じ名前か同じ番号の .npy (隣か, 別のフォルダ), 全ての件を
-まとめた 1 つの .npy, 正解の表 metadata.csv の列に書いた .npy の場所. どれも, 件ごとの
-配列の場所を表の 1 列に入れ, 書き出しでは材料 (materials) の種類 array として読む.
+置き方は 4 つ. 件と同じ名前か同じ番号の .npy (隣か, 別のフォルダ), 1 件ずつのフォルダ
+に同じ名前で置いた .npy, 全ての件をまとめた 1 つの .npy, 正解の表 metadata.csv の列に
+書いた .npy の場所. どれも, 件ごとの配列の場所を表の 1 列に入れ, 書き出しでは材料
+(materials) の種類 array として読む.
 値と軸の並びは, 元のファイルのまま. transforms.json などに書いた写真ごとのカメラの
 位置 (cameras) は, 数の並びそのものを列に入れる
 """
@@ -80,9 +81,9 @@ class Group(NamedTuple):
     # 件の隣なら空)
     column: str
     place: str
-    # 置き方 (beside, folder, numbered, stacked, table. 点群のファイルの中の値は
-    # cloud, カメラの位置は camera, 画像, 音声, 配列どうしの組では folder, name,
-    # inside, table, frame, array)
+    # 置き方 (beside, folder, numbered, inside, stacked, table. 点群のファイルの中の
+    # 値は cloud, カメラの位置は camera, 画像, 音声, 配列どうしの組では folder,
+    # name, inside, table, frame, array)
     layout: str
     # 件ごとの配列の場所 (無い件は None)
     places: list[Optional[str]]
@@ -414,6 +415,67 @@ def match_numbers(
         for (name, place), pairs in held.items()
     ]
     matched = (groups, [place for place in arrays if place not in used])
+
+    return matched
+
+
+def match_folders(
+    items: list[str], arrays: list[str]
+) -> tuple[list[Group], list[str]]:
+    """
+    1 件ずつのフォルダに同じ名前で置いた .npy を, 件と組にする関数
+
+    room00/scan.ply と room00/pressure.npy, room01/scan.ply と
+    room01/pressure.npy のように, 名前が違っても, 同じフォルダに件が 1 つだけなら, 組
+    が決まる. 名前の番号だけがフォルダごとに違うもの (room01/pressure_01.npy) も, 同じ
+    名前とみなす
+
+    Parameters
+    ----------
+    items: list[str]
+        件の場所
+    arrays: list[str]
+        件と同じ名前や番号で組にならなかった .npy の場所
+
+    Returns
+    ----------
+    matched: tuple[list[Group], list[str]]
+        名前ごとの組と, 組にならなかった .npy の場所. 件が 2 つ以上あるフォルダがあれ
+        ば組にしない. 半分に届かない件にしか無い名前も, 組にしない
+    """
+    owners = {stem_key(place)[:-1]: index
+              for index, place in enumerate(items)}
+    if len(owners) < len(items):
+        return [], arrays
+
+    # 同じ名前を先に, 残りは番号を除いた名前で
+    groups: list[Group] = []
+    left = arrays
+    for whole in (True, False):
+        held: dict[str, list[str]] = {}
+        for place in left:
+            stem = stem_key(place)[-1]
+            words = re.split(r"[0-9]+", stem)
+            name = stem if whole else "_".join(
+                filter(None, (word.strip("_-. ") for word in words))
+            )
+            held.setdefault(name, []).append(place)
+        for name, places in held.items():
+            folders = {place: stem_key(place)[:-1] for place in places}
+            found = {owners[folder]: place
+                     for place, folder in folders.items() if folder in owners}
+            used = set(found.values())
+            extra = [place for place in places if place not in used]
+            if not found or 2 * len(found) < len(items) or (
+                len(found) < min(2, len(items))
+            ) or any(folders[place] in owners for place in extra):
+                continue
+            groups.append(Group(
+                name or BESIDE, name, "inside",
+                [found.get(index) for index in range(len(items))], extra
+            ))
+            left = [place for place in left if place not in folders]
+    matched = (groups, left)
 
     return matched
 
@@ -1007,6 +1069,7 @@ def attach_arrays(
         and place.lower().endswith(ARRAY_SUFFIX)
     ])
     same, left = match_numbers(items, left)
+    rooms, left = match_folders(items, left)
     stacked, values, unused = match_stacked(
         root, items, left, base, METADATA_KINDS[kind]["noun"]
     )
@@ -1033,7 +1096,7 @@ def attach_arrays(
         column = free_column(SCENE, taken)
         cameras.record["scenes"]["column"] = column
         frame[column] = pd.Series(cameras.scenes, dtype=object)
-    for group in [*named, *groups, *same, *stacked]:
+    for group in [*named, *groups, *same, *rooms, *stacked]:
         if group.layout == "table":
             places, record = describe_group(
                 root, paths, group, material_name(group.column, used), base,
@@ -1050,6 +1113,11 @@ def attach_arrays(
         frame[group.column] = pd.Series(
             [places[row] for row in rows], dtype=object
         )
+        if group.layout == "inside":
+            record["pair"] = next(
+                [item, place] for item, place in zip(items, group.places)
+                if place
+            )
         records.append(record)
     added = {free_column(name, taken): value[rows]
              for name, value in values.items()}
@@ -1503,6 +1571,7 @@ def group_message(item: dict, kind: str) -> str:
         "folder": f"フォルダ「{item['place']}」にある同じ名前の .npy ",
         "numbered": f"フォルダ「{item['place']}」の .npy " if item["place"]
                     else f"「{item['column']}」の .npy ",
+        "inside": f"同じフォルダにある「{item['column']}」の .npy ",
         "table": f"正解の表 {METADATA_TABLE} の列「{item['place']}」に場所を"
                  "書いた .npy ",
         "stacked": f"{item['place']} の中の配列",
@@ -1520,6 +1589,11 @@ def group_message(item: dict, kind: str) -> str:
         message += (
             f"名前の番号が同じものを組にしています ({' と '.join(item['pair'])} "
             "など)。"
+        )
+    elif item["layout"] == "inside":
+        message += (
+            f"1 つのフォルダに{noun}が 1 件ずつなので、同じフォルダのものを組にし"
+            f"ています ({' と '.join(item['pair'])} など)。"
         )
     if "along" in item:
         message += (
@@ -1722,7 +1796,8 @@ def left_message(item: dict, noun: str) -> str:
         f"{noun}と組にできない配列のファイルが {count}あり、使っていません "
         f"(例: {examples})。{whys.get(item['reason'], '')}使うなら、{noun}と同じ"
         f"名前の .npy ({shot.name} なら {shot.stem}.npy) を 1 つのフォルダに"
-        f"置くか、全ての{noun}の分を先頭の軸に並べた 1 つの .npy にしてください。"
+        f"置くか、{noun}を 1 件ずつのフォルダに分けて、その中に .npy を置くか、"
+        f"全ての{noun}の分を先頭の軸に並べた 1 つの .npy にしてください。"
     )
 
     return message
