@@ -27,6 +27,7 @@ from ml_eda.graphset import (
     GRAPH_SPLIT_METHODS, GraphDataset, graph_recipe, plan_graphs
 )
 from ml_eda.groups import describe_groups, export_group_rows
+from ml_eda.hdf5files import is_hdf5, open_hdf5, unpack_hdf5
 from ml_eda.itemprep import ITEM_STEPS, describe_item_steps
 from ml_eda.items import (
     NOTICE_CODES, PLACEMENTS, ItemDataset, ItemSplit, capture_shift,
@@ -118,11 +119,12 @@ __all__ = [
     "find_time_format",
     "frame_view", "graph_recipe", "graph_tables", "guess_kinds",
     "guess_pairs",
-    "is_conversation",
+    "is_conversation", "is_hdf5",
     "load_data", "load_dataset", "load_items", "load_reactions", "load_recipe",
     "load_tables",
     "load_trajectory",
-    "model_inputs", "normalize_capture", "original_axes", "plan_graphs",
+    "model_inputs", "normalize_capture", "open_hdf5", "original_axes",
+    "plan_graphs",
     "polar_channels",
     "prepare", "preview",
     "preview_items", "read_audio", "read_capture", "read_cloud",
@@ -132,6 +134,6 @@ __all__ = [
     "profile", "readable_as_datetime",
     "register_loader", "register_step", "row_digests", "suggest_shape",
     "suggest_target_length", "target_tokenizer",
-    "transform_entry", "written_splits",
+    "transform_entry", "unpack_hdf5", "written_splits",
     "__version__",
 ]

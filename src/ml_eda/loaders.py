@@ -362,10 +362,22 @@ def detect(path: Union[str, Path], **options: Any) -> list[dict]:
     FileNotFoundError
         場所が無い場合
     """
-    # 全ての読み込みに確率を聞く
+    # 循環の import を避けるため, ここで読む
+    from ml_eda.hdf5files import hdf5_files, hdf5_heads
+
+    # HDF5 は, 形と型だけを書いた .npz に置き換えて聞く (読めなければ候補は無い)
     target = Path(path).expanduser()
     if not target.exists():
         raise FileNotFoundError(f"{place_name(target)} がありません。")
+    if hdf5_files(target):
+        try:
+            with hdf5_heads(target) as place:
+                candidates = detect(place, **options)
+        except ValueError:
+            candidates = []
+        return candidates
+
+    # 全ての読み込みに確率を聞く
     candidates = []
     for loader in LOADERS.values():
         try:
@@ -409,10 +421,14 @@ def load_data(
     ValueError
         読める読み込みが無い場合と, 知らない読み込みの名前の場合
     """
-    # 読み込みの選択
+    # 循環の import を避けるため, ここで読む
+    from ml_eda.hdf5files import open_hdf5
+
+    # 読み込みの選択. HDF5 は, 同じ中身の .npz に広げた場所を読む
     target = Path(path).expanduser()
+    place, notes = open_hdf5(target)
     if loader is None:
-        candidates = detect(target, **options)
+        candidates = detect(place, **options)
         if not candidates:
             # 循環の import を避けるため, ここで読む
             from ml_eda.place import unreadable_reason
@@ -422,7 +438,7 @@ def load_data(
         raise ValueError(f"対応していない読み込みです: {loader}")
 
     # 読み込みと, 場所と設定の記録
-    data = LOADERS[loader].load(target, **options)
+    data = LOADERS[loader].load(place, **options)
     stat = target.stat()
     data.source = {
         "path": str(target.resolve()),
@@ -430,6 +446,7 @@ def load_data(
         "options": {key: value for key, value in options.items()},
         "size": stat.st_size,
         "modified": stat.st_mtime,
+        **({"opened": notes} if notes else {}),
         **data.source,
     }
 

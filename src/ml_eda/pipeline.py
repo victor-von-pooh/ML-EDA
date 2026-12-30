@@ -185,8 +185,9 @@ SOURCE_NOTE = (
 LOCAL_PLACES = ("path", "root")
 
 # バージョン 1 の書き出しの source から除く, 数値の配列の読み込みの記録
-# (説明の arrays と同じものと, 画面で配列を選ぶためだけのもの)
-ARRAY_RECORDS = ("arrays", "array_choice")
+# (説明の arrays と同じものと, 画面で配列を選んだり読み方を伝えたりするためだけのも
+# の)
+ARRAY_RECORDS = ("arrays", "array_choice", "opened")
 
 # バージョン 1 の書き出しの source に列の名前の並びを残す種類
 TABLE_KINDS = ("table", "timeseries")
