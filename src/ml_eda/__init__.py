@@ -40,6 +40,7 @@ from ml_eda.loaders import (
 )
 from ml_eda.materials import MATERIALS_FORMAT_VERSION
 from ml_eda.media import read_cloud, read_image
+from ml_eda.mixedkinds import EVERY_NAME, EVERY_WAY, guess_every
 from ml_eda.names import (
     ANOMALY_ROW_NAMES, DATASET_FORM_NAMES, END_NAMES, ENTRY_KIND_NAMES,
     GRAPH_SPLIT_NAMES, GUARD_NAMES, KIND_NAMES, LOADER_NAMES, OPTION_NAMES,
@@ -87,7 +88,8 @@ __all__ = [
     "ANOMALY_ROW_NAMES", "OPTION_NAMES", "PARAM_NAMES", "SPLIT_METHOD_NAMES",
     "STEP_PARAM_NAMES", "UNLABELED_NAMES", "param_name",
     "DATASET_FORM_NAMES", "DATASET_FORMAT_VERSION", "END_NAMES",
-    "ENTRY_KIND_NAMES", "FOLDER_WAYS", "GRAPHS_FORMAT_VERSION",
+    "ENTRY_KIND_NAMES", "EVERY_NAME", "EVERY_WAY", "FOLDER_WAYS",
+    "GRAPHS_FORMAT_VERSION",
     "GRAPH_SPLIT_METHODS",
     "GRAPH_SPLIT_NAMES", "GUARD_NAMES", "ITEMS_FORMAT_VERSIONS",
     "ITEM_STEPS", "KINDS", "KIND_NAMES", "LEARNED_FILE",
@@ -117,7 +119,8 @@ __all__ = [
     "export_dataset",
     "export_group_rows",
     "find_time_format",
-    "frame_view", "graph_recipe", "graph_tables", "guess_kinds",
+    "frame_view", "graph_recipe", "graph_tables", "guess_every",
+    "guess_kinds",
     "guess_pairs",
     "is_conversation", "is_hdf5",
     "load_data", "load_dataset", "load_items", "load_reactions", "load_recipe",

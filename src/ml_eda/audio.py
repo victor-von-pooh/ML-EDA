@@ -818,7 +818,7 @@ def load_audio(
         chosen_overlap, chosen_seconds, split_sounds
     )
     from ml_eda.mixedkinds import (
-        Mixed, item_files, read_partner, shared_text, turned_table
+        EVERY_WAY, Mixed, item_files, read_partner, shared_text, turned_table
     )
 
     # ファイルの一覧. ルートは絶対パス
@@ -826,7 +826,7 @@ def load_audio(
     overlap = chosen_overlap(options.get("split_overlap"), seconds)
     path = path.absolute()
     root = path if path.is_dir() else path.parent
-    way = folder_way(options.get("folders"))
+    way = folder_way(options.get("folders"), (EVERY_WAY,))
     files = audio_files(path, way) if path.is_dir() else [path]
     if not files:
         raise ValueError(f"{path.name} に音声のファイルがありません。")
@@ -844,7 +844,7 @@ def load_audio(
         every = files
         files, targets = split_target_audio(metadata, root, files)
         turned = turned_table(metadata, "audio") if (
-            way == "pair" and not files
+            way in ("pair", EVERY_WAY) and not files
         ) else None
         if turned is not None:
             metadata, files, targets = turned, every, {}
@@ -940,7 +940,7 @@ def load_audio(
             frame, root, "audio", mixed.parts,
             record["columns"] if record else [],
             dict(targets.get("places") or {}), base, paired,
-            crossed=mixed.columns, same=mixed.same
+            crossed=mixed.columns, same=mixed.same, more=mixed.more
         )
 
     # 学習用とテスト用などに分けたフォルダの名前

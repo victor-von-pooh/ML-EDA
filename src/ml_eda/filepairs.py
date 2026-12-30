@@ -893,7 +893,7 @@ def attach_files(
     columns: list[str], found: dict[str, str], base: Optional[Path],
     source: dict, beside: Iterable[FrameFiles] = (),
     crossed: Mapping[str, Mapping[str, str]] = MappingProxyType({}),
-    same: Optional[Parts] = None
+    same: Optional[Parts] = None, more: Optional[Parts] = None
 ) -> pd.DataFrame:
     """
     件と組になる画像か音声の場所を, 表の列に足す関数
@@ -930,6 +930,8 @@ def attach_files(
         正解の表の列ごとの, 件と種類の違うファイル (mixedkinds.Mixed の columns)
     same: Optional[Parts] = None
         種類の違う組にしたときに, 組にもできた同じ種類のファイルの分け方
+    more: Optional[Parts] = None
+        parts が同じ種類の組のときに, 種類の違う相手も足す分け方
 
     Returns
     ----------
@@ -940,12 +942,16 @@ def attach_files(
     paths = frame["path"].tolist()
     groups = [*table_groups(root, frame, kind, columns, found),
               *frame_groups(paths, beside), *crossed_groups(frame, crossed)]
-    if parts is not None:
+    mains = [""] * len(groups)
+    for held in (parts, more):
+        if held is None:
+            continue
         groups += [Group(
-            name, name, parts.way,
-            [parts.places[path].get(name) for path in paths],
-            parts.extra.get(name, [])
-        ) for name in parts.others]
+            name, name, held.way,
+            [held.places[path].get(name) for path in paths],
+            held.extra.get(name, [])
+        ) for name in held.others]
+        mains += [held.main] * len(held.others)
     if not groups:
         return frame
 
@@ -958,7 +964,7 @@ def attach_files(
     plain = kind != "image" or not any(
         str(mode).startswith(NUMBER_MODES) for mode in frame["mode"]
     )
-    for group in groups:
+    for group, main in zip(groups, mains):
         # 組の相手の種類 (件と違うのは, 種類の違う組だけ)
         own = next((kind_of(place) for place in (*group.places, *group.extra)
                     if place is not None), None) or kind
@@ -974,9 +980,7 @@ def attach_files(
         )
         read = [head for head in heads.values() if head["reason"] is None]
         record.update({
-            "kind": own, "main": "" if parts is None or (
-                group.layout in ("table", "frame")
-            ) else parts.main,
+            "kind": own, "main": main,
             "steps": [{"op": "rgb"}] if own == "image" and len(
                 {head["shape"][0] for head in read}
             ) > 1 else [],
@@ -1027,9 +1031,11 @@ def attach_files(
         cameras["unused"] = [
             key for key in cameras["unused"] if key not in used_keys
         ]
-    if parts is not None and parts.outside:
+    outside = [place for held in (parts, more) if held is not None
+               for place in held.outside]
+    if outside:
         source["unpaired_files"] = {
-            "count": len(parts.outside), "examples": parts.outside[:EXAMPLES]
+            "count": len(outside), "examples": outside[:EXAMPLES]
         }
 
     return frame
