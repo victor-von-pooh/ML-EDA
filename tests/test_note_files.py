@@ -12,6 +12,7 @@ import pytest
 
 from ml_eda import detect, load_data, profile
 from ml_eda.media import is_readme
+from ml_eda.place import check_place
 
 # 件の数と, クラスの名前
 COUNT = 6
@@ -187,6 +188,45 @@ def test_skipped_notes_are_told(tmp_path: Path) -> None:
     assert "skipped_notes" not in [
         item["code"] for item in profile(data)["findings"]
     ]
+
+
+@pytest.mark.parametrize("beside, told", [
+    ((), "フォルダを開いて tables/a.csv を選び、入れ直してください。"),
+    (("README.md", "LICENSE"), "フォルダを開いて tables/a.csv を選び、"),
+    (("README.txt", "図.pdf", "run.py"), "フォルダを開いて tables/a.csv を"),
+    (("README.md", "b.csv"), "表のファイルが 2 個あり"),
+    (("README.md", "1.pdf", "2.pdf"), "文書の形式 (.pdf) なので"),
+    (("README.md", "LICENSE", "a.h5"), "HDF5 の形式なので")
+])
+def test_one_table_is_named(
+    tmp_path: Path, beside: tuple[str, ...], told: str
+) -> None:
+    """
+    表が 1 つだけのフォルダでは, 説明のファイルや文書があっても, その表の名前を出し
+    て選び方を伝えることと, ほかのデータがあれば, その理由を伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    beside: tuple[str, ...]
+        表の横に置くファイル
+    told: str
+        読めない理由の文の一部
+
+    Returns
+    ----------
+    None
+    """
+    root = tmp_path / "data"
+    write_text(root / "tables/a.csv", "a,b\n1,2\n")
+    for name in beside:
+        write_text(root / name, "a,b\n1,2\n")
+    result = check_place(root)
+    assert told in result["reason"] and not result["readable"]
+    with pytest.raises(ValueError) as found:
+        load_data(root)
+    assert told in str(found.value)
 
 
 def test_readme_names() -> None:
