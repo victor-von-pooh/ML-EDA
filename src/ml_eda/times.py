@@ -264,8 +264,11 @@ def read_example(texts: pd.Series, form: str) -> list[str]:
     first = texts.iloc[0]
     time = pd.to_datetime(first, format=form)
     timed = ":" in first or "時" in first or form.endswith("%d%H%M%S")
-    parts = [*(["%Y-%m-%d"] if not form.startswith("%H") else []),
-             *(["%H:%M:%S"] if timed else [])]
+    # %Y は, OS によって 999 年までを 4 桁にそろえない (1-01-01 になる)
+    parts = [
+        *([f"{time.year:04}-%m-%d"] if not form.startswith("%H") else []),
+        *(["%H:%M:%S"] if timed else [])
+    ]
     example = [first, f"{time:{' '.join(parts)}}"]
 
     return example

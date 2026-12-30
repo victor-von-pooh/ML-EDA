@@ -157,7 +157,8 @@ def test_years_before_one_are_unread(values: tuple) -> None:
 
 
 @pytest.mark.parametrize("value, shown", [
-    ("0001-01", "0001-01-01"), ("9999-12", "9999-12-01"),
+    ("0001-01", "0001-01-01"), ("0099-01-02", "0099-01-02"),
+    ("0999-12-03 10:00", "0999-12-03 10:00:00"), ("9999-12", "9999-12-01"),
     ("0001-01-01T00:00:00+09:00", "0001-01-01 00:00:00")
 ])
 def test_first_and_last_years_are_read(value: str, shown: str) -> None:
