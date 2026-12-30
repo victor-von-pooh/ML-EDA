@@ -466,6 +466,38 @@ def given_splits(values: pd.Series) -> pd.Series:
     return assigned
 
 
+def renewed_split(data: Data, split: dict) -> dict:
+    """
+    分け方の列に, 今は無い列 label を書いたレシピの分割を, 今の列に直す関数
+
+    前のバージョンは, 学習用とテスト用に分けたフォルダの音声と点群で, フォルダの名前
+    を列 label に入れていた. 今は列 folder_split (media.attach_splits) に入れ, label
+    はその下のクラスのフォルダの名前にする
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    split: dict
+        レシピの分割
+
+    Returns
+    ----------
+    renewed: dict
+        直した分割 (直す所が無ければ, そのまま)
+    """
+    record = data.source.get("folder_split")
+    if record is None or split.get("method") != "given" or (
+        split.get("column") != "label"
+    ) or "label" in data.frame and (
+        read_splits(data.frame["label"]).notna().all()
+    ):
+        return split
+    renewed = {**split, "column": record["column"]}
+
+    return renewed
+
+
 def group_name(frame: pd.DataFrame, split: dict) -> str:
     """
     分割に使うグループの列の名前を, 表にあるかを確かめて返す関数
@@ -2977,7 +3009,8 @@ def apply_recipe(
     data: Data
         読み込んだデータ
     recipe: dict
-        読み込んだレシピ (当てはめた値を各手順の state に書き込む)
+        読み込んだレシピ (当てはめた値を各手順の state に, 今の列に直した分割
+        (renewed_split) を split に書き込む)
     upto: Optional[int] = None
         この数の手順までかける (None は全て)
 
@@ -2989,6 +3022,7 @@ def apply_recipe(
         目的の列を含む列の役割
     """
     # 目的の列の欠損の行を落とす
+    recipe["split"] = renewed_split(data, recipe["split"])
     target = recipe.get("target") or data.roles.get("target")
     roles = {**data.roles, "target": target} if target else dict(data.roles)
     frame = data.frame.copy()

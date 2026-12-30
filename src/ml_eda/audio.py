@@ -14,8 +14,8 @@ from ml_eda.loaders import (
 from ml_eda.media import (
     EXAMPLES, FOLDERS_HELP, IMAGE_EXTENSIONS, IMAGE_LEVELS, METADATA_FILE,
     METADATA_KINDS, METADATA_TABLE, MAX_FILES, add_paired, attach_metadata,
-    count_files, link_base, list_files, metadata_findings, metadata_key,
-    read_metadata
+    attach_splits, count_files, has_classes, link_base, list_files,
+    metadata_findings, metadata_key, read_metadata, split_folder_findings
 )
 from ml_eda.names import OPTION_NAMES
 from ml_eda.segments import (
@@ -873,7 +873,9 @@ def load_audio(
         files, mixed = item_files(root, files, "audio", bool(targets),
                                   chosen=way, table=metadata,
                                   partner=partner_kind)
-    labels = pair_labels(root, files, mixed.parts) if path.is_dir() else None
+    labels = pair_labels(
+        root, files, mixed.parts, splits=True
+    ) if path.is_dir() else None
 
     # ファイルごとのヘッダー (soundfile が無くて読めない件は数える. 外を
     # 指すリンクは読まずに理由を残す)
@@ -941,6 +943,9 @@ def load_audio(
             crossed=mixed.columns, same=mixed.same
         )
 
+    # 学習用とテスト用などに分けたフォルダの名前
+    frame, folders = attach_splits(frame)
+
     # 長い録音を, 決まった長さの区間に分ける. 組の配列と区間の表は, 録音の全体に
     # 対するものなので, 一緒には分けられない
     divided = None
@@ -964,7 +969,7 @@ def load_audio(
             ])), pairs, overlap
         )
     roles = {"path": "path"}
-    if labels:
+    if has_classes(labels):
         roles["label"] = "label"
     data = Data(
         kind="audio", frame=frame, roles=roles,
@@ -976,6 +981,7 @@ def load_audio(
     )
     data.source = {
         "root": str(root), "capped": capped, "missing_reader": missing,
+        **folders
     }
     if record is not None:
         data.source["metadata"] = record
@@ -1183,10 +1189,11 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        too_many_files, unreadable_items, missing_reader, mixed_sizes,
-        mixed_lengths, silent_items, clipped_items, unlisted_audio,
-        missing_audio, target_audio_items, missing_target_audio,
-        segments_over_length, missing_segment_audio と, 録音の区間
+        too_many_files, unreadable_items, missing_reader, folder_splits,
+        mixed_sizes, mixed_lengths, silent_items, clipped_items,
+        unlisted_audio, missing_audio, target_audio_items,
+        missing_target_audio, segments_over_length, missing_segment_audio
+        と, 録音の区間
         (longsounds.sound_split_findings) の気付き
     """
     # 区間に分ける部品は, この部品を使う側なので使うときに読む
@@ -1228,7 +1235,8 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
             "columns": ["error"],
         })
 
-    # 標本化の周波数とチャンネルのばらつき
+    # 学習用とテスト用などに分けたフォルダと, 標本化の周波数とチャンネルのばらつき
+    findings.extend(split_folder_findings(data.source, "audio"))
     if len(result["sample_rates"]) > 1 or len(result["channels"]) > 1:
         findings.append({
             "severity": "warning", "code": "mixed_sizes",

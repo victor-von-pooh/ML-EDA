@@ -25,7 +25,7 @@ from ml_eda.loaders import (
     register_loader
 )
 from ml_eda.itemprep import picture_of
-from ml_eda.names import quoted_step
+from ml_eda.names import SPLIT_METHOD_NAMES, quoted_step
 
 # 開発者向けのログ (読めなかった元の例外を残す)
 LOGGER = logging.getLogger(__name__)
@@ -68,9 +68,13 @@ IMAGE_LEVELS = 6
 # ディレクトリで, データではないもの)
 SKIP_DIRS = ("node_modules", "__pycache__")
 
-# 分割の名前 (小文字にして比べる. 画像のクラスの段を決めるときに飛ばす)
+# 分割の名前 (小文字にして比べる. 画像, 音声, 点群と配列の, クラスの段を決めるとき
+# に飛ばす)
 SPLIT_NAMES = ("train", "training", "val", "valid", "validation", "test",
                "testing", "dev")
+
+# 音声と点群の, 分割のフォルダの名前を入れる表の列
+FOLDER_SPLIT = "folder_split"
 
 # ラベルの表の拡張子 (選んだフォルダの直下に置いたものだけを使う)
 LABEL_TABLE_EXTENSIONS = (".csv", ".tsv")
@@ -375,7 +379,7 @@ def labels_of(
     files: list[Path]
         ファイル
     splits: bool = False
-        分割の名前 (train, val など) だけが並ぶ段を飛ばすか (画像)
+        分割の名前 (train, val など) だけが並ぶ段を飛ばすか (文では飛ばさない)
 
     Returns
     ----------
@@ -431,6 +435,96 @@ def folder_classes(
             return labels, sorted(skipped)
 
     return None, sorted(skipped)
+
+
+def has_classes(labels: Optional[list[str]]) -> bool:
+    """
+    フォルダの名前を, クラスとみなせるかを返す関数
+
+    Parameters
+    ----------
+    labels: Optional[list[str]]
+        件ごとのフォルダの名前 (labels_of の結果)
+
+    Returns
+    ----------
+    found: bool
+        2 件以上に付いた名前があれば True. room00/scan.ply のように 1 つのフォルダ
+        に 1 件ずつなら, 件の名前とみて False
+    """
+    found = labels is not None and len(set(labels)) < len(labels)
+
+    return found
+
+
+def attach_splits(frame: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """
+    学習用とテスト用などに分けたフォルダの名前を, 表の列に足す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        1 行が 1 つのファイルの表 (列 path に, 読むディレクトリからの場所)
+
+    Returns
+    ----------
+    attached: tuple[pd.DataFrame, dict]
+        列を足した表と, 読み込みの記録に足す項目 (folder_split に, 列の名前 column
+        と, フォルダの名前からファイルの数 counts). 名前は, 分割の名前
+        (SPLIT_NAMES) だけが 2 種類以上並ぶ最初の段のもので, クラスのフォルダの上
+        でも下でもよい. そのような段が無ければ, 元の表と空の辞書
+    """
+    # 列の名前の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.paired import free_column
+
+    folders = [place.split("/")[:-1] for place in frame["path"]]
+    found = [level for level in zip(*folders) if len(set(level)) > 1
+             and all(name.lower() in SPLIT_NAMES for name in level)]
+    if not found:
+        return frame, {}
+    names = found[0]
+    column = free_column(FOLDER_SPLIT, {*frame.columns})
+    counts = {name: names.count(name) for name in dict.fromkeys(names)}
+    attached = frame.assign(**{column: names}), {
+        "folder_split": {"column": column, "counts": counts}
+    }
+
+    return attached
+
+
+def split_folder_findings(source: dict, kind: str) -> list[dict]:
+    """
+    学習用とテスト用などに分けたフォルダを, まとめて読んだことの気付きを返す関数
+
+    Parameters
+    ----------
+    source: dict
+        読み込みの記録 (Data.source)
+    kind: str
+        データの種類 (METADATA_KINDS のキー)
+
+    Returns
+    ----------
+    findings: list[dict]
+        folder_splits の気付き (分けていなければ空)
+    """
+    record = source.get("folder_split")
+    if record is None:
+        return []
+    shown = "、".join(f"{name} が {count:,} 個"
+                     for name, count in record["counts"].items())
+    findings = [{
+        "severity": "info", "code": "folder_splits",
+        "message": (
+            f"フォルダに分けてある{METADATA_KINDS[kind]['noun']}を、まとめて読みま"
+            f"した ({shown})。フォルダの名前は、列「{record['column']}」に入れまし"
+            f"た。分割の方法を「{SPLIT_METHOD_NAMES['given']}」にして、この列を選ぶ"
+            "と、同じ分け方で書き出せます。"
+        ),
+        "columns": [record["column"]],
+    }]
+
+    return findings
 
 
 def table_header(table: Path) -> list[str]:
@@ -1269,7 +1363,7 @@ def load_images(
             beside, mixed.columns, mixed.same
         )
     roles = {"path": "path"}
-    if labels:
+    if record is not None or has_classes(labels):
         roles["label"] = "label"
     data = Data(
         kind="image", frame=frame, roles=roles,
@@ -2229,8 +2323,13 @@ def sniff_points(path: Path) -> float:
     """
     # PLY と PCD は目印, .xyz などは拡張子, .npy は (N, 3 以上) の形
     if path.is_dir():
-        files = list_files(path, CLOUD_EXTENSIONS)
-        return 0.85 if files else 0.0
+        if list_files(path, CLOUD_EXTENSIONS):
+            return 0.85
+        # 深い所の点群は, 写真から作った 1 つの点群のように, ほかの種類のデータに
+        # 添えたものかもしれない. 点群ごとの配列が 3 種類あっても低くしない
+        files = cloud_files(path)
+        few = 4 * len(files) < count_files(path, 4 * len(files) + 1)
+        return 0.0 if not files else 0.1 if few else 0.85
     suffix = path.suffix.lower()
     if suffix == ".ply":
         return 0.95 if read_head(path, 3) == b"ply" else 0.0
@@ -2252,6 +2351,28 @@ def sniff_points(path: Path) -> float:
     score = 0.0
 
     return score
+
+
+def cloud_files(path: Path) -> list[Path]:
+    """
+    ディレクトリの下の点群を並べる関数
+
+    Parameters
+    ----------
+    path: Path
+        ディレクトリ
+
+    Returns
+    ----------
+    files: list[Path]
+        名前の順の点群 (2 段下までに 1 つも無ければ, train/chair/001.ply のような深い
+        所も探す)
+    """
+    files = list_files(path, CLOUD_EXTENSIONS) or list_files(
+        path, CLOUD_EXTENSIONS, IMAGE_LEVELS
+    )
+
+    return files
 
 
 def describe_cloud(cloud: dict) -> dict:
@@ -2304,7 +2425,8 @@ def load_points(path: Path, **options: Any) -> Data:
     Returns
     ----------
     data: Data
-        1 行が 1 つの点群のデータ (path, label, 点の数, 範囲, 属性).
+        1 行が 1 つの点群のデータ (path, label, 点の数, 範囲, 属性). 学習用とテスト
+        用に分けたフォルダなら, その名前の列 folder_split も足す.
         点は load_item で読む. ディレクトリの直下に正解の表があれば
         (metadata_plan), その列も足し, source の metadata に表の記録を残す.
         読めなければ列を足さず, unread_metadata に理由を残す. 点群ごとの数値の配列
@@ -2315,13 +2437,11 @@ def load_points(path: Path, **options: Any) -> Data:
     # ファイルの一覧とラベル (無い場合はエラー). ルートは絶対パス
     path = path.absolute()
     root = path if path.is_dir() else path.parent
-    files = (
-        list_files(path, CLOUD_EXTENSIONS)
-        if path.is_dir() else [path]
-    )
+    files = cloud_files(path) if path.is_dir() else [path]
     if not files:
         raise ValueError(f"{path.name} に点群のファイルがありません。")
-    labels = labels_of(root, files) if path.is_dir() else None
+    labels = labels_of(root, files, True) if path.is_dir() else None
+    classed = has_classes(labels)
 
     # 組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.cloudfields import attach_fields, cloud_fields
@@ -2381,12 +2501,14 @@ def load_points(path: Path, **options: Any) -> Data:
         records = source.get("paired_arrays") or []
         frame, inside = attach_fields(
             frame, root, [row["path"] for row in rows], fields, records,
-            bool(labels or records or source.get("metadata"))
+            bool(classed or records or source.get("metadata"))
         )
         if inside:
             source["paired_arrays"] = [*records, *inside]
+    frame, divided = attach_splits(frame)
+    source.update(divided)
     roles = {"path": "path"}
-    if labels:
+    if classed:
         roles["label"] = "label"
     data = Data(
         kind="pointcloud", frame=frame, roles=roles,
@@ -2575,6 +2697,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
         from ml_eda.mixedkinds import cloud_findings
         from ml_eda.paired import paired_findings, paired_recipe
 
+        findings.extend(split_folder_findings(data.source, "pointcloud"))
         findings.extend(paired_findings(data.source, "pointcloud"))
         recipe = paired_recipe(data.source)
         if recipe is not None:

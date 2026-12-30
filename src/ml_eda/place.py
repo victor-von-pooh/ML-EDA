@@ -992,7 +992,8 @@ def cloud_notes(target: Path, files: list[Found]) -> list[str]:
     clouds = [file.path for file in files
               if file.path.suffix.lower() in CLOUD_EXTENSIONS]
     plan = metadata_plan(
-        target, "pointcloud", folder_classes(target, clouds)[0] is not None
+        target, "pointcloud",
+        folder_classes(target, clouds, splits=True)[0] is not None
     )
     tables = sorted(
         file.path for file in files
