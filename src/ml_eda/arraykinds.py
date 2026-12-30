@@ -66,6 +66,10 @@ SPREAD_GAP = math.log10(2)
 # や条件どうしでは, 2, 3 倍の違いはよくある)
 CLEAR_SPREAD = 1.0
 
+# 種類の配列が全ての件で同じ値かを調べるときに, 初めから終わりまでに散らして読む件
+# の数
+SAME_ITEMS = 5
+
 # 種類の名前が使えない (英数字が無い) ときの, 学習のコードでの名前
 PAIR_NAME = "other"
 
@@ -90,6 +94,8 @@ class Reading(NamedTuple):
     whole: bool
     # 1 件に 1 つの値だけの種類 (表の列にする. 入力にした種類は除く)
     values: list[str]
+    # 全ての件で同じ値なので, 名前で入力か正解に選ばなかった種類 (座標など)
+    same: tuple[str, ...] = ()
 
 
 class Kinds(NamedTuple):
@@ -106,6 +112,8 @@ class Kinds(NamedTuple):
     # か (名前と値からは決まらなかったか)
     rival: Optional[Reading]
     doubt: bool
+    # 全ての件で同じ値なので, 名前で入力か正解に選ばなかった種類
+    same: tuple[str, ...] = ()
 
 
 def kinds_seen(
@@ -245,7 +253,7 @@ def choose_kinds(
     kinds = Kinds(
         parts, best.names, target, truths, best.values, single, rival, any(
             rival is not None and item.names == rival.names for item in far
-        )
+        ), best.same
     )
 
     return kinds
@@ -563,21 +571,15 @@ def readings(
                 root, [held.get(name) for held in groups.values()], base
             )
         ]
-        target = given["target"]
-        if target is None:
-            target = pick_named(names, (
-                *answer_names(names), *TARGET_FOLDERS
-            )) or pick_named(values, SINGLE_NAMES)
-            if target is not None and target == given["input"]:
-                target = None
-        target = target if target in names else None
 
-        # 入力は配列から選ぶ. 正解の配列のほかに値しか無ければ, 条件の数 1 つから
-        # 場を予測する課題とみて, その値を長さ 1 の配列として入力にする
-        arrays = [name for name in names if name not in (*values, target)]
-        rest = arrays or [name for name in names if name != target]
-        main = given["input"] if given["input"] in rest else (
-            common_main(groups, rest)
+        # 入力か正解を設定で選んだデータは, 前と同じ読み方のままにする. ただし, 1 件
+        # に 1 つの値は入力の組に入らないので, 正解だけを選んだときも, 座標だけから
+        # 求める課題にしない. まとめた配列は, 比べる相手の件が同じファイルにある
+        compared = way != STACKED_WAY and given["input"] is None and (
+            given["target"] is None or len(values) > 0
+        )
+        main, target, same = varied_sides(
+            root, groups, names, values, given, base, compared
         )
         if target is not None and target not in values:
             values = [name for name in values if name != main]
@@ -589,10 +591,18 @@ def readings(
             groups = {key: {name: place for name, place in held.items()
                             if name in met} for key, held in groups.items()}
         values = [name for name in values if name in names]
-        others = [name for name in names if name not in (*values, main)]
+        others = [name for name in names if name not in (
+            *values, main, *same
+        )]
         if given["target"] is None and target is None and len(others) == 1:
-            # 1 つの .npz と同じく, 残りの配列が 1 つだけなら正解とみなす
-            target = others[0]
+            # 1 つの .npz と同じく, 残りが 1 つだけなら正解とみなす. 全ての件で同じ値
+            # の配列は, 入力が違うのに同じ答えになるので選ばない
+            if compared and is_same(
+                root, placed_kind(groups, others[0]), base
+            ) and not is_same(root, placed_kind(groups, main), base):
+                same = (*same, others[0])
+            else:
+                target = others[0]
 
         # 相手のある件が半分に満たない分け方は, 組の置き方ではない
         joined = sum(len(held) > 1 for held in owners)
@@ -608,7 +618,7 @@ def readings(
             2 * sum(map(len, owners)) >= len(places) and any(
                 is_known(name, MAIN_WORDS + ANSWER_WORDS) for name in names
             )
-        ), full, whole * len(names) == len(places), values))
+        ), full, whole * len(names) == len(places), values, same))
     if given["input"] is not None:
         # 少しの件にしか無い種類 (送り忘れなど) を落とした分け方は選ばない
         found = [item for item in found if not any(
@@ -659,6 +669,171 @@ def met_names(groups: dict, names: list[str], given: dict) -> list[str]:
         return names
 
     return [name for name in names if name in met]
+
+
+def varied_sides(
+    root: Path, groups: dict, names: list[str], values: list[str],
+    given: dict, base: Optional[Path], compared: bool
+) -> tuple[str, Optional[str], tuple[str, ...]]:
+    """
+    入力と正解にする種類を, 全ての件で同じ値のものを避けて選ぶ関数
+
+    計算ごとに座標 (x と y など) も一緒に保存したデータで, 名前だけで座標を入力と正
+    解に選ぶと, どの件も同じ問題になるため
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    groups: dict
+        残りの名前から, 種類ごとの場所への辞書
+    names: list[str]
+        種類の名前
+    values: list[str]
+        そのうち, 1 件に 1 つの値だけの種類
+    given: dict
+        設定で選んだ種類 (input と target. 無ければ None)
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+    compared: bool
+        値を比べるか
+
+    Returns
+    ----------
+    sides: tuple[str, Optional[str], tuple[str, ...]]
+        入力の種類, 正解の種類 (決まらなければ None), 避けた種類. 避けると 1 件に 1
+        つの値しか残らないなら, 名前だけで選ぶ
+    """
+    first = named_sides(groups, names, values, given)
+    if not compared or not any(
+        is_same(root, placed_kind(groups, name), base)
+        for name in first if name is not None
+    ):
+        return *first, ()
+
+    # 1 つ見つかれば, 残りの種類も調べる (x と y のほかに z や t もあることが多い)
+    same = tuple(
+        name for name in names if name != given["target"]
+        and is_same(root, placed_kind(groups, name), base)
+    )
+    left = [name for name in names if name not in same]
+    if {*left} <= {*values}:
+        # 入力にできる配列が残らない
+        return *first, ()
+    sides = *named_sides(groups, left, [
+        name for name in values if name in left
+    ], given), same
+
+    return sides
+
+
+def placed_kind(groups: dict, name: str) -> list[str]:
+    """
+    1 つの種類の配列の, 件ごとの場所を返す関数
+
+    Parameters
+    ----------
+    groups: dict
+        残りの名前から, 種類ごとの場所への辞書
+    name: str
+        種類の名前
+
+    Returns
+    ----------
+    places: list[str]
+        読むディレクトリからの場所 (無い件は飛ばす)
+    """
+    places = [held[name] for held in groups.values() if name in held]
+
+    return places
+
+
+def named_sides(
+    groups: dict, names: list[str], values: list[str], given: dict
+) -> tuple[str, Optional[str]]:
+    """
+    入力と正解にする種類を, 設定, 名前の順に選ぶ関数
+
+    Parameters
+    ----------
+    groups: dict
+        残りの名前から, 種類ごとの場所への辞書
+    names: list[str]
+        選べる種類の名前
+    values: list[str]
+        そのうち, 1 件に 1 つの値だけの種類
+    given: dict
+        設定で選んだ種類 (input と target. 無ければ None)
+
+    Returns
+    ----------
+    sides: tuple[str, Optional[str]]
+        入力の種類と, 正解の種類 (決まらなければ None)
+    """
+    target = given["target"]
+    if target is None:
+        target = pick_named(names, (
+            *answer_names(names), *TARGET_FOLDERS
+        )) or pick_named(values, SINGLE_NAMES)
+        if target is not None and target == given["input"]:
+            target = None
+    target = target if target in names else None
+
+    # 入力は配列から選ぶ. 正解の配列のほかに値しか無ければ, 条件の数 1 つから場を予
+    # 測する課題とみて, その値を長さ 1 の配列として入力にする
+    arrays = [name for name in names if name not in (*values, target)]
+    rest = arrays or [name for name in names if name != target]
+    main = given["input"] if given["input"] in rest else (
+        common_main(groups, rest)
+    )
+
+    return main, target
+
+
+def is_same(root: Path, places: list[str], base: Optional[Path]) -> bool:
+    """
+    1 つの種類の配列が, 全ての件で同じ値かを, 初めから終わりまでに散らした何件かで
+    調べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    places: list[str]
+        読むディレクトリからの, 件ごとの場所
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
+
+    Returns
+    ----------
+    same: bool
+        同じ値か (比べる件が無いか, 数でないか, 読めなければ False. 読めない理由は,
+        この後の読み込みが伝える)
+    """
+    spots = sorted({round(part * (len(places) - 1) / (SAME_ITEMS - 1))
+                    for part in range(SAME_ITEMS)})
+    if len(spots) < 2:
+        return False
+    first = None
+    try:
+        for place in [places[spot] for spot in spots]:
+            held = load_array(check_inside(base, root / place, place), "r")
+            first = held if first is None else first
+            if held.dtype.kind not in "biufc" or held.shape != first.shape:
+                return False
+            # 違う配列の多くは, 一部の値だけで分かる
+            parts = np.linspace(0, max(held.size - 1, 0), min(
+                held.size, SPREAD_VALUES
+            )).astype(np.int64)
+            if not np.array_equal(held.flat[parts], first.flat[parts],
+                                  equal_nan=True):
+                return False
+            if not np.array_equal(held, first, equal_nan=True):
+                return False
+    except (OSError, ValueError, EOFError):
+        return False
+
+    return True
 
 
 def common_main(groups: dict, names: list[str]) -> str:
@@ -1065,6 +1240,8 @@ def attach_kinds(
             "packed": bool(npz_groups([*parts.places])), "values": values,
         },
     }
+    if kinds.same:
+        source["array_kinds"]["same"] = [*kinds.same]
 
     return frame, source
 
@@ -1141,7 +1318,11 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
     single = (source.get("array_choice") or {}).get("single")
     answer = target or values.pop(single, single)
     answer = f"、正解は {answer}" if answer else ""
-    rest = (
+    rest = "" if not record.get("same") else (
+        f"{'、'.join(record['same'])} は、調べた全ての件で同じ値なので、座標など、全"
+        "ての件に共通の配列とみなして、入力にも正解にも選んでいません。"
+    )
+    rest += (
         f"{'、'.join(map(pair_text, pairs))} は、書き出しの材料に選ぶと、入力と"
         "一緒に学習のコードに届きます。"
     ) if pairs else ""
@@ -1422,7 +1603,8 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
     ])
     guess = {"files": len(files), "clear": clear, "readings": [
         {"names": item.names, "main": item.main, "target": item.target,
-         "items": item.full, "values": item.values, "options": chosen}
+         "items": item.full, "values": item.values,
+         "options": {**chosen, **varied_options(item)}}
         for item, chosen in shown
     ]}
     if placed:
@@ -1431,6 +1613,30 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
                   "plain": {"names": placed, "items": count}}
 
     return guess
+
+
+def varied_options(reading: Reading) -> dict[str, str]:
+    """
+    全ての件で同じ値の配列を避けて入力と正解を決めた読み方の, その名前を選ぶ設定を返
+    す関数
+
+    入力か正解の片方だけを後で選び直しても, もう片方が座標に戻らないようにするため
+
+    Parameters
+    ----------
+    reading: Reading
+        分け方
+
+    Returns
+    ----------
+    options: dict[str, str]
+        input と target (同じ値の配列が無いか, 正解が決まらなければ空)
+    """
+    options = {} if not reading.same or reading.target is None else {
+        "input": reading.main, "target": reading.target
+    }
+
+    return options
 
 
 def guess_items(
@@ -1474,7 +1680,8 @@ def guess_items(
         "files": len(npz_groups(places)), "clear": True,
         "readings": [{
             "names": best.names, "main": best.main, "target": best.target,
-            "items": best.full, "values": best.values, "options": options
+            "items": best.full, "values": best.values,
+            "options": {**options, **varied_options(best)}
         }],
         "plain": {"names": best.names, "items": len(kinds.parts.places)},
     }
