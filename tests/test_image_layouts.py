@@ -260,9 +260,11 @@ def test_deep_folders(tmp_path: Path) -> None:
     assert result["readable"] is True and result["loader"] == "image_folder"
     assert result["notes"] == [(
         "train、val のフォルダの画像をまとめて読み、その下のフォルダの名前を"
-        "クラスにします。学習用と検証用は、前処理で分け直してください。"
+        "クラスにします。前処理では、フォルダの分け方をそのまま使うことも、"
+        "分け直すこともできます。"
     )]
     data = load_data(root)
+    assert data.frame["folder_split"].tolist() == ["train"] * 2 + ["val"] * 2
     assert data.frame["label"].tolist() == ["cat", "dog", "cat", "dog"]
     assert data.frame["path"].iloc[0] == "ds/train/cat/day1/0.png"
     assert data.load_item(0).shape == (8, 8, 3)

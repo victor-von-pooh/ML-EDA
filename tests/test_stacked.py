@@ -148,6 +148,18 @@ def test_places(tmp_path: Path, place: Optional[str]) -> None:
     assert len(data.frame) == total
     texts = messages(data)
     assert ("merged_splits" in texts) == (place is not None)
+    assert data.source.get("folder_split") == (None if place is None else {
+        "column": "folder_split", "counts": {"test": 5, "train": 12}
+    })
+    if place is not None:
+        # 元の分け方のとおりに書き出せる
+        [draft] = profile(data)["splits"]
+        export_dataset(data, {
+            **profile(data)["items"]["recommended"], "item_steps": [],
+            "split": draft["split"]
+        }, tmp_path / "divided")
+        tested = load_dataset(tmp_path / "divided").arrays("test")[0]
+        assert (tested.min(), tested.max()) == (51, 55)
     assert "先頭の軸の番号が同じものを 1 件にまとめて" in texts["array_kinds"]
 
     # 同じ件の組のまま届く

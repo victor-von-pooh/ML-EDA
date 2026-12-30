@@ -3,7 +3,7 @@
 
 画像のフォルダと同じ決まりで, 分けたフォルダの配列をまとめて読む. 同じ番号の名前が
 学習用とテスト用の両方にあっても取り違えないことと, テスト用に正解が無くても読める
-ことを確かめる
+ことと, 元の分け方のまま書き出せることを確かめる
 """
 from pathlib import Path
 
@@ -13,6 +13,7 @@ import pytest
 from ml_eda import (
     Data, detect, export_dataset, guess_kinds, load_data, load_dataset, profile
 )
+from ml_eda.media import FOLDER_SPLIT
 
 # 分けたフォルダごとの件の数と, 値に足す数 (どちらのフォルダの件かが分かるように)
 SPLITS = {"train": (12, 0), "test": (5, 100)}
@@ -154,6 +155,66 @@ def test_split_kinds(tmp_path: Path, place: str, lacking: tuple) -> None:
     fresh = load_data(root / "test", folders="pair", input="force",
                       target="moved")
     assert len(fresh.frame) == 5 and fresh.load_item(0)[0, 0, 0] == 101
+
+
+@pytest.mark.parametrize("place, options", [
+    ("{split}/{item}", {}), ("{split}/{kind}/{item}", {}),
+    ("{split}/{item}_{kind}",
+     {"folders": "pair", "input": "inputs", "target": "targets"}),
+    ("{kind}/{split}/{item}", {"folders": "pair"}),
+])
+@pytest.mark.parametrize("lacking", [(), ("targets",)])
+def test_written_as_divided(
+    tmp_path: Path, place: str, options: dict, lacking: tuple
+) -> None:
+    """
+    分けたフォルダの名前を列に入れ, その列を選ぶと, フォルダのとおりに書き出せること
+    を確認する関数. 名前の列は, 目的変数にもグループにも勧めない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    place: str
+        場所の形
+    options: dict
+        読み込みの設定
+    lacking: tuple
+        テスト用に置かない種類
+
+    Returns
+    ----------
+    None
+    """
+    kinds = {"inputs": 1.0, "targets": 0.01} if "{kind}" in place else {
+        "": 1.0
+    }
+    root = write_splits(tmp_path / "data", place, kinds, lacking)
+    data = load_data(root, "array_folder", **options)
+    record = {"column": FOLDER_SPLIT, "counts": {"test": 5, "train": 12}}
+    assert data.source["folder_split"] == record
+    found = profile(data)
+    assert FOLDER_SPLIT not in [
+        *found["items"]["value_columns"], *found["items"]["groups"]
+    ]
+    text = told(data)["merged_splits"]
+    assert "test が 5 件、train が 12 件" in text
+    assert f"列「{FOLDER_SPLIT}」" in text and "「列に書いた分け方」" in text
+
+    # 正解の無い件は書き出さないので, テスト用が無くなる
+    [draft] = found["splits"]
+    recipe = {"task": "none", **found["items"]["recommended"],
+              "item_steps": [], "split": {**draft["split"],
+                                          "from_train": {"valid": 0.25}}}
+    export_dataset(data, recipe, tmp_path / "out")
+    dataset = load_dataset(tmp_path / "out")
+    sizes = {name: part["rows"]
+             for name, part in dataset.info["splits"].items()}
+    empty = bool(lacking) and "{kind}" in place
+    assert sizes == {"train": 9, "valid": 3, **({} if empty else {"test": 5})}
+    if not empty:
+        tested = np.asarray(dataset.arrays("test")[0])
+        assert tested.min() == 101 and tested.max() == 105
 
 
 @pytest.mark.parametrize("names", [("inputs", "targets"), ("x", "y")])

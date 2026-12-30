@@ -457,32 +457,38 @@ def has_classes(labels: Optional[list[str]]) -> bool:
     return found
 
 
-def attach_splits(frame: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+def attach_splits(
+    frame: pd.DataFrame, names: Optional[list[str]] = None
+) -> tuple[pd.DataFrame, dict]:
     """
     学習用とテスト用などに分けたフォルダの名前を, 表の列に足す関数
 
     Parameters
     ----------
     frame: pd.DataFrame
-        1 行が 1 つのファイルの表 (列 path に, 読むディレクトリからの場所)
+        1 行が 1 件の表 (列 path に, 読むディレクトリからの場所)
+    names: Optional[list[str]] = None
+        行ごとの分割の名前 (ファイルの名前で分けてあるときに渡す. 省くと, path の
+        フォルダから決める)
 
     Returns
     ----------
     attached: tuple[pd.DataFrame, dict]
         列を足した表と, 読み込みの記録に足す項目 (folder_split に, 列の名前 column
-        と, フォルダの名前からファイルの数 counts). 名前は, 分割の名前
-        (SPLIT_NAMES) だけが 2 種類以上並ぶ最初の段のもので, クラスのフォルダの上
-        でも下でもよい. そのような段が無ければ, 元の表と空の辞書
+        と, フォルダの名前から件の数 counts). 名前は, 分割の名前 (SPLIT_NAMES) だけ
+        が 2 種類以上並ぶ最初の段のもので, クラスのフォルダの上でも下でもよい. その
+        ような段が無ければ, 元の表と空の辞書
     """
     # 列の名前の部品は, この部品を使う側なので使うときに読む
     from ml_eda.paired import free_column
 
     folders = [place.split("/")[:-1] for place in frame["path"]]
-    found = [level for level in zip(*folders) if len(set(level)) > 1
+    levels = [*zip(*folders)] if names is None else [tuple(names)]
+    found = [level for level in levels if len(set(level)) > 1
              and all(name.lower() in SPLIT_NAMES for name in level)]
     if not found:
         return frame, {}
-    names = found[0]
+    names = [*found[0]]
     column = free_column(FOLDER_SPLIT, {*frame.columns})
     counts = {name: names.count(name) for name in dict.fromkeys(names)}
     attached = frame.assign(**{column: names}), {
@@ -490,6 +496,31 @@ def attach_splits(frame: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     }
 
     return attached
+
+
+def split_advice(what: str, column: str) -> str:
+    """
+    分け方の名前を入れた列と, その使い方の文を返す関数
+
+    Parameters
+    ----------
+    what: str
+        列に入れたもの (フォルダの名前など)
+    column: str
+        列の名前
+
+    Returns
+    ----------
+    advice: str
+        列の名前と, 書き出しの分割で選ぶものの文
+    """
+    advice = (
+        f"{what}は、列「{column}」に入れました。分割の方法を"
+        f"「{SPLIT_METHOD_NAMES['given']}」にして、この列を選ぶと、同じ分け方で"
+        "書き出せます。"
+    )
+
+    return advice
 
 
 def split_folder_findings(source: dict, kind: str) -> list[dict]:
@@ -517,9 +548,8 @@ def split_folder_findings(source: dict, kind: str) -> list[dict]:
         "severity": "info", "code": "folder_splits",
         "message": (
             f"フォルダに分けてある{METADATA_KINDS[kind]['noun']}を、まとめて読みま"
-            f"した ({shown})。フォルダの名前は、列「{record['column']}」に入れまし"
-            f"た。分割の方法を「{SPLIT_METHOD_NAMES['given']}」にして、この列を選ぶ"
-            "と、同じ分け方で書き出せます。"
+            f"した ({shown})。"
+            f"{split_advice('フォルダの名前', record['column'])}"
         ),
         "columns": [record["column"]],
     }]
@@ -1362,6 +1392,11 @@ def load_images(
             metadata["columns"] if metadata else [], pointed, base, paired,
             beside, mixed.columns, mixed.same
         )
+    # 学習用とテスト用などに分けたフォルダの名前 (カメラの位置のファイルに書いた分け
+    # 方の列があれば, 同じ列を 2 つ作らない)
+    frame, divided = (frame, {}) if (
+        (paired.get("cameras") or {}).get("splits")
+    ) else attach_splits(frame)
     roles = {"path": "path"}
     if record is not None or has_classes(labels):
         roles["label"] = "label"
@@ -1372,7 +1407,7 @@ def load_images(
         )),
         file_loader=lambda place: read_partner(base, root, place, "image")
     )
-    data.source = {"root": str(root)}
+    data.source = {"root": str(root), **divided}
     if record is not None:
         data.source["label_table"] = record
     if metadata is not None:
@@ -2648,6 +2683,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
             metadata_findings(data.source.get("metadata"), "image")
         )
         findings.extend(unread_findings(data.source))
+        findings.extend(split_folder_findings(data.source, "image"))
         add_paired(result, findings, data)
         if len(result["modes"]) > 1:
             findings.append({
