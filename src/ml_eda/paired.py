@@ -32,8 +32,8 @@ from ml_eda.data import Data
 from ml_eda.loaders import check_inside, error_reason
 from ml_eda.materials import MAIN_MATERIAL, NAME_FORM, RESERVED_NAMES
 from ml_eda.media import (
-    ARRAY_SUFFIX, EXAMPLES, IMAGE_LEVELS, METADATA_KINDS, METADATA_TABLE,
-    SPLIT_NAMES, list_files, metadata_key
+    ARRAY_SUFFIX, CLOUD_EXTENSIONS, EXAMPLES, IMAGE_LEVELS, METADATA_KINDS,
+    METADATA_TABLE, SPLIT_NAMES, list_files, metadata_key
 )
 from ml_eda.names import OPTION_NAMES, quoted_step
 from ml_eda.npzfiles import array_header, load_array
@@ -54,8 +54,21 @@ PACKED_SUFFIX = ".npz"
 # .npz の中の配列の書き方 (membrane.npz/heat. 配列の名前にも / を使える)
 PACKED_PLACE = re.compile(r"(.+?\.npz)/(.+)", re.IGNORECASE)
 
+# 点群のファイルの中の点ごとの値の場所 (shape/000.ply/pressure の形). .ply で終わる名
+# 前のフォルダに置いた .npy は除く
+CLOUD_PLACE = re.compile(
+    rf"(.+?(?:{'|'.join(map(re.escape, CLOUD_EXTENSIONS))}))/"
+    r"(?!.*\.npy(?:\[\d+\])?$)(.+)", re.IGNORECASE
+)
+
+# 点群のファイルの中に書いた値の, 記録の layout
+CLOUD_LAYOUT = "cloud"
+
 # 1 件に 1 つの値の配列を, 表の列にする numpy の型の種類 (真偽値, 整数, 小数)
 VALUE_KINDS = "biuf"
+
+# 点群のファイルの中の, まとめた列の名前を全て書く数の上限
+SHOWN_COLUMNS = 4
 
 # 値の無い件の除き方
 KEEP_ROWS = (f"{quoted_step('filter_rows')}で列「{{column}}」に値のある行だけを"
@@ -67,8 +80,9 @@ class Group(NamedTuple):
     # 件の隣なら空)
     column: str
     place: str
-    # 置き方 (beside, folder, numbered, stacked, table. カメラの位置は camera,
-    # 画像, 音声, 配列どうしの組では folder, name, inside, table, frame, array)
+    # 置き方 (beside, folder, numbered, stacked, table. 点群のファイルの中の値は
+    # cloud, カメラの位置は camera, 画像, 音声, 配列どうしの組では folder, name,
+    # inside, table, frame, array)
     layout: str
     # 件ごとの配列の場所 (無い件は None)
     places: list[Optional[str]]
@@ -1087,11 +1101,15 @@ def shown_place(value: str) -> str:
     Returns
     ----------
     shown: str
-        まとめた配列なら「poses.npy の 4 番目」の形 (1 から数える). 数の並び
-        そのものなら, そのことだけ. ほかはそのまま
+        まとめた配列なら「poses.npy の 4 番目」の形 (1 から数える). 点群のファイ
+        ルの中の値なら「000.ply の中の pressure」の形. 数の並びそのものなら, その
+        ことだけ. ほかはそのまま
     """
     if is_written(value):
         return "表に書いた数の並び"
+    inside = CLOUD_PLACE.fullmatch(value)
+    if inside is not None:
+        return f"{inside[1]} の中の {inside[2]}"
     packed = STACKED_PLACE.fullmatch(value)
     shown = value if packed is None else (
         f"{packed[1]} の {int(packed[2]) + 1} 番目"
@@ -1110,8 +1128,9 @@ def read_paired(root: Path, value: str) -> np.ndarray:
         場所の起点 (外を指す場所は読まない)
     value: str
         起点からの場所. まとめた配列は poses.npy[3], .npz の中の配列は
-        membrane.npz/heat[3] か run_000.npz/heat の形. 数の並びそのもの
-        ([[1, 0], [0, 1]] の形) でもよい
+        membrane.npz/heat[3] か run_000.npz/heat の形, 点群のファイルの中の点ご
+        との値は shape/000.ply/pressure の形. 数の並びそのもの ([[1, 0], [0, 1]]
+        の形) でもよい
 
     Returns
     ----------
@@ -1126,8 +1145,16 @@ def read_paired(root: Path, value: str) -> np.ndarray:
     """
     packed = STACKED_PLACE.fullmatch(value)
     place = value if packed is None else packed[1]
+    inside = CLOUD_PLACE.fullmatch(value)
     if is_written(value):
         array = written_array(value)
+    elif inside is not None:
+        # 点群のファイルの中の部品は, この部品を使う側なので使うときに読む
+        from ml_eda.cloudfields import read_cloud_values
+
+        array = to_float(read_cloud_values(
+            check_inside(root, root / inside[1], inside[1]), inside[2]
+        ))
     elif packed is None:
         array = read_array(check_inside(root, root / place, place))
     else:
@@ -1214,10 +1241,10 @@ def paired_recipe(source: dict) -> Optional[dict]:
     ----------
     recipe: Optional[dict]
         materials (組にした配列と, 画像か音声の全て. 一部の写真にしか書いていな
-        い時刻と深度の範囲と, 少しの件にしか無い種類の配列 (is_sparse) は除く).
-        相手の無い件があれば, その行を除く steps. カ
-        メラの位置に分け方が書いてあれば, そのとおりに分ける split. 組にしたも
-        のが無ければ None
+        い時刻と深度の範囲と, 少しの件にしか無い種類の配列 (is_sparse) と, 使う人
+        が選ぶまで足さない点ごとの値 (aside_text) は除く). 相手の無い件があれば,
+        その行を除く steps. カメラの位置に分け方が書いてあれば, そのとおりに分け
+        る split. 組にしたものが無ければ None
     """
     # 画像と音声の組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.filepairs import files_recipe
@@ -1227,6 +1254,7 @@ def paired_recipe(source: dict) -> Optional[dict]:
         item for item in source.get("paired_arrays") or []
         if not (item["layout"] == "camera" and item["missing"]
                 and item["name"] in (TIME, BOUNDS)) and not is_sparse(item)
+        and not aside_text(item)
     ]
     materials = [
         {"name": item["name"], "kind": "array", "column": item["column"],
@@ -1254,8 +1282,8 @@ def paired_recipe(source: dict) -> Optional[dict]:
 
 def is_sparse(item: dict) -> bool:
     """
-    1 件に 2 種類以上の配列を使うデータで, 半分より少ない件にしか無い種類かを返す
-    関数
+    1 件に 2 種類以上の配列を使うデータと, 点群のファイルの中の値で, 半分より少ない
+    件にしか無い種類かを返す関数
 
     混ざった 1 つの配列のために, 残りの件を全て除かないように, 使う人が選ぶまで材
     料に入れない. カメラの位置は, 位置の分かる写真だけを使うので当てはめない
@@ -1271,9 +1299,37 @@ def is_sparse(item: dict) -> bool:
         半分より少なければ True
     """
     lost = item["missing"] + item["unreadable"]
-    sparse = "main" in item and item["count"] < lost
+    sparse = item["count"] < lost and (
+        "main" in item or item["layout"] == CLOUD_LAYOUT
+    )
 
     return sparse
+
+
+def aside_text(item: dict) -> str:
+    """
+    点群のファイルの中の値を, 使う人が選ぶまで書き出しの材料に足さない理由を返す関
+    数
+
+    強度や印の列を持つファイルは多い. クラスのフォルダや正解の表のあるデータに足す
+    と, 今まで読めていたデータの課題が変わる
+
+    Parameters
+    ----------
+    item: dict
+        describe_group の記録
+
+    Returns
+    ----------
+    text: str
+        画面に出す理由 (初めから足す値と, ほかの配列なら空)
+    """
+    text = {
+        "answered": "クラスのフォルダか、正解の表か、組にした .npy がほかにある",
+        "constant": "全ての点で値が同じな",
+    }.get(item.get("aside", ""), "")
+
+    return text
 
 
 def check_paired_recipe(data: Data, recipe: dict) -> None:
@@ -1357,6 +1413,8 @@ def group_message(item: dict, kind: str) -> str:
     """
     noun = METADATA_KINDS[kind]["noun"]
     shape = form_text(item["shape"], "along" in item)
+    if item["layout"] == CLOUD_LAYOUT:
+        return inside_message(item)
     ways = {
         "beside": f"{noun}の隣にある同じ名前の .npy ",
         "folder": f"フォルダ「{item['place']}」にある同じ名前の .npy ",
@@ -1391,6 +1449,46 @@ def group_message(item: dict, kind: str) -> str:
             f"1 点に {' x '.join(map(str, item['value_shape']))} の値は、行ごとに並"
             f"べて、{item['shape'][1]} 個の値にします。"
         )
+    message += (
+        f"書き出しの材料に足すと、学習のコードに {item['name']} という名前で"
+        "届きます。"
+    )
+
+    return message
+
+
+def inside_message(item: dict) -> str:
+    """
+    点群のファイルの中に, 点ごとの値があることを伝える文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        describe_group の記録
+
+    Returns
+    ----------
+    message: str
+        値の名前, 分けて書いた列, 点を選ぶときの動き, 学習のコードでの名前
+    """
+    columns = item["columns_inside"]
+    message = (
+        f"点群 {item['count']:,} 件のファイルの中に、点ごとの値 {item['place']} が"
+        f"あります ({form_text(item['shape'], True)})。"
+    )
+    if len(columns) > 1:
+        shown = "、".join(columns) if len(columns) <= SHOWN_COLUMNS else (
+            f"{columns[0]} から {columns[-1]} まで"
+        )
+        message += (
+            f"{shown} の {len(columns)} 列を、1 つの値としてまとめています。"
+        )
+    message += (
+        f"{quoted_step('sample_points')}で点を選ぶときは、同じ点の値を選びます。"
+    )
+    aside = aside_text(item)
+    if aside:
+        message += f"{aside}ので、書き出しの材料には、選ぶまで入れません。"
     message += (
         f"書き出しの材料に足すと、学習のコードに {item['name']} という名前で"
         "届きます。"
@@ -1574,8 +1672,9 @@ def paired_findings(source: dict, kind: str) -> list[dict]:
         found.append(
             ("info", "paired_arrays", group_message(item, kind), columns)
         )
+        thing = "点ごとの値" if item["layout"] == CLOUD_LAYOUT else "配列"
         found += [("warning", code, message, columns)
-                  for code, message in group_warnings(item, noun)]
+                  for code, message in group_warnings(item, noun, thing)]
     values = source.get("array_values")
     if values:
         names = "、".join(values["columns"])

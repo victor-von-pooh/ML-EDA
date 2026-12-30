@@ -10,6 +10,7 @@ from ml_eda.arraytarget import align_target_array
 from ml_eda.audio import read_audio
 from ml_eda.audiotarget import align_target_audio
 from ml_eda.capture import capture_layout
+from ml_eda.cloudfields import read_cloud_values
 from ml_eda.conversations import (
     describe_conversations, is_conversation, read_conversation
 )
@@ -124,6 +125,7 @@ __all__ = [
     "polar_channels",
     "prepare", "preview",
     "preview_items", "read_audio", "read_capture", "read_cloud",
+    "read_cloud_values",
     "read_conversation", "read_image", "read_new_graphs", "read_written",
     "readable_version",
     "profile", "readable_as_datetime",
