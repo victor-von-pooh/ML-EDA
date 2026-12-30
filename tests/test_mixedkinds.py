@@ -579,17 +579,18 @@ def test_guess_tells_mixed_pairs(tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind, change, steps", (
     ("image", lambda root: write_sound(
         root / "audio/003.wav", np.full(600, 0.03)
-    ), [{"op": "fix_length", "seconds": 0.05}]),
+    ), [{"op": "mix_channels", "channels": 1},
+        {"op": "fix_length", "seconds": 0.05}]),
     ("audio", lambda root: write_picture(
         root / "photo/003.png", np.full((12, 8, 3), 3)
-    ), [{"op": "resize", "width": 8, "height": 8}]),
+    ), [{"op": "rgb"}, {"op": "resize", "width": 8, "height": 8}]),
 ))
 def test_uneven_partners_are_matched_alone(
     tmp_path: Path, kind: str, change: Callable, steps: list
 ) -> None:
     """
-    形のそろわない相手は, 相手の材料だけの手順でそろえる案内を出し, そのとおりに書き出
-    せるか
+    形のそろわない相手は, 相手の材料だけの手順でそろえる下書きと案内を出し, 下書きのま
+    ま書き出せるか
     """
     root = write_mixed(tmp_path / "data")
     change(root)
@@ -597,9 +598,8 @@ def test_uneven_partners_are_matched_alone(
     message = found_codes(data)["paired_shapes"]["message"]
     [record] = data.source["paired_files"]
     assert f"材料 {record['name']} の 1 件ごとの前処理に" in message
-    recipe = draft(data)
-    recipe["materials"][0]["item_steps"] = steps
-    numbers = numbers_of(written(data, tmp_path / "out", recipe), data)
+    assert draft(data)["materials"][0]["item_steps"] == steps
+    numbers = numbers_of(written(data, tmp_path / "out"), data)
     assert numbers["image"] == numbers["audio"]
 
 
