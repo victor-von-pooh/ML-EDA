@@ -21,6 +21,11 @@ WAYS = (8, 4, 2, 1, 0.5, 0.25)
 # さのそろった画像を縮めてよい, 縮めた後の短い辺の下限 (細長い画像は縮めない)
 LONG_SIDE, SIDE_STEP, SHORT_SIDE = 256, 8, 64
 
+# 点群の点の数は, この割合の件で同じ点を重ねずに済む, 2 の累乗の数にそろえる. 点ど
+# うしの近さの計算は点の数の 2 乗で増えるので, 上限を置く. 点の数のそろった点群は,
+# LARGE_CLOUD より多いときだけ間引く
+FULL_RATE, MOST_POINTS, LARGE_CLOUD = 0.9, 1024, 2048
+
 # 色の数ごとの, 色の形式をそろえる手順
 COLOR_STEPS = {3: "rgb", 1: "grayscale"}
 
@@ -35,6 +40,7 @@ STEP_TEXTS = {
     "rgb": "で 3 つの色に",
     "grayscale": "で白黒に",
     "resize": "で {width:,} x {height:,} に",
+    "sample_points": "で {points:,} 点に",
 }
 
 
@@ -53,13 +59,14 @@ def partner_fit(record: dict, heads: list[dict]) -> dict:
     ----------
     fit: dict
         steps (手順. そろっていて, 長くも大きくもなければ空), large (長いので始めの
-        所だけにするか, 大きいので縮めるか) と, 音声なら cut (終わりを切る件の数),
-        filled (無音を足す件の数), 画像なら changed (大きさを変える件の数), bent (
-        そのうち, 縦横の比が変わる件の数)
+        所だけにするか, 大きいので縮めるか, 点が多いので間引くか) と, 音声なら cut (
+        終わりを切る件の数), filled (無音を足す件の数), 画像なら changed (大きさを変
+        える件の数), bent (そのうち, 縦横の比が変わる件の数), 点群なら cut (間引く件
+        の数), filled (同じ点を重ねる件の数), least と most (点の数の範囲), lost (位
+        置が数でない点のある件の数)
     """
-    fit = (sound_fit if record["kind"] == "audio" else picture_fit)(
-        record, heads
-    )
+    makers = {"audio": sound_fit, "pointcloud": cloud_fit}
+    fit = makers.get(record["kind"], picture_fit)(record, heads)
 
     return fit
 
@@ -197,6 +204,42 @@ def picture_fit(record: dict, heads: list[dict]) -> dict:
     return fit
 
 
+def cloud_fit(record: dict, heads: list[dict]) -> dict:
+    """
+    点群の相手の点の数をそろえる手順を決める関数
+
+    Parameters
+    ----------
+    record: dict
+        paired_files の 1 つ
+    heads: list[dict]
+        読めた相手の, 件ごとの形
+
+    Returns
+    ----------
+    fit: dict
+        steps, large, cut, filled, least, most, lost (partner_fit を参照)
+    """
+    # 位置が数でない点は, 点の数をそろえる手順が除く
+    sizes = sorted(head["shape"][0] - head["lost"] for head in heads)
+    lost = sum(head["lost"] > 0 for head in heads)
+    fit: dict = {"steps": [], "large": False, "cut": 0, "filled": 0,
+                 "least": sizes[0] if sizes else 0,
+                 "most": sizes[-1] if sizes else 0, "lost": lost}
+    if not sizes:
+        return fit
+    full = sizes[int(len(sizes) * (1 - FULL_RATE))]
+    fit["large"] = full > LARGE_CLOUD
+    if not record["odd"] and not lost and not fit["large"]:
+        return fit
+    count = min(2 ** int(math.log2(full)), MOST_POINTS)
+    fit["steps"].append({"op": "sample_points", "points": count})
+    fit["cut"] = sum(size > count for size in sizes)
+    fit["filled"] = sum(size < count for size in sizes)
+
+    return fit
+
+
 def fit_text(item: dict) -> str:
     """
     相手をそろえる手順を下書きに入れたことと, 変わる件の数を伝える文を作る関数
@@ -213,13 +256,13 @@ def fit_text(item: dict) -> str:
     """
     # ML-Quest は, この文の「材料 … の 1 件ごとの前処理に」から後ろを, 自分の下書きの文
     # に替える. 書き出しを変えるときは, ML-Quest も一緒に変える
-    fit = item["fit"]
+    fit, makers = item["fit"], {"audio": sound_text, "pointcloud": cloud_text}
     steps = [step for step in [*item["steps"], *fit["steps"]]
              if step["op"] in STEP_TEXTS]
     text = (
         f"材料 {item['name']} の 1 件ごとの前処理に、{steps_text(steps)}そろえる"
         f"手順を下書きに入れてあります。{reason_text(item)}"
-    ) + (sound_text(item) if item["kind"] == "audio" else picture_text(item))
+    ) + makers.get(item["kind"], picture_text)(item)
 
     return text
 
@@ -258,9 +301,12 @@ def reason_text(item: dict) -> str:
     Returns
     ----------
     text: str
-        文 (形がそろっているか, 長いか大きいので小さくするなら空)
+        文 (形がそろっているか, 長いか大きいので小さくするなら空. 点群の点の数は, 1
+        つの件に合わせるものではないので空)
     """
-    if not item["odd"] or item["fit"]["large"]:
+    if not item["odd"] or item["fit"]["large"] or (
+        item["kind"] == "pointcloud"
+    ):
         text = ""
     elif is_scattered(item):
         text = "同じ形の件が無いので、先頭の件に合わせてあります。"
@@ -352,9 +398,56 @@ def picture_text(item: dict) -> str:
     return text
 
 
+def cloud_text(item: dict) -> str:
+    """
+    点群の相手で, 間引く件と点を重ねる件の数を伝える文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ
+
+    Returns
+    ----------
+    text: str
+        文
+    """
+    fit = item["fit"]
+    parts = [text.format(count=count) for text, count in (
+        ("点の多い {count:,} 件は選んだ点だけを使い", fit["cut"]),
+        ("点の少ない {count:,} 件は同じ点を重ねて使い", fit["filled"]),
+    ) if count]
+    text = f"{'、'.join(parts)}ます。" if parts else ""
+    text += "細かい形まで比べる課題なら、点の数を大きくしてください。"
+
+    return text
+
+
+def uneven_text(item: dict) -> str:
+    """
+    点群の相手の点の数がそろっていないことを伝える文を作る関数
+
+    Parameters
+    ----------
+    item: dict
+        paired_files の 1 つ
+
+    Returns
+    ----------
+    text: str
+        点の数の範囲と, そろえる手順
+    """
+    fit = item["fit"]
+    text = (f"点群 {item['name']} は、点の数が件ごとに違います ({fit['least']:,}"
+            f" 点から {fit['most']:,} 点)。{fit_text(item)}")
+
+    return text
+
+
 def large_message(item: dict) -> Optional[str]:
     """
-    形のそろった長い音声か大きい画像を, 小さくする下書きを伝える文を作る関数
+    形のそろった長い音声, 大きい画像, 点の多い点群を, 小さくする下書きを伝える文を作
+    る関数. 位置が数でない点を除く下書きも伝える
 
     Parameters
     ----------
@@ -364,13 +457,20 @@ def large_message(item: dict) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        文 (形か周波数がそろっていなければ, ほかの気付きが伝えるので None. 長くも大
-        きくもなければ None)
+        文 (形か周波数がそろっていなければ, ほかの気付きが伝えるので None. 小さくも
+        せず, 除く点も無ければ None)
     """
     fit = item.get("fit") or {}
-    if item["odd"] or item.get("rates") or not fit.get("large"):
+    if item["odd"] or item.get("rates") or not (
+        fit.get("large") or fit.get("lost")
+    ):
         return None
-    noun = "長い音声" if item["kind"] == "audio" else "大きい画像"
-    message = f"組にした {item['name']} は{noun}です。{fit_text(item)}"
+    noun = {
+        "audio": "は長い音声です", "image": "は大きい画像です",
+        "pointcloud": f"は、1 件に {fit.get('most', 0):,} 点の点群です"
+    }[item["kind"]] if fit["large"] else (
+        f"のうち {fit['lost']:,} 件には、位置が数でない点があります"
+    )
+    message = f"組にした {item['name']} {noun}。{fit_text(item)}"
 
     return message

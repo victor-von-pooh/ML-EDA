@@ -133,8 +133,9 @@ FOLDERS_HELP = (
     "フォルダの分け方 (既定 class。class はフォルダの名前をクラスにする。pair "
     "は、blur/001.png と sharp/001.png のように名前の 1 か所だけが違うファイル"
     "を組にし、片方を 1 件ずつのデータ、もう片方をその相手にする。image/001.png "
-    "と audio/001.wav のような画像と音声の組も同じ。pair_folder はフォルダの名"
-    "前、pair_file はファイルの名前だけを、違う所とみなす)"
+    "と audio/001.wav のような画像と音声の組や、画像と点群の組も同じ。"
+    "pair_folder はフォルダの名前、pair_file はファイルの名前だけを、違う所とみ"
+    "なす)"
 )
 
 # 種類ごとの写真の数の下限 (索引と問いの両方に 1 枚ずつ配れる数)
@@ -2509,6 +2510,11 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
             metadata_findings(data.source.get("metadata"), "pointcloud")
         )
         findings.extend(unread_findings(data.source, "pointcloud"))
+
+        # 種類の違う組の部品は, この部品を使う側なので使うときに読む
+        from ml_eda.mixedkinds import cloud_findings
+
+        findings.extend(cloud_findings(data))
     elif data.kind == "text":
         # 外を指すリンクで読まなかった件
         unreadable = int(frame["error"].notna().sum()) if (

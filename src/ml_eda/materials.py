@@ -42,8 +42,8 @@ RESERVED_NAMES = {
 }
 
 # 中身を表の列の値から読む材料の種類 (文は値がそのまま中身, 画像, 音声, 数値の
-# 配列は値がファイルの場所)
-CONTENT_KINDS = ("text", "image", "audio", "array")
+# 配列, 点群は値がファイルの場所)
+CONTENT_KINDS = ("text", "image", "audio", "array", "pointcloud")
 
 # align を書いた材料に, 先頭の材料と同じ値でかける, 大きさをそろえる手順 (色の
 # 形式は, 白黒の画像からカラーの画像を出す課題があるのでそろえない)
@@ -51,6 +51,10 @@ ALIGNED_STEPS = {
     "image": ("resize",),
     "audio": ("resample", "mix_channels", "fix_length"),
 }
+
+# 書き出しの前に点の数を確かめる, 点群の材料のファイルの数の上限 (点の数は, ファイル
+# を全て読まないと分からないため)
+NOTED_CLOUDS = 200
 
 # 足す材料を持てるタスク
 MATERIAL_TASKS = ("classification", "regression", "forecasting", "none")
@@ -399,7 +403,7 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
         材料 (kind を読む. 数値の配列では, fitted (lengths の fit_materials) があ
         れば, その長さにそろえる)
     value: Any
-        材料の列 (column) の値. 文は中身そのもの, 画像, 音声, 数値の配列は
+        材料の列 (column) の値. 文は中身そのもの, 画像, 音声, 数値の配列, 点群は
         ファイルの場所
     root: Any = None
         ファイルの場所の起点 (外を指す場所は読まない)
@@ -418,11 +422,11 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
     if material["kind"] == "text":
         return "" if pd.isna(value) else str(value)
 
-    # 画像, 音声, 数値の配列は, 学習のときと同じ読み方で
+    # 画像, 音声, 数値の配列, 点群は, 学習のときと同じ読み方で
     from ml_eda.arrayprep import fit_length
     from ml_eda.audio import read_audio
     from ml_eda.loaders import check_inside
-    from ml_eda.media import read_image
+    from ml_eda.media import read_cloud, read_image
     from ml_eda.paired import is_written, read_paired
 
     if not isinstance(value, (str, Path)):
@@ -441,9 +445,8 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
         return item
     place = root / value
     check_inside(root, frame_file(place), str(value))
-    item = read_audio(place) if material["kind"] == "audio" else (
-        read_image(place)
-    )
+    readers = {"audio": read_audio, "pointcloud": read_cloud}
+    item = readers.get(material["kind"], read_image)(place)
 
     return item
 
@@ -588,9 +591,9 @@ def read_row(material: dict, value: Any, root: Any, item: Any = None) -> Any:
 
 def material_notes(data: Data, recipe: dict, rows: list[int]) -> list[str]:
     """
-    足した文が空の件と, 足した画像の大きさと色の形式や, 足した音声の長さなどが
-    そろわず書き出しで失敗しそうなことを挙げる関数 (先頭の材料の注意と同じ
-    決まり)
+    足した文が空の件と, 足した画像の大きさと色の形式や, 足した音声の長さや, 足した
+    点群の点の数などがそろわず書き出しで失敗しそうなことを挙げる関数 (先頭の材料の
+    注意と同じ決まり)
 
     Parameters
     ----------
@@ -619,6 +622,8 @@ def material_notes(data: Data, recipe: dict, rows: list[int]) -> list[str]:
             found = photo_notes(values, material["item_steps"], root)
         elif material["kind"] == "audio" and root is not None:
             found = sound_notes(values, material["item_steps"], root)
+        elif material["kind"] == "pointcloud" and root is not None:
+            found = cloud_notes(values, material["item_steps"], root)
         else:
             continue
         notes += [f"材料 {material['name']}: {note}" for note in found]
@@ -731,6 +736,52 @@ def sound_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
             "duration": chunks["frames"] / chunks["sample_rate"],
         })
     notes = audio_notes(pd.DataFrame(rows), ops)
+
+    return notes
+
+
+def cloud_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
+    """
+    点群の点の数がそろっていないか, 位置が数でない点がある注意を返す関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        点群の場所の列の, 書き出す件の値
+    steps: list
+        点群の手順
+    root: Path
+        点群の場所の起点
+
+    Returns
+    ----------
+    notes: list[str]
+        注意 (点の数をそろえる手順があれば空)
+    """
+    # 読み込みの部品は, この部品を使う側なので使うときに読む
+    from ml_eda.loaders import points_outside
+    from ml_eda.media import read_cloud
+
+    if any(spec["op"] == "sample_points" for spec in steps):
+        return []
+    counts: set[tuple[int, bool]] = set()
+    for value in values.unique()[:NOTED_CLOUDS]:
+        if not isinstance(value, str) or points_outside(root, root / value):
+            continue
+        try:
+            points = read_cloud(root / value)["points"]
+        except (ValueError, OSError, IndexError, struct.error):
+            continue
+        counts.add((len(points), bool(np.isfinite(points).all())))
+        if len(counts) > 1:
+            break
+    whole = all(finite for _, finite in counts)
+    notes = [
+        f"点の数がそろっていません。{quoted_step('sample_points')}を足してくだ"
+        "さい。" if whole else
+        f"位置が数でない点があります。{quoted_step('sample_points')}を足すと、"
+        "使える点だけを書き出します。"
+    ] if len(counts) > 1 or not whole else []
 
     return notes
 
