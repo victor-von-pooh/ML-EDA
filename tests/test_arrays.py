@@ -1974,7 +1974,8 @@ def test_detect_media_with_arrays(tmp_path: Path) -> None:
 def test_detect_tables(tmp_path: Path) -> None:
     """
     先頭の 2 次元の配列を表として読めた .npz は表のまま読み, 入力か名前で
-    決まった正解が 3 次元以上なら数値の配列として読むことを確認する関数
+    決まった正解が 3 次元以上か, 画素を 1 列に並べたものでない 3 次元以上の
+    配列と件数がそろえば, 数値の配列として読むことを確認する関数
 
     Parameters
     ----------
@@ -1996,6 +1997,8 @@ def test_detect_tables(tmp_path: Path) -> None:
         "target": ({"x": flat, "y": deep}, "array_file"),
         "first": ({"a": deep, "u": flat}, "array_file"),
         "second": ({"a": flat, "u": deep}, "npy"),
+        "sizes": ({"a": flat[:, :3], "u": deep}, "array_file"),
+        "features": ({"a": flat[:, :3], "b": flat, "u": deep}, "array_file"),
         "classes": ({"x_train": deep, "y_train": label}, "array_file"),
     }
     for name, (content, loader) in cases.items():

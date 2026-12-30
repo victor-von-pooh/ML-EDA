@@ -226,11 +226,15 @@ def profile(
     elif data.kind in ("table", "timeseries") and not data.source.get(
         "demonstrations"
     ):
+        from ml_eda.arrays import unread_finding
         from ml_eda.graphprofile import table_finding
 
         # 大きな網は, 見本の行だけでは同じ頂点が 2 度出てこない
-        item = table_finding(data.frame)
+        item, unread = table_finding(data.frame), unread_finding(data)
         result["findings"] += [] if item is None else [item]
+
+        # 読んでいない配列があれば, 列の気付きより先に伝える
+        result["findings"][:0] = [] if unread is None else [unread]
     result = to_json(result)
 
     return result

@@ -3113,7 +3113,8 @@ def load_npy(path: Path, **options: Any) -> Data:
     Returns
     ----------
     data: Data
-        表のデータ
+        表のデータ. .npz にほかの配列もあれば, 読み込みの記録の unread_arrays に
+        その名前と形を残す
 
     Raises
     ----------
@@ -3121,12 +3122,13 @@ def load_npy(path: Path, **options: Any) -> Data:
         3 次元以上の配列の場合と, Python のオブジェクトか複素数の配列の場合
     """
     # pickle を許さずに読み込み
-    key = path.stem
+    key, unread = path.stem, None
     try:
         loaded = np.load(path, allow_pickle=False)
         if isinstance(loaded, np.lib.npyio.NpzFile):
             key = options.get("key") or loaded.files[0]
             array = loaded[key]
+            unread = unread_arrays(path, key)
         else:
             array = loaded
     except ValueError as error:
@@ -3157,8 +3159,52 @@ def load_npy(path: Path, **options: Any) -> Data:
     ])
     frame = pd.DataFrame(array, columns=columns)
     data = Data(kind="table", frame=frame)
+    if unread is not None:
+        data.source = {"unread_arrays": unread}
 
     return data
+
+
+def unread_arrays(path: Path, key: str) -> Optional[dict]:
+    """
+    .npz の 1 つの配列だけを表として読むときの, 使わないほかの配列の記録を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        .npz のファイル
+    key: str
+        表として読む配列の名前
+
+    Returns
+    ----------
+    record: Optional[dict]
+        read (読む配列の名前), arrays (使わない配列の name と shape の辞書の並び.
+        ファイルの中の順), as_arrays (数値の配列のファイルとしても読めるか). ほか
+        の配列が無いか, 形の書き方を知らない配列があれば None
+    """
+    # 循環の import を避けるため, ここで読む
+    from ml_eda.arrays import sniff_array_file
+    from ml_eda.npzfiles import npz_headers
+
+    # ほかの配列の頭を読めなくても, 表は読める
+    try:
+        headers = npz_headers(path)
+    except ValueError:
+        return None
+    others = [{"name": name, "shape": list(shape)}
+              for name, (shape, _) in headers.items() if name != key]
+    if not others:
+        return None
+
+    # 入力にする配列を決められないファイルは, 数値の配列としては読めない
+    try:
+        as_arrays = sniff_array_file(path) > 0
+    except ValueError:
+        as_arrays = False
+    record = {"read": key, "arrays": others, "as_arrays": as_arrays}
+
+    return record
 
 
 def register_builtin() -> None:
