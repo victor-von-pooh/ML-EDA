@@ -818,7 +818,7 @@ def load_audio(
         chosen_overlap, chosen_seconds, split_sounds
     )
     from ml_eda.mixedkinds import (
-        Mixed, item_files, read_partner, turned_table
+        Mixed, item_files, read_partner, shared_text, turned_table
     )
 
     # ファイルの一覧. ルートは絶対パス
@@ -848,6 +848,9 @@ def load_audio(
         ) else None
         if turned is not None:
             metadata, files, targets = turned, every, {}
+        shared = "" if files else shared_text(metadata, "audio")
+        if shared:
+            raise ValueError(shared)
         if not files and turned_table(metadata, "audio") is not None:
             raise ValueError(
                 f"正解の表 {METADATA_TABLE} の列 {METADATA_FILE} には、音声ではな"

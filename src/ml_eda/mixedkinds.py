@@ -26,7 +26,7 @@ from ml_eda.media import (
     IMAGE_LEVELS, METADATA_FILE, METADATA_KINDS, METADATA_TABLE, SPLIT_NAMES,
     list_files, metadata_key, read_image, read_metadata
 )
-from ml_eda.names import OPTION_NAMES
+from ml_eda.names import LOADER_NAMES, OPTION_NAMES
 from ml_eda.paired import material_name, stem_key
 
 # 件の種類ごとの, 組の相手にできる種類
@@ -253,13 +253,14 @@ def mixed_ways(
     Returns
     ----------
     mixed: Optional[Mixed]
-        読み方 (種類の違う組にしなければ None). 同じ種類のファイルどうしも組にできる
+        読み方 (種類の違う組にしなければ None. 1 つのファイルを何件もの相手にした表
+        は, 件の側からは組にできない). 同じ種類のファイルどうしも組にできる
         ときは, 全ての件に種類の違う相手があり, 同じ種類の組が is_named_pair でな
         いときだけ. ただし, 同じ種類の組が全てのファイルをまとめた 1 組だけなら,
         相手の無い件があってもよい
     """
     others = other_places(root, kind)
-    if not others or not places:
+    if not others or not places or shared_text(table, kind):
         return None
     columns = {} if table is None else pointed_columns(
         table, root, kind,
@@ -380,7 +381,12 @@ def item_files(
             kept = [file for file, place in zip(files, places)
                     if place in held]
             return kept, mixed
-        more = mixed_hint(places, other_places(root, kind))
+        shared = shared_text(table, kind)
+        same = find_parts(places, False, depths) if shared else None
+        if shared and (same is None or len(full_pairs(same)) < 2):
+            # 全ての写真を 1 件にまとめるような, 名前だけの組にもしない
+            raise ValueError(shared)
+        more = shared or mixed_hint(places, other_places(root, kind))
         if partner is not None:
             # 決まった種類の相手が無いのに, 同じ種類の組として読まないように止める
             owner, noun = (METADATA_KINDS[name]["noun"]
@@ -423,6 +429,79 @@ def mixed_hint(places: list[str], others: list[str]) -> str:
     return text
 
 
+def turned_column(
+    table: Optional[pd.DataFrame], kind: str
+) -> Optional[tuple[str, str]]:
+    """
+    相手の種類のファイルを file_name に書いた正解の表の, 件の場所を書いた列を返す関数
+
+    Parameters
+    ----------
+    table: Optional[pd.DataFrame]
+        正解の表 (無ければ None)
+    kind: str
+        件の種類
+
+    Returns
+    ----------
+    found: Optional[tuple[str, str]]
+        件の場所の列の名前と, 相手の種類 (そういう表でないか, 件の場所の列が 1 つに
+        決まらなければ None)
+    """
+    if table is None:
+        return None
+    others = [name for name in table.columns if name != METADATA_FILE]
+    kinds = {name: {kind_of(metadata_key(value)) for value in table[name]
+                    if metadata_key(value)} for name in table.columns}
+    own = [name for name in others if kinds[name] == {kind}]
+    partner = next(iter(kinds[METADATA_FILE]), None)
+    if len(own) != 1 or partner in others or (
+        kinds[METADATA_FILE] != {partner}
+        or partner not in PARTNER_KINDS.get(kind, ())
+    ):
+        return None
+    found = (own[0], str(partner))
+
+    return found
+
+
+def shared_text(table: Optional[pd.DataFrame], kind: str) -> str:
+    """
+    1 つのファイルを何件もの相手にした正解の表を, そのファイルの側から読もうとしたと
+    きの文を作る関数
+
+    Parameters
+    ----------
+    table: Optional[pd.DataFrame]
+        正解の表 (無ければ None)
+    kind: str
+        件の種類
+
+    Returns
+    ----------
+    text: str
+        組にできない理由と, 組になる読み方 (そういう表でなければ空)
+    """
+    found = turned_column(table, kind)
+    if table is None or found is None:
+        return ""
+    column, partner = found
+    keys = table[column].dropna().map(metadata_key)
+    if not keys.duplicated().any():
+        return ""
+    owner, noun = (METADATA_KINDS[name]["noun"] for name in (kind, partner))
+    text = (
+        f"正解の表 {METADATA_TABLE} では、同じ{owner}を何件もの{noun}の相手にして"
+        f"います (例: {keys[keys.duplicated()].iloc[0]})。{owner}を 1 件ずつのデー"
+        f"タにはできないので、「{LOADER_NAMES[f'{partner}_folder']}」として読み込"
+        f"み、読み込みの設定「{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['pair']}"
+        f"」にしてください。{noun}を 1 件ずつのデータ、{owner}をその相手として読み"
+        "ます。"
+    )
+
+    return text
+
+
 def turned_table(
     table: Optional[pd.DataFrame], kind: str
 ) -> Optional[pd.DataFrame]:
@@ -447,23 +526,13 @@ def turned_table(
         ないか, 件の場所の列が 1 つに決まらないか, 1 つの件を何行にも書いた表なら
         None)
     """
-    if table is None:
+    found = turned_column(table, kind)
+    if table is None or found is None or shared_text(table, kind):
         return None
-    others = [name for name in table.columns if name != METADATA_FILE]
-    kinds = {name: {kind_of(metadata_key(value)) for value in table[name]
-                    if metadata_key(value)} for name in table.columns}
-    own = [name for name in others if kinds[name] == {kind}]
-    partner = next(iter(kinds[METADATA_FILE]), None)
-    if len(own) != 1 or partner in others or (
-        kinds[METADATA_FILE] != {partner}
-        or partner not in PARTNER_KINDS.get(kind, ())
-    ):
-        return None
-    turned = table.dropna(subset=own).rename(columns={
-        METADATA_FILE: partner, own[0]: METADATA_FILE
+    column, partner = found
+    turned = table.dropna(subset=[column]).rename(columns={
+        METADATA_FILE: partner, column: METADATA_FILE
     })
-    if turned[METADATA_FILE].map(metadata_key).duplicated().any():
-        return None
 
     return turned
 

@@ -5,6 +5,8 @@
 確かめる. 組を選んでいないときの読み方が変わらないことと, 同じ種類のファイルどうし
 の組と見分けることも確かめる
 """
+import json
+import re
 from pathlib import Path
 from typing import Callable
 
@@ -12,7 +14,8 @@ import numpy as np
 import pandas as pd
 import pytest
 from test_filepairs import (
-    COUNT, SPLIT, draft, found_codes, write_picture, write_sound, written
+    COUNT, SPLIT, draft, found_codes, write_frames, write_picture,
+    write_sound, written
 )
 
 from ml_eda import (
@@ -269,6 +272,131 @@ def test_table_of_sounds_and_photos(tmp_path: Path) -> None:
                  for owner, partner in zip(data.frame["path"],
                                            data.frame[record["column"]])}
         assert sides == {*places}
+
+
+def shared_table(root: Path, kinds: tuple[str, str]) -> Path:
+    """
+    1 つの相手を 4 件ずつで使う表と, そのファイルを書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くフォルダ
+    kinds: tuple[str, str]
+        件と相手の種類
+
+    Returns
+    ----------
+    root: Path
+        書いたフォルダ. 件は walk に 24 個, 相手は takes に 6 個
+    """
+    rng = np.random.default_rng(0)
+    suffixes = {"image": "png", "audio": "wav"}
+    for kind, folder, count in zip(kinds, ("walk", "takes"), (24, 6)):
+        for index in range(count):
+            place = root / f"{folder}/{index:03}.{suffixes[kind]}"
+            if kind == "image":
+                write_picture(place, rng.integers(0, 256, (8, 8, 3)))
+            else:
+                write_sound(place, rng.uniform(-0.5, 0.5, 400))
+    first, second = (suffixes[kind] for kind in kinds)
+    pd.DataFrame({
+        "file_name": [f"walk/{index:03}.{first}" for index in range(24)],
+        "scene": [f"takes/{index // 4:03}.{second}" for index in range(24)],
+    }).to_csv(root / "metadata.csv", index=False)
+
+    return root
+
+
+@pytest.mark.parametrize("kinds", (
+    ("image", "audio"), ("audio", "image"), ("image", "image"),
+    ("audio", "audio")
+))
+def test_partners_shared_by_splits(
+    tmp_path: Path, kinds: tuple[str, str]
+) -> None:
+    """
+    同じ相手が学習用と検証用に分かれると, 相手の列でまとめて分けるように伝えるか.
+    まとめて分けたときと, 材料に足していない相手では伝えないか
+    """
+    data = load_data(shared_table(tmp_path, kinds),
+                     loader=LOADERS[kinds[0]], folders="pair")
+    materials = [{"name": "scene", "kind": kinds[1], "column": "scene"}]
+    grouped = {"method": "group", "column": "scene", "valid": 0.2,
+               "test": 0.2, "seed": 0}
+    found = {}
+    for name, recipe in (
+        ("random", {**SPLIT, "materials": materials}),
+        ("grouped", {"task": "none", "split": grouped,
+                     "materials": materials}),
+        ("unused", SPLIT),
+    ):
+        found[name] = [
+            item for item in prepare(data, recipe, read_items=False).findings
+            if item["code"] == "partner_overlap"
+        ]
+    [notice] = found["random"]
+    assert notice["columns"] == ["scene"]
+    noun = {"image": "画像", "audio": "音声"}[kinds[1]]
+    count, rows = map(int, re.search(
+        f"組の相手の{noun} scene のうち (\\d) 個 \\(計 (\\d+) 件\\)",
+        notice["message"]
+    ).groups())
+    assert count > 1 and rows == 4 * count
+    assert "takes/000." in notice["message"]
+    assert "分割を group (column: scene) に" in notice["message"]
+    assert found["grouped"] == [] and found["unused"] == []
+
+
+def test_partners_that_may_be_shared(tmp_path: Path) -> None:
+    """
+    全ての件で同じ相手と, カメラごとに 1 枚のマスクは, 分かれても伝えないか
+    """
+    root = shared_table(tmp_path / "one", ("image", "audio"))
+    table = pd.read_csv(root / "metadata.csv").assign(
+        scene="takes/000.wav"
+    )
+    table.to_csv(root / "metadata.csv", index=False)
+    one = load_data(root, loader="image_folder", folders="pair")
+    frames = write_frames(tmp_path / "masks", 12, mask_path="masks/{i}.png")
+    for index, frame in enumerate(frames):
+        frame["mask_path"] = f"masks/{index % 3}.png"
+    (tmp_path / "masks/transforms.json").write_text(
+        json.dumps({"fl_x": 9.0, "frames": frames}), encoding="utf-8"
+    )
+    masks = load_data(tmp_path / "masks", loader="image_folder")
+    for data, column in ((one, "scene"), (masks, "mask")):
+        [record] = data.source["paired_files"]
+        assert record["column"] == column
+        assert data.frame[column].duplicated().any()
+        prepared = prepare(data, {**SPLIT, "materials": [{
+            "name": column, "kind": record["kind"], "column": column
+        }]}, read_items=False)
+        assert "partner_overlap" not in [
+            item["code"] for item in prepared.findings
+        ]
+
+
+@pytest.mark.parametrize("kinds", (("image", "audio"), ("audio", "image")))
+def test_shared_partner_is_not_an_item(
+    tmp_path: Path, kinds: tuple[str, str]
+) -> None:
+    """
+    1 つのファイルを何件もの相手にした表を, そのファイルの側から読むと, 名前の番号で
+    違う組にせずに, 組になる読み方を伝えて止めるか
+    """
+    root = shared_table(tmp_path, kinds)
+    owner, noun = ({"image": "画像", "audio": "音声"}[kind]
+                   for kind in kinds[::-1])
+    with pytest.raises(ValueError) as caught:
+        load_data(root, loader=LOADERS[kinds[1]], folders="pair")
+    message = str(caught.value)
+    assert f"同じ{owner}を何件もの{noun}の相手にしています" in message
+    assert "takes/000." in message
+    assert f"「{noun}のフォルダ」として読み込み" in message
+    assert guess_pairs(root, kinds[1], mixed=True) is None
+    data = load_data(root, loader=LOADERS[kinds[0]], folders="pair")
+    assert data.source["paired_files"][0]["count"] == 24
 
 
 def test_few_runs_are_pairs(tmp_path: Path) -> None:
