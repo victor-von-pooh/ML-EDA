@@ -351,7 +351,8 @@ def assign_splits(
     rng = np.random.default_rng(int(split.get("seed", 0)))
     n_valid, n_test = split_counts(len(frame), valid, test)
 
-    # 時刻の順は, 最後の部分を検証用とテスト用にする
+    # 時刻の順は, 最後の部分を検証用とテスト用にする. 日時が空の行は, 順が決まらないの
+    # で学習用に置き, 割合は日時のある行の数で決める
     if method == "time":
         time = roles.get("time")
         if not time:
@@ -360,13 +361,20 @@ def assign_splits(
                 "分ける列を選んでください。"
             )
         times = pd.to_datetime(frame[time], utc=True)
-        order = np.argsort(times.to_numpy(), kind="stable")
-        labels = label_by_position(frame.index, order, n_valid, n_test)
-        return align_to_time(labels, times)
+        known = times.notna().to_numpy()
+        check_known_times(known, "行")
+        dated = times[known]
+        n_valid, n_test = split_counts(len(dated), valid, test)
+        order = np.argsort(dated.to_numpy(), kind="stable")
+        labels = pd.Series("train", index=frame.index, dtype=object)
+        labels[known] = align_to_time(
+            label_by_position(dated.index, order, n_valid, n_test), dated
+        ).to_numpy()
+        return labels
 
     # グループと時刻の組, グループの層化
     if method == "group_time":
-        assigned = group_time_splits(frame, split, roles, n_valid, n_test)
+        assigned = group_time_splits(frame, split, roles, valid, test)
         return assigned
     if method == "stratified_group":
         assigned = stratified_group_splits(
@@ -674,17 +682,44 @@ def share_groups(
     return labels
 
 
+def check_known_times(known: np.ndarray, noun: str) -> None:
+    """
+    日時が空のものを除いても, 時刻の順に分けられるかを確かめる関数
+
+    Parameters
+    ----------
+    known: np.ndarray
+        日時があるかの目印
+    noun: str
+        数えるものの呼び方 (行かグループ)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        空のものがあり, 日時のあるものが 1 つ以下の場合
+    """
+    if not known.all() and known.sum() < 2:
+        raise ValueError(
+            f"日時のある{noun}が 2 つ以上無いので、時刻の順に分けられません。"
+            "日時を埋めるか、分割の欄で別の列か別の分け方を選んでください。"
+        )
+
+
 def group_time_splits(
-    frame: pd.DataFrame, split: dict, roles: dict, n_valid: int,
-    n_test: int
+    frame: pd.DataFrame, split: dict, roles: dict, valid: float, test: float
 ) -> pd.Series:
     """
     同じグループを 1 つの分割にまとめ, 現れた時刻の遅いグループを検証用
     とテスト用にする関数
 
-    グループを最初の時刻 (同じなら値の文字, 欠損は先頭) の順に並べ, 行を
-    並べた位置で件数を切る. 境目をまたぐグループは, 時刻の順の分割の境目の
-    時刻と同じく後ろの分割にそろえる
+    グループを最初の時刻 (同じなら値の文字) の順に並べ, 行を並べた位置で件数
+    を切る. 境目をまたぐグループは, 時刻の順の分割の境目の時刻と同じく後ろの
+    分割にそろえる. 日時が全て空のグループは学習用に置き, 割合は残りのグループ
+    の行の数で決める
 
     Parameters
     ----------
@@ -694,10 +729,10 @@ def group_time_splits(
         レシピの分割 (column がグループの列)
     roles: dict
         列の役割 (time)
-    n_valid: int
-        検証用の行の数
-    n_test: int
-        テスト用の行の数
+    valid: float
+        検証用の割合
+    test: float
+        テスト用の割合
 
     Returns
     ----------
@@ -707,7 +742,7 @@ def group_time_splits(
     Raises
     ----------
     ValueError
-        グループの列か日時の列が無い場合
+        グループの列か日時の列が無い場合と, 日時のあるグループが足りない場合
     """
     # グループの番号と, グループごとの最初の時刻と行の数
     time = roles.get("time")
@@ -728,11 +763,14 @@ def group_time_splits(
         "name": names, "code": first.to_numpy(),
     }).sort_values(["start", "name"], na_position="first", kind="stable")
 
-    # 並べた位置の最後の行が入る分割 (時刻の読めないグループは先頭)
-    count = len(frame)
-    labels: dict = {}
+    # 並べた位置の最後の行が入る分割 (日時の無いグループは学習用で, 数えない)
+    known = order["start"].notna().to_numpy()
+    check_known_times(known, "グループ")
+    labels: dict = {code: "train" for code in order["code"][~known]}
+    count = sum(int(sizes[code]) for code in order["code"][known])
+    n_valid, n_test = split_counts(count, valid, test)
     end = 0
-    for code in order["code"]:
+    for code in order["code"][known]:
         end += int(sizes[code])
         if end > count - n_test:
             labels[code] = "test"
@@ -2466,7 +2504,91 @@ def count_overlap(keys: pd.Series, splits: pd.Series) -> dict:
     return overlap
 
 
-def split_notes(split: dict, result: pd.DataFrame) -> list[str]:
+def undated_rows(
+    data: Data, recipe: dict, result: pd.DataFrame, taken: bool
+) -> tuple[str, int, int]:
+    """
+    時刻の順の分割で, 日時が空なので学習用に置いた行を数える関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        レシピ
+    result: pd.DataFrame
+        分割の列と元の行の位置の列を持つ, 手順をかけた表
+    taken: bool
+        列に書いた分け方で, 学習用から検証用に取ったか
+
+    Returns
+    ----------
+    undated: tuple[str, int, int]
+        日時の列の名前 (時刻の順に分けなければ空) と, 学習用に置いた行の数
+        (グループと時刻の組では, 日時が全て空のグループの行) と, 割合をかけた
+        行の数
+    """
+    # 需要の予測は, 日付が空の行があると読むときに止まる
+    split = recipe["split"]
+    method = split.get("method", "random")
+    part = split.get(TRAIN_PART) or {} if taken else split
+    time = part.get("time") or data.roles.get("time")
+    names = [str(name) for name in data.frame.columns]
+    if time not in names or recipe["task"] == "demand" or (
+        method != "group_time" and part.get("method") != "time"
+    ):
+        return "", 0, len(result)
+    if taken:
+        result = result[result[SPLIT_COLUMN] != "test"]
+    rows = data.frame.iloc[result[ROW_COLUMN].to_numpy()]
+    empty = pd.to_datetime(
+        rows.iloc[:, names.index(time)], utc=True
+    ).isna().reset_index(drop=True)
+    if method == "group_time":
+        rows = rows.set_axis(names, axis=1)
+        empty = empty.groupby(group_codes(rows, split)).transform("all")
+    count = int(empty.sum())
+    undated = (str(time), count, len(empty) - count)
+
+    return undated
+
+
+def undated_text(name: str, count: int, rest: int, grouped: bool) -> str:
+    """
+    日時が空の行を学習用に入れたことを伝える文を作る関数
+
+    Parameters
+    ----------
+    name: str
+        日時の列の名前
+    count: int
+        学習用に入れた行の数
+    rest: int
+        割合をかけた行の数
+    grouped: bool
+        グループと時刻の組の分割か
+
+    Returns
+    ----------
+    text: str
+        画面に出す文
+    """
+    what = f"「{name}」がどの行も空のグループの {count:,} 行" if grouped else (
+        f"「{name}」が空の {count:,} 行"
+    )
+    text = (
+        f"{what}は、時刻の順が決まらないので学習用に入れました。割合は、残りの "
+        f"{rest:,} 行で決めています。使わないなら、"
+        f"{quoted_step('filter_rows')}で「{name}」に値のある行だけを残してくだ"
+        "さい。"
+    )
+
+    return text
+
+
+def split_notes(
+    split: dict, result: pd.DataFrame, count: int
+) -> list[str]:
     """
     グループでまとめた分割の件数が, 割合から大きく外れたことを注意にする
     関数
@@ -2477,6 +2599,8 @@ def split_notes(split: dict, result: pd.DataFrame) -> list[str]:
         レシピの分割 (method, valid, test)
     result: pd.DataFrame
         分割の列を持つ, 手順をかけた表 (正解の付いた行)
+    count: int
+        割合をかけた行の数 (日時が空なので学習用に置いた行を除く)
 
     Returns
     ----------
@@ -2492,7 +2616,7 @@ def split_notes(split: dict, result: pd.DataFrame) -> list[str]:
               "test": float(split.get("test", 0.0))}
     wanted = dict(zip(
         ("valid", "test"),
-        split_counts(len(result), ratios["valid"], ratios["test"])
+        split_counts(count, ratios["valid"], ratios["test"])
     ))
     for name in ("valid", "test"):
         got = int((result[SPLIT_COLUMN] == name).sum())
@@ -3591,8 +3715,15 @@ def prepare(
     # 分割をまたぐグループと画像の重なり (文は注意にも足す)
     findings = overlap_findings(data, recipe, result)
     overlaps = [item["message"] for item in findings]
-    overlaps += split_notes(recipe["split"], result)
     part = part_record(data, recipe["split"], result)
+    stamp, undated, counted = undated_rows(
+        data, recipe, result, part is not None
+    )
+    if undated:
+        overlaps.append(undated_text(
+            stamp, undated, counted, recipe["split"]["method"] == "group_time"
+        ))
+    overlaps += split_notes(recipe["split"], result, counted)
     if part is not None:
         overlaps.append(part_text(part))
     overlaps += edge_notes(recipe["steps"])
