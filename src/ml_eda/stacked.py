@@ -16,10 +16,9 @@ import pandas as pd
 
 from ml_eda.arrayprep import dtype_reason
 from ml_eda.arrays import (
-    COLUMN_KINDS, INPUT_NAMES, SINGLE_NAMES,
-    TARGET_FOLDERS, answer_names, decode_column, file_forms, is_column,
-    is_single, made_columns, named_examples, pick_named, placed_header,
-    side_folders
+    COLUMN_KINDS, INPUT_NAMES, SINGLE_NAMES, TARGET_FOLDERS, answer_names,
+    coordinate_names, decode_column, file_forms, is_column, is_single,
+    made_columns, named_examples, pick_named, placed_header, side_folders
 )
 from ml_eda.loaders import check_inside
 from ml_eda.media import (
@@ -154,19 +153,24 @@ def find_stacks(
     names = list(dict.fromkeys(
         name for held in groups.values() for name in held
     ))
-    main = options.get("input") or pick_named(names, INPUT_NAMES)
-    sought = options.get("target") or pick_named(names, answer_names(names))
-    groups, skipped = readable_groups(
-        groups, headers, {main, answer_named(names, options)}
-    )
     shapes = {place: shape or (1,) for place, (shape, _) in headers.items()}
+    grids = {name for held in groups.values() for name in coordinate_names(
+        {name: shapes[place] for name, place in held.items()}
+    )}
+    likely = [name for name in names if name not in grids]
+    main = options.get("input") or pick_named(likely, INPUT_NAMES)
+    sought = options.get("target") or pick_named(likely, answer_names(names))
+    groups, skipped = readable_groups(
+        groups, headers, {main, answer_named(likely, options)}
+    )
 
-    # 件の数は入力の配列から. 入力の名前が分からなければ, 一番多い長さ
+    # 件の数は入力の配列から. 入力の名前が分からなければ, 座標を除いて一番多い長さ
     counts, outside = {}, []
     for split, held in groups.items():
         lengths = {name: shapes[place][0] for name, place in held.items()}
         count = lengths.get(main) or Counter(
-            lengths.values()
+            size for name, size in lengths.items()
+            if name not in grids or {*lengths} <= grids
         ).most_common(1)[0][0]
         first = next(name for name, size in lengths.items() if size == count)
         if not count:
