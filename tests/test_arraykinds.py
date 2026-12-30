@@ -466,7 +466,8 @@ def test_missing(tmp_path: Path) -> None:
 def test_times(tmp_path: Path) -> None:
     """
     時刻を並べた計算を時刻ごとに分けるときに, 相手の配列も同じ時刻で分け, 時刻で変わ
-    らない配列は全ての時刻で同じものを使うことを確認する関数
+    らない配列は全ての時刻で同じものを使い, 時刻ごとに 1 つの値は表の列にすることを確
+    認する関数
 
     Parameters
     ----------
@@ -495,9 +496,8 @@ def test_times(tmp_path: Path) -> None:
                      split_frames=True)
     row = data.frame.iloc[6]
     assert len(data.frame) == 20
-    assert row[["path", "heat", "shape", "file", "frame"]].tolist() == [
-        "run_001/force.npy[2]", "run_001/heat.npy[2]", "run_001/shape.npy",
-        "run_001", 2
+    assert row[["path", "shape", "file", "frame"]].tolist() == [
+        "run_001/force.npy[2]", "run_001/shape.npy", "run_001", 2
     ]
     assert data.frame["target"].isna().tolist() == [
         4 <= index < 8 for index in range(20)
@@ -505,13 +505,11 @@ def test_times(tmp_path: Path) -> None:
     dataset = exported(data, tmp_path / "out", split=SPLIT["split"])
     parts, truth = dataset.materials("train"), dataset.arrays("train")[1]
     assert parts["shape"].shape[1:] == (4, 5)
-    assert parts["heat"].shape[1:] == (1,)
     steps = parts["x"][:, 0, 0, 0] - parts["shape"][:, 0, 0] / 10
     np.testing.assert_allclose(steps, np.round(steps), atol=1e-5)
     assert {*np.round(steps)} <= {0, 1, 2, 3}
-    np.testing.assert_allclose(
-        parts["heat"][:, 0] - parts["shape"][:, 0, 0] * 2, steps, atol=1e-5
-    )
+    heat = [np.load(root / f"run_{index:03}/heat.npy") for index in range(5)]
+    assert data.frame["heat"].tolist() == np.concatenate(heat).tolist()
     np.testing.assert_allclose(
         truth[:, 0, 0, 0] - parts["shape"][:, 0, 0] * 0.004, steps, atol=1e-5
     )
@@ -565,20 +563,23 @@ def test_names_and_table(tmp_path: Path) -> None:
         )
     ]), "utf-8")
     data = load_data(root, "array_folder", folders="pair", target="moved")
-    pairs = {item["place"]: item for item in data.source["paired_arrays"]}
-    assert pairs["温度"]["name"] == "other"
-    assert pairs["shape"]["column"] == "shape_array"
-    assert pairs["温度"]["shape"] == [6] and pairs["shape"]["shape"] == [1]
+    [paired] = data.source["paired_arrays"]
+    assert paired["place"] == "温度" and paired["name"] == "other"
+    assert paired["shape"] == [6]
+    [value] = data.source["array_kinds"]["values"]
+    assert value["place"] == "shape" and value["column"] == "shape_array"
     message = found(data)["array_kinds"]["message"]
     assert "温度 (6。コードでの名前は other)" in message
-    assert profile(data)["items"]["value_columns"] == ["shape", "run"]
+    assert profile(data)["items"]["value_columns"] == [
+        "shape", "run", "shape_array"
+    ]
     dataset = exported(data, tmp_path / "out", split={
         "method": "group", "column": "run", "valid": 0.2, "test": 0.2,
         "seed": 0
     })
-    parts = dataset.materials("train")
     np.testing.assert_allclose(
-        parts["other"][:, 0], parts["shape_array"][:, 0] * 2, rtol=1e-5
+        dataset.materials("train")["other"][:, 0],
+        dataset.frames["train"]["shape_array"] * 2, rtol=1e-5
     )
 
     # 表の値を正解に選ぶ

@@ -20,9 +20,12 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.arrays import (
-    TARGET_FOLDERS, answer_names, array_finding, choose_arrays, file_headers,
-    folder_files, pick_named, place_columns, side_folders, split_sides,
-    with_items
+    SINGLE_NAMES, TARGET_FOLDERS, answer_names, array_finding, choose_arrays,
+    file_headers, folder_files, pick_named, place_columns, side_folders,
+    split_sides, with_items
+)
+from ml_eda.arrayvalues import (
+    Values, all_values, read_values, value_record
 )
 from ml_eda.filepairs import (
     ANSWER_WORDS, FOLDER_WAYS, MAIN_WORDS, Parts, divisions, is_known,
@@ -84,15 +87,20 @@ class Reading(NamedTuple):
     # common_names) と, 全ての種類がそろう件に全てのファイルが入るか
     full: int
     whole: bool
+    # 1 件に 1 つの値だけの種類 (表の列にする. 入力にした種類は除く)
+    values: list[str]
 
 
 class Kinds(NamedTuple):
-    # 正解を除いた種類の分け方と, 全ての種類の名前
+    # 正解の配列を除いた種類の分け方と, 全ての種類の名前
     parts: Parts
     names: list[str]
-    # 正解にした種類と, その件ごとの場所 (無い件は None)
+    # 正解にした配列の種類と, その件ごとの場所 (無い件は None)
     target: Optional[str]
     truths: list[Optional[str]]
+    # 1 件に 1 つの値だけの種類と, そのうち正解にした種類
+    values: list[str]
+    single: Optional[str]
     # 種類と件を入れ替えても読めるときの, もう一方の分け方と, 件の多さだけで選んだ
     # か (名前と値からは決まらなかったか)
     rival: Optional[Reading]
@@ -135,7 +143,8 @@ def kinds_seen(
 
 def choose_kinds(
     root: Path, places: list[str], options: dict, base: Optional[Path],
-    ways: Optional[list[tuple[str, dict]]] = None
+    ways: Optional[list[tuple[str, dict]]] = None,
+    found: Optional[list[Reading]] = None
 ) -> Kinds:
     """
     配列のファイルの場所から, 1 件に並べる種類の分け方を決める関数
@@ -153,6 +162,8 @@ def choose_kinds(
         外を指すリンクを確かめるときのルート (None なら確かめない)
     ways: Optional[list[tuple[str, dict]]] = None
         決まっている分け方 (まとめた配列. None なら, 名前の違う所から探す)
+    found: Optional[list[Reading]] = None
+        同じ引数の readings の結果 (先に調べてあれば, 読み直さずに使う)
 
     Returns
     ----------
@@ -163,7 +174,7 @@ def choose_kinds(
     ----------
     ValueError
         組にできるファイルが無い場合, 設定で選んだ入力の種類が無い場合, 入力と
-        正解に同じ種類を選んだ場合
+        正解に同じ種類を選んだ場合, 1 件に 1 つの値だけの種類しか無い場合
     """
     asked = options.get("input") or None
     if asked is not None and asked == (options.get("target") or None):
@@ -172,7 +183,8 @@ def choose_kinds(
             "ださい。"
         )
     ways = ways or npz_ways(places)
-    found = readings(root, places, options, base, ways)
+    if found is None:
+        found = readings(root, places, options, base, ways)
     if asked is not None and not any(asked in item.names for item in found):
         names = kinds_seen(ways or divisions(
             places, chosen=options["folders"]
@@ -205,13 +217,23 @@ def choose_kinds(
         and item.rank[:3] == best.rank[:3]
     ), None)
 
-    # 正解の種類は, 組の相手から外す
+    if best.main in best.values:
+        raise ValueError(
+            f"{root.name} に、1 件が 2 つ以上の値を持つ配列がありません "
+            f"({named(best.names)} は 1 件に 1 つの値です)。1 件に 1 つの値だけの"
+            "データは、表 (csv など) にしてから選んでください。"
+        )
+
+    # 正解の配列は, 組の相手から外す. 1 件に 1 つの値の正解は, ほかの値と同じく表
+    # の列にする
     parts = made_parts(places, best.way, best.groups, best.names, best.main)
     truths = [held.get(best.target) for held in parts.places.values()]
+    single = best.target if best.target in best.values else None
+    target = best.target if single is None else None
     parts = parts._replace(
-        others=[name for name in parts.others if name != best.target],
+        others=[name for name in parts.others if name != target],
         places={place: {name: spot for name, spot in held.items()
-                        if name != best.target}
+                        if name != target}
                 for place, held in parts.places.items()}
     )
     if best.target is not None and not any(truths):
@@ -219,9 +241,11 @@ def choose_kinds(
             f"正解の配列 {best.target} が、どの {best.main} とも組になりません。"
             "同じ件の配列に、同じ名前か同じ番号を付けてください。"
         )
-    kinds = Kinds(parts, best.names, best.target, truths, rival, any(
-        rival is not None and item.names == rival.names for item in far
-    ))
+    kinds = Kinds(
+        parts, best.names, target, truths, best.values, single, rival, any(
+            rival is not None and item.names == rival.names for item in far
+        )
+    )
 
     return kinds
 
@@ -525,17 +549,30 @@ def readings(
             or any(name.lower() in SPLIT_NAMES for name in names)
         ):
             continue
+        # まとめた配列の 1 件に 1 つの値は, 分ける前に除いてある
+        values = [] if way == STACKED_WAY else [
+            name for name in names if name != given["input"] and all_values(
+                root, [held.get(name) for held in groups.values()], base
+            )
+        ]
         target = given["target"]
         if target is None:
-            target = pick_named(names, (*answer_names(names),
-                                        *TARGET_FOLDERS))
+            target = pick_named(names, (
+                *answer_names(names), *TARGET_FOLDERS
+            )) or pick_named(values, SINGLE_NAMES)
             if target is not None and target == given["input"]:
                 target = None
         target = target if target in names else None
-        rest = [name for name in names if name != target]
+
+        # 入力は配列から選ぶ. 正解の配列のほかに値しか無ければ, 条件の数 1 つから
+        # 場を予測する課題とみて, その値を長さ 1 の配列として入力にする
+        arrays = [name for name in names if name not in (*values, target)]
+        rest = arrays or [name for name in names if name != target]
         main = given["input"] if given["input"] in rest else (
             common_main(groups, rest)
         )
+        if target is not None and target not in values:
+            values = [name for name in values if name != main]
         owners = [held for held in groups.values() if main in held]
         met = {name for held in owners for name in held} | {main, target}
         if not {*names} <= met:
@@ -543,9 +580,11 @@ def readings(
             names = [name for name in names if name in met]
             groups = {key: {name: place for name, place in held.items()
                             if name in met} for key, held in groups.items()}
-        if given["target"] is None and target is None and len(names) == 2:
-            # 1 つの .npz と同じく, 残りが 1 つだけなら正解とみなす
-            target = next(name for name in names if name != main)
+        values = [name for name in values if name in names]
+        others = [name for name in names if name not in (*values, main)]
+        if given["target"] is None and target is None and len(others) == 1:
+            # 1 つの .npz と同じく, 残りの配列が 1 つだけなら正解とみなす
+            target = others[0]
 
         # 相手のある件が半分に満たない分け方は, 組の置き方ではない
         joined = sum(len(held) > 1 for held in owners)
@@ -558,7 +597,7 @@ def readings(
             sum(name in names for name in given.values()),
             not is_series(names), has_forms(root, groups, names, base),
             any(is_known(name, MAIN_WORDS + ANSWER_WORDS) for name in names)
-        ), full, whole * len(names) == len(places)))
+        ), full, whole * len(names) == len(places), values))
     if given["input"] is not None:
         # 少しの件にしか無い種類 (送り忘れなど) を落とした分け方は選ばない
         found = [item for item in found if not any(
@@ -911,18 +950,32 @@ def attach_kinds(
         記録. way, main, names, target, items (件の数), 正解の配列の無い件と例,
         入力の無い正解の数と例, 組に入らないファイルの数と例, もう一方の分け方の
         rival. その doubt は, 件の多さだけで選んだか. packed は, 種類の名前が .npz の
-        中の配列の名前か)
+        中の配列の名前か. values は, 1 件に 1 つの値なので表の列にした種類の
+        value_record の並び)
     """
     parts, items = kinds.parts, frame["path"].tolist()
     stacked = parts.way == STACKED_WAY
     lengths = counts or [1] * len(parts.places)
     taken, used, forms = {*frame.columns, "label"}, set(), {}
-    frame, records = frame.copy(), []
+    frame, records, values = frame.copy(), [], []
     for name in parts.others:
         files = [held.get(name) for held in parts.places.values()]
         timed = counts is not None and (stacked or in_times(
             forms, root, files, lengths, shape, base
         ))
+        single = name in kinds.values
+        if single or timed and not stacked and all_values(
+            root, files, base, lengths
+        ):
+            # 1 つの .npz と同じく, 1 件に 1 つの値は表の列にする
+            held = Values(files, lengths, not single)
+            column = free_column(name, {*frame.columns})
+            taken.add(column)
+            frame[column] = read_values(root, held)
+            values.append(value_record(
+                name, column, held, [*parts.places], parts.extra.get(name, [])
+            ))
+            continue
         spots = [
             None if file is None else f"{file}[{index}]" if timed else file
             for file, length in zip(files, lengths) for index in range(length)
@@ -959,7 +1012,7 @@ def attach_kinds(
             "extra": len(extra), "extra_examples": extra[:EXAMPLES],
             "outside": len(parts.outside),
             "outside_examples": parts.outside[:EXAMPLES], "rival": rival,
-            "packed": bool(npz_groups([*parts.places])),
+            "packed": bool(npz_groups([*parts.places])), "values": values,
         },
     }
 
@@ -1033,12 +1086,19 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
         return []
     main, target = record["main"], record["target"]
     pairs = source.get("paired_arrays") or []
+    values = {item["column"]: item["place"]
+              for item in record.get("values") or []}
     single = (source.get("array_choice") or {}).get("single")
-    answer = "" if not (target or single) else f"、正解は {target or single}"
+    answer = target or values.pop(single, single)
+    answer = f"、正解は {answer}" if answer else ""
     rest = (
         f"{'、'.join(map(pair_text, pairs))} は、書き出しの材料に選ぶと、入力と"
         "一緒に学習のコードに届きます。"
     ) if pairs else ""
+    rest += (
+        f"{named([*values.values()])} は 1 件に 1 つの値なので、表の列にしまし"
+        "た。"
+    ) if values else ""
     joined = "先頭の軸の番号が同じもの" if (
         record["way"] in (ARRAY_WAY, STACKED_WAY)
     ) else "残りの名前が同じもの"
@@ -1066,6 +1126,18 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
         for item in pairs
         for code, message in group_warnings(item, f"{main} の配列")
     ]
+    for item in record.get("values") or []:
+        if item["missing"]:
+            findings.append(array_finding("warning", "paired_missing", (
+                f"{main} の配列 {item['missing']:,} 個に、組になる {item['place']} "
+                f"がありません (例: {'、'.join(item['missing_examples'])})。"
+                f"{KEEP_ROWS.format(column=item['column'])}"
+            ), [item["column"]]))
+        if item["extra"]:
+            findings.append(array_finding("warning", "paired_extra", (
+                f"{item['place']} のうち {item['extra']:,} 個は、組になる {main} の"
+                f"配列が無いので使いません (例: {'、'.join(item['extra_examples'])})。"
+            ), [item["column"]]))
     if record["missing"]:
         findings.append(array_finding("warning", "paired_missing", (
             f"{main} の配列 {record['missing']:,} 件に、正解にした配列 {target} "
@@ -1245,11 +1317,12 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
         False), readings
         (読み方. 一番もっともらしいものと, 種類と件を入れ替えても読めればもう一方.
         それぞれ names, main, target, items (件の数) と, その読み方にする読み込み
-        の設定 options). 何も選ばなくても入力と正解を決めて読むデータ (inputs
-        と targets のフォルダか .npz) では, そのときに使う配列の names と, 件の
-        数の items を持つ plain も付ける. 全ての件をまとめた配列のフォルダも同じ
-        形で返し, 何も選ばなくてもそう読むなら, plain の names は全ての配列にな
-        る. 1 件を 1 つの .npz に入れて並べたフォルダも同じ. 1 件に 2 種類以上が
+        の設定 options. 1 件ずつのファイルのフォルダでは, 1 件に 1 つの値なので表
+        の列になる種類の values も). 何も選ばなくても入力と正解を決めて読むデータ
+        (inputs と targets のフォルダか .npz) では, そのときに使う配列の names と,
+        件の数の items を持つ plain も付ける. 全ての件をまとめた配列のフォルダも
+        同じ形で返し, 何も選ばなくてもそう読むなら, plain の names は全ての配列に
+        なる. 1 件を 1 つの .npz に入れて並べたフォルダも同じ. 1 件に 2 種類以上が
         そろう形でないか, 名前が番号だけの違いか, 種類の足りない件があって clear
         でないか, 何も選ばなくても入力と正解の 2 つだけを使うなら None
     """
@@ -1268,9 +1341,11 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
     if stacked or not placed and even_counts(root, places, base):
         return guess_stacked(root, places, base, stacked)
     found = readings(root, places, options, base) if places else []
-    if not found or found[0].full < 2 or is_series(found[0].names):
+    if not found or found[0].full < 2 or is_series(found[0].names) or (
+        found[0].main in found[0].values
+    ):
         return None
-    kinds = choose_kinds(root, places, options, base)
+    kinds = choose_kinds(root, places, options, base, found=found)
     best = next(item for item in found if item.names == kinds.names)
     if placed and not {*placed} < {*best.names}:
         return None
@@ -1292,7 +1367,8 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
     ])
     guess = {"files": len(files), "clear": clear, "readings": [
         {"names": item.names, "main": item.main, "target": item.target,
-         "items": item.full, "options": chosen} for item, chosen in shown
+         "items": item.full, "values": item.values, "options": chosen}
+        for item, chosen in shown
     ]}
     if placed:
         count = len(folder_files(root, placed[0]) or split_sides(root)[0])
@@ -1325,21 +1401,25 @@ def guess_items(
         まり, 配列が入力と正解だけなら None)
     """
     options = {"folders": "pair"}
+    found = readings(root, places, options, base)
     try:
-        kinds = choose_kinds(root, places, options, base)
+        kinds = choose_kinds(root, places, options, base, found=found)
     except ValueError:
         return None
-    best = readings(root, places, options, base)[0]
-    known = pick_named(best.names, (
-        *answer_names(best.names), *TARGET_FOLDERS
-    ))
-    if best.full < 2 or len(best.names) < (3 if known else 2):
+    best = next(item for item in found if item.names == kinds.names)
+    arrays = [name for name in best.names if name not in best.values]
+    known = kinds.single or pick_named(
+        arrays, (*answer_names(arrays), *TARGET_FOLDERS)
+    )
+    if best.full < 2 or len(best.names) < 2 or (
+        known and len({*arrays, known}) < 3
+    ):
         return None
     guess = {
         "files": len(npz_groups(places)), "clear": True,
         "readings": [{
             "names": best.names, "main": best.main, "target": best.target,
-            "items": best.full, "options": options
+            "items": best.full, "values": best.values, "options": options
         }],
         "plain": {"names": best.names, "items": len(kinds.parts.places)},
     }
@@ -1389,7 +1469,7 @@ def guess_stacked(
         is_known(name, MAIN_WORDS + ANSWER_WORDS) for name in files
     ) or len(looks) > 1 or value_spread(root, Reading(
         STACKED_WAY, {"": files}, [*files], kinds.parts.main, None,
-        (0, True, True, True), 1, True
+        (0, True, True, True), 1, True, []
     ), base) >= CLEAR_SPREAD
     guess = {"files": len(places), "clear": clear, "readings": [{
         "names": kinds.names, "main": kinds.parts.main,
@@ -1525,7 +1605,7 @@ def pairable_finding(
 
     Returns
     ----------
-    found: Optional[dict]
+    advice: Optional[dict]
         pairable_files の気付き (全てのファイルが, 欠けの無い組になる分け方が無
         いか, 計算の番号のように, 番号だけが違う名前しか無ければ None)
     """
@@ -1533,18 +1613,18 @@ def pairable_finding(
     if stacked is not None:
         return stacked
     options = {"folders": "pair"}
-    whole = [item for item in readings(root, places, options, base)
-             if item.whole and item.full > 1 and not is_series(item.names)]
-    if not whole:
+    found = readings(root, places, options, base)
+    if not any(item.whole and item.full > 1 and not is_series(item.names)
+               and item.main not in item.values for item in found):
         return None
-    kinds = choose_kinds(root, places, options, base)
+    kinds = choose_kinds(root, places, options, base, found=found)
     names = "".join(f"「{name}」" for name in kinds.names[:NAMES_SHOWN])
     more = " など" if len(kinds.names) > NAMES_SHOWN else ""
-    found = array_finding("info", "pairable_files", (
+    advice = array_finding("info", "pairable_files", (
         f"名前の{names}{more}の所だけが違う配列が {len(kinds.parts.places):,} "
         "組ありますが、1 つずつ別の件として読みました。1 件に 2 種類以上の配列を"
         "使う課題 (力と形から動いた量を求めるなど) なら、読み込みの設定「"
         f"{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['pair']}」にしてください。"
     ))
 
-    return found
+    return advice
