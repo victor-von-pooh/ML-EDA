@@ -2695,13 +2695,11 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
 
         # 組の部品は, この部品を使う側なので使うときに読む
         from ml_eda.mixedkinds import cloud_findings
-        from ml_eda.paired import paired_findings, paired_recipe
+        from ml_eda.paired import paired_findings
 
         findings.extend(split_folder_findings(data.source, "pointcloud"))
         findings.extend(paired_findings(data.source, "pointcloud"))
-        recipe = paired_recipe(data.source)
-        if recipe is not None:
-            result["recommended"] = recipe
+        add_drafts(result, data.source)
         findings.extend(cloud_findings(data))
     elif data.kind == "text":
         # 外を指すリンクで読まなかった件
@@ -2775,8 +2773,7 @@ def add_paired(result: dict, findings: list[dict], data: Data) -> None:
     Parameters
     ----------
     result: dict
-        種類ごとの分析. 組にしたものがあれば, recommended (レシピに足す
-        materials と steps) を足す
+        種類ごとの分析 (add_drafts の下書きを足す)
     findings: list[dict]
         気付きの並び (足す)
     data: Data
@@ -2788,14 +2785,39 @@ def add_paired(result: dict, findings: list[dict], data: Data) -> None:
     """
     # 組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.filepairs import class_findings, file_findings
-    from ml_eda.paired import paired_findings, paired_recipe
+    from ml_eda.paired import paired_findings
 
     findings.extend(paired_findings(data.source, data.kind))
     findings.extend(file_findings(data.source, data.kind))
     findings.extend(class_findings(data))
-    recipe = paired_recipe(data.source)
-    if recipe is not None:
-        result["recommended"] = recipe
+    add_drafts(result, data.source)
+
+
+def add_drafts(result: dict, source: dict) -> None:
+    """
+    組にしたものを書き出すレシピの下書きを, 種類ごとの分析に足す関数
+
+    Parameters
+    ----------
+    result: dict
+        種類ごとの分析. 組にしたものがあれば recommended (レシピに足す materials
+        と steps) を, 下書きに入れていないが選べば使えるものがあれば optional
+        (同じ形) を足す
+    source: dict
+        読み込みの記録 (Data.source)
+
+    Returns
+    ----------
+    None
+    """
+    # 組の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.paired import optional_recipe, paired_recipe
+
+    drafts = {"recommended": paired_recipe(source),
+              "optional": optional_recipe(source)}
+    result.update({
+        name: draft for name, draft in drafts.items() if draft is not None
+    })
 
 
 def table_findings(record: Optional[dict]) -> list[dict]:

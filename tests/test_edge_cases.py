@@ -581,6 +581,9 @@ def test_given_split() -> None:
         prepared.frames.items()
     )} == {"train": [1, 3, 5], "valid": [2, 4], "test": [0]}
     assert prepared.notes == [] and prepared.findings == []
+    assert profile(table(frame))["splits"] == [
+        {"column": "part", "counts": {"train": 3, "valid": 2, "test": 1}}
+    ]
 
     # 日本語の値
     words = ["テスト", "学習", "検証用", "訓練用", "検証", " 学習用 "]
@@ -598,8 +601,11 @@ def test_given_split() -> None:
         wrong = frame.assign(part=[value, *frame["part"][1:]])
         with pytest.raises(ValueError, match=message):
             prepare(table(wrong), recipe)
+        assert profile(table(wrong))["splits"] == []
     with pytest.raises(ValueError, match="学習用の行がありません"):
         prepare(table(frame.assign(part="test")), recipe)
+    for alone in ("test", "train"):
+        assert profile(table(frame.assign(part=alone)))["splits"] == []
     with pytest.raises(ValueError, match="分け方の列 .* がありません: part"):
         prepare(table(frame[["x"]]), {"split": recipe["split"]})
     with pytest.raises(ValueError, match="列 .* が必要です"):
