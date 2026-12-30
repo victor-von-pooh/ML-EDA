@@ -44,6 +44,7 @@ from ml_eda.materials import (
     last_pretrained, leaking_columns, material_arrays, material_channels,
     material_notes, material_root, table_material, transform_material
 )
+from ml_eda.media import METADATA_KINDS
 from ml_eda.names import quoted_step, unset_params
 from ml_eda.pinned import (
     drop_holder, entry_name, entry_state, make_holder, move_into,
@@ -2499,7 +2500,7 @@ def overlap_findings(
     Returns
     ----------
     findings: list[dict]
-        group_overlap, target_overlap, item_overlap の気付き
+        group_overlap, target_overlap, partner_overlap, item_overlap の気付き
     """
     # 元の表の, 残った行の値と分割
     source = data.frame.copy(deep=False)
@@ -2604,6 +2605,11 @@ def overlap_findings(
                 [str(target)]
             ))
 
+    # 組の相手の同じファイル (動画のコマごとに, その場面の音を組にした件など). 区間に
+    # 分けた録音では, 録音がまたがることを上で伝えていれば, 直し方が同じなので重ねない
+    if not message:
+        findings += partner_overlaps(data, recipe, source, rows, splits)
+
     # 同じ画像 (ファイルの中身が同じ)
     if data.kind == "image" and "digest" in source.columns:
         keys = source["digest"].iloc[rows].reset_index(drop=True)
@@ -2618,6 +2624,63 @@ def overlap_findings(
                 "行を除いてください。",
                 ["digest"]
             ))
+
+    return findings
+
+
+def partner_overlaps(
+    data: Data, recipe: dict, source: pd.DataFrame, rows: np.ndarray,
+    splits: pd.Series
+) -> list[dict]:
+    """
+    材料に足した組の相手の画像か音声が, 複数の分割にまたがることを伝える関数
+
+    Parameters
+    ----------
+    data: Data
+        読み込んだデータ
+    recipe: dict
+        読み込んだレシピ
+    source: pd.DataFrame
+        元の表 (列の名前は文字)
+    rows: np.ndarray
+        残った行の, 元の表での位置
+    splits: pd.Series
+        残った行の分割の名前
+
+    Returns
+    ----------
+    findings: list[dict]
+        partner_overlap の気付き. 正解や分割の列にした相手, 全ての件が同じファイル
+        の相手, カメラの位置のファイルが指す相手 (カメラごとに 1 枚のマスクなど) は
+        数えない
+    """
+    pairs = {str(item["column"]): item
+             for item in data.source.get("paired_files") or []
+             if item["layout"] != "frame"}
+    skipped = {recipe.get("target"), group_column(source, recipe)}
+    advice = {
+        "time": "group_time", "stratified": "stratified_group"
+    }.get(recipe["split"].get("method", "random"), "group")
+    findings = []
+    for column in dict.fromkeys(
+        str(item.get("column")) for item in recipe.get("materials") or []
+    ):
+        if column not in pairs or column in skipped:
+            continue
+        keys = source[column].iloc[rows].reset_index(drop=True)
+        overlap = count_overlap(keys, splits)
+        if keys.nunique() < 2 or not overlap["values"]:
+            continue
+        noun = METADATA_KINDS[pairs[column]["kind"]]["noun"]
+        findings.append(finding(
+            "warning", "partner_overlap",
+            f"組の相手の{noun} {column} のうち {overlap['values']} 個 (計 "
+            f"{overlap['rows']} 件) が、複数の分割にまたがります (例: "
+            f"{'、'.join(overlap['examples'])})。学習用と同じ{noun}が検証用にも"
+            f"あると、新しい{noun}での良さを実際より高く測ってしまいます。分割を "
+            f"{advice} (column: {column}) にしてください。", [column]
+        ))
 
     return findings
 

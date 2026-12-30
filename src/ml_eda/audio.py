@@ -765,7 +765,9 @@ def target_audio_findings(record: Optional[dict]) -> list[dict]:
     return findings
 
 
-def load_audio(path: Path, **options: Any) -> Data:
+def load_audio(
+    path: Path, partner_kind: Optional[str] = None, **options: Any
+) -> Data:
     """
     音声 (1 つのファイルか, 音声のファイルを集めたディレクトリ) を読む
     関数
@@ -774,11 +776,16 @@ def load_audio(path: Path, **options: Any) -> Data:
     ----------
     path: Path
         ファイルかディレクトリ
+    partner_kind: Optional[str] = None
+        組の相手の種類 (image か audio). None なら, ファイルの名前と中身から決
+        める. 推論が, 学習のときと同じ種類の組にするために渡す内側の引数で, 読
+        み込みの設定の一覧には出さない
     **options: Any
         follow_links (既定 False. True なら外を指すリンクの先も読む),
         folders (既定 class. pair なら, 名前の 1 か所だけが違う音声を組にし,
-        片方だけを行にする), split_seconds (既定は無し. 秒の数なら, 1 つの音声
-        を決まった長さの区間に分けて, 1 行を 1 つの区間にする), split_overlap
+        片方だけを行にする. 組の相手は画像でもよい), split_seconds (既定は無
+        し. 秒の数なら, 1 つの音声を決まった長さの区間に分けて, 1 行を 1 つの
+        区間にする), split_overlap
         (既定は無し. 分けるときに, 隣の区間と重ねる秒)
 
     Returns
@@ -805,10 +812,13 @@ def load_audio(path: Path, **options: Any) -> Data:
     """
     # 組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.filepairs import (
-        attach_files, folder_way, main_files, pair_labels
+        FOLDER_WAYS, attach_files, folder_way, pair_labels
     )
     from ml_eda.longsounds import (
         chosen_overlap, chosen_seconds, split_sounds
+    )
+    from ml_eda.mixedkinds import (
+        Mixed, item_files, read_partner, shared_text, turned_table
     )
 
     # ファイルの一覧. ルートは絶対パス
@@ -831,7 +841,23 @@ def load_audio(path: Path, **options: Any) -> Data:
     if path.is_dir() and table.is_file():
         check_inside(base, table, METADATA_TABLE)
         metadata = read_metadata(table, "audio")
+        every = files
         files, targets = split_target_audio(metadata, root, files)
+        turned = turned_table(metadata, "audio") if (
+            way == "pair" and not files
+        ) else None
+        if turned is not None:
+            metadata, files, targets = turned, every, {}
+        shared = "" if files else shared_text(metadata, "audio")
+        if shared:
+            raise ValueError(shared)
+        if not files and turned_table(metadata, "audio") is not None:
+            raise ValueError(
+                f"正解の表 {METADATA_TABLE} の列 {METADATA_FILE} には、音声ではな"
+                "いファイルの場所が書いてあります。音声を、そのファイルと組にして使"
+                f"うなら、読み込みの設定「{OPTION_NAMES['folders']}」を「"
+                f"{FOLDER_WAYS['pair']}」にしてください。"
+            )
         if not files:
             raise ValueError(
                 f"{path.name} の音声は全て、正解の表 {METADATA_TABLE} の列 "
@@ -842,11 +868,12 @@ def load_audio(path: Path, **options: Any) -> Data:
                    "フォルダに置くか、件数を減らしてください。" if capped
                    else "入力の音声を置いてから、選び直してください。")
             )
-    parts = None
+    mixed = Mixed(None, {}, None)
     if path.is_dir() and way != "class":
-        files, parts = main_files(root, files, "audio", bool(targets),
-                                  chosen=way)
-    labels = pair_labels(root, files, parts) if path.is_dir() else None
+        files, mixed = item_files(root, files, "audio", bool(targets),
+                                  chosen=way, table=metadata,
+                                  partner=partner_kind)
+    labels = pair_labels(root, files, mixed.parts) if path.is_dir() else None
 
     # ファイルごとのヘッダー (soundfile が無くて読めない件は数える. 外を
     # 指すリンクは読まずに理由を残す)
@@ -908,8 +935,10 @@ def load_audio(path: Path, **options: Any) -> Data:
         )
         # 組の相手の音声
         frame = attach_files(
-            frame, root, "audio", parts, record["columns"] if record else [],
-            dict(targets.get("places") or {}), base, paired
+            frame, root, "audio", mixed.parts,
+            record["columns"] if record else [],
+            dict(targets.get("places") or {}), base, paired,
+            crossed=mixed.columns, same=mixed.same
         )
 
     # 長い録音を, 決まった長さの区間に分ける. 組の配列と区間の表は, 録音の全体に
@@ -926,7 +955,8 @@ def load_audio(path: Path, **options: Any) -> Data:
                 f"{'、'.join(blocks)} があるデータでは、録音を区間に分けられませ"
                 f"ん。「{OPTION_NAMES['split_seconds']}」を空にしてください。"
             )
-        pairs = paired.get("paired_files") or []
+        pairs = [item for item in paired.get("paired_files") or []
+                 if "main_kind" not in item]
         frame, divided = split_sounds(
             frame, root, seconds, list(dict.fromkeys([
                 *(item["column"] for item in pairs),
@@ -942,7 +972,7 @@ def load_audio(path: Path, **options: Any) -> Data:
         head_loader=lambda i, seconds: read_inside(
             base, root, frame["path"].iloc[i], seconds
         ),
-        file_loader=lambda place: read_inside(base, root, place)
+        file_loader=lambda place: read_partner(base, root, place, "audio")
     )
     data.source = {
         "root": str(root), "capped": capped, "missing_reader": missing,
