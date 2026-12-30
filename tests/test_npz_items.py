@@ -15,7 +15,7 @@ from ml_eda import (
     Data, check_place, export_dataset, guess_kinds, load_data, load_dataset,
     profile
 )
-from ml_eda.npzfiles import array_paths
+from ml_eda.npzfiles import array_paths, load_array
 
 # 件の数
 COUNT = 20
@@ -554,6 +554,59 @@ def test_only_heads(tmp_path: Path, monkeypatch: Any) -> None:
     guess_kinds(root)
     check_place(root)
     assert len(opened) == COUNT * len(SHAPES)
+
+
+@pytest.mark.parametrize("squeezed", [False, True])
+def test_whole_is_read_directly(
+    tmp_path: Path, monkeypatch: Any, squeezed: bool
+) -> None:
+    """
+    配列を全て読むときは, どの型と並びでも元の値になり, 1 回ごとに待つ mmap を使わな
+    いことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: Any
+        pytest の差し替え
+    squeezed: bool
+        .npz を圧縮するか
+
+    Returns
+    ----------
+    None
+    """
+    from ml_eda import npzfiles
+
+    field = np.random.default_rng(0).random((3, 4, 5)) * 100
+    held = {
+        "plain": field.astype(np.float32), "turned": np.asfortranarray(field),
+        "swapped": field.astype(">f8"), "wave": field + 1j * field[::-1],
+        "mask": field > 50, "names": np.array([["a"], ["鋼"]]),
+        "nothing": np.zeros((0, 4)), "single": np.array(2.5)
+    }
+    save = np.savez_compressed if squeezed else np.savez
+    save(tmp_path / "run.npz", **held)
+
+    # 一部だけを使うなら, 残りをメモリに置かない
+    part = load_array(tmp_path / "run.npz/turned", "r")
+    assert isinstance(part, np.memmap) is not squeezed
+    assert np.array_equal(part[1], field[1])
+
+    def refuse(*_: Any, **__: Any) -> None:
+        raise AssertionError("全て読むのに mmap を使っています")
+
+    monkeypatch.setattr(npzfiles.np, "memmap", refuse)
+    for name, value in held.items():
+        array = load_array(tmp_path / "run.npz" / name)
+        assert array.dtype == value.dtype and array.shape == value.shape
+        assert np.array_equal(array, value)
+
+        # 書き換えても, 次に読む値は変わらない
+        if array.size and name != "names":
+            array[...] = 0
+        assert np.array_equal(load_array(tmp_path / "run.npz" / name), value)
 
 
 def test_values(tmp_path: Path) -> None:
