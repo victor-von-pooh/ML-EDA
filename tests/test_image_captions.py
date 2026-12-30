@@ -454,17 +454,18 @@ def test_image_metadata_kept_label_table(tmp_path: Path) -> None:
 
     # クラスのフォルダ: ラベルはフォルダ, 説明文は表
     classes = tmp_path / "classes"
-    write_images(classes / "cat", 1, table=False)
+    write_images(classes / "cat", 2, table=False)
     write_images(classes / "dog", 1, table=False)
     (classes / "metadata.csv").write_text(
-        "file_name,caption\ncat/00.png,ねこ\ndog/00.png,いぬ\n",
-        encoding="utf-8"
+        "file_name,caption\ncat/00.png,ねこ\ncat/01.png,こねこ\n"
+        "dog/00.png,いぬ\n", encoding="utf-8"
     )
     data = load_data(classes)
     assert data.roles["label"] == "label"
     assert data.frame.set_index("path")[["label", "caption"]].to_dict(
         "index"
     ) == {"cat/00.png": {"label": "cat", "caption": "ねこ"},
+          "cat/01.png": {"label": "cat", "caption": "こねこ"},
           "dog/00.png": {"label": "dog", "caption": "いぬ"}}
 
 

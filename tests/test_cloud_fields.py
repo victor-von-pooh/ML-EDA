@@ -319,8 +319,13 @@ def test_other_answers_keep_their_draft(tmp_path: Path, answer: str) -> None:
 
 def test_values_same_everywhere_are_not_drafted(tmp_path: Path) -> None:
     """
-    全ての点で同じ値 (ほかのソフトが足す印の列など) は, 選ぶまで下書きに入れないか
+    全ての点で同じ値 (ほかのソフトが足す印の列など) は, 選ぶまで下書きに入れないか. 正
+    解がほかにあるデータでも, 同じ値だと分かる印が残るか
     """
+    _, records = load_fields(write_fields(
+        tmp_path / "classed", given={"flags": 0.0}, folders=("chair", "desk")
+    ))
+    assert [item["aside"] for item in records] == ["answered", "constant"]
     data, records = load_fields(
         write_fields(tmp_path / "a", given={"flags": 0.0})
     )

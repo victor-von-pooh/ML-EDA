@@ -212,8 +212,8 @@ def attach_fields(
     ----------
     attached: tuple[pd.DataFrame, list[dict]]
         列を足した表と, 値ごとの記録. describe_group の記録に, columns_inside (まと
-        めた列の名前) と, 書き出しの下書きに入れないなら aside (answered か constant)
-        を足したもの
+        めた列の名前) と, 書き出しの下書きに入れないなら aside (全ての点で同じ値なら
+        constant, ほかは answered) を足したもの
     """
     # 点群の件の順に初めて出てきた順
     names = [*dict.fromkeys(name for held in fields for name in held)]
@@ -237,8 +237,8 @@ def attach_fields(
         )
         low = min(field.low for field in held.values())
         high = max(field.high for field in held.values())
-        aside = "answered" if answered else (
-            "constant" if low >= high else None
+        aside = "constant" if low >= high else (
+            "answered" if answered else None
         )
         record["columns_inside"] = next(iter(held.values())).columns
         if aside is not None:
