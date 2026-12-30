@@ -4597,8 +4597,9 @@ def register_arrays() -> None:
                         "埋め、長い件は切る。配列の種類ごとに変えるなら、"
                         "mel=300, wave=76800 のように書く。省略すると、軸が 2 "
                         "つまでの配列を、一番長い件に合わせる)",
-         "length_fill": "短い件の後ろの埋め方 (zero は 0、edge は端の値。省略する"
-                        "と zero)",
+         "length_fill": "短い件の後ろの埋め方 (mean はその件の平均、zero は 0、"
+                        "edge は端の値。省略すると mean。値が全て整数の配列は、"
+                        "番号や印のことがあるので、mean でも 0 で埋める)",
          "length_cut": "長い件を切るときに残す所 (start は先頭、center は真ん中。"
                        "省略すると start)",
          "follow_links": FOLLOW_LINKS_HELP},

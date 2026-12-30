@@ -9,6 +9,9 @@
 - 長さを選んでいなければ, 一番長い件に合わせる. 少しの件だけ長さが違う (書き間違い
   か, 壊れたファイルかもしれない) ときと, メモリに載らないときは, そろえずに直し方を
   伝える
+- 埋めるのは, その件の平均. 0 で埋めると, 0 から離れた値 (300 K の周りの温度, 対数の
+  スペクトログラムなど) では, 標準化の平均と幅も, 学習で比べる正解もずれる. 値が全て整
+  数の配列は, 途中の値に意味の無い番号や印のことがあるので 0
 - 元の長さの列は, 正解の候補にも入力の材料にも自動では選ばない. 長さだけで正解が当た
   るデータで, 気付かずに良い数字が出るのを防ぐため
 """
@@ -18,8 +21,10 @@ from pathlib import Path, PurePosixPath
 from statistics import median
 from typing import Any, Callable, NamedTuple, Optional
 
+import numpy as np
 import pandas as pd
 
+from ml_eda.arrayprep import read_array
 from ml_eda.arrays import (
     FRAMES_OPTION, MEMORY_FACTOR, MEMORY_SHARE, SPACE_LIMIT, STACKED_FILES,
     array_finding, describe_side, named_examples, shared_folders,
@@ -33,7 +38,7 @@ LENGTH_OPTION, FILL_OPTION, CUT_OPTION = (
 )
 
 # 埋め方と残す所の値と, 画面の文での言い方. 先頭が既定
-FILLS = {"zero": " 0 ", "edge": "端の値"}
+FILLS = {"mean": "その件の平均", "zero": " 0 ", "edge": "端の値"}
 CUTS = {"start": "先頭", "center": "真ん中"}
 
 # 元の長さを入れる列の名前 (入力の配列の長さ. 長さの違う配列は, 前に名前を付ける)
@@ -52,6 +57,9 @@ SLIP_COUNT, SLIP_SHARE = 2, 0.1
 # 一番長い件が真ん中の長さのこの倍を超えれば, 短い長さを勧める. 勧める長さは, この割
 # 合の件が切れずに入る長さ
 LONG_RATIO, COVERED = 2, 0.95
+
+# 値が全て整数の配列かを, 中身を読んで調べる件の数
+LOOKED = 20
 
 # 長さの違う配列を切ったときに, 同じ時間を残したとみなす, 残す割合の違いの上限
 SAME_SPAN = 1.02
@@ -85,9 +93,11 @@ class Side(NamedTuple):
 
 
 class Given(NamedTuple):
-    # 設定で決めた長さと, 軸の番号 (学習のときの記録から読むときだけ. ほかは None)
+    # 設定で決めた長さと, 軸の番号と埋め方 (学習のときの記録から読むときだけ. ほかは
+    # None)
     length: int
-    axis: Optional[int]
+    axis: Optional[int] = None
+    fill: Optional[str] = None
 
 
 def folder_sides(
@@ -216,10 +226,48 @@ def fit_folder(
     memory = total_memory()
     plans = plan_lengths(
         sides, options, None if memory is None else memory * MEMORY_SHARE,
-        None if chosen else lambda counts: looks_other(root, sides[0], counts)
+        None if chosen else lambda counts: looks_other(root, sides[0], counts),
+        lambda side: whole_range(root, side)
     )
 
     return plans
+
+
+def whole_range(root: Path, side: Side) -> Optional[tuple[float, float]]:
+    """
+    値が全て整数の配列なら, 値の範囲を返す関数
+
+    番号の並びや, 0 と 1 の印のことがあり, 途中の値で埋めると意味が無くなる. 先頭か
+    ら最後までの件から, 同じ間隔で LOOKED 件までを読む
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    side: Side
+        配列の種類
+
+    Returns
+    ----------
+    found: Optional[tuple[float, float]]
+        読んだ値の最小と最大 (整数でない値があるか, 複素数の配列か, 1 件も読めない
+        ときは None)
+    """
+    places = [place for place, shape in zip(side.places, side.shapes)
+              if place is not None and shape is not None]
+    ends: list[float] = []
+    for place in places[::ceil(len(places) / LOOKED) or 1]:
+        try:
+            array = read_array(root / place)
+        except (ValueError, OSError, EOFError):
+            # 読めない件は, 値の範囲を読むときに名前を挙げて伝える
+            continue
+        if np.iscomplexobj(array) or (array != np.rint(array)).any():
+            return None
+        ends += [float(array.min()), float(array.max())]
+    found = (min(ends), max(ends)) if ends else None
+
+    return found
 
 
 def spatial_axes(
@@ -529,7 +577,8 @@ def given_lengths(
         places = {(side.key, side.word if side.key == PAIRED_KEY else None):
                   index for index, side in enumerate(sides)}
         given = {
-            places[key]: Given(whole_length(item["length"]), int(item["axis"]))
+            places[key]: Given(whole_length(item["length"]),
+                               int(item["axis"]), item.get("fill"))
             for key, item in kept.items() if key in places
         }
         return given
@@ -539,7 +588,7 @@ def given_lengths(
             for part in value.replace("、", ",").split(",") if part.strip()
         )
     if not isinstance(value, dict):
-        return {first: Given(whole_length(value), None)}
+        return {first: Given(whole_length(value))}
 
     # 種類の名前が先. input と target は, 種類の名前が無いデータでも使える
     known = {side.key: index for index, side in enumerate(sides)
@@ -552,7 +601,7 @@ def given_lengths(
             f"{'、'.join(strange)}」の配列がありません (今ある配列: "
             f"{'、'.join(side.word for side in sides)})。"
         )
-    given = {known[name]: Given(whole_length(length), None)
+    given = {known[name]: Given(whole_length(length))
              for name, length in value.items()}
 
     return given
@@ -913,7 +962,8 @@ def check_room(
 
 def plan_lengths(
     sides: list[Side], options: dict, room: Optional[float] = None,
-    doubt: Optional[Callable[[list[Optional[int]]], bool]] = None
+    doubt: Optional[Callable[[list[Optional[int]]], bool]] = None,
+    whole: Optional[Callable[[Side], Optional[tuple]]] = None
 ) -> list[Optional[dict]]:
     """
     件ごとに長さの違う配列を, どの長さにそろえるかを決める関数
@@ -929,6 +979,9 @@ def plan_lengths(
     doubt: Optional[Callable[[list[Optional[int]]], bool]] = None
         長さを選んでいないときに, 件ごとの長さから, ほかの読み方のデータに見えるか
         を返す関数 (True ならそろえない. None なら見ない)
+    whole: Optional[Callable[[Side], Optional[tuple]]] = None
+        値が全て整数の配列なら, 値の最小と最大を返す関数 (返せば, 平均でなく 0 で埋
+        める. None なら見ない)
 
     Returns
     ----------
@@ -938,7 +991,8 @@ def plan_lengths(
         median, longest (元の長さの, 一番短い, 真ん中, 一番長い値), long_items
         (length より長い件の数), blank (埋めた所の割合). 長い件が一部だけなら
         advised (勧める長さ) も持つ. 同じ長さの組の配列で, 少しの件だけ長さが違え
-        ば, apart (その件の数) と apart_examples も持つ
+        ば, apart (その件の数) と apart_examples も持つ. 値が全て整数なので平均の代
+        わりに 0 で埋めた配列は, 0 と 1 だけでなければ whole (True) も持つ
 
     Raises
     ----------
@@ -1003,12 +1057,20 @@ def plan_lengths(
         return plans
     check_room(sides, axes, lengths, groups, chosen, room)
     for index, apart in (item for group in groups for item in group.items()):
+        filled = given[index].fill if index in given else None
+        found = whole(sides[index]) if (
+            filled is None and fill == "mean" and whole is not None
+        ) else None
+        if filled is None:
+            filled = fill if found is None else "zero"
         plans[index] = {
-            "axis": axes[index], "length": chosen[index], "fill": fill,
+            "axis": axes[index], "length": chosen[index], "fill": filled,
             "cut": cut, **length_counts(lengths[index], chosen[index]),
             **({"apart": len(apart), "apart_examples": [
                 str(sides[index].places[item]) for item in apart[:3]
             ]} if apart else {}),
+            **({} if found is None or 0 <= found[0] <= found[1] <= 1
+               else {"whole": True}),
         }
 
     return plans
@@ -1248,15 +1310,16 @@ def kept_lengths(source: dict) -> dict:
     Returns
     ----------
     options: dict
-        item_length (種類ごとの軸と長さ. 新しいデータが 1 件だけでも, どの軸かが分か
-        るように軸も残す), length_fill, length_cut (長さをそろえていなければ空)
+        item_length (種類ごとの軸と長さと埋め方. 新しいデータが 1 件だけでも, どの軸
+        かが分かるように軸も残す), length_fill, length_cut (長さをそろえていなければ
+        空)
     """
     found = fitted_arrays(source)
     if not found:
         return {}
     kept: dict = {}
     for key, name, _, fitted in found:
-        entry = {"axis": fitted["axis"], "length": fitted["length"]}
+        entry = {name: fitted[name] for name in ("axis", "length", "fill")}
         if key == PAIRED_KEY:
             kept.setdefault(key, {})[name] = entry
         else:
@@ -1451,6 +1514,40 @@ def joined(labels: list[str]) -> str:
     return text
 
 
+def filled_text(
+    items: list[tuple[str, str, int, dict]], kinds: bool
+) -> str:
+    """
+    元の長さが同じ配列の組の, 埋めた値を伝える文を返す関数
+
+    Parameters
+    ----------
+    items: list[tuple[str, str, int, dict]]
+        fitted_arrays の結果のうち, 列が同じもの
+    kinds: bool
+        種類の名前のある読み方か
+
+    Returns
+    ----------
+    text: str
+        「短い件は、後ろをその件の平均で埋めました」か, 埋めた値が配列ごとに違えば「短
+        い件の後ろは、入力をその件の平均、正解を 0 で埋めました」の形の文字
+    """
+    held: dict[str, list[str]] = {}
+    for key, name, _, fitted in items:
+        held.setdefault(fitted["fill"], []).append(
+            shown_name(key, name, kinds)
+        )
+    text = "短い件は、後ろを" + FILLS[next(iter(held))] if len(held) == 1 else (
+        "短い件の後ろは、" + "、".join(
+            f"{joined(names)}を{FILLS[fill]}" for fill, names in held.items()
+        ).replace(" 、", "、")
+    )
+    text = f"{text}で埋めました"
+
+    return text
+
+
 def fitted_finding(
     column: str, items: list[tuple[str, str, int, dict]], kinds: bool,
     written: str
@@ -1495,8 +1592,9 @@ def fitted_finding(
                      f"{length:,} だけを残しました。")
     if blank:
         share = f"{100 * blank:.0f}%" if blank >= 0.01 else "1% 未満"
-        parts.append(f"短い件は、後ろを{FILLS[fitted['fill']]}で埋めました "
-                     f"(埋めた所は全体の {share})。")
+        parts.append(
+            f"{filled_text(items, kinds)} (埋めた所は全体の {share})。"
+        )
     parts.append(f"元の長さは、列 {column} に入れました。")
     if blank and any(kind == TARGET_KEY for kind, _, _, _ in items):
         parts.append("正解の埋めた所も、学習の誤差に数えます。")
@@ -1511,10 +1609,18 @@ def fitted_finding(
         "ろを切って、埋める所を減らせます。" if long else
         f"長さを変えるときは、{option}{form}書いてください。"
     )
-    if blank and fitted["fill"] == "zero":
+    zeros = [shown_name(kind, word, kinds)
+             for kind, word, _, item in items if item.get("whole")]
+    if blank and zeros:
         parts.append(
-            "対数のスペクトログラムのように、0 が無音ではない値なら、「"
-            f"{OPTION_NAMES[FILL_OPTION]}」に edge と書くと、端の値で埋めます。"
+            f"{joined(zeros)}は値が全て整数なので 0 で埋めました。番号や印でない"
+            f"なら、「{OPTION_NAMES[FILL_OPTION]}」に edge と書くと、端の値で埋め"
+            "ます。"
+        )
+    if blank and any(item["fill"] == "mean" for _, _, _, item in items):
+        parts.append(
+            "音の波形のように、0 が無音や動きの無いことを表すなら、「"
+            f"{OPTION_NAMES[FILL_OPTION]}」に zero と書くと、0 で埋めます。"
         )
     if key == INPUT_KEY and fitted["axis"] == 0 and axes > 1:
         parts.append(
