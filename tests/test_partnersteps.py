@@ -85,11 +85,23 @@ def told(data: object) -> str:
     (((400, 8000, 1), (400, 8000, 1), (600, 8000, 1), (300, 8000, 1)),
      [MONO, {"op": "fix_length", "seconds": 0.05}],
      ("一番多い形", "長い 5 件は終わりを切り、短い 5 件は足りない所を無音に")),
-    # 同じ長さの件が無ければ, 先頭の件にそろえることを伝える
+    # 同じ長さの件が無ければ, 真ん中の長さにそろえることを伝える
     (tuple((400 + 8 * index, 8000, 1) for index in range(COUNT)),
-     [MONO, {"op": "fix_length", "seconds": 0.05}],
-     ("1 件ごとに違います", "先頭の件に合わせて",
-      f"長い {COUNT - 1} 件は終わりを切ります")),
+     [MONO, {"op": "fix_length", "seconds": 0.06}],
+     ("1 件ごとに違います", "真ん中の長さに合わせて",
+      f"長い {COUNT - 1 - COUNT // 2} 件は終わりを切り、短い {COUNT // 2} 件は"
+      "足りない所を無音に")),
+    # 先頭の件だけが 2 チャンネルなら, 多い方の数にする
+    (tuple((400 + 8 * index, 8000, 1 if index else 2)
+           for index in range(COUNT)),
+     [MONO, {"op": "fix_length", "seconds": 0.06}],
+     ("真ん中の長さに合わせて", "切り", "無音に")),
+    # 周波数をそろえると同じ長さになる件があれば, その長さにする
+    (tuple((800, 16000, 1) if index == 3 else (400 + 8 * index, 8000, 1)
+           for index in range(COUNT)),
+     [{"op": "resample", "rate": 8000}, MONO,
+      {"op": "fix_length", "seconds": 0.05}],
+     ("一番多い形", "終わりを切ります")),
     # 周波数の違い. 同じ秒の音は, そろえた後に切らない
     (((400, 8000, 1), (400, 8000, 1), (800, 16000, 1)),
      [{"op": "resample", "rate": 8000}, MONO,
@@ -123,7 +135,10 @@ def test_sounds_are_matched(
     assert counts == [name for name in ("切り", "無音")
                       if any(name in part for part in texts)]
     arrays = written(data, tmp_path / "out")
-    assert arrays["audio"].shape[1:] == (sounds[0][2], 400)
+    channels, count = (steps[-2]["channels"], round(
+        steps[-1]["seconds"] * 8000
+    )) if steps else (1, 400)
+    assert arrays["audio"].shape[1:] == (channels, count)
     assert arrays["x"].shape[1:] == (3, 8, 8)
 
 
