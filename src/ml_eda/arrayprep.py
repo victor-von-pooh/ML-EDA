@@ -292,8 +292,8 @@ def fit_length(array: np.ndarray, fitted: Optional[dict]) -> np.ndarray:
         元の軸の並びの 1 件
     fitted: Optional[dict]
         そろえ方の記録 (lengths の部品が決める). axis (元の並びの軸の番号),
-        length (そろえる長さ), fill (足りない所の埋め方. zero か edge), cut (長い
-        件の残す所. start か center). None ならそろえない
+        length (そろえる長さ), fill (足りない所の埋め方. mean か zero か edge),
+        cut (長い件の残す所. start か center). None ならそろえない
 
     Returns
     ----------
@@ -312,6 +312,11 @@ def fit_length(array: np.ndarray, fitted: Optional[dict]) -> np.ndarray:
         places = [slice(None)] * array.ndim
         places[axis] = slice(first, first + length)
         fixed = array[tuple(places)]
+    elif fitted["fill"] == "mean":
+        array = to_float(array)
+        fixed = np.concatenate([
+            array, np.repeat(item_mean(array, axis), length - count, axis)
+        ], axis)
     else:
         blank = [(0, length - count if place == axis else 0)
                  for place in range(array.ndim)]
@@ -320,6 +325,33 @@ def fit_length(array: np.ndarray, fitted: Optional[dict]) -> np.ndarray:
         ))
 
     return fixed
+
+
+def item_mean(array: np.ndarray, axis: int) -> np.ndarray:
+    """
+    1 件の配列の平均を, ほかの軸の位置ごと (チャンネルごとなど) に返す関数
+
+    Parameters
+    ----------
+    array: np.ndarray
+        1 件の配列 (小数か複素数)
+    axis: int
+        平均する軸
+
+    Returns
+    ----------
+    mean: np.ndarray
+        axis の長さが 1 の, array と同じ型の平均. NaN と無限大は数えず, 数える値が
+        無い位置は 0
+    """
+    good = np.isfinite(array)
+    total = np.where(good, array, 0).sum(
+        axis, keepdims=True,
+        dtype=np.complex128 if np.iscomplexobj(array) else np.float64
+    )
+    mean = total / np.maximum(good.sum(axis, keepdims=True), 1)
+
+    return mean.astype(array.dtype)
 
 
 def is_uneven(shape: tuple, original: tuple, fitted: Optional[dict]) -> bool:

@@ -64,7 +64,7 @@ def waves(
     Returns
     ----------
     arrays: dict
-        場所から配列 (値は 1 から. 埋めた 0 と区別するため)
+        場所から配列 (値は 0 より大きい小数. 埋めた 0 と区別するため)
     """
     arrays = {}
     for index, time in enumerate(times):
@@ -106,8 +106,8 @@ def test_uneven_items_are_fitted(
     tmp_path: Path, rows: Optional[int], last: bool, shape: list, axis: int
 ) -> None:
     """
-    何も選ばなければ, 一番長い件に合わせて後ろを 0 で埋め, 元の長さを列に入れて, そ
-    ろえ方と変え方を伝えることを確かめる関数
+    何も選ばなければ, 一番長い件に合わせて後ろをその件の平均で埋め, 元の長さを列に入
+    れて, そろえ方と変え方を伝えることを確かめる関数
 
     Parameters
     ----------
@@ -138,7 +138,8 @@ def test_uneven_items_are_fitted(
     item = np.moveaxis(item[0] if rows != 7 else item, -1, 0)
     raw = np.moveaxis(raw, axis, 0)
     np.testing.assert_allclose(item[:30], raw)
-    assert not item[30:].any()
+    for value in item[30:]:
+        np.testing.assert_allclose(value, raw.mean(axis=0), rtol=1e-6)
 
     # 長さだけで正解が当たるデータに気付けるように, 自動では正解にも材料にもしない
     assert "length" not in value_columns(data)
@@ -146,7 +147,8 @@ def test_uneven_items_are_fitted(
     assert found["severity"] == "info"
     assert "30 から 62" in found["message"] and "列 length" in found["message"]
     assert "「そろえる長さ」に数を" in found["message"]
-    assert "edge と書く" in found["message"]
+    assert "後ろをその件の平均で埋めました" in found["message"]
+    assert "zero と書くと、0 で埋めます" in found["message"]
     assert ("時刻ごとに 1 件にするなら" in found["message"]) == (not last)
 
 
@@ -386,7 +388,7 @@ def test_deep_arrays_are_fitted_when_asked(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("options", "message"), [
     ({"item_length": "30.5"}, "1 以上の整数"), ({"item_length": 0}, "1 以上"),
     ({"item_length": "mel=30"}, "「mel」の配列がありません"),
-    ({"length_fill": "mean"}, "zero"), ({"length_cut": "end"}, "center"),
+    ({"length_fill": "median"}, "その件の平均"), ({"length_cut": "end"}, "center"),
     ({"item_length": 30, "split_frames": True}, "時刻として分ける"),
     ({"item_length": 30, "folders": "stacked"}, "まとめた配列では使えません")
 ])
@@ -467,9 +469,9 @@ def test_new_items_get_the_same_length(tmp_path: Path) -> None:
     info = yaml.safe_load((tmp_path / "out/dataset.yaml").read_text())
     options = info["source"]["options"]
     assert options["item_length"] == {
-        "input": {"axis": 1, "length": 40},
-        "target": {"axis": 1, "length": 40},
-        "paired": {"wave": {"axis": 0, "length": 640}}
+        "input": {"axis": 1, "length": 40, "fill": "mean"},
+        "target": {"axis": 1, "length": 40, "fill": "mean"},
+        "paired": {"wave": {"axis": 0, "length": 640, "fill": "mean"}}
     }
     dataset = load_dataset(tmp_path / "out")
     sides = info["arrays"]
@@ -530,6 +532,89 @@ def test_single_kind_is_read_again(tmp_path: Path) -> None:
         again = load_data(place, "array_folder", **options)
         assert len(again.frame) == count
         assert again.load_item(0).shape == (1, 20, 62)
+
+
+@pytest.mark.parametrize("options", [{}, {"length_fill": "zero"}])
+def test_whole_numbers_are_filled_with_zero(
+    tmp_path: Path, options: dict
+) -> None:
+    """
+    0 と 1 の印のように値が全て整数の配列は, 小数の型でも 0 で埋めることと, 新しい 1
+    件の値がたまたま全て整数でも, 学習と同じ埋め方になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    marks = {
+        name: (rng.random(array.shape) < 0.3).astype("float32")
+        for name, array in waves("targets", 6, TIMES).items()
+    }
+    data = load_data(write(tmp_path / "data", {
+        **waves("inputs", 20, TIMES), **marks
+    }), "array_folder", **options)
+    sides, fill = data.source["arrays"], options.get("length_fill", "mean")
+    assert [sides[key]["fitted"]["fill"] for key in ("input", "target")] == [
+        fill, "zero"
+    ]
+    truth = data.file_loader("targets/w002.npy")
+    np.testing.assert_array_equal(truth[:, :30], marks["targets/w002"])
+    assert not truth[:, 30:].any()
+    message = told(data)["fitted_lengths"]["message"]
+    assert (
+        "後ろを 0 で埋めました" if options else
+        "短い件の後ろは、入力をその件の平均、正解を 0 で埋めました"
+    ) in message
+    assert ("zero と書くと" in message) == (not options)
+
+    export_dataset(data, {
+        **profile(data)["items"]["recommended"],
+        "split": {"method": "random", "valid": 0.2, "test": 0.2, "seed": 0}
+    }, tmp_path / "out")
+    info = yaml.safe_load((tmp_path / "out/dataset.yaml").read_text())
+    whole = np.arange(80, dtype="float32").reshape(20, 4)
+    again = load_data(write(tmp_path / "fresh", {
+        "inputs/a": whole, "targets/a": np.full((6, 4), 0.5)
+    }), "array_folder", **info["source"]["options"])
+    mean = 0 if options else whole.mean(axis=1)
+    for item in (
+        again.load_item(0),
+        array_item(whole.astype("int16"), info["arrays"]["input"])
+    ):
+        np.testing.assert_array_equal(item[:, 30], mean)
+    assert not again.file_loader("targets/a.npy")[:, 4:].any()
+
+
+def test_mean_is_taken_from_finite_values() -> None:
+    """
+    件の平均での埋め方が, 行ごとの平均になり, NaN と無限大を数えず, 複素数では実部と
+    虚部の両方の平均になることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    fitted = {"axis": 1, "length": 4, "fill": "mean", "cut": "start"}
+    array = np.array([
+        [1, 2, 6], [np.nan, 4, 8], [np.inf, 1, 1], [np.nan] * 3
+    ])
+    fixed = fit_length(array, fitted)
+    np.testing.assert_array_equal(fixed[:, :3], array)
+    assert fixed[:, 3].tolist() == [3, 6, 1, 0]
+    waves = np.array([[1 + 1j, 3 - 5j]], dtype="complex64")
+    fixed = fit_length(waves, fitted)
+    assert fixed.dtype == "complex64"
+    assert fixed.tolist() == [[1 + 1j, 3 - 5j, 2 - 2j, 2 - 2j]]
+    empty = np.empty((2, 0))
+    assert fit_length(empty, fitted) is empty
 
 
 @pytest.mark.parametrize(("count", "expected"), [
