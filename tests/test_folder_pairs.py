@@ -197,6 +197,58 @@ def test_one_new_room(tmp_path: Path) -> None:
         assert (record["name"], record["count"]) == ("pose", 1)
 
 
+@pytest.mark.parametrize("names, expected", [
+    # フォルダの番号と同じ番号は, 桁のそろえ方が違っても除く
+    (("pose_{i:02}",), {"pose"}), (("pose_{i}",), {"pose"}),
+    (("{i:02}",), {"array"}), (("pose_{i:02}", "flow_{i:02}"),
+                               {"pose", "flow"}),
+    # 違う番号と, 番号を除くと同じになる名前は, 番号を残す
+    (("layer1",), {"layer1"}), (("layer4", "layer5"), {"layer4", "layer5"}),
+])
+def test_numbers_of_one_new_room(
+    tmp_path: Path, names: tuple[str, ...], expected: set[str]
+) -> None:
+    """
+    1 件だけを渡しても, 名前の番号がフォルダの番号と同じなら, 学習のときと同じく番号を除
+    いた名前にする. フォルダをまとめたディレクトリを渡しても, 1 つのフォルダを渡しても
+    同じ
+    """
+    root = write_rooms(tmp_path / "data", "pointcloud", names, count=6)
+    for index in range(5):
+        shutil.rmtree(root / f"room{index:02}")
+    for place in (root, root / "room05"):
+        records = load_data(place).source["paired_arrays"]
+        assert {item["column"] for item in records} == expected
+
+
+def test_number_of_the_item_itself(tmp_path: Path) -> None:
+    """
+    フォルダに番号が無くても, 件の名前と同じ番号は除く
+    """
+    root = write_rooms(tmp_path / "data", names=("depth_000",), count=1,
+                       file="img_000.png")
+    (root / "room00").rename(tmp_path / "shot")
+    [record] = load_data(tmp_path / "shot").source["paired_arrays"]
+    assert record["column"] == "depth"
+
+
+def test_gathered_arrays_of_one_item(tmp_path: Path) -> None:
+    """
+    件ごとに 1 つの値を 1 つにまとめた配列は, 件が 1 つだけだと 1 件の配列と見分けられ
+    ないので, 使わずに伝える. 1 件ずつのフォルダに入れたものは使う
+    """
+    root = write_rooms(tmp_path / "data", "pointcloud", count=1)
+    np.save(root / "room00" / "speed.npy", np.ones(1))
+    names = [item["name"] for item in load_data(root).source["paired_arrays"]]
+    assert names == ["pose", "speed"]
+    data = load_data(root / "room00")
+    [record] = data.source["paired_arrays"]
+    [rest] = data.source["unpaired_arrays"]
+    assert record["name"] == "pose" and "speed" not in data.frame
+    assert (rest["reason"], rest["count"]) == ("size", 1)
+    assert "1 件だけ" in rest["examples"][0]
+
+
 def test_partners_in_the_same_room(tmp_path: Path) -> None:
     """
     入力と正解の写真を同じフォルダに置いた組にも, 同じフォルダの配列を足せる

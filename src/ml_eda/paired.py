@@ -419,8 +419,65 @@ def match_numbers(
     return matched
 
 
+def plain_name(stem: str) -> str:
+    """
+    名前から, 番号と, その前後の区切りを除く関数
+
+    Parameters
+    ----------
+    stem: str
+        拡張子の無いファイルの名前
+
+    Returns
+    ----------
+    name: str
+        番号のほかの部分 (番号だけの名前なら空)
+    """
+    words = re.split(r"[0-9]+", stem)
+    name = "_".join(filter(None, (word.strip("_-. ") for word in words)))
+
+    return name
+
+
+def own_numbered(root: Path, item: str, arrays: list[str]) -> set[str]:
+    """
+    件が 1 つだけのときに, 名前の番号を件の番号とみなす .npy を選ぶ関数
+
+    room05/pressure_05.npy の 05 は, ほかのフォルダと比べられなくても, フォルダの名前と
+    同じなので, 名前の一部ではない. 番号を残すと, 学習のときの名前 (pressure) と合わない
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ (件をその直下に置いていれば, 名前の番号も比べる)
+    item: str
+        件の場所
+    arrays: list[str]
+        件と同じフォルダの .npy の場所
+
+    Returns
+    ----------
+    places: set[str]
+        フォルダか件の名前と同じ番号が入った場所. 番号を除くと同じ名前になるものが 2 つ
+        以上あれば (layer1.npy と layer2.npy など), 名前の一部とみて選ばない
+    """
+    key = stem_key(item)
+    parts = key if len(key) > 1 else (root.absolute().name, *key)
+    numbers = {int(digits) for part in parts
+               for digits in re.findall(r"[0-9]+", part)}
+    stems = {place: stem_key(place)[-1] for place in arrays}
+    counts = Counter(plain_name(stem) for stem in stems.values())
+    places = {
+        place for place, stem in stems.items()
+        if counts[plain_name(stem)] == 1
+        and numbers & {int(digits) for digits in re.findall(r"[0-9]+", stem)}
+    }
+
+    return places
+
+
 def match_folders(
-    items: list[str], arrays: list[str]
+    root: Path, items: list[str], arrays: list[str], base: Optional[Path]
 ) -> tuple[list[Group], list[str]]:
     """
     1 件ずつのフォルダに同じ名前で置いた .npy を, 件と組にする関数
@@ -432,10 +489,14 @@ def match_folders(
 
     Parameters
     ----------
+    root: Path
+        読むディレクトリ
     items: list[str]
         件の場所
     arrays: list[str]
         件と同じ名前や番号で組にならなかった .npy の場所
+    base: Optional[Path]
+        外を指すリンクを確かめるときのルート (None なら確かめない)
 
     Returns
     ----------
@@ -448,17 +509,24 @@ def match_folders(
     if len(owners) < len(items):
         return [], arrays
 
+    # 件が 1 つだけのときは, 番号をほかのフォルダと比べられない. 直下に置いた (1,) の値
+    # は, 件ごとに 1 つの値をまとめたものと見分けられないので使わない
+    beside = [place for place in arrays if stem_key(place)[:-1] in owners]
+    alone = len(items) == 1
+    own = own_numbered(root, items[0], beside) if alone else set()
+    unclear = {
+        place for place in beside if alone and "/" not in place
+        and array_form(root, place, base)[0] == (1,)
+    }
+
     # 同じ名前を先に, 残りは番号を除いた名前で
     groups: list[Group] = []
-    left = arrays
+    left = [place for place in arrays if place not in unclear]
     for whole in (True, False):
         held: dict[str, list[str]] = {}
         for place in left:
             stem = stem_key(place)[-1]
-            words = re.split(r"[0-9]+", stem)
-            name = stem if whole else "_".join(
-                filter(None, (word.strip("_-. ") for word in words))
-            )
+            name = stem if whole and place not in own else plain_name(stem)
             held.setdefault(name, []).append(place)
         for name, places in held.items():
             folders = {place: stem_key(place)[:-1] for place in places}
@@ -475,7 +543,9 @@ def match_folders(
                 [found.get(index) for index in range(len(items))], extra
             ))
             left = [place for place in left if place not in folders]
-    matched = (groups, left)
+    matched = (groups, [
+        place for place in arrays if place in unclear or place in left
+    ])
 
     return matched
 
@@ -1069,7 +1139,7 @@ def attach_arrays(
         and place.lower().endswith(ARRAY_SUFFIX)
     ])
     same, left = match_numbers(items, left)
-    rooms, left = match_folders(items, left)
+    rooms, left = match_folders(root, items, left, base)
     stacked, values, unused = match_stacked(
         root, items, left, base, METADATA_KINDS[kind]["noun"]
     )
