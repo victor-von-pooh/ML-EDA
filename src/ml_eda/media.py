@@ -2280,7 +2280,8 @@ def load_points(path: Path, **options: Any) -> Data:
         1 行が 1 つの点群のデータ (path, label, 点の数, 範囲, 属性).
         点は load_item で読む. ディレクトリの直下に正解の表があれば
         (metadata_plan), その列も足し, source の metadata に表の記録を残す.
-        読めなければ列を足さず, unread_metadata に理由を残す
+        読めなければ列を足さず, unread_metadata に理由を残す. 点群ごとの数値の配列
+        (点ごとの圧力など) があれば, その場所の列も足す (paired.attach_arrays)
     """
     # ファイルの一覧とラベル (無い場合はエラー). ルートは絶対パス
     path = path.absolute()
@@ -2325,6 +2326,21 @@ def load_points(path: Path, **options: Any) -> Data:
         # 表だけを書き直しても, 取り込んだ後の変化に気付けるように
         source["modified"] = max(path.stat().st_mtime,
                                  plan["table"].stat().st_mtime)
+    if path.is_dir():
+        # 配列の部品は, この部品を使う側なので使うときに読む
+        from ml_eda.paired import attach_arrays
+
+        frame, paired = attach_arrays(
+            frame, root, "pointcloud", [row["path"] for row in rows],
+            (source.get("metadata") or {}).get("columns") or [], base,
+            [row.get("points") for row in rows]
+        )
+        changed = [paired.pop("modified")] if "modified" in paired else []
+        source.update(paired)
+        if changed:
+            source["modified"] = max(
+                path.stat().st_mtime, *changed, source.get("modified", 0.0)
+            )
     roles = {"path": "path"}
     if labels:
         roles["label"] = "label"
@@ -2511,9 +2527,14 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
         )
         findings.extend(unread_findings(data.source, "pointcloud"))
 
-        # 種類の違う組の部品は, この部品を使う側なので使うときに読む
+        # 組の部品は, この部品を使う側なので使うときに読む
         from ml_eda.mixedkinds import cloud_findings
+        from ml_eda.paired import paired_findings, paired_recipe
 
+        findings.extend(paired_findings(data.source, "pointcloud"))
+        recipe = paired_recipe(data.source)
+        if recipe is not None:
+            result["recommended"] = recipe
         findings.extend(cloud_findings(data))
     elif data.kind == "text":
         # 外を指すリンクで読まなかった件
