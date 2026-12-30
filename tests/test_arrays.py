@@ -1211,7 +1211,7 @@ def test_folder_refused(tmp_path: Path) -> None:
     write_folder(root, "inputs", x)
     write_folder(root, "targets", x)
     np.save(root / "inputs/0000.npy", x[0, :8])
-    with pytest.raises(ValueError, match=r"inputs/0000.npy \(8, 16\)"):
+    with pytest.raises(ValueError, match="inputs/0000.npy は 8"):
         load_data(root)
 
     # NaN のある件

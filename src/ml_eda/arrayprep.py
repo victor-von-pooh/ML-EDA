@@ -282,6 +282,75 @@ def read_header(file: Any) -> tuple[tuple, np.dtype]:
     return header
 
 
+def fit_length(array: np.ndarray, fitted: Optional[dict]) -> np.ndarray:
+    """
+    件ごとに長さの違う軸を, 決めた長さにそろえる関数
+
+    Parameters
+    ----------
+    array: np.ndarray
+        元の軸の並びの 1 件
+    fitted: Optional[dict]
+        そろえ方の記録 (lengths の部品が決める). axis (元の並びの軸の番号),
+        length (そろえる長さ), fill (足りない所の埋め方. zero か edge), cut (長い
+        件の残す所. start か center). None ならそろえない
+
+    Returns
+    ----------
+    fixed: np.ndarray
+        軸の長さを length にした配列 (足りない所は, いつも後ろを埋める. 元の長さだ
+        けから, 埋めた所が分かるように). 軸が無いか, 長さが 0 の配列は元のまま
+    """
+    if fitted is None or array.ndim <= fitted["axis"]:
+        return array
+    axis, length = fitted["axis"], fitted["length"]
+    count = array.shape[axis]
+    if count in (0, length):
+        return array
+    first = (count - length) // 2 if fitted["cut"] == "center" else 0
+    if count > length:
+        places = [slice(None)] * array.ndim
+        places[axis] = slice(first, first + length)
+        fixed = array[tuple(places)]
+    else:
+        blank = [(0, length - count if place == axis else 0)
+                 for place in range(array.ndim)]
+        fixed = np.pad(array, blank, mode=(
+            "edge" if fitted["fill"] == "edge" else "constant"
+        ))
+
+    return fixed
+
+
+def is_uneven(shape: tuple, original: tuple, fitted: Optional[dict]) -> bool:
+    """
+    そろえる軸の長さだけが, 学習に使った形と違うかを返す関数
+
+    Parameters
+    ----------
+    shape: tuple
+        新しい 1 件の, 元の軸の並びの形
+    original: tuple
+        学習に使った 1 件の, 元の軸の並びの形
+    fitted: Optional[dict]
+        そろえ方の記録 (None ならそろえていない)
+
+    Returns
+    ----------
+    uneven: bool
+        fit_length で同じ形にできるなら True
+    """
+    if fitted is None or len(shape) != len(original):
+        return False
+    axis = fitted["axis"]
+    rest = (*shape[:axis], *shape[axis + 1:])
+    uneven = shape != original and shape[axis] > 0 and (
+        rest == (*original[:axis], *original[axis + 1:])
+    )
+
+    return uneven
+
+
 def channels_first(
     array: np.ndarray, channel_axis: Optional[int]
 ) -> np.ndarray:
@@ -365,7 +434,7 @@ def array_item(
         チャンネルを足した配列も渡せる
     side: dict
         dataset.yaml の arrays の input か target (shape, channel_axis,
-        dtype, coarsened を使う)
+        dtype, coarsened, fitted を使う)
 
     Returns
     ----------
@@ -408,6 +477,10 @@ def array_item(
     # 元の並びか, そろえ終えた並びのどちらかだけ. 2 つの形が同じ (軸の
     # 長さが全て同じ) なら, ファイルは元の並び, 配列はそろえ終えた並び
     ready, original = tuple(side["shape"]), raw_shape(side)
+
+    # 長さをそろえて学習したときは, 新しい 1 件も同じ長さにそろえる
+    if is_uneven(raw.shape, original, side.get("fitted")):
+        raw, stored = fit_length(raw, side["fitted"]), True
 
     # 入力だけのファイルは, 正解の形からチャンネルの軸を決められず, 軸の無い
     # 並びとして読むことがある. 足した長さ 1 の軸を除けば元の並び
