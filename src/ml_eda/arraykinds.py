@@ -20,10 +20,11 @@ from typing import Any, NamedTuple, Optional, Union
 import numpy as np
 import pandas as pd
 
+from ml_eda.arrayprep import raw_shape
 from ml_eda.arrays import (
     SINGLE_NAMES, TARGET_FOLDERS, answer_names, array_finding, choose_arrays,
-    file_headers, folder_files, pick_named, place_columns, side_folders,
-    split_sides, with_items
+    file_headers, folder_files, pick_named, place_columns, placed_header,
+    side_folders, split_sides, with_items
 )
 from ml_eda.arrayvalues import (
     Values, all_values, read_values, value_record
@@ -43,7 +44,8 @@ from ml_eda.npzfiles import (
 )
 from ml_eda.packed import ARRAY_WAY, EXTRA_OPTION, extra_names
 from ml_eda.stacked import (
-    STACKED_NAME, STACKED_WAY, even_counts, stacked_pairs, with_stacked
+    STACKED_NAME, STACKED_WAY, even_counts, looks_single, stacked_groups,
+    stacked_pairs, uneven_items, with_stacked
 )
 from ml_eda.paired import (
     KEEP_ROWS, STACKED_PLACE, Group, array_form, describe_group, free_column,
@@ -1320,6 +1322,7 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
     ----------
     findings: list[dict]
         array_kinds (読み方), array_kinds_swapped (種類と件を入れ替えても読める),
+        stacked_unsure (まとめた配列とみなしたファイルが, 1 件ずつのこともある),
         paired_missing などの気付き (組として読んでいなければ空)
     """
     record = source.get("array_kinds")
@@ -1361,6 +1364,20 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
         f"{OPTION_NAMES['input']}」と「{OPTION_NAMES['target']}」で選び直して"
         "ください。"
     ))]
+    if stacked and is_unsure(source):
+        # 件が 2 つか 3 つだけのデータは学習に使えないので, 強くは疑わない
+        files = len(record["names"])
+        findings.append(array_finding(
+            "warning" if files > 3 else "info", "stacked_unsure",
+            f"{named(record['names'])} は先頭の軸の長さがそろっているので、全ての"
+            f"件をまとめた配列とみなして {count:,} 件としました。残りの軸の長さは"
+            "ファイルごとに違うので、長さの違うスペクトログラムのように、1 つのフ"
+            f"ァイルが 1 件 (全部で {files:,} 件) のことも考えられます。その場合は"
+            "、同じ大きさに切り出すか、そろえて保存し直し、読み込みの設定「"
+            f"{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['class']}」にしてくださ"
+            f"い。まとめた配列で合っていれば、「{STACKED_NAME}」を選ぶと、この注意"
+            "は出なくなります。"
+        ))
     if record["rival"] is not None:
         findings.append(array_finding(
             "warning" if record["rival"]["doubt"] else "info",
@@ -1405,6 +1422,39 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
         )))
 
     return findings
+
+
+def is_unsure(source: dict) -> bool:
+    """
+    読み方を選ばずにまとめた配列とみなしたファイルが, 1 件ずつのファイルのこともある
+    かを返す関数
+
+    Parameters
+    ----------
+    source: dict
+        読み込みの記録 (Data.source. まとめた配列として読んだもの)
+
+    Returns
+    ----------
+    unsure: bool
+        設定で読み方を選んでおらず, 名前と形から決められなければ True. 学習用とテス
+        ト用に同じ名前で分けてあれば, まとめた配列と分かるので False
+    """
+    if (source.get("options") or {}).get("folders") or len(
+        source["array_choice"]["stacked"]["splits"]
+    ) > 1:
+        return False
+    record, sides = source["array_kinds"], source["arrays"]
+    forms = {
+        name: raw_shape(side) for name, side in (
+            (record["main"], sides["input"]),
+            (record["target"], sides["target"])
+        ) if name is not None and side is not None
+    } | {item["place"]: tuple(item["shape"])
+         for item in source.get("paired_arrays") or []}
+    unsure = uneven_items(forms)
+
+    return unsure
 
 
 def rival_option(way: str, rival: dict) -> dict[str, str]:
@@ -1567,9 +1617,11 @@ def guess_kinds(path: Union[str, Path]) -> Optional[dict]:
         (inputs と targets のフォルダか .npz) では, そのときに使う配列の names と,
         件の数の items を持つ plain も付ける. 全ての件をまとめた配列のフォルダも
         同じ形で返し, 何も選ばなくてもそう読むなら, plain の names は全ての配列に
-        なる. 1 件を 1 つの .npz に入れて並べたフォルダも同じ. 1 件に 2 種類以上が
-        そろう形でないか, 名前が番号だけの違いか, 種類の足りない件があって clear
-        でないか, 何も選ばなくても入力と正解の 2 つだけを使うなら None
+        なる. 1 件を 1 つの .npz に入れて並べたフォルダも同じ. まとめた配列が, 長さ
+        の違うスペクトログラムのような 1 件ずつのファイルのことも考えられれば,
+        unsure (True) も付ける. 1 件に 2 種類以上がそろう形でないか, 名前が番号だけ
+        の違いか, 種類の足りない件があって clear でないか, 何も選ばなくても入力と
+        正解の 2 つだけを使うなら None
     """
     root = Path(path).absolute()
     if not root.is_dir():
@@ -1724,7 +1776,9 @@ def guess_stacked(
     ----------
     guess: Optional[dict]
         guess_kinds の結果と同じ形. decided なら plain も同じ配列にする (読めない
-        か, 何も選ばなくても正解が名前から決まり, 配列が入力と正解だけなら None)
+        か, 何も選ばなくても正解が名前から決まり, 配列が入力と正解だけか, 1 つの
+        ファイルが 1 件としか見えなければ None). 1 つのファイルが 1 件のことも考え
+        られれば unsure (True) も付ける
     """
     try:
         pairs = stacked_pairs(root, {})
@@ -1741,13 +1795,23 @@ def guess_stacked(
     ) for name in kinds.names}
     forms = [kind_form(root, place, base) for place in files.values()]
     looks = {(shape[1:], mark) for shape, mark in forms}
-    clear = decided or any(
+    groups = stacked_groups(places)
+    single = not decided and looks_single(groups, {
+        place: placed_header(root / place, place, base)[0] for place in places
+    })
+    if single and (count < len(files) or len(files) < len(
+        {name for held in groups.values() for name in held}
+    )):
+        # 件より種類が多いか, 学習用とテスト用で名前が違うなら, まとめた配列の読み方
+        # は勧めない
+        return None
+    clear = decided or not single and (any(
         is_known(name, MAIN_WORDS + ANSWER_WORDS) for name in files
-    ) or len(looks) > 1
+    ) or len(looks) > 1)
 
     # 値の大きさの違いを見るのは, 軸が 3 つ以上のときだけ. 軸が 2 つなら, 明るさの
     # 違う画像を 1 枚ずつ置いたものかもしれない
-    if not clear and max(len(shape) for shape, _ in forms) > 2:
+    if not clear and not single and max(len(shape) for shape, _ in forms) > 2:
         clear = value_spread(root, Reading(
             STACKED_WAY, {"": files}, [*files], kinds.parts.main, None,
             (0, True, True, True), 1, True, []
@@ -1759,6 +1823,10 @@ def guess_stacked(
     }]}
     if decided:
         guess["plain"] = {"names": kinds.names, "items": count}
+    if single or decided and len(pairs["counts"]) < 2 and uneven_items({
+        name: shape[1:] for name, (shape, _) in zip(files, forms)
+    }):
+        guess["unsure"] = True
 
     return guess
 

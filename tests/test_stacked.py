@@ -567,6 +567,155 @@ def test_other_folders_are_kept(tmp_path: Path) -> None:
         load_data(both, "array_folder", folders="class")
 
 
+def spread(names: str, first: int = 20, step: int = 3) -> dict:
+    """
+    先頭の軸の長さが同じで, 残りの長さが名前ごとに違う配列を作る関数
+
+    Parameters
+    ----------
+    names: str
+        空白で区切った名前
+    first: int = 20
+        先頭の軸の長さ
+    step: int = 3
+        長さの違い
+
+    Returns
+    ----------
+    arrays: dict
+        名前から配列
+    """
+    arrays = {
+        name: np.arange(first * (30 + step * index), dtype="float32").reshape(
+            first, -1
+        ) for index, name in enumerate(names.split())
+    }
+
+    return arrays
+
+
+@pytest.mark.parametrize(("arrays", "whole"), [
+    (spread("apple cloud ember lemon maple ocean piano river stone"), True),
+    (spread("train/apple train/cloud test/ember test/lemon"), False),
+    (spread("walk run jump turn", 3), False)
+], ids=["many", "sides", "short"])
+def test_uneven_items_are_not_stacked(
+    tmp_path: Path, arrays: dict, whole: bool
+) -> None:
+    """
+    長さの違うスペクトログラム (周波数 x 時刻) の先頭の軸を件とみなさず, 1 件ずつの
+    ファイルの直し方を先に伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    arrays: dict
+        場所から配列
+    whole: bool
+        まとめた配列の読み方も伝えるか
+
+    Returns
+    ----------
+    None
+    """
+    root = write(tmp_path / "mels", arrays)
+    with pytest.raises(ValueError, match="件ごとに大きさが違います") as error:
+        load_data(root)
+    fix, packed = "そろえて保存し直してください。", "「まとめた配列」にすると、20 件"
+    before, after = str(error.value).split(fix)
+    assert packed not in before and (packed in after) == whole
+    guess = guess_kinds(root)
+    assert (guess is not None) == whole
+    if guess is not None:
+        assert (guess["clear"], guess["unsure"]) == (False, True)
+        assert "plain" not in guess
+        # まとめた配列なら, 設定で選んで読める
+        assert len(load_data(root, "array_folder",
+                             folders="stacked").frame) == 20
+
+    # 長さをそろえれば 1 件ずつ読む
+    even = write(tmp_path / "even", {
+        name: values[:, :30] for name, values in arrays.items()
+    })
+    assert len(load_data(even).frame) == len(arrays)
+
+
+@pytest.mark.parametrize(("names", "severity"), [
+    ("apple cloud ember", "info"), ("apple cloud ember lemon", "warning")
+])
+def test_unsure_stacks_are_told(
+    tmp_path: Path, names: str, severity: str
+) -> None:
+    """
+    まとめた配列とも 1 件ずつのファイルとも読める, 種類の少ないフォルダでは, 読み方
+    を変えずに, どちらで読んだかと選び直し方を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    names: str
+        空白で区切った名前
+    severity: str
+        気付きの強さ
+
+    Returns
+    ----------
+    None
+    """
+    root = write(tmp_path / "few", spread(names))
+    data = load_data(root)
+    assert len(data.frame) == 20
+    found = next(item for item in profile(data)["findings"]
+                 if item["code"] == "stacked_unsure")
+    count = len(names.split())
+    assert found["severity"] == severity
+    assert "20 件としました" in found["message"]
+    assert f"1 つのファイルが 1 件 (全部で {count} 件)" in found["message"]
+    assert "「フォルダの分け方」を「クラス」に" in found["message"]
+    guess = guess_kinds(root)
+    assert guess is not None and guess["unsure"] and guess["clear"]
+
+    # 設定で選んでいれば伝えない
+    chosen = load_data(root, "array_folder", folders="stacked")
+    assert "stacked_unsure" not in messages(chosen)
+
+
+@pytest.mark.parametrize("arrays", [
+    {name: np.ones((12, 30 + 10 * (index % 3)))
+     for index, name in enumerate("abcdefghij")},
+    {"X": stack("x")[:, 0], **spread("b c d e f g h i j", 12)},
+    {"force": stack("x"), "moved": np.stack([stack("y")] * 2, -1)},
+    {f"{side}/{name}": values[:count]
+     for side, count in (("train", 12), ("test", 5))
+     for name, values in spread("apple cloud").items()}
+], ids=["alike", "named", "axes", "sides"])
+def test_sure_stacks_are_kept(tmp_path: Path, arrays: dict) -> None:
+    """
+    幅のそろった種類が多いもの, 入力の名前があるもの, 軸の数が違うもの, 学習用とテス
+    ト用に同じ名前があるものは, 注意を出さずにまとめた配列として読むことを確かめる関
+    数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    arrays: dict
+        場所から配列
+
+    Returns
+    ----------
+    None
+    """
+    root = write(tmp_path / "stacks", arrays)
+    data = load_data(root)
+    assert len(data.frame) == (17 if "train/apple" in arrays else 12)
+    assert "stacked_unsure" not in messages(data)
+    guess = guess_kinds(root)
+    assert guess is not None and "unsure" not in guess
+
+
 @pytest.mark.parametrize("options", [{}, {"folders": "stacked"}])
 def test_not_times(tmp_path: Path, options: dict) -> None:
     """
