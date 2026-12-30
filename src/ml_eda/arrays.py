@@ -664,7 +664,10 @@ def choose_input(
     target = wanted or pick_named(usable, TARGET_NAMES)
     values = value_inputs(headers, usable, target)
     pool = usable or values
-    source = source or pick_named(usable + broken + values, INPUT_NAMES)
+    # 求める側に選んだ配列は, 名前が入力のもの (x など) でも入力にしない
+    source = source or pick_named([
+        key for key in usable + broken + values if key != wanted
+    ], INPUT_NAMES)
     if not usable and not broken and (
         not values or source is None and len(values) > 1
     ):

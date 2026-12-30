@@ -1888,6 +1888,39 @@ def test_grid_is_not_input_after_target(tmp_path: Path) -> None:
     assert chosen["input"]["name"] == "x"
 
 
+@pytest.mark.parametrize("names", [("x", "y"), ("inputs", "targets")])
+def test_named_input_can_be_sought(
+    tmp_path: Path, names: tuple[str, str]
+) -> None:
+    """
+    名前が入力の配列も, 求める側に選べることを確認する関数 (y から x を求める逆問題)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    names: tuple[str, str]
+        名前で入力と正解が分かる配列の名前
+
+    Returns
+    ----------
+    None
+    """
+    first, second = names
+    field = np.random.default_rng(0).normal(size=(10, 16, 16))
+    path = tmp_path / "a.npz"
+    np.savez(path, **{first: field, second: field * 2 + 1})
+    for sought, given in ((second, first), (first, second)):
+        chosen = load_data(path, target=sought).source["arrays"]
+        assert [chosen[key]["name"] for key in ("input", "target")] == [
+            given, sought
+        ]
+
+    # 両方に選べば, 今までどおり止まる
+    with pytest.raises(ValueError, match=f"同じ配列 {first} を選んで"):
+        load_data(path, input=first, target=first)
+
+
 def write_table(root: Path, files: list[str], lines: list[str]) -> None:
     """
     中身の無いファイルと配列と, 正解の表を置いたフォルダを作る関数
