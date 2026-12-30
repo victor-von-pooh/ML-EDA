@@ -146,6 +146,135 @@ def test_shared_axes_are_left(
 
 
 @pytest.mark.parametrize("layout", LAYOUTS)
+def test_only_y_varies(tmp_path: Path, layout: str) -> None:
+    """
+    格子の x が全ての件で同じで, その場所の値の y だけが違うデータでは, 名前が正解に
+    よく使う y でも入力にして, 正解が無いことを伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    layout: str
+        置き方
+
+    Returns
+    ----------
+    None
+    """
+    write_runs(tmp_path, layout, {"x": lambda _: X, "y": None})
+    data = load_data(tmp_path, folders="pair")
+    assert sides(data) == ("y", None, ["x"])
+    told = {item["code"]: item["message"]
+            for item in profile(data)["findings"]}["no_target_array"]
+    assert "(x は、調べた全ての件で同じ値です)" in told
+    assert "y だけを使う課題" in told
+
+    # x から y を求める読み方は, 選べば今までどおり
+    data = load_data(tmp_path, folders="pair", target="y")
+    assert sides(data) == ("x", "y", [])
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+@pytest.mark.parametrize("usual", [np.zeros((5, 5)), np.eye(5)[::-1]])
+@pytest.mark.parametrize("kinds, found", [
+    (("image", "mask"), ("image", "mask", [])),
+    (("input", "target"), ("input", "target", [])),
+    (("depth", "image", "mask"), ("image", "mask", ["depth"])),
+    (("force", "moved"), ("force", "moved", [])),
+    (("image", "mask", "x", "y"), ("image", "mask", ["x", "y"]))
+])
+def test_rare_values_are_kept(
+    tmp_path: Path, layout: str, usual: np.ndarray, kinds: tuple[str, ...],
+    found: tuple
+) -> None:
+    """
+    不良のまれな写真のマスクや, ほとんどの件で 0 の力のように, 1 件だけが違う配列を
+    座標とみなさないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    layout: str
+        置き方
+    usual: np.ndarray
+        1 件のほかの全ての件の値 (全て 0 か, 正常の印のような 2 種類の値)
+    kinds: tuple[str, ...]
+        種類の名前 (mask, target, force は 1 件のほかは usual)
+    found: tuple
+        入力, 正解, 組の配列の名前
+
+    Returns
+    ----------
+    None
+    """
+    # 先に比べるのは 0, 2, 4, 5, 7 番の件なので, 違う値は 3 番だけに置く
+    shared: dict[str, Callable] = {"x": lambda _: X, "y": lambda _: Y}
+    rare = ("mask", "target", "force")
+    write_runs(tmp_path, layout, {
+        name: shared.get(name) if name not in rare else (
+            lambda index: np.eye(5) if index == 3 else usual
+        ) for name in kinds
+    })
+    names = sides(load_data(tmp_path, folders="pair"))
+    assert (*names[:2], sorted(names[2])) == found
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_empty_start(tmp_path: Path, layout: str) -> None:
+    """
+    どの件も全て 0 の始めの値は, 座標とみなさずに今までどおり選ぶことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    layout: str
+        置き方
+
+    Returns
+    ----------
+    None
+    """
+    write_runs(tmp_path, layout, {
+        "force": lambda _: np.zeros((5, 5)), "moved": None
+    })
+    data = load_data(tmp_path, folders="pair")
+    assert sides(data) == ("force", "moved", [])
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+@pytest.mark.parametrize("name", ["x", "y"])
+def test_missing_values_are_told(
+    tmp_path: Path, layout: str, name: str
+) -> None:
+    """
+    どの件も全て NaN の配列があるデータでは, 座標とみなさずに, 値の無い位置があるこ
+    とを今までどおり伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    layout: str
+        置き方
+    name: str
+        全て NaN の配列の名前
+
+    Returns
+    ----------
+    None
+    """
+    kinds: dict[str, Optional[Callable]] = {"x": None, "y": None}
+    write_runs(tmp_path, layout, {
+        **kinds, name: lambda _: np.full((5, 5), np.nan)
+    })
+    with pytest.raises(ValueError, match=r"値の無い位置 \(NaN\)"):
+        load_data(tmp_path, folders="pair")
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
 def test_chosen_names_are_kept(tmp_path: Path, layout: str) -> None:
     """
     入力か正解を設定で選んだデータは, 残りの片方を今までどおり名前で決めることを確認
@@ -291,7 +420,15 @@ def test_all_same(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("layout", LAYOUTS[:2])
-def test_new_data_keeps_partners(tmp_path: Path, layout: str) -> None:
+@pytest.mark.parametrize("kinds, found", [
+    ({"u": None, "x": lambda _: X, "y": lambda _: Y},
+     ("u", None, ["x", "y"])),
+    ({"x": lambda _: X, "y": None}, ("y", None, ["x"]))
+])
+def test_new_data_keeps_partners(
+    tmp_path: Path, layout: str, kinds: dict[str, Optional[Callable]],
+    found: tuple
+) -> None:
     """
     正解の配列が無いまま書き出したデータセットの設定で, 1 件だけの新しいデータを読ん
     でも, 組の配列を正解とみなさないことを確認する関数
@@ -302,12 +439,15 @@ def test_new_data_keeps_partners(tmp_path: Path, layout: str) -> None:
         一時ディレクトリ
     layout: str
         置き方
+    kinds: dict[str, Optional[Callable]]
+        種類の名前から, 件の番号を配列にする関数
+    found: tuple
+        入力, 正解, 組の配列の名前
 
     Returns
     ----------
     None
     """
-    kinds = {"u": None, "x": lambda _: X, "y": lambda _: Y}
     data = load_data(write_runs(tmp_path / "data", layout, kinds),
                      folders="pair")
     export_dataset(data, {
@@ -319,6 +459,5 @@ def test_new_data_keeps_partners(tmp_path: Path, layout: str) -> None:
     source = load_dataset(tmp_path / "out").info["source"]
     assert source["options"]["target"] == "(正解なし)"
     fresh = write_runs(tmp_path / "new", layout, kinds, 1)
-    assert sides(load_data(fresh, source["loader"], **source["options"])) == (
-        "u", None, ["x", "y"]
-    )
+    fresh_data = load_data(fresh, source["loader"], **source["options"])
+    assert sides(fresh_data) == found

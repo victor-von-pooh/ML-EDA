@@ -66,8 +66,8 @@ SPREAD_GAP = math.log10(2)
 # や条件どうしでは, 2, 3 倍の違いはよくある)
 CLEAR_SPREAD = 1.0
 
-# 種類の配列が全ての件で同じ値かを調べるときに, 初めから終わりまでに散らして読む件
-# の数
+# 種類の配列が全ての件で同じ値かを調べるときに, 初めから終わりまでに散らして先に比べ
+# る件の数. 違う値の配列の多くは, 残りの件を読まずに分かる
 SAME_ITEMS = 5
 
 # 種類の名前が使えない (英数字が無い) ときの, 学習のコードでの名前
@@ -705,19 +705,20 @@ def varied_sides(
         つの値しか残らないなら, 名前だけで選ぶ
     """
     first = named_sides(groups, names, values, given)
-    if not compared or not any(
-        is_same(root, placed_kind(groups, name), base)
-        for name in first if name is not None
-    ):
+    known = {
+        name: is_same(root, placed_kind(groups, name), base)
+        for name in first if compared and name is not None
+    }
+    if not any(known.values()):
         return *first, ()
 
     # 1 つ見つかれば, 残りの種類も調べる (x と y のほかに z や t もあることが多い)
-    same = tuple(
-        name for name in names if name != given["target"]
-        and is_same(root, placed_kind(groups, name), base)
-    )
+    known |= {name: is_same(root, placed_kind(groups, name), base)
+              for name in names if name not in known}
+    same = tuple(name for name in names
+                 if known[name] and name != given["target"])
     left = [name for name in names if name not in same]
-    if {*left} <= {*values}:
+    if {*left} <= {*values} or {*left} == {given["target"]}:
         # 入力にできる配列が残らない
         return *first, ()
     sides = *named_sides(groups, left, [
@@ -783,6 +784,9 @@ def named_sides(
     # 測する課題とみて, その値を長さ 1 の配列として入力にする
     arrays = [name for name in names if name not in (*values, target)]
     rest = arrays or [name for name in names if name != target]
+    if not rest:
+        # 名前が y でも, ほかに何も無ければ予測する相手でなく入力
+        target, rest = None, names
     main = given["input"] if given["input"] in rest else (
         common_main(groups, rest)
     )
@@ -792,8 +796,12 @@ def named_sides(
 
 def is_same(root: Path, places: list[str], base: Optional[Path]) -> bool:
     """
-    1 つの種類の配列が, 全ての件で同じ値かを, 初めから終わりまでに散らした何件かで
-    調べる関数
+    1 つの種類の配列が, 座標のように全ての件で同じ値かを調べる関数
+
+    不良のまれな写真のマスクや正解のように, 何件かだけが違うものを座標とみなさないよ
+    うに, 全ての件を比べる. 始めの値が全て 0 の配列のように, 中の値が 1 つだけのもの
+    も座標とみなさない. NaN のある配列も, この後の読み込みが直し方を伝えられるように
+    同じとみなさない
 
     Parameters
     ----------
@@ -807,28 +815,34 @@ def is_same(root: Path, places: list[str], base: Optional[Path]) -> bool:
     Returns
     ----------
     same: bool
-        同じ値か (比べる件が無いか, 数でないか, 読めなければ False. 読めない理由は,
-        この後の読み込みが伝える)
+        同じ値か (比べる件が無いか, 数でないか, 2 つ以上の値が全て等しいか, 読めなけれ
+        ば False. 読めない理由は, この後の読み込みが伝える)
     """
+    if len(places) < 2:
+        return False
+    # 先に散らした何件かを比べ, 同じときだけ残りの全ての件を比べる
     spots = sorted({round(part * (len(places) - 1) / (SAME_ITEMS - 1))
                     for part in range(SAME_ITEMS)})
-    if len(spots) < 2:
-        return False
+    ordered = [places[spot] for spot in spots] + [
+        place for index, place in enumerate(places) if index not in spots
+    ]
     first = None
     try:
-        for place in [places[spot] for spot in spots]:
-            held = load_array(check_inside(base, root / place, place), "r")
+        for index, place in enumerate(ordered):
+            held = load_array(check_inside(base, root / place, place),
+                              "r" if index < len(spots) else None)
             first = held if first is None else first
             if held.dtype.kind not in "biufc" or held.shape != first.shape:
+                return False
+            if index == 0 and held.size > 1 and (held == held.flat[0]).all():
                 return False
             # 違う配列の多くは, 一部の値だけで分かる
             parts = np.linspace(0, max(held.size - 1, 0), min(
                 held.size, SPREAD_VALUES
             )).astype(np.int64)
-            if not np.array_equal(held.flat[parts], first.flat[parts],
-                                  equal_nan=True):
+            if not np.array_equal(held.flat[parts], first.flat[parts]):
                 return False
-            if not np.array_equal(held, first, equal_nan=True):
+            if not np.array_equal(held, first):
                 return False
     except (OSError, ValueError, EOFError):
         return False
