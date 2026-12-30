@@ -263,7 +263,7 @@ def test_review_fixes(tmp_path: Path) -> None:
     None
     """
     from ml_eda.itemprep import FIT_SAMPLE, tokenize
-    from ml_eda.media import parse_pcd, parse_xyz, read_image
+    from ml_eda.media import read_cloud, read_image
 
     # 16 ビットの画像は値の範囲を保って 0 から 255 に縮める
     wide = (np.arange(64, dtype=np.uint16).reshape(8, 8) * 1000)
@@ -312,9 +312,9 @@ def test_review_fixes(tmp_path: Path) -> None:
         f"DATA ascii\n0 0 0 {255 << 16 | 128 << 8 | 7}\n",
         encoding="ascii"
     )
-    assert parse_pcd(tmp_path / "u.pcd")["colors"].tolist() == [[255, 128, 7]]
+    assert read_cloud(tmp_path / "u.pcd")["colors"].tolist() == [[255, 128, 7]]
     (tmp_path / "a.pts").write_text("1\n0 0 0 0.5 10 20 30\n", "ascii")
-    assert parse_xyz(tmp_path / "a.pts")["colors"].tolist() == [[10, 20, 30]]
+    assert read_cloud(tmp_path / "a.pts")["colors"].tolist() == [[10, 20, 30]]
 
     # 大文字と記号付きの文字の語は切らない. 日本語は 1 文字ずつ
     assert tokenize("Hello café", {"lowercase": False}) == ["Hello", "café"]

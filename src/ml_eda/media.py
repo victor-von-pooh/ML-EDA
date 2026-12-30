@@ -45,6 +45,10 @@ POINT_EXTENSIONS = (".ply", ".pcd", ".xyz", ".pts", ".npy")
 # ディレクトリから点群として集める拡張子 (.npy は数値の配列として読む)
 CLOUD_EXTENSIONS = (".ply", ".pcd", ".xyz", ".pts")
 
+# 点群のファイルの中の, 色と法線の列の名前
+COLOR_KEYS = (("red", "green", "blue"), ("r", "g", "b"))
+NORMAL_KEYS = (("nx", "ny", "nz"), ("normal_x", "normal_y", "normal_z"))
+
 # バイナリの PCD の直し方 (画面の文)
 BINARY_PCD_FIX = (
     "CloudCompare などで開いて、PLY か ASCII の PCD で保存してから選び直して"
@@ -1887,7 +1891,7 @@ def load_text(path: Path, **options: Any) -> Data:
 
 def parse_ply(path: Path) -> dict:
     """
-    PLY (ASCII かバイナリ) の頂点を読む関数
+    PLY (ASCII かバイナリ) の頂点の属性を読む関数
 
     Parameters
     ----------
@@ -1896,14 +1900,13 @@ def parse_ply(path: Path) -> dict:
 
     Returns
     ----------
-    cloud: dict
-        points ((N, 3) の float32), colors ((N, 3) の uint8 か None),
-        normals ((N, 3) か None)
+    table: dict
+        属性の名前から, 頂点ごとの値の配列
 
     Raises
     ----------
     ValueError
-        PLY でない場合と, 頂点の座標が無い場合
+        PLY でない場合と, 頂点の属性を読めない場合
     """
     # ヘッダーの読み込み
     raw = path.read_bytes()
@@ -1952,9 +1955,8 @@ def parse_ply(path: Path) -> dict:
         ])
         array = np.frombuffer(body, dtype=dtype, count=count)
         table = {name: array[name] for name in names}
-    cloud = cloud_from_columns(table)
 
-    return cloud
+    return table
 
 
 def cloud_from_columns(table: dict) -> dict:
@@ -1985,7 +1987,7 @@ def cloud_from_columns(table: dict) -> dict:
     if len(points) == 0:
         raise ValueError("点が 1 つもありません。")
     colors = None
-    for keys in (("red", "green", "blue"), ("r", "g", "b")):
+    for keys in COLOR_KEYS:
         if all(key in table for key in keys):
             colors = np.stack([table[k] for k in keys], axis=1)
             floating = np.issubdtype(colors.dtype, np.floating)
@@ -1993,7 +1995,7 @@ def cloud_from_columns(table: dict) -> dict:
                 colors = colors * 255
             colors = colors.clip(0, 255).astype(np.uint8)
     normals = None
-    for keys in (("nx", "ny", "nz"), ("normal_x", "normal_y", "normal_z")):
+    for keys in NORMAL_KEYS:
         if all(key in table for key in keys):
             normals = np.stack([table[k] for k in keys], axis=1)
     cloud = {"points": points, "colors": colors, "normals": normals}
@@ -2003,7 +2005,7 @@ def cloud_from_columns(table: dict) -> dict:
 
 def parse_pcd(path: Path) -> dict:
     """
-    PCD (ASCII) の点を読む関数
+    PCD (ASCII) の点の属性を読む関数
 
     Parameters
     ----------
@@ -2012,8 +2014,8 @@ def parse_pcd(path: Path) -> dict:
 
     Returns
     ----------
-    cloud: dict
-        points, colors, normals
+    table: dict
+        属性の名前から, 点ごとの値の配列 (詰めた色 rgb は red, green, blue に分ける)
 
     Raises
     ----------
@@ -2063,9 +2065,8 @@ def parse_pcd(path: Path) -> dict:
         table["red"] = ((packed >> 16) & 255).astype(np.uint8)
         table["green"] = ((packed >> 8) & 255).astype(np.uint8)
         table["blue"] = (packed & 255).astype(np.uint8)
-    cloud = cloud_from_columns(table)
 
-    return cloud
+    return table
 
 
 def binary_pcd(path: Path) -> bool:
@@ -2101,7 +2102,7 @@ def binary_pcd(path: Path) -> bool:
 
 def parse_xyz(path: Path) -> dict:
     """
-    空白区切りの点 (.xyz, .pts) と numpy の配列 (.npy) を読む関数
+    空白区切りの点 (.xyz, .pts) と numpy の配列 (.npy) の列を読む関数
 
     Parameters
     ----------
@@ -2110,8 +2111,10 @@ def parse_xyz(path: Path) -> dict:
 
     Returns
     ----------
-    cloud: dict
-        points, colors (6 列以上なら 4 から 6 列目), normals (None)
+    table: dict
+        列の名前から, 点ごとの値の配列. 名前の行が無ければ, 4 列目からを色 (red,
+        green, blue) か法線 (nx, ny, nz) とみなし, どちらでもない列は column_4 のよう
+        に列の番号で呼ぶ (.pts の 4 列目は intensity)
     """
     # .npy は pickle を許さずに, それ以外は空白かカンマ区切りの表として
     # 読む. 先頭の行が数でなければ列の名前にする (1 語なら点の数)
@@ -2133,15 +2136,18 @@ def parse_xyz(path: Path) -> dict:
         )
     if len(header) == values.shape[1]:
         table = {name.lower(): values[:, k] for k, name in enumerate(header)}
-        return cloud_from_columns(table)
-    table = {axis: values[:, k] for k, axis in enumerate("xyz")}
+        return table
+    names = [*"xyz", *(f"column_{k + 1}" for k in range(3, values.shape[1]))]
+    scanned = path.suffix.lower() == ".pts"
+    if scanned:
+        names[3:4] = ["intensity"] * len(names[3:4])
+    table = {name: values[:, k] for k, name in enumerate(names)}
 
     # .pts は x y z 強度 r g b. 他は 6 列目まで, 0 から 255 の整数なら色,
     # 長さ 1 のベクトルなら法線
-    extra = values[:, 4:7] if (
-        path.suffix.lower() == ".pts" and values.shape[1] >= 7
-    ) else values[:, 3:6] if values.shape[1] >= 6 else None
-    if extra is not None:
+    start = 4 if scanned and values.shape[1] >= 7 else 3
+    if values.shape[1] >= 6:
+        extra = values[:, start:start + 3]
         whole = np.all(np.mod(extra, 1) == 0) and extra.min() >= 0 and (
             extra.max() <= 255
         )
@@ -2152,16 +2158,41 @@ def parse_xyz(path: Path) -> dict:
         elif unit:
             table.update({"nx": extra[:, 0], "ny": extra[:, 1],
                           "nz": extra[:, 2]})
-    cloud = cloud_from_columns(table)
+        if whole or unit:
+            for name in names[start:start + 3]:
+                del table[name]
 
-    return cloud
+    return table
+
+
+def cloud_table(path: Path) -> dict:
+    """
+    拡張子に合わせて, 点群の点ごとの値を全て読む関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイル
+
+    Returns
+    ----------
+    table: dict
+        列か属性の名前から, 点ごとの値の配列 (座標, 色, 法線も含む)
+    """
+    readers: dict[str, Callable[[Path], dict]] = {
+        ".ply": parse_ply, ".pcd": parse_pcd,
+    }
+    table = readers.get(path.suffix.lower(), parse_xyz)(path)
+
+    return table
 
 
 def read_cloud(path: Union[str, Path]) -> dict:
     """
     拡張子に合わせて点群を読む関数
 
-    PLY, PCD, .xyz などと .npy を読む. 単位は変えない
+    PLY, PCD, .xyz などと .npy を読む. 単位は変えない. 圧力のような, 座標と色と法線の
+    ほかの値は read_cloud_values で読む
 
     Parameters
     ----------
@@ -2176,11 +2207,7 @@ def read_cloud(path: Union[str, Path]) -> dict:
     """
     # 形式ごとの読み込み (文字の場所も)
     path = Path(path).expanduser()
-    suffix = path.suffix.lower()
-    readers: dict[str, Callable[[Path], dict]] = {
-        ".ply": parse_ply, ".pcd": parse_pcd,
-    }
-    cloud = readers.get(suffix, parse_xyz)(path)
+    cloud = cloud_from_columns(cloud_table(path))
 
     return cloud
 
@@ -2281,7 +2308,9 @@ def load_points(path: Path, **options: Any) -> Data:
         点は load_item で読む. ディレクトリの直下に正解の表があれば
         (metadata_plan), その列も足し, source の metadata に表の記録を残す.
         読めなければ列を足さず, unread_metadata に理由を残す. 点群ごとの数値の配列
-        (点ごとの圧力など) があれば, その場所の列も足す (paired.attach_arrays)
+        (点ごとの圧力など) があれば, その場所の列も足す (paired.attach_arrays). 点群
+        のファイルの中に, 座標と色と法線のほかの値があれば, その列も足す
+        (cloudfields.attach_fields)
     """
     # ファイルの一覧とラベル (無い場合はエラー). ルートは絶対パス
     path = path.absolute()
@@ -2294,19 +2323,28 @@ def load_points(path: Path, **options: Any) -> Data:
         raise ValueError(f"{path.name} に点群のファイルがありません。")
     labels = labels_of(root, files) if path.is_dir() else None
 
+    # 組の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.cloudfields import attach_fields, cloud_fields
+    from ml_eda.paired import attach_arrays
+
     # ファイルごとの点の数と範囲 (外を指すリンクは読まずに理由を残す)
     base = link_base(path, options)
-    rows = []
+    rows: list[dict] = []
+    fields = []
     for index, file in enumerate(files):
         row: dict = {"path": file.relative_to(root).as_posix()}
+        held: dict = {}
         if labels:
             row["label"] = labels[index]
         try:
             check_inside(base, file, row["path"])
-            row.update(describe_cloud(read_cloud(file)))
+            table = cloud_table(file)
+            row.update(describe_cloud(cloud_from_columns(table)))
+            held = cloud_fields(table)
         except (ValueError, OSError, struct.error, IndexError) as error:
             row["error"] = error_reason(error)
         rows.append(row)
+        fields.append(held)
     frame = pd.DataFrame(rows)
 
     # 直下の正解の表の列 (形の寸法や, 測ったときの条件など) を点群の行に足す
@@ -2327,9 +2365,6 @@ def load_points(path: Path, **options: Any) -> Data:
         source["modified"] = max(path.stat().st_mtime,
                                  plan["table"].stat().st_mtime)
     if path.is_dir():
-        # 配列の部品は, この部品を使う側なので使うときに読む
-        from ml_eda.paired import attach_arrays
-
         frame, paired = attach_arrays(
             frame, root, "pointcloud", [row["path"] for row in rows],
             (source.get("metadata") or {}).get("columns") or [], base,
@@ -2341,6 +2376,15 @@ def load_points(path: Path, **options: Any) -> Data:
             source["modified"] = max(
                 path.stat().st_mtime, *changed, source.get("modified", 0.0)
             )
+    if files[0].suffix.lower() in CLOUD_EXTENSIONS:
+        # (1 つのファイルとして渡した .npy は, 値の場所を書く形が無い)
+        records = source.get("paired_arrays") or []
+        frame, inside = attach_fields(
+            frame, root, [row["path"] for row in rows], fields, records,
+            bool(labels or records or source.get("metadata"))
+        )
+        if inside:
+            source["paired_arrays"] = [*records, *inside]
     roles = {"path": "path"}
     if labels:
         roles["label"] = "label"
