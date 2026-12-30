@@ -85,11 +85,34 @@ def told(data: object) -> str:
     (((400, 8000, 1), (400, 8000, 1), (600, 8000, 1), (300, 8000, 1)),
      [MONO, {"op": "fix_length", "seconds": 0.05}],
      ("一番多い形", "長い 5 件は終わりを切り、短い 5 件は足りない所を無音に")),
-    # 同じ長さの件が無ければ, 先頭の件にそろえることを伝える
+    # 同じ長さの件が無ければ, 真ん中の長さにそろえることを伝える
     (tuple((400 + 8 * index, 8000, 1) for index in range(COUNT)),
-     [MONO, {"op": "fix_length", "seconds": 0.05}],
-     ("1 件ごとに違います", "先頭の件に合わせて",
-      f"長い {COUNT - 1} 件は終わりを切ります")),
+     [MONO, {"op": "fix_length", "seconds": 0.06}],
+     ("1 件ごとに違います", "真ん中の長さに合わせて",
+      f"長い {COUNT - 1 - COUNT // 2} 件は終わりを切り、短い {COUNT // 2} 件は"
+      "足りない所を無音に")),
+    # 先頭の件だけが 2 チャンネルなら, 多い方の数にする
+    (tuple((400 + 8 * index, 8000, 1 if index else 2)
+           for index in range(COUNT)),
+     [MONO, {"op": "fix_length", "seconds": 0.06}],
+     ("真ん中の長さに合わせて", "切り", "無音に")),
+    # たまたま同じ長さになった 2 件には合わせない
+    (tuple((400 + 8 * max(index, 1), 8000, 1) for index in range(COUNT)),
+     [MONO, {"op": "fix_length", "seconds": 0.06}],
+     ("真ん中の長さに合わせて", "切り", "無音に")),
+    # 周波数をそろえると同じ長さになる件が全体の 4 分の 1 あれば, その長さにする
+    (tuple((800, 16000, 1) if 0 < index < COUNT // 4 else (
+        400 + 8 * index, 8000, 1
+    ) for index in range(COUNT)),
+     [{"op": "resample", "rate": 8000}, MONO,
+      {"op": "fix_length", "seconds": 0.05}],
+     ("一番多い形", "終わりを切ります")),
+    # 形が同じ 2 件は, 周波数をそろえると違う長さになる
+    (((400, 16000, 1), *((400 + 8 * index, 8000, 1)
+                         for index in range(COUNT - 1))),
+     [{"op": "resample", "rate": 8000}, MONO,
+      {"op": "fix_length", "seconds": 0.059}],
+     ("真ん中の長さに合わせて", "切り", "無音に")),
     # 周波数の違い. 同じ秒の音は, そろえた後に切らない
     (((400, 8000, 1), (400, 8000, 1), (800, 16000, 1)),
      [{"op": "resample", "rate": 8000}, MONO,
@@ -123,7 +146,10 @@ def test_sounds_are_matched(
     assert counts == [name for name in ("切り", "無音")
                       if any(name in part for part in texts)]
     arrays = written(data, tmp_path / "out")
-    assert arrays["audio"].shape[1:] == (sounds[0][2], 400)
+    channels, count = (steps[-2]["channels"], round(
+        steps[-1]["seconds"] * 8000
+    )) if steps else (1, 400)
+    assert arrays["audio"].shape[1:] == (channels, count)
     assert arrays["x"].shape[1:] == (3, 8, 8)
 
 
@@ -150,6 +176,42 @@ def test_long_sounds_use_the_start(
     data = load_data(tmp_path / "data", loader="image_folder", folders="pair")
     assert draft(data)["materials"][0]["item_steps"] == []
     assert told(data) == ""
+
+
+@pytest.mark.parametrize(("lengths", "length", "middle"), [
+    ([3], 3, False), ([3, 3], 3, False), ([3, 9], 9, True),
+    ([3, 9, 5], 5, True), ([3, 3, 9], 3, False), ([3, 9, 5, 7], 7, True),
+    ([3, 3, *range(10, 16)], 3, False), ([3, 3, *range(10, 17)], 12, True),
+    ([3, 3, 3, *range(10, 19)], 3, False),
+    ([3, 3, 3, *range(10, 20)], 13, True)
+])
+def test_common_length_or_middle(
+    lengths: list[int], length: int, middle: bool
+) -> None:
+    """
+    一番多い長さが全体の 4 分の 1 以上ならその長さ, 満たないか 1 件だけなら真ん中の長
+    さにすることを確認する関数
+
+    Parameters
+    ----------
+    lengths: list[int]
+        件ごとの長さ
+    length: int
+        そろえる長さ
+    middle: bool
+        真ん中の長さにしたか
+
+    Returns
+    ----------
+    None
+    """
+    ones = [1] * len(lengths)
+    assert partnersteps.sound_form(ones, lengths) == ((1, length), middle)
+
+    # チャンネルは, 真ん中の長さにするときと, 同じ形の件が無いときは, 一番多い数
+    channels = [2, *[1] * (len(lengths) - 1)]
+    [found, _], told = partnersteps.sound_form(channels, lengths)
+    assert told == middle and found == (2 if len(lengths) < 3 else 1)
 
 
 @pytest.mark.parametrize("sides, steps, texts", (

@@ -6,6 +6,7 @@
 ML-Quest の式で組み立てる課題の下書きと同じにする (同じデータを, どちらから始めても,
 同じ長さと大きさにするため)
 """
+from collections import Counter
 import math
 from typing import Optional
 
@@ -16,6 +17,11 @@ from ml_eda.names import quoted_step
 # もの
 WHOLE_SAMPLES, PART_SAMPLES = 10 * 44_100, 100_000
 WAYS = (8, 4, 2, 1, 0.5, 0.25)
+
+# 一番多い長さの音声が全体のこの数分の 1 に満たなければ, たまたま同じ長さになったとみ
+# る. 100 件の録音では, ほとんどの場合, 2, 3 件の長さが同じになる. 決めた長さで区切っ
+# たデータでは, もっと多くの件がそろう
+COMMON_PART = 4
 
 # 長い辺がこれより大きい画像は, この長さまで縮める. 縮めた後の辺をそろえる倍数と, 大き
 # さのそろった画像を縮めてよい, 縮めた後の短い辺の下限 (細長い画像は縮めない)
@@ -60,10 +66,11 @@ def partner_fit(record: dict, heads: list[dict]) -> dict:
     fit: dict
         steps (手順. そろっていて, 長くも大きくもなければ空), large (長いので始めの
         所だけにするか, 大きいので縮めるか, 点が多いので間引くか) と, 音声なら cut (
-        終わりを切る件の数), filled (無音を足す件の数), 画像なら changed (大きさを変
-        える件の数), bent (そのうち, 縦横の比が変わる件の数), 点群なら cut (間引く件
-        の数), filled (同じ点を重ねる件の数), least と most (点の数の範囲), lost (位
-        置が数でない点のある件の数)
+        終わりを切る件の数), filled (無音を足す件の数) と, 相手の記録の shape と違う
+        形に合わせるなら shape (合わせる形) と middle (真ん中の長さに合わせるか), 画
+        像なら changed (大きさを変える件の数), bent (そのうち, 縦横の比が変わる件の
+        数), 点群なら cut (間引く件の数), filled (同じ点を重ねる件の数), least と
+        most (点の数の範囲), lost (位置が数でない点のある件の数)
     """
     makers = {"audio": sound_fit, "pointcloud": cloud_fit}
     fit = makers.get(record["kind"], picture_fit)(record, heads)
@@ -85,12 +92,19 @@ def sound_fit(record: dict, heads: list[dict]) -> dict:
     Returns
     ----------
     fit: dict
-        steps, large, cut, filled (partner_fit を参照)
+        steps, large, cut, filled, shape, middle (partner_fit を参照)
     """
     fit: dict = {"steps": [], "large": False, "cut": 0, "filled": 0}
     if not heads:
         return fit
-    rate, (channels, count) = record["rate"], record["shape"]
+    # 長さは, 周波数をそろえた後で比べる
+    rate = record["rate"]
+    lengths = [-(-head["shape"][1] * rate // head["rate"]) for head in heads]
+    (channels, count), middle = sound_form(
+        [head["shape"][0] for head in heads], lengths
+    )
+    if middle or [channels, count] != [*record["shape"]]:
+        fit.update({"shape": [channels, count], "middle": middle})
     fit["large"] = count > WHOLE_SAMPLES
     if record["rates"]:
         fit["steps"].append({"op": "resample", "rate": rate})
@@ -105,11 +119,45 @@ def sound_fit(record: dict, heads: list[dict]) -> dict:
 
     # 周波数をそろえた後の長さとの比べ
     length = samples_of(seconds, rate)
-    lengths = [-(-head["shape"][1] * rate // head["rate"]) for head in heads]
     fit["cut"] = sum(size > length for size in lengths)
     fit["filled"] = sum(size < length for size in lengths)
 
     return fit
+
+
+def sound_form(
+    channels: list[int], lengths: list[int]
+) -> tuple[tuple[int, int], bool]:
+    """
+    長さのそろわない音声を, どの形にそろえるかを決める関数
+
+    録音の長さはほとんどそろわないので, 先頭の件や, たまたま同じ長さになった 2, 3 件に
+    合わせると, それが短いだけで全ての件の終わりを切る
+
+    Parameters
+    ----------
+    channels: list[int]
+        件ごとのチャンネルの数
+    lengths: list[int]
+        件ごとの, 周波数をそろえた後のサンプルの数
+
+    Returns
+    ----------
+    form: tuple[tuple[int, int], bool]
+        チャンネルの数とサンプルの数と, 真ん中の長さにしたか (一番多い長さが 1 件だけ
+        か, 全体の 1 / COMMON_PART に満たないとき. 件の数が偶数なら, 真ん中の 2 つの長
+        い方で, チャンネルは一番多い数)
+    """
+    total, (length, most) = len(lengths), Counter(lengths).most_common(1)[0]
+    middle = total > 1 and (most == 1 or most * COMMON_PART < total)
+    if middle:
+        length = sorted(lengths)[total // 2]
+    shape, count = Counter(zip(channels, lengths)).most_common(1)[0]
+    if middle or count == 1:
+        shape = Counter(channels).most_common(1)[0][0], length
+    form = shape, middle
+
+    return form
 
 
 def samples_of(seconds: float, rate: int) -> int:
@@ -304,11 +352,14 @@ def reason_text(item: dict) -> str:
         文 (形がそろっているか, 長いか大きいので小さくするなら空. 点群の点の数は, 1
         つの件に合わせるものではないので空)
     """
-    if not item["odd"] or item["fit"]["large"] or (
-        item["kind"] == "pointcloud"
-    ):
+    fit = item["fit"]
+    if fit["large"] or item["kind"] == "pointcloud":
         text = ""
-    elif is_scattered(item):
+    elif fit.get("middle"):
+        text = "長さがほとんどそろっていないので、真ん中の長さに合わせてあります。"
+    elif not item["odd"]:
+        text = ""
+    elif is_scattered(item) and item["kind"] != "audio":
         text = "同じ形の件が無いので、先頭の件に合わせてあります。"
     else:
         text = "一番多い形に合わせてあります。"
@@ -349,7 +400,8 @@ def sound_text(item: dict) -> str:
     text: str
         文 (どの件の長さも変わらなければ空)
     """
-    fit, seconds = item["fit"], item["shape"][1] / item["rate"]
+    fit = item["fit"]
+    seconds = fit.get("shape", item["shape"])[1] / item["rate"]
     parts = [text.format(count=count) for text, count in (
         ("長い {count:,} 件は終わりを切り", fit["cut"]),
         ("短い {count:,} 件は足りない所を無音にし", fit["filled"]),
