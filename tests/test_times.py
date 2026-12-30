@@ -131,6 +131,57 @@ def test_plain_numbers_are_not_dates(values: tuple) -> None:
     assert find_time_format(words(*values)) is None
 
 
+@pytest.mark.parametrize("values", [
+    ("0000-01", "0000-02"), ("0000-00", "0000-13"), ("0000/01", "0000/02"),
+    ("0000-01-01", "0000-01-02"), ("-3", "-2.5", "0.5"), (".5", ".25")
+])
+def test_years_before_one_are_unread(values: tuple) -> None:
+    """
+    場面とコマの番号や, 負の数のように, 西暦 1 年より前とも読める値は, 止まらずに読め
+    ない値に数えることを確かめる関数
+
+    Parameters
+    ----------
+    values: tuple
+        西暦 1 年より前とも読める文字
+
+    Returns
+    ----------
+    None
+    """
+    assert find_time_format(words(*values)) is None
+    for mixed in ((*values, "2026-12-01"), ("2026-12-01", *values)):
+        found = find_time_format(words(*mixed))
+        assert found["example"] == ["2026-12-01", "2026-12-01"]
+        assert found["unread"] == [len(values), values[0]]
+
+
+@pytest.mark.parametrize("value, shown", [
+    ("0001-01", "0001-01-01"), ("9999-12", "9999-12-01"),
+    ("0001-01-01T00:00:00+09:00", "0001-01-01 00:00:00")
+])
+def test_first_and_last_years_are_read(value: str, shown: str) -> None:
+    """
+    西暦 1 年と 9999 年の日時は読めることを確かめる関数. 時差のために, 協定世界時では
+    西暦 1 年より前になる値も含む
+
+    Parameters
+    ----------
+    value: str
+        文字の日時
+    shown: str
+        書き直した日時
+
+    Returns
+    ----------
+    None
+    """
+    if pd.isna(pd.to_datetime(value, errors="coerce", format="ISO8601")):
+        pytest.skip("西暦 1678 年から 2262 年までしか読めない版の pandas")
+    found = find_time_format(words(value))
+    assert found == {"format": "ISO8601", "example": [value, shown]}
+
+
 @pytest.mark.parametrize("kind", ["float", "Int64"])
 def test_number_columns_are_read(kind: str) -> None:
     """
