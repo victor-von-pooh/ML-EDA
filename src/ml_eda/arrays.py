@@ -170,6 +170,10 @@ CHOOSE_TARGET = (
     "ください。"
 )
 
+# 座標を正解に選ばずに書き出したことを, 記録の設定に残すときの値 (同じ名前の配列は無
+# いので, 読むときは, 正解の配列が無いデータになる)
+NO_TARGET = "(正解なし)"
+
 # 配列を予測する課題の説明 (正解の配列が無いとき)
 ARRAY_TASKS = (
     "数値の配列を予測する課題には、入力の配列ごとに正解の配列が要ります。"
@@ -1630,21 +1634,24 @@ def named_options(source: dict, value: Optional[str] = None) -> dict:
         source.get("array_kinds") is None
     ) else ("input", "target")
     arrays = source.get("arrays") or {}
+    choice = source.get("array_choice") or {}
     options = {
+        # 全ての件で同じ値の座標を正解に選ばなかったことも残す (値を比べられない, 1
+        # 件だけの新しいデータで, 座標を正解と推定しないように)
+        **({"target": NO_TARGET} if (
+            (source.get("array_kinds") or {}).get("same")
+            and not arrays.get("target") and not choice.get("single")
+        ) else {}),
         **(source.get("options") or {}),
         **{key: arrays[key]["name"] for key in keys if arrays.get(key)},
         # 値の正解の名前も残す (正解の無い新しいファイルで, 使っていない
         # 配列を正解と推定しないように)
         **({} if value is None else {"target": value}),
         # 時刻ごとに分けて学んだら, 新しいファイルも形によらず分ける
-        **({FRAMES_OPTION: True} if (
-            source.get("array_choice") or {}
-        ).get("frames") else {}),
+        **({FRAMES_OPTION: True} if choice.get("frames") else {}),
         # 設定を選ばずにまとめた配列と分かったときも, 同じ読み方を残す (正解の無い
         # 新しいデータのファイルは 1 つだけで, 形からは見分けられない)
-        **({"folders": STACKED_WAY} if (
-            source.get("array_choice") or {}
-        ).get("stacked") else {}),
+        **({"folders": STACKED_WAY} if choice.get("stacked") else {}),
     }
 
     return options
@@ -2188,9 +2195,11 @@ def kinds_pairs(
     ) else None)
 
     # 1 件に 1 つの値は表の列なので, 選べる配列に入れるのは, 入力のほかに配列が無い
-    # ときだけ (.npz と同じ. 条件の数を入力に選べるように)
+    # か, 全ての件で同じ値の座標しか無いときだけ (.npz と同じ. 条件の数を入力に選べ
+    # るように)
     usable = [name for name in kinds.names if name not in kinds.values]
-    usable = kinds.names if len(usable) < 2 else usable
+    if len({*usable} - {*kinds.same}) < 2:
+        usable = kinds.names
     pairs = {
         "files": [inputs], "names": [kinds.parts.main], "column": None,
         "candidates": usable, "single": single, "places": columns,
@@ -3281,27 +3290,50 @@ def missing_target_message(source: dict, columns: list) -> str:
     message: str
         起きたことと直し方
     """
-    # 組として読んだ配列は, 正解を選ばなくても全て書き出せる
+    # 値の列があれば, その選び方も. 全ての件で同じ値の種類は, 正解にしても学べない
     choice = source.get("array_choice") or {}
-    if source.get("array_kinds") is not None and choice["others"] and (
-        not choice.get("absent")
-    ):
+    record = source.get("array_kinds")
+    same = [] if record is None else record.get("same") or []
+    values = [] if record is None else record.get("values") or []
+    fixed = {item["column"] for item in values if item["place"] in same}
+    columns = [column for column in columns if column not in fixed]
+    by_column = (
+        "1 件に 1 つの値 (クラスか数) を予測する課題なら、目的変数でその列を"
+        f"選んでください (選べる列: {'、'.join(columns)})。"
+    ) if columns else ""
+
+    # 組として読んだ配列は, 正解を選ばなくても全て書き出せる
+    if record is not None and choice["others"] and not choice.get("absent"):
+        others = [name for name in choice["others"] if name not in same]
+        varied = [item["place"] for item in values
+                  if item["place"] not in same]
+        if same and {*others} <= {*varied}:
+            by_value = (
+                f"1 件に 1 つの値から {record['main']} を予測する課題なら、読み込"
+                f"みの設定の「{OPTION_NAMES['input']}」で値 ({'、'.join(varied)}) "
+                f"を、「{OPTION_NAMES['target']}」で {record['main']} を選んでく"
+                "ださい。"
+            ) if varied else ""
+            message = (
+                f"正解にする配列がありません ({'、'.join(same)} は、調べた全ての件で"
+                f"同じ値です)。{by_value}{by_column}"
+                f"{record['main']} だけを使う課題 (生成や復元など) と、"
+                f"{'、'.join(same)} も式で使う課題なら、タスクを「決めない」にする"
+                "と、このまま全ての種類の配列を書き出せます。ほかの配列を予測する課"
+                "題なら、その配列を同じ置き方で足してから、読み込み直してください。"
+            )
+            return message
         message = (
             "正解の配列を選んでいません (選べる配列: "
-            f"{'、'.join(choice['others'])})。1 つの配列を予測する課題なら、"
+            f"{'、'.join(others)})。1 つの配列を予測する課題なら、"
             f"{CHOOSE_TARGET}式で組み立てる課題なら、タスクを「決めない」にすると、"
             "このまま全ての種類の配列を書き出せます。"
         )
         return message
 
-    # 値の列があれば, その選び方も
     side = source["arrays"]["input"]
     others = choice.get("others") or []
     absent, form = choice.get("absent"), choice.get("form")
-    by_column = (
-        "1 件に 1 つの値 (クラスか数) を予測する課題なら、目的変数でその列を"
-        f"選んでください (選べる列: {'、'.join(columns)})。"
-    ) if columns else ""
 
     # 選べる配列があれば選び方, 入力だけなら正解の足し方 (置き方ごと)
     listed = f" (選べる配列: {'、'.join(others)})" if others else ""
