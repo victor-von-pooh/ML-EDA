@@ -56,7 +56,8 @@ def pressures(points: np.ndarray) -> np.ndarray:
 
 def write_values(
     root: Path, layout: str = "folders", counts: Sequence[int] = (50,),
-    width: int = 0, lost: Sequence[int] = (), short: Sequence[int] = ()
+    width: int = 0, sides: Sequence[int] = (), lost: Sequence[int] = (),
+    short: Sequence[int] = ()
 ) -> Path:
     """
     点群と, 座標から計算した値の組を書く関数
@@ -71,6 +72,8 @@ def write_values(
         点の数 (件ごとに順に使う)
     width: int = 0
         1 点の値の数 (0 なら, 値の軸の無い配列)
+    sides: Sequence[int] = ()
+        1 点の値を行列にするときの, 行と列の数 (width は, その積)
     lost: Sequence[int] = ()
         位置が数でない点を, 始めに 3 つ入れる番号
     short: Sequence[int] = ()
@@ -91,6 +94,8 @@ def write_values(
         values = pressures(points)
         if width:
             values = np.stack([values * (k + 1) for k in range(width)], 1)
+        if sides:
+            values = values.reshape(-1, *sides)
         if index in lost:
             points[:3, 0] = np.nan
         if index in short:
@@ -192,6 +197,51 @@ def test_same_counts_need_no_steps(tmp_path: Path) -> None:
     assert record["shape"] == [50, 3]
     arrays = written(data, tmp_path / "out", draft(data))
     assert arrays[record["name"]].shape[1:] == (50, 3)
+    check_pairs(arrays, record["name"])
+
+
+@pytest.mark.parametrize("counts", ((50,), (40, 55)))
+@pytest.mark.parametrize("sides", ((3, 3), (2, 3)))
+def test_matrices_are_laid_out_by_rows(
+    tmp_path: Path, sides: tuple, counts: tuple
+) -> None:
+    """
+    1 点の値が行列 (応力の 3 x 3 など) でも, 同じ点を選び, 行ごとに並べるか. 並べ方を
+    伝えるか
+    """
+    width = sides[0] * sides[1]
+    data, record = load_clouds(
+        write_values(tmp_path / "a", counts=counts, width=width, sides=sides)
+    )
+    assert record["along"] == "points" and record["shape"][1] == width
+    assert record["value_shape"] == [*sides] and not record["odd"]
+    message = found_codes(data)["paired_arrays"]["message"]
+    assert (f"1 点に {sides[0]} x {sides[1]} の値は、行ごとに並べて、{width} 個の"
+            "値にします。") in message
+    recipe = draft(data, item_steps=PICK)
+    arrays = written(data, tmp_path / "out", recipe)
+    assert arrays[record["name"]].shape[1:] == (32, width)
+    check_pairs(arrays, record["name"])
+    place = data.frame["path"].iloc[1]
+    values = load_dataset(tmp_path / "out").transform_material(
+        record["name"], data.frame[record["column"]].iloc[1],
+        data.source, cloud=tmp_path / "a" / place
+    )
+    assert values.shape == (32, width)
+
+
+def test_stacked_matrices_are_read(tmp_path: Path) -> None:
+    """
+    全ての件をまとめた 1 つの .npy でも, 1 点の値の行列を並べるか
+    """
+    root = write_values(tmp_path / "a", width=9, sides=(3, 3))
+    places = sorted((root / "pressure").glob("*.npy"))
+    np.save(root / "stress.npy", np.stack([np.load(p) for p in places]))
+    for place in places:
+        place.unlink()
+    data, record = load_clouds(root)
+    assert (record["layout"], record["shape"]) == ("stacked", [50, 9])
+    arrays = written(data, tmp_path / "out", draft(data, item_steps=PICK))
     check_pairs(arrays, record["name"])
 
 
@@ -348,7 +398,12 @@ def test_along_points_decides_by_majority() -> None:
     along = along_points({0: (10,), 1: (21,), 2: (31,)}, counts)
     assert (along.values, along.different, along.near) == (False, [1, 2],
                                                            True)
-    along = along_points({0: (10, 2, 2), 1: (20, 2, 2)}, counts)
+    along = along_points({0: (10, 2, 2), 1: (20, 2, 2), 2: ()}, counts)
+    assert (along.values, along.different, along.near) == (True, [2], False)
+    along = along_points({0: (11, 3, 3), 1: (21, 3, 3)}, counts)
+    assert (along.values, along.near) == (False, True)
+    # 写真のような配列は, 数が近くても書き間違いとみなさない
+    along = along_points({0: (11, 32, 3), 1: (21, 32, 3)}, counts)
     assert (along.values, along.near) == (False, False)
     along = along_points({3: (5,)}, counts)
     assert (along.values, along.different, along.near) == (False, [], False)

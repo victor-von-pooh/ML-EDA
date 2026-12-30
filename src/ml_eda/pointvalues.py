@@ -6,22 +6,22 @@
 - 点の数をそろえる手順は, 点群ごとに使う点を選ぶ. 値も同じ番号のものを選ぶ. 別々に選
   ぶと, 点と値の組が崩れるため
 - 1 点に 1 つの値も, (点の数, 1) の形で書き出す. 点群の (点の数, 3) と軸の並びをそろ
-  えるため
+  えるため. 1 点の値が行列 (応力の 3 x 3 など) なら, 行ごとに並べて (点の数, 9) にする
 """
 from pathlib import Path
-from typing import Any, Mapping, NamedTuple, Optional
+from typing import Any, Mapping, NamedTuple, Optional, Sequence
 
 import numpy as np
 
 from ml_eda.itemprep import chosen_points
 
-# 1 つの配列に並ぶ値を点と合わせる軸の数. 1 点に 1 つ (点の数) か, いくつか (点の数,
-# 値の数)
-VALUE_AXES = (1, 2)
-
 # 点の数と違う配列を, 点ごとの値の書き間違いかもしれないとみなす, 点の数に対する割合.
 # カメラの位置のような, 点ごとでない小さな配列には伝えない
 NEAR = 0.5
+
+# 点の数と違う配列の 1 点の値が行列のときに, 書き間違いかもしれないとみなす, 行と列の
+# 数の上限. 写真のような 3 つの軸の配列には伝えない
+MATRIX_SIDE = 16
 
 
 class Along(NamedTuple):
@@ -51,7 +51,7 @@ def along_points(
     Parameters
     ----------
     shapes: Mapping[int, tuple]
-        件の番号から, 配列の形
+        件の番号から, 配列の形 (点の数, 1 点の値の軸...)
     counts: list[Optional[int]]
         件ごとの点の数 (読めない点群は None)
 
@@ -62,12 +62,14 @@ def along_points(
     """
     known = {index: shape for index, shape in shapes.items()
              if counts[index]}
-    fits = all(len(shape) in VALUE_AXES for shape in known.values())
     different = [index for index, shape in known.items()
-                 if not fits or shape[0] != counts[index]]
-    values = fits and 2 * len(different) < len(known)
-    close = [index for index in different
-             if fits and NEAR <= shapes[index][0] / counts[index] <= 1 / NEAR]
+                 if shape[:1] != (counts[index],)]
+    values = 2 * len(different) < len(known)
+    close = [
+        index for index in different if known[index]
+        and NEAR <= known[index][0] / counts[index] <= 1 / NEAR
+        and (len(known[index]) < 3 or max(known[index][1:]) <= MATRIX_SIDE)
+    ]
     along = Along(values, different, not values and (
         2 * len(close) > len(known)
     ))
@@ -75,7 +77,9 @@ def along_points(
     return along
 
 
-def different_text(place: str, count: int, item: str, points: int) -> str:
+def different_text(
+    place: str, shape: Sequence[int], item: str, points: int
+) -> str:
     """
     値の数が点の数と違うことを伝える文を作る関数
 
@@ -83,8 +87,8 @@ def different_text(place: str, count: int, item: str, points: int) -> str:
     ----------
     place: str
         配列の場所
-    count: int
-        値の数
+    shape: Sequence[int]
+        配列の形
     item: str
         点群の場所
     points: int
@@ -95,6 +99,7 @@ def different_text(place: str, count: int, item: str, points: int) -> str:
     text: str
         文 (句点は付けない)
     """
+    count = shape[0] if shape else 1
     text = f"{place} の値は {count:,} 点の分で、{item} の点の数 {points:,} と違います"
 
     return text
@@ -158,7 +163,7 @@ def picked_values(
     Parameters
     ----------
     values: np.ndarray
-        (点の数) か (点の数, 値の数) の配列
+        (点の数, 1 点の値の軸...) の配列. 1 点に 1 つなら (点の数) だけでもよい
     cloud: Any
         組の点群 (points を持つ辞書. 手順をかける前のもの) か, その場所
     steps: Optional[list]
@@ -167,8 +172,9 @@ def picked_values(
     Returns
     ----------
     picked: np.ndarray
-        (値の数, 選んだ点の数) の配列. 数値の配列の手順をかけられるように, 値の軸を先
-        頭に置く. 書き出すときは last_axis で (点の数, 値の数) に戻す
+        (値の数, 選んだ点の数) の配列. 行列の値は, 行ごとに並べる. 数値の配列の手順をか
+        けられるように, 値の軸を先頭に置く. 書き出すときは last_axis で (点の数, 値の数)
+        に戻す
 
     Raises
     ----------
@@ -181,7 +187,8 @@ def picked_values(
     if isinstance(cloud, (str, Path)):
         cloud = read_cloud(cloud)
     points = np.asarray(cloud["points"], dtype=np.float64)
-    table = values.reshape(len(values), -1)
+    table = np.atleast_1d(values)
+    table = table.reshape(len(table), -1)
     if len(table) != len(points):
         raise ValueError(
             f"値の数 {len(table):,} が、点群の点の数 {len(points):,} と違います。"

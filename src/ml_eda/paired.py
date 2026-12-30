@@ -11,6 +11,7 @@
 """
 import json
 import keyword
+import math
 import re
 import unicodedata
 from collections import Counter
@@ -809,7 +810,8 @@ def describe_group(
         それぞれの例 (<名前>_examples), unsorted (名前の数字の順と, 組にした順が
         違うか), 読めない配列があれば reason (先頭の理由), まとめた配列なら first
         (先頭の件), 番号で組にしたなら pair (件と配列の例), 点ごとの値なら along
-        (points), 点ごとの値にするには数が違うなら uneven (その例の文)
+        (points) と, 1 点の値が行列なら value_shape (並べる前の, 1 点の値の形), 点ご
+        との値にするには数が違うなら uneven (その例の文)
     """
     # まとめた配列は 1 つのファイルだけ. 形の先頭は件の数
     stacked = group.layout == "stacked"
@@ -834,22 +836,25 @@ def describe_group(
         for index, (shape, dtype, _) in forms.items()
     }
 
-    # 点ごとの値は, 点の数が件ごとに違ってよい. 1 点に 1 つの値も, 値の軸を持つ形にする
+    # 点ごとの値は, 点の数が件ごとに違ってよい. 1 点に 1 つの値も, 行列の値も, 値の軸が
+    # 1 つの形にする
     along = None if counts is None or not kinds else along_points(
         {index: shape for index, (shape, _) in kinds.items()}, counts
     )
     texts = [] if along is None else [
-        different_text(places[index], kinds[index][0][0], items[index],
+        different_text(places[index], kinds[index][0], items[index],
                        counts[index]) for index in along.different
-        if kinds[index][0]
     ]
-    valued = along is not None and along.values
+    valued, sides = along is not None and along.values, None
     if valued:
         for index, text in zip(along.different, texts):
             broken.append((places[index], text))
             places[index] = None
             del kinds[index]
-        kinds = {index: ((*shape, 1)[:2], dtype)
+        sides = Counter(shape[1:] for shape, _ in kinds.values()).most_common(
+            1
+        )[0][0]
+        kinds = {index: ((shape[0], math.prod(shape[1:])), dtype)
                  for index, (shape, dtype) in kinds.items()}
     tails = {index: (shape[1:] if valued else shape, dtype)
              for index, (shape, dtype) in kinds.items()}
@@ -878,6 +883,8 @@ def describe_group(
         record["reason"] = broken[0][1]
     if valued:
         record["along"] = "points"
+        if len(sides) > 1:
+            record["value_shape"] = list(sides)
     elif along is not None and along.near:
         record["uneven"] = texts[0]
     if stacked:
@@ -1378,6 +1385,11 @@ def group_message(item: dict, kind: str) -> str:
             "先頭の数が点の数と同じなので、点と同じ順に並んだ、点ごとの値とみなし"
             f"ています。{quoted_step('sample_points')}で点を選ぶときは、同じ点の値"
             "を選びます。"
+        )
+    if "value_shape" in item:
+        message += (
+            f"1 点に {' x '.join(map(str, item['value_shape']))} の値は、行ごとに並"
+            f"べて、{item['shape'][1]} 個の値にします。"
         )
     message += (
         f"書き出しの材料に足すと、学習のコードに {item['name']} という名前で"
