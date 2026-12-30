@@ -156,6 +156,46 @@ def test_many_arrays_in_any_order(
     )
 
 
+@pytest.mark.parametrize("wave", [
+    NUMBERS.random((COUNT, 30)) + 1j, NUMBERS.random((COUNT, 3)) + 1j,
+    NUMBERS.random(COUNT) + 1j, NUMBERS.random((COUNT, 1, 16, 16)) + 1j
+])
+def test_complex_responses_in_any_order(
+    tmp_path: Path, wave: np.ndarray
+) -> None:
+    """
+    寸法と, 複素数の応答 (周波数ごとの反射や透過) は, 応答が 2 次元以下でも, 1 件の値
+    の数が寸法と同じでも, 保存した順によらず組になることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    wave: np.ndarray
+        複素数の応答
+
+    Returns
+    ----------
+    None
+    """
+    held = {"size": SIZE, "load": LOAD, "wave": wave, "grid": GRID}
+    for order in (("size", "wave"), ("wave", "size"),
+                  ("grid", "size", "wave")):
+        path = saved(tmp_path / "a.npz", **{key: held[key] for key in order})
+        assert detect(path)[0]["loader"] == "array_file"
+        names = tuple(name for name in order if name != "grid")
+        assert names_of(load_data(path)) == names
+        data = load_data(path, input="size", target="wave")
+        assert np.allclose(data.load_item(2).ravel(), SIZE[2])
+        answer = data.file_loader("wave[2]")
+        assert np.allclose(answer.ravel(), wave[2].ravel())
+
+    # 3 つ以上なら, 求める配列を選べる
+    path = saved(tmp_path / "b.npz", size=SIZE, load=LOAD, wave=wave)
+    [reading] = guess_kinds(path)["readings"]
+    assert reading["names"] == ["size", "load", "wave"]
+
+
 def test_first_condition_tells_the_rest(tmp_path: Path) -> None:
     """
     条件の 2 次元の配列を先に保存した 3 つ以上の配列でも, 残りの配列も一緒に使う設定

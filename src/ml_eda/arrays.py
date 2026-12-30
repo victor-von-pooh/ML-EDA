@@ -349,8 +349,8 @@ def is_held(name: str) -> bool:
 
 def field_counts(headers: dict, usable: list[str]) -> set[int]:
     """
-    場や断面のような 3 次元以上の配列に, 件数の同じ相手の配列があるときの件数を
-    返す関数
+    場や断面のような 3 次元以上の配列か, 波のような複素数の配列に, 件数の同じ相手
+    の配列があるときの件数を返す関数
 
     Parameters
     ----------
@@ -362,17 +362,18 @@ def field_counts(headers: dict, usable: list[str]) -> set[int]:
     Returns
     ----------
     counts: set[int]
-        件数 (3 次元以上の配列が無いか, 相手が無ければ空). 1 件の値の数が 3 次元以
-        上の配列と同じ 2 次元の配列は, 同じ画像の画素を 1 列に並べた特徴の表 (手書
-        きの数字のデータなど) とみなし, 相手に数えない
+        件数 (どちらの配列も無いか, 相手が無ければ空). 1 件の値の数が実数の 3 次元
+        以上の配列と同じ 2 次元の配列は, 同じ画像の画素を 1 列に並べた特徴の表 (手
+        書きの数字のデータなど) とみなし, 相手に数えない
     """
-    shapes = [headers[name][0] for name in usable]
+    # 複素数は表の列にできないので, 2 次元以下でも場と同じに扱う
+    forms = [headers[name] for name in usable]
     counts = {
-        shape[0] for index, shape in enumerate(shapes) if len(shape) >= 3
-        and any(
-            other[0] == shape[0]
-            and other[1:] != (math.prod(shape[1:]),)
-            for other in shapes[:index] + shapes[index + 1:]
+        shape[0] for index, (shape, dtype) in enumerate(forms)
+        if (len(shape) >= 3 or dtype.kind == "c") and any(
+            other[0] == shape[0] and (
+                dtype.kind == "c" or other[1:] != (math.prod(shape[1:]),)
+            ) for other, _ in forms[:index] + forms[index + 1:]
         )
     }
 
@@ -395,8 +396,9 @@ def sniff_array_file(path: Path) -> float:
     """
     # 表としての読み込み (0.8) より先にするのは, 入力か, 名前で決まった
     # 正解が 3 次元以上か, 表の列にできない複素数のときと, 寸法や条件の
-    # 2 次元の配列を, 件数の同じ場や断面より先に保存したときだけ. 特徴の
-    # 2 次元の配列の後に, 同じ画像の 3 次元の配列を持つものは, 表のまま読む
+    # 2 次元の配列を, 件数の同じ場や断面や複素数の波より先に保存したときだけ.
+    # 特徴の 2 次元の配列の後に, 同じ画像の 3 次元の配列を持つものは, 表のまま
+    # 読む
     if not path.is_file() or path.suffix.lower() not in (".npz", ".npy"):
         return 0.0
     headers = file_headers(path)
@@ -663,10 +665,12 @@ def choose_input(
         source = min(others, key=is_held)
 
         # 座標の格子のように件数の違う 2 次元の配列を先に保存していても, 場や
-        # 断面と件数の同じ配列を入力にする
+        # 断面や波と件数の同じ配列を入力にする
         counts = field_counts(headers, usable)
         paired = [key for key in others if {*headers[key][0][:1]} & counts]
-        if paired and source not in paired and len(headers[source][0]) == 2:
+        if paired and source not in paired and (
+            len(headers[source][0]) == 2 and headers[source][1].kind != "c"
+        ):
             source = min(paired, key=is_held)
     found = (source, ordered and len(pool) > 1)
 
