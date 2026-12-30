@@ -2292,7 +2292,8 @@ def shape_data(
     """
     レシピの先頭の表を整える手順 (行の集計, 記録の無い日の 0 埋め) を
     読み込んだ表にかけ, 整えた表を読み込んだ表とするデータを返す関数.
-    数値の配列では, 1 件に 1 つの値の正解の列の欠損を読み直す
+    数値の配列では, 1 件に 1 つの値の正解の列の欠損を読み直す. 分割のフォルダが
+    1 つだけになったデータでは, レシピの使う分け方の列を足す
 
     Parameters
     ----------
@@ -2309,20 +2310,25 @@ def shape_data(
         整えた表のデータ (表を整える手順も読み直す列も無ければ data の
         まま)
     notes: list[str]
-        手順ごとの文 (まとめた行の数, 埋めた日数など)
+        分け方の列を足したことの文と, 手順ごとの文 (まとめた行の数, 埋めた日数
+        など)
 
     Raises
     ----------
     ValueError
         表と時系列でない種類に表を整える手順がある場合と, 手順が失敗した
-        場合
+        場合と, 分割のフォルダが学習用でないものだけの場合
     """
+    # 書いた分け方の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.writtensplit import with_lone_split
+
     # 表を整える手順の無いレシピは, 読み込んだデータのまま
     data = with_missing_values(data, recipe)
+    data, told = with_lone_split(data, recipe["split"])
     steps = recipe["steps"] if upto is None else recipe["steps"][:upto]
     count = shape_count(steps)
     if not count:
-        return data, []
+        return data, told
     if data.item_loader is not None or data.kind not in (
         "table", "timeseries"
     ):
@@ -2465,7 +2471,10 @@ def group_column(frame: pd.DataFrame, recipe: dict) -> Optional[str]:
     known = [*frame.columns, *made_runs(recipe["steps"])]
     if name is not None and name not in known:
         kind = "分け方" if split.get("method") == "given" else "グループ"
-        raise ValueError(f"{kind}の列 (split.column) がありません: {name}")
+        raise ValueError(
+            f"{kind}の列 (split.column) がありません: {name}。今のデータにある列"
+            "か、分割の方法を選び直してください。"
+        )
 
     return name
 
@@ -3797,7 +3806,7 @@ def prepare(
         notes.extend(material_notes(data, recipe, rows_kept))
         notes.extend(unused_paired_notes(data, recipe))
         notes.extend(unused_files_notes(data, recipe))
-        notes.extend(overlaps)
+        notes.extend([*shaped, *overlaps])
         notes.extend(unused_array_notes(data, recipe))
         if crossed and data.source.get("sound_split"):
             notes.append(
