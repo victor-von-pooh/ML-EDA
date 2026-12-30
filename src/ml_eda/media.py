@@ -132,8 +132,9 @@ METADATA_KINDS = {
 FOLDERS_HELP = (
     "フォルダの分け方 (既定 class。class はフォルダの名前をクラスにする。pair "
     "は、blur/001.png と sharp/001.png のように名前の 1 か所だけが違うファイル"
-    "を組にし、片方を 1 件ずつのデータ、もう片方をその相手にする。pair_folder は"
-    "フォルダの名前、pair_file はファイルの名前だけを、違う所とみなす)"
+    "を組にし、片方を 1 件ずつのデータ、もう片方をその相手にする。image/001.png "
+    "と audio/001.wav のような画像と音声の組も同じ。pair_folder はフォルダの名"
+    "前、pair_file はファイルの名前だけを、違う所とみなす)"
 )
 
 # 種類ごとの写真の数の下限 (索引と問いの両方に 1 枚ずつ配れる数)
@@ -1101,7 +1102,8 @@ def read_image(path: Path) -> np.ndarray:
 
 
 def load_images(
-    path: Path, label_table: bool = True, **options: Any
+    path: Path, label_table: bool = True, partner_kind: Optional[str] = None,
+    **options: Any
 ) -> Data:
     """
     画像のディレクトリ (か 1 枚の画像) を読み込む関数
@@ -1114,12 +1116,16 @@ def load_images(
         クラスのフォルダでラベルが決まらないときに, 直下のラベルの表を
         使うか (推論がディレクトリを読むときに False を渡す内側の引数.
         読み込みの設定の一覧には出さない)
+    partner_kind: Optional[str] = None
+        組の相手の種類 (image か audio). None なら, ファイルの名前と中身から決
+        める. 推論が, 学習のときと同じ種類の組にするために渡す内側の引数で, 読
+        み込みの設定の一覧には出さない
     **options: Any
         digest (既定 True. False なら中身の hash を求めない. 大きな
         フォルダで全てのファイルを読む時間を省くため), follow_links
         (既定 False. True なら外を指すリンクの先も読む), folders (既定
         class. pair なら, 名前の 1 か所だけが違う画像を組にし, 片方だけを
-        行にする)
+        行にする. 組の相手は音声でもよい)
 
     Returns
     ----------
@@ -1144,8 +1150,10 @@ def load_images(
     """
     # 組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.filepairs import (
-        attach_files, folder_way, main_files, pair_labels, split_frames,
-        split_pointed
+        attach_files, folder_way, pair_labels, split_frames, split_pointed
+    )
+    from ml_eda.mixedkinds import (
+        Mixed, item_files, read_partner, turned_table
     )
 
     # ファイルの一覧 (無い場合は置き方を案内). ルートは絶対パス
@@ -1171,11 +1179,15 @@ def load_images(
     pointed: dict = {}
     if written is not None and not plan["optional"]:
         files, pointed = split_pointed(written, root, files)
-    parts, beside = None, []
+    mixed, beside = Mixed(None, {}, None), []
     way = folder_way(options.get("folders"))
     if path.is_dir() and way != "class":
-        files, parts = main_files(root, files, "image", bool(pointed), base,
-                                  way)
+        turned = turned_table(written, "image") if way == "pair" and (
+            not pointed
+        ) else None
+        written = written if turned is None else turned
+        files, mixed = item_files(root, files, "image", bool(pointed), base,
+                                  way, written, partner_kind)
     elif path.is_dir():
         files, beside = split_frames(root, files, base)
 
@@ -1185,7 +1197,7 @@ def load_images(
     labels: Optional[list[str]] = None
     record = None
     if path.is_dir():
-        labels = pair_labels(root, files, parts, splits=True)
+        labels = pair_labels(root, files, mixed.parts, splits=True)
     tables = label_tables(path) if (
         path.is_dir() and labels is None and label_table
     ) else []
@@ -1247,9 +1259,9 @@ def load_images(
             labels, frame = None, frame.drop(columns="label")
         # 組の相手の画像
         frame = attach_files(
-            frame, root, "image", parts,
+            frame, root, "image", mixed.parts,
             metadata["columns"] if metadata else [], pointed, base, paired,
-            beside
+            beside, mixed.columns, mixed.same
         )
     roles = {"path": "path"}
     if labels:
@@ -1259,9 +1271,7 @@ def load_images(
         item_loader=lambda i: read_image(check_inside(
             base, root / frame["path"].iloc[i], frame["path"].iloc[i]
         )),
-        file_loader=lambda place: read_image(check_inside(
-            base, root / place, place
-        ))
+        file_loader=lambda place: read_partner(base, root, place, "image")
     )
     data.source = {"root": str(root)}
     if record is not None:
