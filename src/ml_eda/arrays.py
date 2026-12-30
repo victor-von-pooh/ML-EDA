@@ -241,6 +241,38 @@ def array_names(headers: dict) -> list[str]:
     return names
 
 
+def coordinate_names(shapes: dict[str, tuple]) -> set[str]:
+    """
+    先頭の軸に件ではなく場所を並べた, 座標の配列 (x と y など) の名前を返す関数
+
+    計算の結果と一緒に置いた座標を, 名前だけで入力や正解とみなさないため
+
+    Parameters
+    ----------
+    shapes: dict[str, tuple]
+        一緒に置いた配列の, 名前から形
+
+    Returns
+    ----------
+    names: set[str]
+        ほかの配列の 1 件の後ろの軸と同じ形か, 1 次元でその軸のどれかと同じ長さの配
+        列. 先頭の軸の長さが同じで, もっと軸の多い配列があれば, 件を並べたものとみ
+        て入れない
+    """
+    names = set()
+    for name, shape in shapes.items():
+        larger = [other for other in shapes.values()
+                  if len(other) > len(shape) > 0]
+        if any(other[0] == shape[0] for other in larger):
+            continue
+        if any(other[-len(shape):] == shape or (
+            len(shape) == 1 and shape[0] in other[1:]
+        ) for other in larger):
+            names.add(name)
+
+    return names
+
+
 def is_single(shape: tuple) -> bool:
     """
     1 件に 1 つの値だけを持つ配列の形かを返す関数
@@ -507,13 +539,17 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
     # 名前で探すときだけ, 読めない型の配列も選ぶ (黙って別の配列を使わずに,
     # 型の直し方を伝えて止めるため)
     usable = array_names(headers)
+    candidates = [*usable]
+    grids = coordinate_names({key: shape for key, (shape, _) in
+                              headers.items()}) - {*given.values()}
+    usable = [key for key in usable if key not in grids]
     broken = [
         key for key, (shape, dtype) in headers.items()
         if shape and dtype_reason(dtype) is not None
         and (dtype.hasobject or len(shape) >= 2)
     ]
     source, ordered = choose_input(headers, given, name, usable, broken)
-    candidates = [key for key in headers if key in usable or key == source]
+    candidates = [key for key in headers if key in candidates + [source]]
     guessed = ["input"] if ordered else []
     asked = given.get("input") or None
     missed = asked if asked != source else None
@@ -581,6 +617,7 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
         "unused": [key for key in kept if key in others],
         "held": [key for key in unread if is_held(key)],
         "values": values,
+        "grids": [key for key in headers if picked and key in grids]
     }
 
     return chosen
@@ -2348,6 +2385,17 @@ def check_stacked(root: Path, files: list[Path]) -> None:
     found = [pick_named(names, known) for known in (INPUT_NAMES, TARGET_NAMES)]
     if None in found:
         return
+    if len(files) > 2 * len(names):
+        # 計算の結果の横に置いた座標. 種類の部品は, この部品を使う側なので使うとき
+        # に読む
+        from ml_eda.arraykinds import guess_kinds, kinds_advice
+
+        advice = kinds_advice(guess_kinds(root))
+        if advice:
+            raise ValueError(
+                f"{root.name} の {found[0]}.npy と {found[1]}.npy は、ほかの配列"
+                f"とは別の、全ての件に共通の配列に見えます。{advice}"
+            )
     raise ValueError(
         f"{root.name} の {found[0]}.npy と {found[1]}.npy は、全ての件を"
         f"まとめた入力と正解の配列に見えます。{USE_STACKED}1 件を 1 つの"
@@ -2579,9 +2627,14 @@ def common_file_form(
                 f"設定の「{OPTION_NAMES[FRAMES_OPTION]}」を true にして"
                 "ください。"
             )
+        # 種類の部品は, この部品を使う側なので使うときに読む
+        from ml_eda.arraykinds import guess_kinds, kinds_advice
+
         shared, _ = shared_folders(places)
-        paired = pair_advice(shared) if shared else ""
-        other = "組でなければ、" if shared else ""
+        paired = pair_advice(shared) if shared else (
+            kinds_advice(None if root is None else guess_kinds(root))
+        )
+        other = "組でなければ、" if paired else ""
         raise ValueError(
             f"件ごとに大きさが違います。{'時刻の軸を除いて、' if framed else ''}"
             f"最も多い形 {common} と違う件が "
@@ -4210,8 +4263,8 @@ def choice_findings(
             "ください。"
         ))
 
-    unused = choice.get("unused") or []
-    if not left and not guessed and not unused:
+    unused, grids = choice.get("unused") or [], choice.get("grids") or []
+    if not left and not guessed and not unused and not grids:
         return findings
     again = (f"読み込みの設定の「{OPTION_NAMES['input']}」と"
              f"「{OPTION_NAMES['target']}」で選び直してください。")
@@ -4236,6 +4289,8 @@ def choice_findings(
             doubt = extra_advice(unused) + (
                 f"入力と正解が違う場合は、{again}"
             )
+        if grids:
+            doubt = f"{'、'.join(grids)} は、座標とみなして使っていません。{doubt}"
         message = f"{head}、{read} として読みました。{doubt}"
     findings.append(array_finding(
         "warning" if left else "info", "guessed_arrays", message

@@ -1686,11 +1686,12 @@ def test_told_left_arrays(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 座標の格子 X, Y と, 計算の結果の T0, T1
-    x, y = np.meshgrid(np.arange(16.0), np.arange(16.0))
-    heat = np.random.default_rng(0).normal(size=(10, 16, 16))
+    # 件の表 X と正解 Y と, 形の合わない計算の結果 T0, T1
+    rng = np.random.default_rng(0)
+    heat = rng.normal(size=(10, 16, 16))
     path = tmp_path / "a.npz"
-    np.savez(path, X=x, Y=y, T0=heat, T1=heat)
+    np.savez(path, X=rng.normal(size=(20, 5)), Y=np.arange(20.0), T0=heat,
+             T1=heat)
     data = load_data(path, "array_file")
     found = next(item for item in profile(data)["findings"]
                  if item["code"] == "guessed_arrays")

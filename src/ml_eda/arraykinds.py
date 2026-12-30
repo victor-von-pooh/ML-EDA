@@ -12,6 +12,7 @@
 import math
 import re
 import zipfile
+from collections import Counter
 from pathlib import Path, PurePosixPath
 from statistics import median
 from typing import Any, NamedTuple, Optional, Union
@@ -81,7 +82,7 @@ class Reading(NamedTuple):
     main: str
     target: Optional[str]
     # 選ぶ順. 設定で選んだ種類がある数, 名前が番号だけの違いでないか, 種類ごとに
-    # 形がそろうか, 入力か正解によく使う名前があるか
+    # 形がそろうか, 入力か正解によく使う名前があって半分以上のファイルを使うか
     rank: tuple[int, bool, bool, bool]
     # 種類がそろう件の数 (少しの件にしか無い種類は, 選ぶまで使わないので数えない.
     # common_names) と, 全ての種類がそろう件に全てのファイルが入るか
@@ -549,6 +550,13 @@ def readings(
             or any(name.lower() in SPLIT_NAMES for name in names)
         ):
             continue
+        # 名前で選ぶ前に, 混ざったファイルと, 横に置いた座標を外す
+        met = met_names(groups, names, given)
+        if len(met) < len(names):
+            names = met
+            groups = {key: {name: place for name, place in held.items()
+                            if name in met} for key, held in groups.items()}
+
         # まとめた配列の 1 件に 1 つの値は, 分ける前に除いてある
         values = [] if way == STACKED_WAY else [
             name for name in names if name != given["input"] and all_values(
@@ -596,7 +604,10 @@ def readings(
         found.append(Reading(way, groups, names, main, target, (
             sum(name in names for name in given.values()),
             not is_series(names), has_forms(root, groups, names, base),
-            any(is_known(name, MAIN_WORDS + ANSWER_WORDS) for name in names)
+            # 横に置いた座標 (grid の x と y) だけの組を, 名前で先にしない
+            2 * sum(map(len, owners)) >= len(places) and any(
+                is_known(name, MAIN_WORDS + ANSWER_WORDS) for name in names
+            )
         ), full, whole * len(names) == len(places), values))
     if given["input"] is not None:
         # 少しの件にしか無い種類 (送り忘れなど) を落とした分け方は選ばない
@@ -609,6 +620,45 @@ def readings(
     ), reverse=True)
 
     return found
+
+
+def met_names(groups: dict, names: list[str], given: dict) -> list[str]:
+    """
+    ほかの種類と同じ件に 1 度も無い種類を除いて, 種類の名前を返す関数
+
+    計算の結果の横に座標のファイル (grid.npz の x と y) を 1 つ置いたデータで, 座標を
+    名前だけで入力や正解に選ばないため
+
+    Parameters
+    ----------
+    groups: dict
+        残りの名前から, 種類ごとの場所への辞書
+    names: list[str]
+        種類の名前
+    given: dict
+        設定で選んだ種類 (input と target. 無ければ None)
+
+    Returns
+    ----------
+    met: list[str]
+        同じ件にある種類どうしをつないだまとまりのうち, 設定で選んだ種類のあるもの.
+        選んでいなければ, ファイルが一番多いもの (同じ数なら全て). 選んだ正解がどの
+        種類とも同じ件に無ければ, 全ての種類
+    """
+    unions = []
+    for held in groups.values():
+        joined = {*held}.union(*(item for item in unions if item & {*held}))
+        unions = [item for item in unions if not item & joined] + [joined]
+    chosen = {name for name in given.values() if name in names}
+    counts = [sum(len(item & {*held}) for held in groups.values())
+              for item in unions]
+    met = {name for item, count in zip(unions, counts) for name in item
+           if (item & chosen if chosen else count == max(counts))}
+    if met == {given["target"]}:
+        # 選んだ正解と組になる種類が無い. 理由は choose_kinds が伝える
+        return names
+
+    return [name for name in names if name in met]
 
 
 def common_main(groups: dict, names: list[str]) -> str:
@@ -1523,6 +1573,40 @@ def stacked_finding(root: Path, places: list[str]) -> Optional[dict]:
     return found
 
 
+def kinds_advice(guess: Optional[dict]) -> str:
+    """
+    1 件に 2 種類以上の配列を使うデータを, その形で読む設定を伝える文を返す関数
+
+    Parameters
+    ----------
+    guess: Optional[dict]
+        guess_kinds の結果
+
+    Returns
+    ----------
+    advice: str
+        種類の名前, 設定, 件の数を書いた文 (種類ごとの配列に見えなければ空)
+    """
+    if guess is None or "plain" in guess:
+        return ""
+    reading = guess["readings"][0]
+    shapes = Counter(re.sub(r"[0-9]+", "#", name) for name in reading["names"])
+    if max(shapes.values()) > reading["items"]:
+        # 計算の番号 (run_000, run_001 など) を種類と取り違えた読み方
+        return ""
+    way = STACKED_NAME if reading["options"]["folders"] == STACKED_WAY else (
+        FOLDER_WAYS["pair"]
+    )
+    names = f"{named(reading['names'])} を".replace("など を", "などを")
+    advice = (
+        f"{names} 1 件に一緒に使うなら、読み込みの設定「"
+        f"{OPTION_NAMES['folders']}」を「{way}」にすると、{reading['items']:,} "
+        "件として読めます。"
+    )
+
+    return advice
+
+
 def mixed_advice(
     root: Optional[Path], places: list[str], marks: list[str]
 ) -> str:
@@ -1547,12 +1631,13 @@ def mixed_advice(
     """
     whole = "全ての件を、複素数か実数のどちらかにそろえて保存し直してください。"
     guess = None if root is None else guess_kinds(root)
-    if guess is None or "plain" in guess:
+    advice = kinds_advice(guess)
+    if root is None or guess is None or not advice:
         return whole
-    reading, way = guess["readings"][0], STACKED_NAME
+    reading = guess["readings"][0]
     if reading["options"]["folders"] != STACKED_WAY:
         # 同じ種類の中で混ざっていれば, 組として読んでも使えない
-        way, known = FOLDER_WAYS["pair"], dict(zip(places, marks))
+        known = dict(zip(places, marks))
         groups = next((
             item.groups for item in readings(
                 root, places, reading["options"], link_base(root, {})
@@ -1561,11 +1646,7 @@ def mixed_advice(
         if any(len({known[held[name]] for held in groups.values()
                     if name in held}) > 1 for name in reading["names"]):
             return whole
-    advice = (
-        f"{named(reading['names'])} を 1 件に一緒に使うなら、読み込みの設定「"
-        f"{OPTION_NAMES['folders']}」を「{way}」にすると、{reading['items']:,} "
-        f"件として読めます。1 つのファイルが 1 件なら、{whole}"
-    )
+    advice += f"1 つのファイルが 1 件なら、{whole}"
 
     return advice
 
