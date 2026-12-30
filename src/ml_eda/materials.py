@@ -22,6 +22,7 @@ from ml_eda.itemprep import (
     unaligned_image
 )
 from ml_eda.names import quoted_step
+from ml_eda.pointvalues import is_point_values, last_axis, picked_values
 from ml_eda.profile import SAMPLE_ROWS, association, leak_findings
 from ml_eda.written import made_columns
 
@@ -497,7 +498,9 @@ def described_well(info: dict) -> bool:
     return well
 
 
-def material_reader(data: Data, material: dict) -> Callable[[int], Any]:
+def material_reader(
+    data: Data, material: dict, steps: Optional[list] = None
+) -> Callable[[int], Any]:
     """
     足す材料の中身を, 元のデータの位置で読む関数を返す関数
 
@@ -507,6 +510,9 @@ def material_reader(data: Data, material: dict) -> Callable[[int], Any]:
         読み込んだデータ (材料の列を持つ)
     material: dict
         レシピの materials の 1 つ
+    steps: Optional[list] = None
+        先頭の材料の手順 (item_steps). 点ごとの値は, 点群の手順が選ぶ点の分だけを読
+        む
 
     Returns
     ----------
@@ -525,6 +531,8 @@ def material_reader(data: Data, material: dict) -> Callable[[int], Any]:
         )
     values, root = data.frame[column], material_root(data.source)
     places = data.frame.get(data.roles.get("path", ""))
+    if is_point_values(material):
+        return lambda index: read_values(data, material, index, steps)
 
     return lambda index: read_row(
         material, values.iloc[index], root,
@@ -587,6 +595,44 @@ def read_row(material: dict, value: Any, root: Any, item: Any = None) -> Any:
         ) from error
 
     return content
+
+
+def read_values(
+    data: Data, material: dict, index: int, steps: Optional[list]
+) -> np.ndarray:
+    """
+    点ごとの値の 1 件を読み, 点群の手順が選んだ点の分を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        点群のデータ
+    material: dict
+        材料
+    index: int
+        元のデータの位置
+    steps: Optional[list]
+        点群の手順
+
+    Returns
+    ----------
+    picked: np.ndarray
+        (値の数, 選んだ点の数) の配列
+
+    Raises
+    ----------
+    ValueError
+        読めないか, 値の数が点の数と違う場合
+    """
+    value = data.frame[material["column"]].iloc[index]
+    item = data.frame[data.roles["path"]].iloc[index]
+    values = read_row(material, value, material_root(data.source), item)
+    try:
+        picked = picked_values(values, data.load_item(index), steps)
+    except ValueError as error:
+        raise ValueError(f"{item} と {value} の組: {error}") from error
+
+    return picked
 
 
 def material_notes(data: Data, recipe: dict, rows: list[int]) -> list[str]:
@@ -819,14 +865,15 @@ def material_arrays(
             continue
         # ファイルの名前は <分割>_<名前>_items.npy
         name = material["name"]
-        read = material_reader(data, material)
+        read = material_reader(data, material, recipe.get("item_steps"))
         try:
             found = run_item_steps(
                 read, positions.get("train", []),
                 {f"{split}_{name}": rows
                  for split, rows in positions.items()},
                 material["item_steps"], material["kind"], item_dir,
-                int(recipe["split"].get("seed", 0))
+                int(recipe["split"].get("seed", 0)),
+                last_axis if is_point_values(material) else np.asarray
             )
         except ValueError as error:
             raise ValueError(f"材料 {name}: {error}") from error
@@ -960,7 +1007,7 @@ def material_channels(info: dict, name: str) -> Optional[int]:
 
 def transform_material(
     recipe: dict, name: str, value: Any, root: Any = None,
-    channels: Optional[int] = None
+    channels: Optional[int] = None, cloud: Any = None
 ) -> np.ndarray:
     """
     新しい 1 件の材料の値に, 当てはめた中身の手順をかける関数
@@ -977,11 +1024,19 @@ def transform_material(
         ファイルの場所の起点
     channels: Optional[int] = None
         画像の材料の, 学習の入力のチャンネル数 (material_channels)
+    cloud: Any = None
+        点ごとの値の材料の, 組の点群 (手順をかける前の, points を持つ辞書) か, その
+        場所
 
     Returns
     ----------
     array: np.ndarray
         学習のときと同じ形の配列
+
+    Raises
+    ----------
+    ValueError
+        点ごとの値の材料で, 組の点群を渡していないか, 点の数が違う場合
     """
     # 画像は手順の前に, 学習のチャンネル数にそろえる (透明度付きの PNG や
     # 白黒の写真を, 先頭の材料の画像と同じく受け取るため)
@@ -990,8 +1045,16 @@ def transform_material(
     item = read_material(material, value, root)
     if material["kind"] == "image":
         item = match_channels(item, channels)
+    along = is_point_values(material)
+    if along:
+        if cloud is None:
+            raise ValueError(
+                f"{name} は点群の 1 点ずつの値なので、組の点群も渡してください。"
+            )
+        item = picked_values(item, cloud, recipe.get("item_steps"))
     array = to_array(apply_steps(item, material["item_steps"]),
                      material["kind"])
+    array = last_axis(array) if along else array
 
     return array
 

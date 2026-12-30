@@ -52,6 +52,7 @@ from ml_eda.pinned import (
     open_previous, open_under, read_file, same_tree
 )
 from ml_eda.paired import check_paired_recipe, unused_paired_notes
+from ml_eda.pointvalues import mark_point_values
 from ml_eda.price import (
     PRICE_KINDS, RAW_PRICE, cost_values, price_layers, price_values,
     product_values, units_values
@@ -3419,6 +3420,7 @@ def prepare(
     check_array_recipe(data, recipe)
     align_materials(data.kind, recipe)
     fit_materials(data.source, recipe)
+    mark_point_values(data.source, data.kind, recipe)
     data, recipe = without_answer(data, recipe)
     anomaly = recipe["task"] == "anomaly"
     uplift = recipe["task"] == "uplift"
@@ -5292,7 +5294,8 @@ class Dataset:
         return array
 
     def transform_material(
-        self, name: str, value: Any, source: Optional[dict] = None
+        self, name: str, value: Any, source: Optional[dict] = None,
+        cloud: Any = None
     ) -> np.ndarray:
         """
         新しい 1 件の足した材料の値に, 当てはめた中身の手順をかける関数
@@ -5305,6 +5308,9 @@ class Dataset:
             材料の列の値 (文は中身, 画像はファイルの場所)
         source: Optional[dict] = None
             読み込みの記録 (Data.source. ファイルの場所の起点を決める)
+        cloud: Any = None
+            点ごとの値の材料の, 組の点群 (手順をかける前の, points を持つ辞書) か,
+            その場所
 
         Returns
         ----------
@@ -5313,7 +5319,7 @@ class Dataset:
         """
         array = transform_material(
             self.recipe, name, value, material_root(source or {}),
-            material_channels(self.info, name)
+            material_channels(self.info, name), cloud
         )
 
         return array

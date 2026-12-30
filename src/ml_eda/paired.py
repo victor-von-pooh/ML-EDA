@@ -1,6 +1,7 @@
 """
-写真や音声の 1 件ごとに組にする, 数値の配列 (カメラの位置の 3 x 4, 動きの値,
-深度など). 数値の配列どうしの組 (arraykinds) の相手も, 同じ形の記録で残す
+写真や音声や点群の 1 件ごとに組にする, 数値の配列 (カメラの位置の 3 x 4, 動きの値,
+深度, 点ごとの圧力など). 数値の配列どうしの組 (arraykinds) の相手も, 同じ形の記録で
+残す
 
 置き方は 3 つ. 件と同じ名前か同じ番号の .npy (隣か, 別のフォルダ), 全ての件を
 まとめた 1 つの .npy, 正解の表 metadata.csv の列に書いた .npy の場所. どれも, 件ごとの
@@ -14,7 +15,7 @@ import re
 import unicodedata
 from collections import Counter
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, NamedTuple, Optional
+from typing import Any, Callable, NamedTuple, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -35,6 +36,7 @@ from ml_eda.media import (
 )
 from ml_eda.names import OPTION_NAMES, quoted_step
 from ml_eda.npzfiles import array_header, load_array
+from ml_eda.pointvalues import along_points, different_text
 
 # 件の隣に置いた配列の列の名前 (フォルダの名前も列の名前も無いため)
 BESIDE = "array"
@@ -747,9 +749,33 @@ def is_unsorted(items: list[str]) -> bool:
     return unsorted
 
 
+def form_text(shape: Sequence[int], valued: bool) -> str:
+    """
+    1 件の配列の形を, 文に書く形にする関数
+
+    Parameters
+    ----------
+    shape: Sequence[int]
+        1 件の形
+    valued: bool
+        点ごとの値か (点の数は件ごとに違うので, 1 点の値の数だけを書く)
+
+    Returns
+    ----------
+    text: str
+        形の文
+    """
+    text = f"1 点に {shape[1]} 個の値" if valued else (
+        " x ".join(map(str, shape))
+    )
+
+    return text
+
+
 def describe_group(
     root: Path, items: list[str], group: Group, name: str,
-    base: Optional[Path], form: Callable[..., tuple] = array_form
+    base: Optional[Path], form: Callable[..., tuple] = array_form,
+    counts: Optional[list[Optional[int]]] = None
 ) -> tuple[list[Optional[str]], dict]:
     """
     組にした配列の形を調べ, 使えない配列を除いた場所と, 記録を返す関数
@@ -769,6 +795,9 @@ def describe_group(
     form: Callable[..., tuple] = array_form
         1 件の形, 型, 使えない理由を返す関数 (画像と音声の組では, その種類の
         もの)
+    counts: Optional[list[Optional[int]]] = None
+        点群の件ごとの点の数 (点群でなければ None). 先頭の数が点の数と同じ配列は,
+        点ごとの値として読む
 
     Returns
     ----------
@@ -779,7 +808,8 @@ def describe_group(
         odd (配列の無い件, 件の無い配列, 読めない配列, 形か型の違う配列の数) と,
         それぞれの例 (<名前>_examples), unsorted (名前の数字の順と, 組にした順が
         違うか), 読めない配列があれば reason (先頭の理由), まとめた配列なら first
-        (先頭の件), 番号で組にしたなら pair (件と配列の例)
+        (先頭の件), 番号で組にしたなら pair (件と配列の例), 点ごとの値なら along
+        (points), 点ごとの値にするには数が違うなら uneven (その例の文)
     """
     # まとめた配列は 1 つのファイルだけ. 形の先頭は件の数
     stacked = group.layout == "stacked"
@@ -803,14 +833,35 @@ def describe_group(
                 "complex64" if dtype.kind == "c" else "float32")
         for index, (shape, dtype, _) in forms.items()
     }
-    common = Counter(kinds.values()).most_common(1)[0][0] if kinds else (
-        (), "float32"
+
+    # 点ごとの値は, 点の数が件ごとに違ってよい. 1 点に 1 つの値も, 値の軸を持つ形にする
+    along = None if counts is None or not kinds else along_points(
+        {index: shape for index, (shape, _) in kinds.items()}, counts
     )
-    odd = [
-        f"{places[index]} は {' x '.join(map(str, shape))}"
-        + ("" if dtype == common[1] else f" の {dtype}")
-        for index, (shape, dtype) in kinds.items() if (shape, dtype) != common
+    texts = [] if along is None else [
+        different_text(places[index], kinds[index][0][0], items[index],
+                       counts[index]) for index in along.different
+        if kinds[index][0]
     ]
+    valued = along is not None and along.values
+    if valued:
+        for index, text in zip(along.different, texts):
+            broken.append((places[index], text))
+            places[index] = None
+            del kinds[index]
+        kinds = {index: ((*shape, 1)[:2], dtype)
+                 for index, (shape, dtype) in kinds.items()}
+    tails = {index: (shape[1:] if valued else shape, dtype)
+             for index, (shape, dtype) in kinds.items()}
+    most = Counter(tails.values()).most_common(1)[0][0] if kinds else None
+    odd = [
+        f"{places[index]} は {form_text(shape, valued)}"
+        + ("" if dtype == most[1] else f" の {dtype}")
+        for index, (shape, dtype) in kinds.items() if tails[index] != most
+    ]
+    common = Counter(
+        kinds[index] for index, tail in tails.items() if tail == most
+    ).most_common(1)[0][0] if kinds else ((), "float32")
     lost = [item for item, place in zip(items, group.places) if place is None]
     record = {
         "name": name, "column": group.column, "layout": group.layout,
@@ -825,6 +876,10 @@ def describe_group(
         record[f"{key}_examples"] = found[:EXAMPLES]
     if broken:
         record["reason"] = broken[0][1]
+    if valued:
+        record["along"] = "points"
+    elif along is not None and along.near:
+        record["uneven"] = texts[0]
     if stacked:
         record["first"] = items[0]
     elif group.layout == "numbered":
@@ -877,7 +932,8 @@ def camera_record(
 
 def attach_arrays(
     frame: pd.DataFrame, root: Path, kind: str, items: list[str],
-    columns: list[str], base: Optional[Path]
+    columns: list[str], base: Optional[Path],
+    counts: Optional[list[Optional[int]]] = None
 ) -> tuple[pd.DataFrame, dict]:
     """
     件と組になる数値の配列の場所を, 表の列に足す関数
@@ -889,13 +945,15 @@ def attach_arrays(
     root: Path
         読むディレクトリ
     kind: str
-        データの種類 (image か audio)
+        データの種類 (image か audio か pointcloud)
     items: list[str]
         ラベルの表で除いたものも含む, 全ての件の場所 (ファイルの名前の順)
     columns: list[str]
         正解の表から足した列
     base: Optional[Path]
         外を指すリンクを確かめるときのルート (None なら確かめない)
+    counts: Optional[list[Optional[int]]] = None
+        点群の, items の順の点の数 (点群では, 表の行も items と同じ順)
 
     Returns
     ----------
@@ -957,14 +1015,16 @@ def attach_arrays(
     for group in [*named, *groups, *same, *stacked]:
         if group.layout == "table":
             places, record = describe_group(
-                root, paths, group, material_name(group.column, used), base
+                root, paths, group, material_name(group.column, used), base,
+                counts=counts
             )
             frame[group.column] = pd.Series(places, dtype=object)
             records.append(record)
             continue
         group = group._replace(column=free_column(group.column, taken))
         places, record = describe_group(
-            root, items, group, material_name(group.column, used), base
+            root, items, group, material_name(group.column, used), base,
+            counts=counts
         )
         frame[group.column] = pd.Series(
             [places[row] for row in rows], dtype=object
@@ -1162,7 +1222,8 @@ def paired_recipe(source: dict) -> Optional[dict]:
                 and item["name"] in (TIME, BOUNDS)) and not is_sparse(item)
     ]
     materials = [
-        {"name": item["name"], "kind": "array", "column": item["column"]}
+        {"name": item["name"], "kind": "array", "column": item["column"],
+         **({"align": True} if item.get("along") else {})}
         for item in records
     ] + files_recipe(source)
     if not materials:
@@ -1288,7 +1349,7 @@ def group_message(item: dict, kind: str) -> str:
         組にした理由, 形, 学習のコードでの名前
     """
     noun = METADATA_KINDS[kind]["noun"]
-    shape = " x ".join(map(str, item["shape"]))
+    shape = form_text(item["shape"], "along" in item)
     ways = {
         "beside": f"{noun}の隣にある同じ名前の .npy ",
         "folder": f"フォルダ「{item['place']}」にある同じ名前の .npy ",
@@ -1312,6 +1373,12 @@ def group_message(item: dict, kind: str) -> str:
             f"名前の番号が同じものを組にしています ({' と '.join(item['pair'])} "
             "など)。"
         )
+    if "along" in item:
+        message += (
+            "先頭の数が点の数と同じなので、点と同じ順に並んだ、点ごとの値とみなし"
+            f"ています。{quoted_step('sample_points')}で点を選ぶときは、同じ点の値"
+            "を選びます。"
+        )
     message += (
         f"書き出しの材料に足すと、学習のコードに {item['name']} という名前で"
         "届きます。"
@@ -1331,7 +1398,7 @@ def group_warnings(
     item: dict
         describe_group の記録
     noun: str
-        件の呼び方 (画像か音声)
+        件の呼び方 (画像か音声か点群)
     thing: str = "配列"
         組にしたものの呼び方
 
@@ -1343,7 +1410,7 @@ def group_warnings(
     name = item["name"]
     examples = {key: "、".join(item[f"{key}_examples"])
                 for key in ("missing", "extra", "unreadable", "odd")}
-    shape = " x ".join(map(str, item["shape"]))
+    shape = form_text(item["shape"], "along" in item)
     keep = KEEP_ROWS.format(column=item["column"])
     if is_sparse(item):
         total = item["count"] + item["missing"] + item["unreadable"]
@@ -1378,8 +1445,13 @@ def group_warnings(
             f"(最も多い形は {shape}、例: {examples['odd']})。そろえて保存し直す"
             "まで、書き出せません。"
         )),
+        "uneven": ("paired_points", (
+            f"{thing} {name} は、数が点の数と違うので、点ごとの値としては読んでいま"
+            f"せん ({item.get('uneven')})。点ごとの値なら、点と同じ順に、点と同じ数"
+            "だけ並べて保存し直してください。"
+        )),
     }
-    warnings = [message for key, message in messages.items() if item[key]]
+    warnings = [message for key, message in messages.items() if item.get(key)]
 
     return warnings
 

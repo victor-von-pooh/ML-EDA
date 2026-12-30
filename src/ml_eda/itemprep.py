@@ -992,6 +992,39 @@ def cut_text_note(
     return note
 
 
+def chosen_points(points: np.ndarray, params: dict) -> np.ndarray:
+    """
+    点の数をそろえるときに使う点の番号を返す関数
+
+    Parameters
+    ----------
+    points: np.ndarray
+        (点の数, 3) の float64 の座標
+    params: dict
+        points (そろえる点の数, 既定 1024), seed
+
+    Returns
+    ----------
+    chosen: np.ndarray
+        使う点の番号 (足りなければ同じ番号が重なる)
+
+    Raises
+    ----------
+    ValueError
+        座標が数の点が無い場合
+    """
+    # 同じ点群からは毎回同じ点の選択 (有効な点が無い点群はエラー)
+    valid = np.flatnonzero(np.isfinite(points).all(axis=1))
+    if len(valid) == 0:
+        raise ValueError("有効な点が無い点群があります。")
+    count = int(params.get("points", 1024))
+    rng = np.random.default_rng(int(params.get("seed", 0)))
+    replace = len(valid) < count
+    chosen = valid[rng.choice(len(valid), count, replace=replace)]
+
+    return chosen
+
+
 def sample_points(cloud: Any, params: dict, state: dict) -> dict:
     """
     点群の点の数をそろえる関数 (多い場合は間引き, 少ない場合は重ねる)
@@ -1010,20 +1043,12 @@ def sample_points(cloud: Any, params: dict, state: dict) -> dict:
     sampled: dict
         点の数をそろえた points (と colors)
     """
-    # 同じ点群からは毎回同じ点の選択 (有効な点が無い点群はエラー)
     points = np.asarray(cloud["points"], dtype=np.float64)
-    valid = np.isfinite(points).all(axis=1)
-    points = points[valid]
-    if len(points) == 0:
-        raise ValueError("有効な点が無い点群があります。")
-    count = int(params.get("points", 1024))
-    rng = np.random.default_rng(int(params.get("seed", 0)))
-    replace = len(points) < count
-    chosen = rng.choice(len(points), count, replace=replace)
+    chosen = chosen_points(points, params)
     sampled = {"points": points[chosen]}
     colors = cloud.get("colors")
     if colors is not None:
-        sampled["colors"] = np.asarray(colors)[valid][chosen]
+        sampled["colors"] = np.asarray(colors)[chosen]
 
     return sampled
 
@@ -1532,7 +1557,8 @@ def fit_item_steps(
 
 def run_item_steps(
     load: Callable[[int], Any], train: list[int], splits: dict,
-    steps: list, kind: str, out_dir: Optional[Any] = None, seed: int = 0
+    steps: list, kind: str, out_dir: Optional[Any] = None, seed: int = 0,
+    finish: Callable[[np.ndarray], np.ndarray] = np.asarray
 ) -> dict:
     """
     中身の手順を当てはめてかけ, 分割ごとの配列を作る関数
@@ -1554,6 +1580,8 @@ def run_item_steps(
         書き (全てをメモリに並べない), 読み込み専用の配列を返す
     seed: int = 0
         当てはめの見本を選ぶ乱数のシード
+    finish: Callable[[np.ndarray], np.ndarray] = np.asarray
+        手順の後の 1 件の配列に, 積む前にかける関数
 
     Returns
     ----------
@@ -1573,7 +1601,8 @@ def run_item_steps(
     arrays = {}
     for name, positions in splits.items():
         arrays[name] = stack_items(
-            (to_array(apply_steps(load(i), steps), kind) for i in positions),
+            (finish(to_array(apply_steps(load(i), steps), kind))
+             for i in positions),
             len(positions), out_dir, name, kind
         )
 
