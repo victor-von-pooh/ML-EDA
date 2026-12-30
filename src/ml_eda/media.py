@@ -142,6 +142,23 @@ SPARSE_CLASS = 2
 # 文として読む 1 ファイルの上限 (バイト)
 MAX_TEXT_BYTES = 1 << 20
 
+# データの説明を書いたファイルの名前 (小文字にして, 拡張子を除いて比べる.
+# README_ja や LICENSE-MIT のように, 後ろに言葉が付いてもよい. 番号の付いた
+# citation_001 はデータとみる)
+README_NAME = re.compile(
+    r"(readme|licen[sc]e|citation|changelog|requirements)([._ -][a-z]+)*"
+    "|説明|はじめに|(最初に)?お読みください"
+)
+
+# 1 件ごとのフォルダに置く, 記録や設定のファイル (log.txt, config.yaml など) の
+# 拡張子
+NOTE_SUFFIXES = (".txt", ".md", ".log", ".json", ".yaml", ".yml", ".toml",
+                 ".ini", ".cfg")
+
+# 文のファイルの方が少ないか, 記録に見えるフォルダを, 文として読む確率. 写真や配列と
+# して読めれば, そちらを先にする
+NOTED_SCORE = 0.2
+
 
 def list_files(
     root: Path, extensions: tuple, levels: int = 2
@@ -849,17 +866,62 @@ def table_labels(
     return labeled
 
 
-def count_files(path: Path, limit: int = 2000) -> int:
+def is_readme(name: str) -> bool:
     """
-    ディレクトリの下のファイルを, 深さを問わず上限まで数える関数
-    (読めないディレクトリは飛ばす)
+    データの説明を書いたファイル (README.txt, LICENSE など) の名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        ファイルの名前
+
+    Returns
+    ----------
+    readme: bool
+        説明のファイルなら True
+    """
+    # ファイルシステムによっては, 濁点が分かれた字で返る
+    stem = Path(unicodedata.normalize("NFC", name)).stem.lower()
+    readme = README_NAME.fullmatch(stem) is not None
+
+    return readme
+
+
+def text_files(path: Path) -> list[Path]:
+    """
+    1 つを 1 件の文として読むファイルを並べる関数
 
     Parameters
     ----------
     path: Path
         ディレクトリ
-    limit: int
+
+    Returns
+    ----------
+    files: list[Path]
+        .txt のファイル (説明のファイルは除く. それしか無ければ, 全て)
+    """
+    every = list_files(path, (".txt",))
+    files = [file for file in every if not is_readme(file.name)] or every
+
+    return files
+
+
+def count_files(path: Path, limit: int = 2000, noted: bool = True) -> int:
+    """
+    ディレクトリの下のファイルを, 深さを問わず上限まで数える関数
+    (読めないディレクトリと, README などの説明のファイルは飛ばす)
+
+    Parameters
+    ----------
+    path: Path
+        ディレクトリ
+    limit: int = 2000
         数える上限
+    noted: bool = True
+        1 件ごとのフォルダに同じ名前で置いた, 記録や設定のファイル (log.txt と
+        config.yaml など) も数えるか. 数えなければ, 計算ごとに 1 つの配列と何種類か
+        の記録を置いたフォルダでも, 配列の方が多いとみなせる
 
     Returns
     ----------
@@ -868,10 +930,17 @@ def count_files(path: Path, limit: int = 2000) -> int:
     """
     # 権限の無いディレクトリでも例外を出さないよう, onerror で無視
     count = 0
+    notes: dict[str, int] = {}
     for _, _, names in os.walk(path, onerror=lambda error: None):
-        count += len(names)
+        kept = [name for name in names if not is_readme(name)]
+        count += len(kept)
+        for name in kept if not noted else []:
+            if name.lower().endswith(NOTE_SUFFIXES):
+                notes[name] = notes.get(name, 0) + 1
         if count >= limit:
-            return limit
+            count = limit
+            break
+    count -= sum(times for times in notes.values() if times > 1)
 
     return count
 
@@ -1214,6 +1283,38 @@ def load_images(
     return data
 
 
+def text_folder_score(path: Path) -> float:
+    """
+    ディレクトリを, 1 ファイル 1 文のデータとして読めるかの確率を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        ディレクトリ
+
+    Returns
+    ----------
+    score: float
+        確率 (説明のファイルしか無ければ 0. ほかのファイルの方が多いか, どのフォルダ
+        にも同じ名前の .txt があれば, 写真や配列に添えた記録とみて低く)
+    """
+    files = text_files(path)
+    if not files or is_readme(files[0].name):
+        return 0.0
+    fewer = 2 * len(files) < count_files(path, 2 * len(files) + 1)
+
+    # クラスのフォルダにも同じ番号の文が並ぶので, 名前の種類がフォルダの数より少ない
+    # ものだけを記録とみる
+    names = {file.name for file in files}
+    repeated = 2 * len(names) <= len(files) and (
+        len(names) <= len({file.parent for file in files})
+    )
+    score = 0.85 if labels_of(path, files) else 0.5
+    score = NOTED_SCORE if fewer or repeated else score
+
+    return score
+
+
 def sniff_text(path: Path) -> float:
     """
     文 (1 行 1 文のファイルか, 文のファイルを集めたディレクトリ) として
@@ -1231,10 +1332,8 @@ def sniff_text(path: Path) -> float:
     """
     # 区切りの揃わない .txt か, .txt の多いディレクトリ
     if path.is_dir():
-        files = list_files(path, (".txt",))
-        return 0.85 if files and labels_of(path, files) else (
-            0.5 if files else 0.0
-        )
+        score = text_folder_score(path)
+        return score
     if path.suffix.lower() not in (".txt", ".text", ".md", ""):
         return 0.0
     head = read_head(path)
@@ -1583,6 +1682,37 @@ def unread_findings(source: dict, kind: str = "image") -> list[dict]:
     return findings
 
 
+def note_findings(record: Optional[dict]) -> list[dict]:
+    """
+    文の件に入れなかった説明のファイルの気付きを返す関数
+
+    Parameters
+    ----------
+    record: Optional[dict]
+        読み込みが source の text_notes に残した記録 (無ければ None)
+
+    Returns
+    ----------
+    findings: list[dict]
+        気付きの並び (skipped_notes. 無ければ空)
+    """
+    findings: list[dict] = []
+    if record:
+        count, examples = record["count"], record["examples"]
+        more = f" など {count} 個" if count > len(examples) else ""
+        findings.append({
+            "severity": "info", "code": "skipped_notes",
+            "message": (
+                f"{'、'.join(examples)}{more} は、データの説明のファイルとみなし"
+                "て、文の件に入れていません。件として使う場合は、ファイルの名前を変"
+                "えて読み直してください。"
+            ),
+            "columns": [],
+        })
+
+    return findings
+
+
 def metadata_findings(record: Optional[dict], kind: str) -> list[dict]:
     """
     正解の表に行の無いファイルと, ファイルの無い行の気付きを返す関数
@@ -1670,10 +1800,15 @@ def load_text(path: Path, **options: Any) -> Data:
     # ごとに推定. 外を指すリンクは読まずに理由を残す
     encoding = options.get("encoding")
     base = link_base(path.absolute(), options)
-    rows = []
+    rows, notes = [], []
     if path.is_dir():
-        files = list_files(path, (".txt",))
+        files = text_files(path)
         labels = labels_of(path, files)
+        notes = [
+            file.relative_to(path).as_posix()
+            for file in list_files(path, (".txt",))
+            if is_readme(file.name) and not is_readme(files[0].name)
+        ]
         for index, file in enumerate(files):
             name = file.relative_to(path).as_posix()
             if base is not None and points_outside(base, file):
@@ -1730,6 +1865,10 @@ def load_text(path: Path, **options: Any) -> Data:
         data.source = {
             "metadata": record,
             "modified": max(path.stat().st_mtime, table.stat().st_mtime),
+        }
+    if notes:
+        data.source["text_notes"] = {
+            "count": len(notes), "examples": notes[:EXAMPLES]
         }
 
     return data
@@ -2418,6 +2557,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
         # 正解の表に行の無いファイルと, ファイルの無い行
         findings.extend(
             metadata_findings(data.source.get("metadata"), "text")
+            + note_findings(data.source.get("text_notes"))
         )
     result["findings"] = findings
 

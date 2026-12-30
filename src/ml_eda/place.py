@@ -9,6 +9,7 @@
 import csv
 import io
 import os
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -20,8 +21,8 @@ from ml_eda.pipeline import GRAPHS_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS
 from ml_eda.media import (
     BINARY_PCD_FIX, CLOUD_EXTENSIONS, IMAGE_EXTENSIONS, IMAGE_LEVELS,
     LABEL_COLUMNS, MAX_FILES, METADATA_KINDS, SKIP_DIRS, binary_pcd,
-    entry_is_dir, entry_is_file, folder_classes, label_tables, metadata_plan,
-    renamed_text, scan_dir
+    entry_is_dir, entry_is_file, folder_classes, is_readme, label_tables,
+    metadata_plan, renamed_text, scan_dir
 )
 from ml_eda.npzfiles import packs_problem
 
@@ -343,15 +344,24 @@ def unreadable_reason(
             and file.path.suffix.lower() in TABLE_EXTENSIONS
         ])
         return reason
+    # 説明のファイル (README.md など) は, 理由を決めるのに数えない
+    main = [file for file in found if not is_readme(file.path.name)] or found
+    suffixes = [name_suffix(file.path) for file in main]
+    table = lone_table([file.path for file in main])
+    if table is not None:
+        reason = (f"{name} の中の表は、フォルダのままでは読めません。フォルダを開い"
+                  f"て {table.relative_to(target).as_posix()} を選び、入れ直して"
+                  "ください。")
+        return reason
     # 最も多い拡張子が, 理由の分かる読めない形なら, その理由を使う.
     # 拡張子から分からなければ, その拡張子の 1 つ目のファイルの中身の目印
-    common = max(set(suffixes), key=suffixes.count)
+    common = most_common(suffixes)
     if common == ".npz":
         reason = packed_reason(target, suffixes.count(common))
         return reason
     known = file_reason("", common)
     if known.startswith("の形式"):
-        sample = next(file.path for file in found
+        sample = next(file.path for file in main
                       if name_suffix(file.path) == common)
         known = file_reason("", form_suffix(sample))
     if not known.startswith("の形式"):
@@ -392,6 +402,72 @@ def packed_reason(target: Path, count: int) -> str:
     )
 
     return reason
+
+
+def is_explained(suffix: str) -> bool:
+    """
+    フォルダの中のファイルを読めない理由が, 拡張子から分かるかを返す関数
+
+    Parameters
+    ----------
+    suffix: str
+        拡張子 (小文字, 点付き)
+
+    Returns
+    ----------
+    explained: bool
+        理由が分かるか
+    """
+    explained = suffix == ".npz" or (
+        not file_reason("", suffix).startswith("の形式")
+    )
+
+    return explained
+
+
+def most_common(suffixes: list[str]) -> str:
+    """
+    最も多い拡張子を返す関数
+
+    Parameters
+    ----------
+    suffixes: list[str]
+        ファイルの拡張子
+
+    Returns
+    ----------
+    common: str
+        最も多い拡張子 (同じ数なら, 読めない理由の分かる方, 先に出た方の順)
+    """
+    counts = Counter(suffixes)
+    common = max(counts, key=lambda key: (counts[key], is_explained(key)))
+
+    return common
+
+
+def lone_table(files: list[Path]) -> Optional[Path]:
+    """
+    表を 1 つだけ置いたフォルダの, その表のファイルを返す関数
+
+    Parameters
+    ----------
+    files: list[Path]
+        フォルダの中の, 説明のファイルを除いたファイル
+
+    Returns
+    ----------
+    table: Optional[Path]
+        表のファイル. 表が 1 つでないか, 2 個以上ある種類か, 文書ではないデータの
+        形式 (動画, HDF5 など) があれば, そちらを読みたいのかもしれないので None
+    """
+    counts = Counter(map(name_suffix, files))
+    tables = [file for file in files if name_suffix(file) in TABLE_EXTENSIONS]
+    others = any(is_explained(suffix) and suffix not in DOCUMENT_EXTENSIONS
+                 for suffix in counts)
+    if len(tables) != 1 or max(counts.values()) > 1 or others:
+        return None
+
+    return tables[0]
 
 
 def written_version(target: Path) -> Optional[int]:
