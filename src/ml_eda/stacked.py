@@ -8,6 +8,7 @@ force.npy と動いた量の moved.npy など)
 """
 import re
 from collections import Counter
+from itertools import chain
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple, Optional
 
@@ -508,7 +509,7 @@ def looks_stacked(
     try:
         headers = {place: placed_header(root / place, place, base)
                    for place in listed}
-        groups, _ = readable_groups(groups, headers, set())
+        groups, skipped = readable_groups(groups, headers, set())
     except ValueError:
         return False
 
@@ -516,9 +517,15 @@ def looks_stacked(
     # があってもよいが, 先頭の軸だけが違うなら, 長さの違う計算のこともある
     shapes = {place: headers[place][0] or (1,)
               for held in groups.values() for place in held.values()}
-    if len(set(shapes.values())) < 2 or len(listed) != len(places) or (
-        len(names) < 2 and len(groups) < 2
+    if len(listed) != len(places) or (
+        len({*chain(*groups.values())}) < 2 and len(groups) < 2
     ):
+        return False
+    if len(set(shapes.values())) < 2 and (
+        not skipped or min(map(len, shapes.values())) < 3
+    ):
+        # 同じ形だけなら, 読めない型が混ざって 1 件ずつには読めないときに限る. 軸が
+        # 2 つの配列は, 1 件ずつの画像を分けて置いたものと区別できない
         return False
     for held in groups.values():
         sizes = [shapes[place] for place in held.values()]
