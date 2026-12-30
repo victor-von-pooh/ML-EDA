@@ -28,6 +28,7 @@ LAYOUTS = {
     "beside": ("{i:03}.ply", "{i:03}.npy", "beside"),
     "numbered": ("shape/mesh_{i:03}.ply", "pressure/press_{i:03}.npy",
                  "numbered"),
+    "rooms": ("room{i:03}/scan.ply", "room{i:03}/pressure.npy", "inside"),
     "table": ("shape/{i:03}.ply", "pressure/{j:03}.npy", "table"),
 }
 
