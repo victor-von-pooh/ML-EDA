@@ -17,7 +17,9 @@ import struct
 from collections import Counter
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import Any, Iterable, Mapping, NamedTuple, Optional, Union
+from typing import (
+    Any, Container, Iterable, Mapping, NamedTuple, Optional, Union
+)
 
 import numpy as np
 import pandas as pd
@@ -1272,7 +1274,8 @@ def numbers_record(
 
 def main_files(
     root: Path, files: list[Path], kind: str, joined: bool,
-    base: Optional[Path] = None, chosen: str = "pair", more: str = ""
+    base: Optional[Path] = None, chosen: str = "pair", more: str = "",
+    rows: Container[str] = ()
 ) -> tuple[list[Path], Optional[Parts]]:
     """
     名前で組を決め, 件にする側のファイルだけを返す関数
@@ -1294,6 +1297,9 @@ def main_files(
         読み込みの設定 folders の値 (WAY_SPOTS のキー)
     more: str = ""
         組にできないときの文の後ろに足す文
+    rows: Container[str] = ()
+        正解の表に自分の行があるファイルの場所 (metadata_key). 表で 1 件としたもの
+        を, 名前だけでほかの件の相手にしない
 
     Returns
     ----------
@@ -1310,7 +1316,10 @@ def main_files(
     depths = scene_depths(root, places, base) if kind == "image" else {}
     parts = (find_parts(places, False, depths, chosen) if joined
              else choose_parts(places, kind, depths, chosen, more))
-    if parts is None:
+    if parts is None or any(
+        metadata_key(place) in rows for held in parts.places.values()
+        for place in held.values()
+    ):
         return files, None
     kept = [file for file, place in zip(files, places)
             if place in parts.places]
@@ -1383,6 +1392,38 @@ def split_pointed(
         file.relative_to(root).as_posix()
     ) not in left]
     split = (kept, places) if kept else (files, {})
+
+    return split
+
+
+def split_listed(
+    table: pd.DataFrame, root: Path, files: list[Path]
+) -> tuple[list[Path], dict[str, str]]:
+    """
+    ラベルの列などもある正解の表で, 画像の行の列が組の相手として指す画像を, 件から
+    外す関数
+
+    点群や音声を件にして画像を相手に書いた表は, 画像の側から読むときに相手と取り違え
+    ないように, 画像の行だけを見る
+
+    Parameters
+    ----------
+    table: pd.DataFrame
+        正解の表 (file_name を持つ)
+    root: Path
+        読むディレクトリ
+    files: list[Path]
+        読むディレクトリの画像
+
+    Returns
+    ----------
+    split: tuple[list[Path], dict[str, str]]
+        split_pointed と同じ
+    """
+    known = {metadata_key(file.relative_to(root).as_posix())
+             for file in files}
+    listed = table[table[METADATA_FILE].map(metadata_key).isin(known)]
+    split = split_pointed(listed, root, files)
 
     return split
 
@@ -1811,6 +1852,68 @@ def odd_message(item: dict) -> str:
     return message
 
 
+def table_findings(data: Data) -> list[dict]:
+    """
+    正解の表の列に相手の画像の場所があるのに, 組にしていないときの気付きを返す関数
+
+    ラベルの列などもある表では, 読み込みの設定で組を選ぶまで, 相手の画像も 1 件ずつ
+    のデータとして読む
+
+    Parameters
+    ----------
+    data: Data
+        組にしていない画像か音声のデータ
+
+    Returns
+    ----------
+    findings: list[dict]
+        列ごとに相手のある件の数と, 組として読む選び方の気付き (画像でないか, 表が
+        無いか, 場所のとおりの画像が 1 つも無ければ空)
+    """
+    # 音声の部品は, この部品を使う側なので使うときに読む
+    from ml_eda.audio import pointed_keys, target_audio_columns
+
+    metadata = data.source.get("metadata")
+    if data.kind != "image" or metadata is None:
+        return []
+    table = data.frame[["path", *metadata["columns"]]].rename(
+        columns={"path": METADATA_FILE}
+    )
+    columns = target_audio_columns(table, "image")
+    if not columns:
+        return []
+    root = Path(data.source["root"])
+    _, places = split_pointed(
+        table, root, list_files(root, IMAGE_EXTENSIONS, IMAGE_LEVELS)
+    )
+    counts = {name: sum(key in places for key in pointed_keys(table, name))
+              for name in columns}
+    counts = {name: count for name, count in counts.items() if count}
+    if not counts:
+        return []
+
+    # 相手の欠ける件があれば, 全ての件を組にできるとは伝えない
+    total = len(data.frame) - metadata["unlisted"]
+    told = "、".join(f"「{name}」は {count:,} 件"
+                    for name, count in counts.items())
+    short = "" if min(counts.values()) == total else (
+        "場所を書いていない件と、その場所に画像が無い件は、その列の相手が欠けたま"
+        "まになります。"
+    )
+    findings = [{
+        "severity": "info" if short else "warning", "code": "pairable_files",
+        "message": (
+            f"正解の表 {METADATA_TABLE} の列に、組の相手になる画像の場所が書いて"
+            f"ありますが、組にはしていません (表にある画像 {total:,} 件のうち、"
+            f"{told})。組にして使うなら、読み込みの設定「{OPTION_NAMES['folders']}"
+            f"」を「{FOLDER_WAYS['pair']}」にしてください。名前や番号ではなく、"
+            f"表に書いた相手と組にして読み直します。{short}"
+        ), "columns": [*counts],
+    }]
+
+    return findings
+
+
 def class_findings(data: Data) -> list[dict]:
     """
     クラスか別の件として読んだファイルが, 組にも見えるときの気付きを返す関数
@@ -1825,15 +1928,18 @@ def class_findings(data: Data) -> list[dict]:
     findings: list[dict]
         読んだとおりの読み方と, 組として読む選び方の気付き (組の形でないか,
         もう組にしているか, クラスとして読むことを設定で選んでいるか, ラベルの
-        表を使っているか, 件がファイルでない実演のデータなら空)
+        表を使っているか, 件がファイルでない実演のデータなら空). 正解の表に相手の
+        場所があれば, ラベルの表を使っていても table_findings の気付き
     """
     source = data.source
     if source.get("paired_files") or not source.get("root") or (
-        "label_table" in source or len(data.frame) < 2
-        or "path" not in data.frame
+        len(data.frame) < 2 or "path" not in data.frame
         or (source.get("options") or {}).get("folders")
     ):
         return []
+    written = table_findings(data)
+    if written or "label_table" in source:
+        return written
     # 種類の違う組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.mixedkinds import mixed_findings
 

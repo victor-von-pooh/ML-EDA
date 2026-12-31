@@ -1302,7 +1302,8 @@ def load_images(
     """
     # 組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.filepairs import (
-        attach_files, folder_way, pair_labels, split_frames, split_pointed
+        attach_files, folder_way, pair_labels, split_frames, split_listed,
+        split_pointed
     )
     from ml_eda.mixedkinds import (
         EVERY_WAY, Mixed, item_files, read_partner, turned_table
@@ -1328,11 +1329,15 @@ def load_images(
     written, unread = (None, None) if plan is None else (
         read_planned(plan, root, files, base)
     )
+    way = folder_way(options.get("folders"), (EVERY_WAY,))
     pointed: dict = {}
     if written is not None and not plan["optional"]:
         files, pointed = split_pointed(written, root, files)
+    elif written is not None and way != "class":
+        # ラベルの列などもある表では, 組として読むときだけ. 何も選んでいないときの件
+        # の数は変えない
+        files, pointed = split_listed(written, root, files)
     mixed, beside = Mixed(None, {}, None), []
-    way = folder_way(options.get("folders"), (EVERY_WAY,))
     if path.is_dir() and way != "class":
         turned = turned_table(written, "image") if (
             way in ("pair", EVERY_WAY) and not pointed
