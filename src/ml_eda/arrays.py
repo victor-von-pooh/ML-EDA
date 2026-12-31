@@ -74,6 +74,7 @@ from ml_eda.npzfiles import (
     npz_groups, npz_headers, packs_problem
 )
 from ml_eda.packed import EXTRA_OPTION, attach_packed, extra_advice
+from ml_eda.runs import group_columns
 
 # 1 件 1 ファイルの配列の拡張子
 ARRAY_EXTENSIONS = (".npy",)
@@ -3719,19 +3720,16 @@ def describe_arrays(
              if pd.notna(places.iloc[index]))
         )
 
-    # グループの分割に使える列 (同じ値を持つ件があり, 値が 1 種類でない).
-    # 今の目的の列は, 件の元の計算ではないので除く
+    # グループの分割に使える列. 今の目的の列は, 件の元の計算ではないので除く
     choice = data.source.get("array_choice") or {}
     unused = {*made_columns(arrays["target"] is not None),
               *paired_columns(data.source), *length_columns(data.source),
               (data.source.get("folder_split") or {}).get("column"),
               target or data.roles.get("target"),
               *([FRAME_COLUMN] if choice.get("frames") else [])}
-    groups = [
-        str(name) for name in data.frame.columns
-        if name not in unused
-        and 1 < data.frame[name].nunique() < data.frame[name].count()
-    ]
+    groups = group_columns(data.frame, [
+        name for name in map(str, data.frame.columns) if name not in unused
+    ], (FILE_COLUMN, FOLDER_COLUMN) if data.source.get("root") else ())
     result = {
         "kind": data.kind, "count": count, **sides,
         "stat_items": len(chosen),
