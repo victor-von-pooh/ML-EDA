@@ -42,6 +42,7 @@ from ml_eda.paired import (
 from ml_eda.partnersteps import (
     fit_text, is_scattered, large_message, partner_fit, uneven_text
 )
+from ml_eda.runs import words_of
 
 # 読み込みの設定 folders の値 (フォルダの名前をクラスにするか, 名前の 1 か所だけが
 # 違うファイルを組にするか) と, 画面に出す名前. pair は名前の違う所を推定し, 続く 2
@@ -76,6 +77,17 @@ ANSWER_WORDS = (
     "labels", "clean", "sharp", "hr", "hq", "high", "after", "second", "next",
     "right", "original", "depth", "正解", "出力", "元", "きれい", "後", "深度",
 )
+
+# 次の時刻の値の名前に付く語
+NEXT_WORD, NEXT_LETTERS = "next", "次の"
+
+# 1 語だけが違う 2 つの名前で, 前の側と後の側と分かる語の組. 語で分けられない名前
+# は, 文字のまま入れ替えて比べる
+TURN_WORDS = (
+    ("start", "end"), ("begin", "end"), ("initial", "final"),
+    ("before", "after"), ("input", "output")
+)
+TURN_LETTERS = (("始め", "終わり"), ("前", "後"))
 
 # 件と相手が似ているかを調べる組の数の上限と, 似ていると言うのに要る組の数
 ALIKE_LIMIT = 24
@@ -209,6 +221,62 @@ def is_known(name: str, words: tuple[str, ...]) -> list[int]:
              if (word in tokens if word.isascii() else word in name)]
 
     return found
+
+
+def is_behind(name: str, names: Iterable[str]) -> bool:
+    """
+    並べた名前のうち, 後の時刻の側と名前で分かるものかを返す関数
+
+    HDF5 のように名前の順に並ぶファイルでは, next_obs が obs より, temperature_end が
+    temperature_start より前に来る. 並びの順だけで入力を選ぶと, 時刻が逆になる
+
+    Parameters
+    ----------
+    name: str
+        配列やファイルの名前
+    names: Iterable[str]
+        一緒に並ぶ名前
+
+    Returns
+    ----------
+    behind: bool
+        next の語か「次の」があるか, start と end のような 1 語だけが違う, 前の側の
+        名前が names にあれば True
+    """
+    # 数字と英字でない文字は, 同じでなければ組とみなさない
+    words, rest = words_of(name), re.findall(r"[^\W_A-Za-z]+", name)
+    behind = NEXT_WORD in words or NEXT_LETTERS in name
+    for other in names:
+        parted = words_of(other)
+        apart = [pair for pair in zip(parted, words) if pair[0] != pair[1]]
+        behind = behind or len(parted) == len(words) and len(apart) == 1 and (
+            apart[0] in TURN_WORDS
+            and re.findall(r"[^\W_A-Za-z]+", other) == rest
+        ) or any(
+            back in name and other == name.replace(back, front, 1)
+            for front, back in TURN_LETTERS
+        )
+
+    return behind
+
+
+def front_names(names: list[str]) -> list[str]:
+    """
+    後の時刻の側と名前で分かるものを除いて, 名前を返す関数
+
+    Parameters
+    ----------
+    names: list[str]
+        名前
+
+    Returns
+    ----------
+    fronts: list[str]
+        is_behind でない名前 (1 つも無ければ, 元のまま)
+    """
+    fronts = [name for name in names if not is_behind(name, names)] or names
+
+    return fronts
 
 
 def main_part(names: list[str]) -> str:

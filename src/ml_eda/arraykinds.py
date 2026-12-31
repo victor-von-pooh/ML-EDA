@@ -31,8 +31,8 @@ from ml_eda.arrayvalues import (
     Values, all_values, read_values, value_record
 )
 from ml_eda.filepairs import (
-    ANSWER_WORDS, FOLDER_WAYS, MAIN_WORDS, Parts, divisions, is_known,
-    made_parts, main_part, natural_key, no_parts_message
+    ANSWER_WORDS, FOLDER_WAYS, MAIN_WORDS, Parts, divisions, front_names,
+    is_known, made_parts, main_part, natural_key, no_parts_message
 )
 from ml_eda.loaders import check_inside, error_reason
 from ml_eda.media import (
@@ -882,15 +882,18 @@ def common_main(groups: dict, names: list[str]) -> str:
     ----------
     main: str
         入力によく使う名前. 無ければ, 一番多い種類の 4 分の 3 以上の件にある名前の
-        先頭 (何件かのファイルが足りないだけなら, 名前の順のまま)
+        先頭 (何件かのファイルが足りないだけなら, 名前の順のまま). どちらも,
+        next_obs や temperature_end のような後の時刻の側は, ほかに無いときだけ選ぶ
     """
-    main = main_part(names)
+    main = main_part(front_names(names))
     if is_known(main, MAIN_WORDS):
         return main
     counts = {name: sum(name in held for held in groups.values())
               for name in names}
     most = max(counts.values())
-    main = main_part([name for name in names if 4 * counts[name] >= 3 * most])
+    main = main_part(front_names(
+        [name for name in names if 4 * counts[name] >= 3 * most]
+    ))
 
     return main
 

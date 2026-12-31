@@ -55,6 +55,7 @@ from ml_eda.data import Data
 from ml_eda.demonstrations import (
     FRAME_COLUMN, TEST_RATIO, VALID_RATIO, draft_ratios
 )
+from ml_eda.filepairs import is_behind
 from ml_eda.loaders import (
     FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, option_flag,
     register_loader
@@ -697,7 +698,7 @@ def choose_input(
         return found
 
     # 名前で決まらなければ, 正解でない最初の配列 (検証用とテスト用に分けた
-    # ものは後)
+    # ものと, next_obs や temperature_end のような後の時刻の値は後)
     ordered = source is None
     if source is None:
         others = [key for key in pool if key != target] or pool or broken
@@ -709,7 +710,10 @@ def choose_input(
                 f"「{option}」で、ある配列 ({'、'.join(pool)}) から選んで"
                 "ください。"
             )
-        source = min(others, key=is_held)
+        others = sorted(
+            others, key=lambda key: (is_held(key), is_behind(key, others))
+        )
+        source = others[0]
 
         # 座標の格子のように件数の違う 2 次元の配列を先に保存していても, 場や
         # 断面や波と件数の同じ配列を入力にする
@@ -718,7 +722,7 @@ def choose_input(
         if paired and source not in paired and (
             len(headers[source][0]) == 2 and headers[source][1].kind != "c"
         ):
-            source = min(paired, key=is_held)
+            source = paired[0]
     found = (source, ordered and len(pool) > 1)
 
     return found
