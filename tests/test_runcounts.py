@@ -1,5 +1,5 @@
 """
-回の番号が無い記録で, 終わりの印と次の状態から何回目かを数えるテスト
+回の番号が無い記録で, 始まりと終わりの印と次の状態から何回目かを数えるテスト
 
 本当の番号を伏せた記録で, 数えた番号が本当と同じになることと, 行の順が時刻の順でない
 記録では数えないことを確かめる
@@ -149,40 +149,85 @@ def lasting(marks: np.ndarray) -> np.ndarray:
     return held
 
 
-@pytest.mark.parametrize("change, words", [
-    (lambda held: held, ["終わりの印 terminals が立った行までを"]),
+def first_marks(marks: np.ndarray) -> np.ndarray:
+    """
+    終わりの印から, 次の回の始まりの行に立つ印を作る関数
+
+    Parameters
+    ----------
+    marks: np.ndarray
+        終わりの行だけに立つ印
+
+    Returns
+    ----------
+    starts: np.ndarray
+        始まりの行だけに立つ印 (先頭の行にも立つ)
+    """
+    starts = np.append(True, marks[:-1])
+
+    return starts
+
+
+@pytest.mark.parametrize("change, origin", [
+    (lambda held: held, "終わりの印 terminals が立った行の後で区切って"),
     (lambda held: without(held, "next_observations"),
-     ["終わりの印 terminals が立った行までを"]),
+     "終わりの印 terminals が立った行の後で区切って"),
     (lambda held: without(held, "terminals"),
-     ["next_observations が次の行の observations と違う行までを"]),
+     "next_observations が次の行の observations と違う行の後で区切って"),
     (lambda held: {**held, "terminals": half_marked(held["terminals"])},
-     ["終わりの印 terminals が立った行と、next_observations が"]),
+     "終わりの印 terminals が立った行の後と、next_observations が"),
     (lambda held: {**without(held, "next_observations", "terminals"),
                    "done": held["terminals"] * 1.0,
                    "timeout": held["terminals"] & False},
-     ["終わりの印 done が立った行までを"]),
+     "終わりの印 done が立った行の後で区切って"),
     (lambda held: {**without(held, "next_observations"),
                    "terminals": half_marked(held["terminals"]),
                    "timeouts": held["terminals"]
                    & ~half_marked(held["terminals"])},
-     ["終わりの印 terminals、timeouts のどれかが立った行までを"]),
+     "終わりの印 terminals、timeouts のどれかが立った行の後で区切って"),
     (lambda held: {**without(held, "next_observations"),
                    "terminals": lasting(held["terminals"])},
-     ["終わりの印 terminals が立った行までを"]),
+     "終わりの印 terminals が立った行の後で区切って"),
     (lambda held: {**held, "next_observations":
                    held["next_observations"].astype("float64") + 1e-9},
-     ["終わりの印 terminals が立った行までを"]),
+     "終わりの印 terminals が立った行の後で区切って"),
     (lambda held: {"状態": held["observations"], "行動": held["actions"],
                    "次の状態": held["next_observations"],
                    "報酬": held["terminals"] * 0.5,
                    "終了フラグ": half_marked(held["terminals"])},
-     ["終わりの印 終了フラグ が立った行と、次の状態 が次の行の 状態 と違う行までを"]),
+     "終わりの印 終了フラグ が立った行の後と、次の状態 が次の行の 状態 と違う行の後で"),
+    (lambda held: {**without(held, "next_observations", "terminals"),
+                   "is_first": first_marks(held["terminals"]),
+                   "is_last": held["terminals"],
+                   "is_terminal": half_marked(held["terminals"])},
+     "始まりの印 is_first が立った行の前と、終わりの印 is_last、is_terminal のどれかが"
+     "立った行の後で区切って"),
+    (lambda held: {**without(held, "next_observations", "terminals"),
+                   "episode_starts": first_marks(held["terminals"]) * 1.0},
+     "始まりの印 episode_starts が立った行の前で区切って"),
+    (lambda held: {**without(held, "next_observations", "terminals"),
+                   "first": lasting(
+                       first_marks(held["terminals"])[::-1])[::-1]},
+     "始まりの印 first が立った行の前で区切って"),
+    (lambda held: {**without(held, "next_observations", "terminals"),
+                   "is_last": held["terminals"],
+                   "last_action": np.arange(len(held["actions"])) % 2,
+                   "開始_温度": np.arange(len(held["actions"])) % 3 // 2},
+     "終わりの印 is_last が立った行の後で区切って"),
+    (lambda held: {**without(held, "next_observations", "terminals"),
+                   "開始フラグ": first_marks(held["terminals"]),
+                   "終了フラグ": half_marked(held["terminals"])},
+     "始まりの印 開始フラグ が立った行の前と、終わりの印 終了フラグ が立った行の後で"),
+    (lambda held: {**without(held, "terminals"),
+                   "not_done": ~held["terminals"],
+                   "start": np.arange(len(held["actions"])) == 0},
+     "next_observations が次の行の observations と違う行の後で区切って"),
 ], ids=["both", "marks", "next", "cut", "numbers", "timeouts", "lasting",
-        "types", "japanese"])
+        "types", "japanese", "first-last", "starts", "lasting-start",
+        "conditions", "japanese-starts", "opposite"])
 @pytest.mark.parametrize("apart", [False, True])
 def test_runs_are_counted(
-    tmp_path: Path, change: Callable[[dict], dict], words: list[str],
-    apart: bool
+    tmp_path: Path, change: Callable[[dict], dict], origin: str, apart: bool
 ) -> None:
     """
     数えた番号が本当の番号と同じになり, 数えた元と回数を伝え, まとめて分ける列の先頭
@@ -194,8 +239,8 @@ def test_runs_are_counted(
         一時ディレクトリ
     change: Callable[[dict], dict]
         記録から, 読ませる配列を作る関数
-    words: list[str]
-        気付きの文に入る言葉
+    origin: str
+        気付きの文の始めの, 数えた元
     apart: bool
         配列ごとの .npy に分けるか
 
@@ -211,7 +256,7 @@ def test_runs_are_counted(
     assert "episode" not in found["items"]["value_columns"]
     message, = (item["message"] for item in found["findings"]
                 if item["code"] == "counted_runs")
-    assert all(word in message for word in [*words, f"{RUNS} 回分"])
+    assert message.startswith(origin) and f"で区切って、{RUNS} 回分" in message
 
 
 @pytest.mark.parametrize("change", [
@@ -228,8 +273,15 @@ def test_runs_are_counted(
                   in without(held, "next_observations").items()},
     lambda held: {**without(held, "terminals", "next_observations"),
                   "rewards": held["terminals"] * 1.0},
+    lambda held: {**without(held, "terminals", "next_observations"),
+                  "last_action": held["terminals"],
+                  "開始_温度": first_marks(held["terminals"]),
+                  "終了_温度": held["terminals"] * 1.0,
+                  "not_done": ~held["terminals"]},
+    lambda held: {**without(held, "terminals", "next_observations"),
+                  "is_first": held["terminals"] | True},
 ], ids=["unrelated", "thinned", "mixed", "no-marks", "all-marked", "short",
-        "rewards"])
+        "rewards", "conditions", "all-started"])
 def test_unclear_records_are_not_counted(
     tmp_path: Path, change: Callable[[dict], dict]
 ) -> None:

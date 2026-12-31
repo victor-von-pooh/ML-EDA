@@ -5,12 +5,13 @@
 回の番号や条件の値は今までどおり選べることを確かめる
 """
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pytest
 
 from ml_eda import Data, export_dataset, load_data, load_dataset, profile
-from ml_eda.runs import is_moment, is_run
+from ml_eda.runs import edge_of, is_moment, is_run
 
 # 回の数と, 1 回の件数
 RUNS = 6
@@ -129,6 +130,11 @@ def test_marks_are_not_offered_as_groups(
     ("ステップ幅", False, False), ("次元", False, False),
     ("t", False, True), ("t_index", False, True), ("T", False, False),
     ("T (K)", False, False), ("流速_t", False, False),
+    ("is_first", False, True), ("episode_starts", False, True),
+    ("start", False, True), ("is_last", False, True),
+    ("始まり", False, True), ("開始フラグ", False, True),
+    ("last_action", False, True), ("first_layer", False, False),
+    ("start_speed", False, False), ("開始_温度", False, False),
 ])
 def test_names_of_runs_and_moments(
     name: str, run: bool, moment: bool
@@ -151,6 +157,35 @@ def test_names_of_runs_and_moments(
     None
     """
     assert (is_run(name), is_moment(name)) == (run, moment)
+
+
+@pytest.mark.parametrize("name, edge", [
+    ("is_first", "start"), ("isFirst", "start"), ("first", "start"),
+    ("episode_start", "start"), ("episode_starts", "start"),
+    ("始まりの印", "start"), ("開始", "start"),
+    ("is_last", "end"), ("episode_end", "end"), ("is_terminal", "end"),
+    ("dones_float", "end"), ("終了フラグ", "end"),
+    ("last_action", None), ("first_layer", None), ("start_speed", None),
+    ("開始_温度", None), ("終了_温度", None), ("next_done", None),
+    ("not_done", None), ("episode", None), ("flag", None),
+])
+def test_names_of_edges(name: str, edge: Optional[str]) -> None:
+    """
+    回の始まりと終わりの行に立つ印の名前を見分けるか. 条件や動作の値の名前と, 次の時刻
+    の印と, 反対の意味の印は, どちらにもしないか
+
+    Parameters
+    ----------
+    name: str
+        列の名前
+    edge: Optional[str]
+        始まりか終わりか
+
+    Returns
+    ----------
+    None
+    """
+    assert edge_of(name) == edge
 
 
 @pytest.mark.parametrize("column", ["terminals", "speed"])

@@ -6,7 +6,7 @@
 """
 import re
 import unicodedata
-from typing import Collection
+from typing import Collection, Optional
 
 import pandas as pd
 
@@ -53,6 +53,20 @@ LETTERS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[^\W\d_A-Za-z]+")
 NEXT_HEAD = re.compile("次の(?=.)|次(?=状態|観測)")
 FLAG_WORDS = ("の印", "フラグ", "判定")
 TAIL = re.compile(f"(?<=.)({'|'.join((*NUMBER_WORDS, *FLAG_WORDS))})$")
+
+# 回の始まりの行に立つ印と, 終わりの行に立つ印の名前の語のうち, 条件や動作の値の名前に
+# も使うもの (first_layer, last_action, 開始_温度). 付いている語が MARK_WORDS だけ
+# なら印とみなす
+START_WORDS = ("first", "start", "starts", "始まり", "開始")
+LAST_WORDS = ("last", "end", "ends")
+MARK_WORDS = ("is", "flag", *RUN_WORDS, *FLAG_WORDS)
+
+# 印の意味を反対にする語 (終わりでない行に立つ not_done)
+NOT_WORDS = ("not", "non")
+
+# 印の立つ行が, 回の始まりか終わりか
+START = "start"
+END = "end"
 
 # 回や計算の番号と分からない列を勧めるときの, 値の種類の下限. 2 種類だけの値は, 印や条件
 # の有無のことが多く, 学習用, 検証用, テスト用の 3 つにも分けられない
@@ -116,6 +130,37 @@ def is_run(name: str) -> bool:
     return run
 
 
+def edge_of(name: str) -> Optional[str]:
+    """
+    回の始まりか終わりの行に立つ印の名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        列の名前
+
+    Returns
+    ----------
+    edge: Optional[str]
+        is_first, episode_starts, 開始フラグ などなら START. is_last, terminals,
+        done_flag, 終わりの印 などなら END. last_action, 開始_温度 のように, ほかの
+        語が付く名前と, next_done, not_done は None. END_WORDS の英語だけは, ほか
+        の語が付いても END (dones_float など)
+    """
+    words = {*words_of(name)}
+    core = words - {*MARK_WORDS}
+    edge = None
+    if core and core <= {*START_WORDS}:
+        edge = START
+    elif core and core <= {*END_WORDS, *LAST_WORDS} or (
+        words.isdisjoint((NEXT_WORD, *NOT_WORDS))
+        and any(word.isascii() for word in words & {*END_WORDS})
+    ):
+        edge = END
+
+    return edge
+
+
 def is_moment(name: str) -> bool:
     """
     回や計算でなく, 1 つの時刻の動作か, その結果か, 時刻の番号の名前かを返す関数
@@ -128,18 +173,20 @@ def is_moment(name: str) -> bool:
     Returns
     ----------
     moment: bool
-        reward, terminals, action, timestep, 終了フラグ, 時刻 などなら True.
-        step_size や 加熱時間 のように, 時刻の語にほかの語が付く名前は False. 英語の
-        報酬と終わりの語は, ほかの語が付いても True (done_flag など)
+        reward, terminals, is_first, action, timestep, 終了フラグ, 時刻 などなら
+        True. step_size や 加熱時間 のように, 時刻の語にほかの語が付く名前は False.
+        英語の報酬と終わりの語は, ほかの語が付いても True (done_flag など)
     """
     words = words_of(name)
     while words and words[-1] in NUMBER_WORDS:
         words.pop()
     whole = {*LATER_WORDS, *ACTION_WORDS, *STEP_WORDS, *FLAG_WORDS,
              *NUMBER_WORDS}
-    moment = bool(words) and ({*words} <= whole or any(
-        word.isascii() and word in LATER_WORDS for word in words
-    ) or words[-1].isascii() and words[-1] in ACTION_WORDS)
+    moment = edge_of(name) is not None or bool(words) and (
+        {*words} <= whole
+        or any(word.isascii() and word in LATER_WORDS for word in words)
+        or words[-1].isascii() and words[-1] in ACTION_WORDS
+    )
 
     return moment
 
