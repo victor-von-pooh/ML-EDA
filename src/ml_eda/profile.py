@@ -245,6 +245,12 @@ def profile(
 
         # 読んでいない配列があれば, 列の気付きより先に伝える
         result["findings"][:0] = [] if unread is None else [unread]
+
+    # HDF5 は, グループの分け方をどう読んだかを先に伝える
+    result["findings"][:0] = [
+        finding("info", "opened_hdf5", note, [])
+        for note in data.source.get("opened") or []
+    ]
     result = to_json(result)
 
     return result

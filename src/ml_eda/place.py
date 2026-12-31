@@ -24,6 +24,9 @@ from ml_eda.media import (
     entry_is_dir, entry_is_file, folder_classes, is_readme, label_tables,
     metadata_plan, renamed_text, scan_dir
 )
+from ml_eda.hdf5files import (
+    HDF5_EXTENSIONS, hdf5_files, hdf5_notes, read_plan
+)
 from ml_eda.npzfiles import packs_problem
 
 # 圧縮ファイルの拡張子 (中は読まない)
@@ -55,9 +58,7 @@ NIFTI_EXTENSIONS = (".nii", ".nii.gz")
 # LAS の点群の拡張子 (LAZ は圧縮したもの)
 LAS_EXTENSIONS = (".las", ".laz")
 
-# HDF5 と SQLite の拡張子 (.db は他の形式にも使われるので, 中身の目印で
-# 見分ける)
-HDF5_EXTENSIONS = (".h5", ".hdf5", ".hdf", ".he5")
+# SQLite の拡張子 (.db は他の形式にも使われるので, 中身の目印で見分ける)
 SQLITE_EXTENSIONS = (".sqlite", ".sqlite3", ".db3")
 
 # 数値の配列の, .npz に保存し直せば読める形式の拡張子 (MATLAB と NetCDF)
@@ -186,7 +187,9 @@ def check_place(path: Union[str, Path]) -> dict:
         reason = excel_title_reason(target)
     elif target.is_file() and target.suffix.lower() == ".pcd":
         reason = binary_pcd_reason(target)
-    notes = [] if reason else unused_notes(target, files, loader)
+    notes = [] if reason else hdf5_notes(target) if hdf5_files(target) else (
+        unused_notes(target, files, loader)
+    )
     result = {
         "readable": reason is None, "reason": reason, "notes": notes,
         "bytes": size, "files": len(files), "truncated": truncated,
@@ -311,8 +314,11 @@ def unreadable_reason(
     if locked:
         reason = locked_reason(target, locked)
         return reason
+    if hdf5_files(target):
+        reason = hdf5_reason(target)
+        return reason
     if target.is_file():
-        reason = file_reason(name, form_suffix(target))
+        reason = form_reason(name, target)
         return reason
     if not found and not os.access(target, os.R_OK | os.X_OK):
         reason = (f"{name} は、読み出しの権限が無くて中を読めません。権限を"
@@ -363,11 +369,36 @@ def unreadable_reason(
     if known.startswith("の形式"):
         sample = next(file.path for file in main
                       if name_suffix(file.path) == common)
-        known = file_reason("", form_suffix(sample))
+        known = form_reason("", sample)
     if not known.startswith("の形式"):
         reason = f"{name} の中のファイルは、{known.lstrip('は').lstrip()}"
         return reason
     reason = f"{name} は読める形のデータではありません。{READABLE_FORMS}"
+
+    return reason
+
+
+def hdf5_reason(target: Path) -> str:
+    """
+    HDF5 を読めない理由と, 直し方の文を返す関数
+
+    Parameters
+    ----------
+    target: Path
+        HDF5 のファイルか, HDF5 を並べたディレクトリ
+
+    Returns
+    ----------
+    reason: str
+        読めない理由と直し方
+    """
+    # 広げられるのに読み込みの候補が無いときは, ほかの形式と同じ文
+    try:
+        read_plan(target)
+        reason = (f"{target.name} は読める形のデータではありません。"
+                  f"{READABLE_FORMS}")
+    except ValueError as error:
+        reason = str(error)
 
     return reason
 
@@ -667,10 +698,9 @@ def file_reason(name: str, suffix: str) -> str:
                   "などで開いて PLY で保存してから選び直してください "
                   f"(コマンドなら pdal translate 入力{suffix} 出力.ply)。")
     elif suffix in HDF5_EXTENSIONS:
-        reason = (f"{head}は HDF5 の形式なので読めません。HDFView などで中を"
-                  "見て、表を CSV に書き出してから選び直してください (数値の配列"
-                  "は、コードなら h5py で読み、入力と正解の 2 つの配列を .npz に"
-                  "保存し直せます)。")
+        reason = (f"{head}は HDF5 の形式なので、ほかの種類のファイルと一緒に"
+                  "は読めません。HDF5 のファイルを 1 つ選ぶか、HDF5 だけを入れた"
+                  "フォルダを選び直してください。")
     elif suffix in MATLAB_EXTENSIONS:
         reason = (f"{head}は MATLAB の形式なので読めません。{ARRAY_FORM} "
                   "(コードなら scipy の loadmat か、v7.3 の形式は h5py で"
@@ -685,6 +715,34 @@ def file_reason(name: str, suffix: str) -> str:
     else:
         label = f" ({suffix}) " if suffix else ""
         reason = f"{head}の形式{label}は読めません。{READABLE_FORMS}"
+
+    return reason
+
+
+def form_reason(name: str, path: Path) -> str:
+    """
+    読めないファイルについて, 名前と中身の目印から理由と直し方を返す関数
+
+    Parameters
+    ----------
+    name: str
+        文の頭に書くファイルの名前 (空なら「は」から始める)
+    path: Path
+        ファイル
+
+    Returns
+    ----------
+    reason: str
+        読めない理由と直し方 (file_reason と同じ形)
+    """
+    # HDF5 は名前だけで見分けて読むので, 名前を変えれば読める
+    suffix = form_suffix(path)
+    if suffix in HDF5_EXTENSIONS and name_suffix(path) != suffix:
+        reason = (f"{name} は HDF5 の形式ですが、名前の終わりが違うので読めませ"
+                  "ん。名前の終わりを .h5 に変えてから、選び直してください。")
+        reason = reason if name else reason.lstrip()
+    else:
+        reason = file_reason(name, suffix)
 
     return reason
 

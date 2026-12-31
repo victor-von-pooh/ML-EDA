@@ -105,8 +105,7 @@ def assert_unreadable(path: Path, words: str) -> str:
     ("brain.nii.gz", gzip.compress(b"\x5c\x01\0\0"), "nibabel"),
     ("ground.las", b"LASF", "pdal translate 入力.las 出力.ply"),
     ("ground.laz", b"LASF", "CloudCompare などで開いて PLY で保存"),
-    ("data.h5", b"\x89HDF\r\n\x1a\n", "HDFView"),
-    ("data.bin", b"\x89HDF\r\n\x1a\n", "2 つの配列を .npz に"),
+    ("data.bin", b"\x89HDF\r\n\x1a\n", "名前の終わりを .h5 に変えて"),
     ("flow.mat", b"MATLAB 5.0 MAT-file", "scipy の loadmat"),
     ("flow73.mat", b"\x89HDF\r\n\x1a\n", "v7.3 の形式は h5py"),
     ("ocean.nc", b"CDF\x01", "xarray で読めます"),
@@ -488,7 +487,7 @@ def test_trajectory_size(
     ("0.dcm", b"\0" * 128 + b"DICM", "DICOM"),
     ("0.nii.gz", gzip.compress(b"\x5c\x01\0\0"), "NIfTI"),
     ("0.las", b"LASF", "LAS"),
-    ("0.h5", b"\x89HDF\r\n\x1a\n", "HDF5"),
+    ("0.bin", b"\x89HDF\r\n\x1a\n", "HDF5"),
     ("0.sqlite", b"SQLite format 3\0", "SQLite"),
 ])
 def test_folder_reason(

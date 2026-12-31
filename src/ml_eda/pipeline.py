@@ -21,7 +21,7 @@ from ml_eda.coarsen import (
     EARLY_ITEMS, coarse_sides, settle_coarse, shape_notes
 )
 from ml_eda.conversations import conversation_start
-from ml_eda.data import Data
+from ml_eda.data import Data, SourceChanged
 from ml_eda.demand import (
     DEMAND, DEMAND_KINDS, PREVIOUS, check_demand_values, demand_periods
 )
@@ -185,8 +185,9 @@ SOURCE_NOTE = (
 LOCAL_PLACES = ("path", "root")
 
 # バージョン 1 の書き出しの source から除く, 数値の配列の読み込みの記録
-# (説明の arrays と同じものと, 画面で配列を選ぶためだけのもの)
-ARRAY_RECORDS = ("arrays", "array_choice")
+# (説明の arrays と同じものと, 画面で配列を選んだり読み方を伝えたりするためだけのも
+# の)
+ARRAY_RECORDS = ("arrays", "array_choice", "opened")
 
 # バージョン 1 の書き出しの source に列の名前の並びを残す種類
 TABLE_KINDS = ("table", "timeseries")
@@ -4045,6 +4046,8 @@ def item_reader(data: Data) -> Any:
         # 読めない件はファイルの場所を添えて, 除き方を案内
         try:
             item = data.load_item(index)
+        except SourceChanged:
+            raise
         except Exception as error:
             row = data.frame.iloc[index]
             where = row.get(

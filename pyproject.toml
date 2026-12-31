@@ -34,6 +34,11 @@ text = [
 audio = [
     "soundfile>=0.12"
 ]
+# HDF5 を読む場合 (ロボットの動きの記録や計算の結果). 3.8 より前には Python
+# 3.11 の配布物が無い
+hdf5 = [
+    "h5py>=3.8"
+]
 # 動画のコマを読む場合 (ロボットの実演のカメラ. FFmpeg は PyAV に入っている)
 video = [
     "av>=14"
@@ -47,7 +52,7 @@ huggingface = [
     "sentencepiece>=0.2"
 ]
 all = [
-    "ml-eda[parquet,excel,image,text,audio,video]"
+    "ml-eda[parquet,excel,image,text,audio,video,hdf5]"
 ]
 dev = [
     "pytest"
