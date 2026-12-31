@@ -15,6 +15,12 @@ KINDS = (
 ROLES = ("target", "time", "id", "text", "path", "label")
 
 
+# 元のファイルが変わったか無くなって, 1 件ずつの直し方では読めないときのエラー (直し方
+# は読み込み直すことだけなので, 読めない件を除く案内を付けない)
+class SourceChanged(ValueError):
+    pass
+
+
 @dataclass
 class Data:
     # 種類 (KINDS のどれか)

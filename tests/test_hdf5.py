@@ -22,6 +22,7 @@ from ml_eda import (
     is_hdf5, open_hdf5, profile, unpack_hdf5
 )
 from ml_eda import hdf5files
+from ml_eda.arrays import NO_TARGET
 
 # 記録の数 (番号の桁が変わる数)
 COUNT = 12
@@ -181,7 +182,9 @@ def packs(root: Path) -> list[str]:
     return places
 
 
-def assert_same(data: Data, same: Data, folder: Path) -> None:
+def assert_same(
+    data: Data, same: Data, folder: Path, chosen: Optional[dict] = None
+) -> None:
     """
     2 つのデータの, 表, 気付き, 書き出した配列が同じかを確認する関数
 
@@ -193,6 +196,8 @@ def assert_same(data: Data, same: Data, folder: Path) -> None:
         .npz から読んだデータ
     folder: Path
         書き出すフォルダ
+    chosen: Optional[dict] = None
+        推奨のレシピから変える所 (None なら変えない)
 
     Returns
     ----------
@@ -212,7 +217,7 @@ def assert_same(data: Data, same: Data, folder: Path) -> None:
     for name, held, result in zip("ab", (data, same), results):
         recipe = {**result["items"]["recommended"], "item_steps": [],
                   "split": {"method": "random", "valid": 0.2, "test": 0.2,
-                            "seed": 0}}
+                            "seed": 0}, **(chosen or {})}
         export_dataset(held, recipe, folder / name)
         text = (folder / name / "dataset.yaml").read_text(encoding="utf-8")
         assert str(folder) not in text and "opened" not in text
@@ -222,6 +227,8 @@ def assert_same(data: Data, same: Data, folder: Path) -> None:
         assert [*first] == [*second]
         for name in first:
             np.testing.assert_array_equal(first[name], second[name])
+        first, second = (item.arrays(split)[1] for item in written)
+        np.testing.assert_array_equal(first, second)
 
 
 @pytest.mark.parametrize("options", [
@@ -312,6 +319,134 @@ def test_files_same_as_npz(tmp_path: Path) -> None:
         assert [place.split("/")[0] for place in data.frame["path"]] == [
             "episode_0.npz"
         ]
+
+
+def write_tabled(
+    root: Path, name: str, table: list[str], packed: bool = False
+) -> Path:
+    """
+    1 件を 1 つのファイルにして並べ, 正解の表を横に置く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くフォルダ
+    name: str
+        ファイルの名前の形 (拡張子は除く)
+    table: list[str]
+        表の, 件ごとの値の並び (場所の列は除く)
+    packed: bool = False
+        .npz で書くか (偽なら HDF5)
+
+    Returns
+    ----------
+    root: Path
+        書いたフォルダ
+    """
+    lines = ["file_name,speed,memo"]
+    for index, values in enumerate(table):
+        place = root / name.format(item=index, group="ab"[index % 2])
+        place.parent.mkdir(parents=True, exist_ok=True)
+        arrays = {key: value for key, value in record(index).items()
+                  if key in ("actions", "obs/object")}
+        if packed:
+            np.savez(f"{place}.npz", **arrays)
+        else:
+            write_hdf5(Path(f"{place}.h5"), arrays)
+        ending = "npz" if packed else "h5"
+        lines.append(
+            f"{place.relative_to(root).as_posix()}.{ending},{values}"
+        )
+    (root / "metadata.csv").write_text("\n".join(lines), encoding="utf-8")
+
+    return root
+
+
+@pytest.mark.parametrize("name,same_name", [
+    ("case_{item:02}", "case_{item:02}"), ("run_{item}", "run_{item:02}"),
+    ("{group}/case_{item}", "{group}/case_{item:02}"),
+])
+def test_table_same_as_npz(
+    tmp_path: Path, name: str, same_name: str
+) -> None:
+    """
+    横に置いた正解の表を, .npz の横に置いたときと同じに読むことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        HDF5 の名前の形
+    same_name: str
+        番号の桁をそろえた名前の形
+
+    Returns
+    ----------
+    None
+    """
+    table = [f"{index * 0.5},NA" for index in range(COUNT)]
+    root = write_tabled(tmp_path / "h5", name, table)
+    npz = write_tabled(tmp_path / "npz", same_name, table, True)
+    data, same = (load_data(place, target=NO_TARGET) for place in (root, npz))
+    assert_same(data, same, tmp_path / "out", {
+        "task": "regression", "target": "speed"
+    })
+
+    # 表の行は, 番号の順に並べ直しても同じ件に付く
+    assert data.source["metadata"] == same.source["metadata"]
+    for index, speed in enumerate(data.frame["speed"]):
+        assert int(data.load_item(index).min()) == speed * 2
+
+    # 表だけを書き換えたときは, 前に広げた表を使わない
+    table[3] = "77,"
+    write_tabled(root, name, table)
+    again = load_data(root, target=NO_TARGET).frame
+    assert again.loc[again["speed"] == 77, "memo"].isna().tolist() == [True]
+
+
+def test_table_not_used(tmp_path: Path) -> None:
+    """
+    使えない表と, 横に置いたほかの種類のファイルを伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 表の行と結び付けられない, 何件も入ったファイル
+    root = tmp_path / "runs"
+    write_hdf5(root / "all.h5", demos())
+    (root / "metadata.csv").write_text("file_name,speed\nall.h5,1", "utf-8")
+    place, notes = open_hdf5(root)
+    assert notes[-1] == hdf5files.TABLE_MESSAGE
+    assert not (place / "metadata.csv").exists()
+
+    # 場所の列の無い表は, .npz と同じ文で止まる
+    table = ["1,x"] * 3
+    root = write_tabled(tmp_path / "h5", "case_{item}", table)
+    same = write_tabled(tmp_path / "npz", "case_{item}", table, True)
+    texts = []
+    for folder in (root, same):
+        (folder / "metadata.csv").write_text("name,speed\na,1", "utf-8")
+        with pytest.raises(ValueError) as caught:
+            load_data(folder)
+        texts.append(str(caught.value))
+    assert texts[0] == texts[1] and "file_name" in texts[0]
+
+    # ほかの種類のファイル. 説明のファイルは伝えない
+    (root / "metadata.csv").unlink()
+    (root / "photo.png").write_bytes(b"png")
+    (root / "spare").mkdir()
+    np.savez(root / "spare/old.npz", x=np.zeros(3))
+    (root / "README.md").write_text("説明", encoding="utf-8")
+    assert open_hdf5(root)[1][-1] == (
+        "使わないものは、ほかの種類のファイル 2 個 (photo.png、old.npz)です。"
+    )
 
 
 def test_whole_same_as_npz(tmp_path: Path) -> None:
@@ -698,6 +833,44 @@ def test_broken_inside(tmp_path: Path, own_temp: Path) -> None:
     assert not [*own_temp.iterdir()]
 
 
+@pytest.mark.parametrize("linked", ["case_1.h5", "metadata.csv"])
+def test_links(tmp_path: Path, linked: str) -> None:
+    """
+    選んだフォルダの外を指すリンクを, .npz と同じに, 設定で選んだときだけ読むことを確
+    認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    linked: str
+        リンクにするファイル
+
+    Returns
+    ----------
+    None
+    """
+    root = write_tabled(tmp_path / "h5", "case_{item}", ["1,x"] * 3)
+    outside = tmp_path / linked
+    (root / linked).replace(outside)
+    (root / linked).symlink_to(outside)
+    text = f"{linked} は読み込んだディレクトリの外を指すリンクなので読みません"
+    for read in (load_data, open_hdf5,
+                 lambda place: unpack_hdf5(place, tmp_path / "copy")):
+        with pytest.raises(ValueError, match=re.escape(text)):
+            read(root)
+    assert not (tmp_path / "copy").exists()
+    data = load_data(root, follow_links=True)
+    assert len(data.frame) == 3 and "speed" in data.frame
+
+    # 選んだもの自体はリンクでもよい. 広げた物が消えても読める
+    link = tmp_path / "link.h5"
+    link.symlink_to(write_hdf5(tmp_path / "blob", demos()))
+    data = load_data(link)
+    shutil.rmtree(open_hdf5(link)[0].parent)
+    assert data.load_item(3).shape[-1] == STEPS
+
+
 def test_reused(tmp_path: Path, own_temp: Path) -> None:
     """
     広げた物を使い回し, 使わなくなった物を消すことを確認する関数
@@ -742,6 +915,60 @@ def test_reused(tmp_path: Path, own_temp: Path) -> None:
     open_hdf5(other)
     assert not newer.exists()
     assert len([*own_temp.iterdir()]) == 1
+
+
+def test_restored(tmp_path: Path, own_temp: Path) -> None:
+    """
+    読み込んだ後に広げた物が消えても, 元が同じなら広げ直し, 元も変わっていれば読み込
+    み直すように伝えることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    own_temp: Path
+        広げた物を置くフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    path = write_hdf5(tmp_path / "all.h5", demos())
+    data = load_data(path, folders="pair", target="actions")
+    recipe = {
+        **profile(data)["items"]["recommended"], "item_steps": [],
+        "split": {"method": "random", "valid": 0.2, "test": 0.2, "seed": 0}
+    }
+    assert recipe["materials"] and data.frame["target"].notna().all()
+    export_dataset(data, recipe, tmp_path / "before")
+    shutil.rmtree(own_temp)
+    export_dataset(data, recipe, tmp_path / "after")
+    written = [
+        load_dataset(tmp_path / name) for name in ("before", "after")
+    ]
+    first, second = (item.materials("train") for item in written)
+    for name in first:
+        np.testing.assert_array_equal(first[name], second[name])
+
+    # 一部だけが消えたとき
+    packed = open_hdf5(path)[0] / "demo_05.npz"
+    packed.unlink()
+    assert data.load_item(5).min() == record(5)["obs/object"].min()
+    assert data.file_loader("demo_05.npz/actions").min() == 5
+
+    # 元も変わったときは, 件を除く案内を付けない
+    write_hdf5(path, demos(count=3))
+    shutil.rmtree(own_temp)
+    for read in (lambda: data.load_item(0),
+                 lambda: data.file_loader("demo_05.npz/actions"),
+                 lambda: export_dataset(data, recipe, tmp_path / "lost")):
+        with pytest.raises(ValueError) as caught:
+            read()
+        assert hdf5files.GONE_MESSAGE.rstrip("。") in str(caught.value)
+        assert "除いて" not in str(caught.value)
+    path.unlink()
+    with pytest.raises(ValueError, match="読み込み直してください"):
+        data.load_item(0)
 
 
 def test_in_pieces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -7,6 +7,7 @@ import os
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Optional, Union
 
@@ -422,11 +423,13 @@ def load_data(
         読める読み込みが無い場合と, 知らない読み込みの名前の場合
     """
     # 循環の import を避けるため, ここで読む
-    from ml_eda.hdf5files import open_hdf5
+    from ml_eda.hdf5files import open_hdf5, read_restored
 
     # 読み込みの選択. HDF5 は, 同じ中身の .npz に広げた場所を読む
     target = Path(path).expanduser()
-    place, notes = open_hdf5(target)
+    place, notes = open_hdf5(
+        target, option_flag(options, "follow_links", False)
+    )
     if loader is None:
         candidates = detect(place, **options)
         if not candidates:
@@ -449,6 +452,12 @@ def load_data(
         **({"opened": notes} if notes else {}),
         **data.source,
     }
+    if notes:
+        for name in ("item_loader", "file_loader"):
+            loader = getattr(data, name)
+            setattr(data, name, None if loader is None else partial(
+                read_restored, loader, target, place
+            ))
 
     return data
 

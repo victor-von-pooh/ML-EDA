@@ -17,7 +17,7 @@ import time
 import uuid
 import zipfile
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -25,9 +25,11 @@ from typing import Any, NamedTuple, Optional, Union
 
 import numpy as np
 
+from ml_eda.data import SourceChanged
+from ml_eda.loaders import check_inside
 from ml_eda.media import (
-    IMAGE_LEVELS, MAX_FILES, NOTE_SUFFIXES, SPLIT_NAMES, is_readme,
-    list_files, scan_levels
+    IMAGE_LEVELS, METADATA_TABLE, NOTE_SUFFIXES, SPLIT_NAMES, is_readme,
+    list_files, metadata_key, read_metadata, scan_levels
 )
 
 # HDF5 の拡張子
@@ -35,6 +37,18 @@ HDF5_EXTENSIONS = (".h5", ".hdf5", ".hdf", ".he5")
 
 # h5py が無いときの案内 (画面の文)
 INSTALL_HELP = "HDF5 を読むには h5py が必要です (pip install h5py)。"
+
+# 広げた物が消えていて, 元の HDF5 からも作り直せないときの文 (画面の文)
+GONE_MESSAGE = (
+    "元の HDF5 が、読み込んだ後に変わったか、無くなっています。データを読み込み直し"
+    "てください。"
+)
+
+# 正解の表を使わないときの文 (画面の文)
+TABLE_MESSAGE = (
+    f"表 {METADATA_TABLE} は使いません。表の行と結び付けられるのは、1 件を 1 つの "
+    "HDF5 にして、2 つ以上並べたときだけです。"
+)
 
 # 読む配列の型 (真偽値, 整数, 小数, 複素数)
 NUMBER_KINDS = "biufc"
@@ -117,6 +131,8 @@ class Plan(NamedTuple):
     packs: tuple
     # 読み方と, 使わなかったものの説明 (画面の文)
     notes: tuple
+    # 一緒に置く正解の表 (使わなければ None)
+    table: Optional[Path]
 
 
 def hdf5_files(target: Path) -> list[Path]:
@@ -142,14 +158,55 @@ def hdf5_files(target: Path) -> list[Path]:
     files = list_files(target, HDF5_EXTENSIONS, IMAGE_LEVELS)
     if not files:
         return files
-    others = sum(
-        entry.is_file() and not is_readme(entry.name)
+
+    return files if len(files) > len(other_files(target)) else []
+
+
+def other_files(target: Path) -> list[str]:
+    """
+    HDF5 と一緒に置いた, ほかの種類のファイルを並べる関数
+
+    Parameters
+    ----------
+    target: Path
+        ファイルかディレクトリ
+
+    Returns
+    ----------
+    others: list[str]
+        ディレクトリからの場所 (名前の順). 説明のファイルと, 直下の正解の表は除く. フ
+        ァイルなら空
+    """
+    others = sorted(
+        "/".join(parts) for entry, parts in scan_levels(target, IMAGE_LEVELS)
+        if entry.is_file() and not is_readme(entry.name)
+        and parts != (METADATA_TABLE,)
         and Path(entry.name).suffix.lower() not in (
             *HDF5_EXTENSIONS, *NOTE_SUFFIXES
-        ) for entry, _ in scan_levels(target, IMAGE_LEVELS)
-    )
+        )
+    ) if target.is_dir() else []
 
-    return files if len(files) > others else []
+    return others
+
+
+def table_of(target: Path) -> Optional[Path]:
+    """
+    HDF5 と一緒に置いた正解の表の場所を返す関数
+
+    Parameters
+    ----------
+    target: Path
+        ファイルかディレクトリ
+
+    Returns
+    ----------
+    table: Optional[Path]
+        直下の metadata.csv (無ければ None)
+    """
+    place = target / METADATA_TABLE
+    table = place if target.is_dir() and place.is_file() else None
+
+    return table
 
 
 def is_hdf5(path: Union[str, Path]) -> bool:
@@ -702,7 +759,7 @@ def read_plan(target: Path) -> Plan:
 
 def file_states(target: Path) -> tuple:
     """
-    HDF5 のファイルの, 場所, 大きさ, 更新時刻を並べる関数
+    HDF5 のファイルと正解の表の, 場所, 大きさ, 更新時刻を並べる関数
 
     Parameters
     ----------
@@ -712,12 +769,13 @@ def file_states(target: Path) -> tuple:
     Returns
     ----------
     states: tuple
-        ファイルごとの組 (書き直すと変わる)
+        読むファイルごとの組 (書き直すと変わる) の並びと, 使わないファイルの場所の並び
     """
-    states = tuple(
+    table = table_of(target)
+    states = (tuple(
         (str(file), file.stat().st_size, file.stat().st_mtime_ns)
-        for file in hdf5_files(target)
-    )
+        for file in [*hdf5_files(target), *([table] if table else [])]
+    ), tuple(other_files(target)))
 
     return states
 
@@ -786,9 +844,17 @@ def kept_plan(target: Path, states: tuple) -> Plan:
     ) else f"{places[0][-1]}.npz"
     check_names(target, packs)
     check_steps(target, packs)
-    notes = plan_notes(packs, given, ways, skipped)
 
-    return Plan(name, folder, tuple(packs), tuple(notes))
+    # 表の行は, 1 つのファイルが 1 件のときだけ結び付く
+    skipped += [(place, "ほかの種類のファイル") for place in other_files(target)]
+    notes, table = plan_notes(packs, given, ways, skipped), table_of(target)
+    if table is not None and not (
+        folder and len({pack.file for pack in packs}) == len(packs)
+    ):
+        notes.append(TABLE_MESSAGE)
+        table = None
+
+    return Plan(name, folder, tuple(packs), tuple(notes), table)
 
 
 def empty_message(target: Path, skipped: list) -> str:
@@ -1124,6 +1190,42 @@ def write_pack(file: Any, pack: Pack, place: Path) -> None:
                     ) from error
 
 
+def write_table(plan: Plan, target: Path, root: Path) -> None:
+    """
+    正解の表を, ファイルの場所を広げた後の名前に直して書く関数
+
+    Parameters
+    ----------
+    plan: Plan
+        広げ方
+    target: Path
+        HDF5 を並べたディレクトリ
+    root: Path
+        .npz を並べたディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    if plan.table is None:
+        return
+    place = root / plan.table.name
+    try:
+        frame = read_metadata(plan.table, "array")
+    except ValueError:
+        # 読めない理由は, .npz と一緒に置いた表と同じ所で伝える
+        shutil.copyfile(plan.table, place)
+        return
+    moved = {
+        metadata_key(pack.file.relative_to(target).as_posix()):
+        pack_place(root, pack).relative_to(root).as_posix()
+        for pack in plan.packs
+    }
+    frame.apply(
+        lambda column: column.map(metadata_key).map(moved).fillna(column)
+    ).to_csv(place, index=False, encoding="utf-8")
+
+
 @contextmanager
 def hdf5_heads(target: Path) -> Iterator[Path]:
     """
@@ -1152,6 +1254,7 @@ def hdf5_heads(target: Path) -> Iterator[Path]:
         root = Path(folder) / plan.name if plan.folder else Path(folder)
         for pack in plan.packs:
             write_pack(None, pack, pack_place(root, pack))
+        write_table(plan, target, root)
         yield root if plan.folder else pack_place(root, plan.packs[0])
 
 
@@ -1184,8 +1287,34 @@ def hdf5_notes(target: Path) -> list[str]:
     return notes
 
 
+def check_links(target: Path) -> None:
+    """
+    HDF5 か正解の表が, 選んだディレクトリの外を指すリンクなら止まる関数 (.npz と同じ決
+    まり)
+
+    Parameters
+    ----------
+    target: Path
+        HDF5 のファイルか, HDF5 を並べたディレクトリ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        外を指すリンクがある場合. 選んだもの自体はリンクでもよい
+    """
+    if target.is_dir():
+        for state in file_states(target)[0]:
+            place = Path(state[0])
+            check_inside(target, place, place.relative_to(target).as_posix())
+
+
 def unpack_hdf5(
-    path: Union[str, Path], folder: Union[str, Path]
+    path: Union[str, Path], folder: Union[str, Path],
+    follow_links: bool = False
 ) -> tuple[Path, list[str]]:
     """
     HDF5 を, 同じ中身の圧縮しない .npz に広げる関数
@@ -1196,6 +1325,8 @@ def unpack_hdf5(
         HDF5 のファイルか, HDF5 を並べたディレクトリ
     folder: Union[str, Path]
         広げる先のディレクトリ (無ければ作る)
+    follow_links: bool = False
+        選んだディレクトリの外を指すリンクも読むか
 
     Returns
     ----------
@@ -1208,13 +1339,16 @@ def unpack_hdf5(
     ValueError
         読めない場合と, 空きが足りない場合 (どちらも広げかけを残さない)
     """
-    plan = read_plan(Path(path).expanduser())
+    target = Path(path).expanduser()
+    plan = read_plan(target)
+    if not follow_links:
+        check_links(target)
     home = Path(folder).expanduser()
     home.mkdir(parents=True, exist_ok=True)
     needed, free = needed_bytes(plan), shutil.disk_usage(home).free
     if needed + SPARE_BYTES > free:
         raise ValueError(
-            f"{Path(path).name} を広げると {size_text(needed)} になりますが、空き"
+            f"{target.name} を広げると {size_text(needed)} になりますが、空き"
             f"は {size_text(free)} です。{size_text(needed + SPARE_BYTES)} 以上の"
             "空きを作ってから、選び直してください。"
         )
@@ -1231,6 +1365,7 @@ def unpack_hdf5(
             with h5py.File(file, "r") as source:
                 for pack in packs:
                     write_pack(source, pack, pack_place(writing, pack))
+        write_table(plan, target, writing)
         opened = home / plan.name
         remove_place(opened)
         (
@@ -1408,8 +1543,10 @@ def fill_entry(target: Path, entry: Path) -> tuple[Path, list[str]]:
         読めない場合と, 空きが足りない場合 (置く場所も残さない)
     """
     try:
-        place, notes = unpack_hdf5(target, entry)
-        files = [place] if place.is_file() else [*place.rglob("*.npz")]
+        place, notes = unpack_hdf5(target, entry, True)
+        files = [place] if place.is_file() else [
+            file for file in place.rglob("*") if file.is_file()
+        ]
         record = {
             "name": place.name, "notes": notes,
             "sizes": {file.relative_to(entry).as_posix(): file.stat().st_size
@@ -1426,7 +1563,9 @@ def fill_entry(target: Path, entry: Path) -> tuple[Path, list[str]]:
     return opened
 
 
-def open_hdf5(path: Union[str, Path]) -> tuple[Path, list[str]]:
+def open_hdf5(
+    path: Union[str, Path], follow_links: bool = False
+) -> tuple[Path, list[str]]:
     """
     HDF5 を一時フォルダに広げて, 広げた場所を返す関数
 
@@ -1437,6 +1576,8 @@ def open_hdf5(path: Union[str, Path]) -> tuple[Path, list[str]]:
     ----------
     path: Union[str, Path]
         場所
+    follow_links: bool = False
+        選んだディレクトリの外を指すリンクも読むか
 
     Returns
     ----------
@@ -1452,6 +1593,8 @@ def open_hdf5(path: Union[str, Path]) -> tuple[Path, list[str]]:
     target = Path(path).expanduser()
     if not hdf5_files(target):
         return target, []
+    if not follow_links:
+        check_links(target)
     with LOCK:
         home = cache_home()
         head, name = entry_names(target)
@@ -1462,3 +1605,43 @@ def open_hdf5(path: Union[str, Path]) -> tuple[Path, list[str]]:
         os.utime(entry)
 
     return opened
+
+
+def read_restored(
+    loader: Callable[[Any], Any], target: Path, place: Path, key: Any
+) -> Any:
+    """
+    1 件の中身を読み, 読めなければ, 広げた物を確かめてから読み直す関数
+
+    一時フォルダの物は, 読み込んでから長く経つと, OS などが消すことがある
+
+    Parameters
+    ----------
+    loader: Callable[[Any], Any]
+        1 件の中身を読む関数
+    target: Path
+        HDF5 のファイルか, HDF5 を並べたディレクトリ
+    place: Path
+        読み込んだときに広げた場所
+    key: Any
+        loader に渡す, 件の位置か場所
+
+    Returns
+    ----------
+    item: Any
+        中身
+
+    Raises
+    ----------
+    SourceChanged
+        広げた物が消えていて, 元の HDF5 も変わったか無くなっている場合
+    """
+    try:
+        item = loader(key)
+    except (OSError, ValueError):
+        # 元が同じなら, 広げ直す場所も同じになる
+        if open_hdf5(target, True)[0] != place:
+            raise SourceChanged(GONE_MESSAGE)
+        item = loader(key)
+
+    return item

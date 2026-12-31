@@ -21,7 +21,7 @@ from ml_eda.coarsen import (
     EARLY_ITEMS, coarse_sides, settle_coarse, shape_notes
 )
 from ml_eda.conversations import conversation_start
-from ml_eda.data import Data
+from ml_eda.data import Data, SourceChanged
 from ml_eda.demand import (
     DEMAND, DEMAND_KINDS, PREVIOUS, check_demand_values, demand_periods
 )
@@ -4046,6 +4046,8 @@ def item_reader(data: Data) -> Any:
         # 読めない件はファイルの場所を添えて, 除き方を案内
         try:
             item = data.load_item(index)
+        except SourceChanged:
+            raise
         except Exception as error:
             row = data.frame.iloc[index]
             where = row.get(
