@@ -888,6 +888,31 @@ def crossed_groups(
     return groups
 
 
+def named_groups(paths: list[str], parts: Parts) -> list[Group]:
+    """
+    名前で決めた組の相手を, 相手の名前ごとの組にする関数
+
+    Parameters
+    ----------
+    paths: list[str]
+        件の場所
+    parts: Parts
+        分け方
+
+    Returns
+    ----------
+    groups: list[Group]
+        相手の名前ごとの組 (相手の無い件は None)
+    """
+    groups = [Group(
+        name, name, parts.way,
+        [parts.places[path].get(name) for path in paths],
+        parts.extra.get(name, [])
+    ) for name in parts.others]
+
+    return groups
+
+
 def attach_files(
     frame: pd.DataFrame, root: Path, kind: str, parts: Optional[Parts],
     columns: list[str], found: dict[str, str], base: Optional[Path],
@@ -946,11 +971,7 @@ def attach_files(
     for held in (parts, more):
         if held is None:
             continue
-        groups += [Group(
-            name, name, held.way,
-            [held.places[path].get(name) for path in paths],
-            held.extra.get(name, [])
-        ) for name in held.others]
+        groups += named_groups(paths, held)
         mains += [held.main] * len(held.others)
     if not groups:
         return frame

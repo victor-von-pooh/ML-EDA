@@ -13,22 +13,24 @@ from typing import Any, Iterable, Mapping, NamedTuple, Optional, Union
 
 import pandas as pd
 
-from ml_eda.audio import read_inside
+from ml_eda.audio import read_inside, split_target_audio
 from ml_eda.cameras import scene_depths
 from ml_eda.data import Data
 from ml_eda.filepairs import (
     ANSWER_WORDS, FOLDER_WAYS, KIND_WORDS, MAIN_WORDS, PART_LIMIT, Parts,
-    depth_parts, divisions, extensions_of, find_parts, full_pairs, is_alike,
-    is_known, kind_of, made_parts, main_files, main_part, natural_key,
-    split_frames, split_pointed
+    crossed_groups, depth_parts, divisions, extensions_of, find_parts,
+    full_pairs, is_alike, is_known, kind_of, made_parts, main_files, main_part,
+    named_groups, natural_key, pair_labels, split_frames, split_pointed,
+    table_groups
 )
 from ml_eda.loaders import check_inside
 from ml_eda.media import (
     IMAGE_LEVELS, METADATA_FILE, METADATA_KINDS, METADATA_TABLE, SPLIT_NAMES,
-    list_files, metadata_key, read_cloud, read_image, read_metadata
+    attach_metadata, label_tables, list_files, metadata_key, metadata_plan,
+    read_cloud, read_image, read_metadata, read_planned, table_labels
 )
 from ml_eda.names import LOADER_NAMES, OPTION_NAMES
-from ml_eda.paired import material_name, stem_key
+from ml_eda.paired import Group, free_column, material_name, stem_key
 
 # 件の種類ごとの, 組の相手にできる種類. 点群は写真の相手にだけできる (写真から形を作
 # る課題では写真を渡すので, 点群の側から読む組は作らない)
@@ -472,12 +474,49 @@ def every_files(
 
     # 同じ種類の組の, 件にする側だけと組にする
     mains = [file.relative_to(root).as_posix() for file in kept]
-    more = None if columns or not others else (
-        find_mixed(mains, others, kind, depths)
-        or beside_parts(mains, others, bare_keys(parts))
+    more = None if columns or not others else added_parts(
+        mains, others, kind, depths, parts
     )
 
     return kept, Mixed(parts, columns, None, more)
+
+
+def added_parts(
+    mains: list[str], others: list[str], kind: str,
+    depths: Mapping[str, int], parts: Optional[Parts]
+) -> Optional[Parts]:
+    """
+    同じ種類の組の件に, 種類の違う相手だけを足す分け方を決める関数
+
+    件ごとのフォルダが少ないデータでは, フォルダどうしの組と読んだときに, 名前の分け方
+    が件の一部だけを拾うか, 件と同じ種類のファイルも相手に数えることがある
+
+    Parameters
+    ----------
+    mains: list[str]
+        同じ種類の組の, 件にする側の場所
+    others: list[str]
+        種類の違うファイルの場所
+    kind: str
+        件の種類
+    depths: Mapping[str, int]
+        場面の写真なら, 場面のフォルダの深さ
+    parts: Optional[Parts]
+        同じ種類の組の分け方
+
+    Returns
+    ----------
+    more: Optional[Parts]
+        分け方 (全ての件があり, 相手が全て件と違う種類のものだけ. 無ければ None)
+    """
+    found = find_mixed(mains, others, kind, depths)
+    fits = found is not None and {*mains} == {*found.places} and all(
+        kind_of(place) != kind for held in found.places.values()
+        for place in held.values()
+    )
+    more = found if fits else beside_parts(mains, others, bare_keys(parts))
+
+    return more
 
 
 def bare_keys(parts: Optional[Parts]) -> dict[str, tuple[str, ...]]:
@@ -602,8 +641,16 @@ def shared_text(table: Optional[pd.DataFrame], kind: str) -> str:
     owner, noun = (METADATA_KINDS[name]["noun"] for name in (kind, partner))
     text = (
         f"正解の表 {METADATA_TABLE} では、同じ{owner}を何件もの{noun}の相手にして"
-        f"います (例: {keys[keys.duplicated()].iloc[0]})。{owner}を 1 件ずつのデー"
-        f"タにはできないので、「{LOADER_NAMES[f'{partner}_folder']}」として読み込"
+        f"います (例: {keys[keys.duplicated()].iloc[0]})。"
+    )
+
+    # 点群の側から読む組は無いので, 件の側を点群の数だけ用意する案内
+    loader = LOADER_NAMES.get(f"{partner}_folder")
+    text += (
+        f"1 つの{owner}と組にできる{noun}は 1 つだけです。{noun}ごとに、{owner}を"
+        "別の名前でコピーして置き、その場所を表に書いてください。"
+    ) if loader is None else (
+        f"{owner}を 1 件ずつのデータにはできないので、「{loader}」として読み込"
         f"み、読み込みの設定「{OPTION_NAMES['folders']}」を「{FOLDER_WAYS['pair']}"
         f"」にしてください。{noun}を 1 件ずつのデータ、{owner}をその相手として読み"
         "ます。"
@@ -797,45 +844,182 @@ def guess_every(path: Union[str, Path], kind: str) -> Optional[dict]:
     root = Path(path)
     if not root.is_dir() or not other_places(root, kind):
         return None
-    _, table, plain, pointed = guess_files(root, kind)
     try:
+        files, table, pointed = planned_files(root, kind)
+        if not files:
+            return None
         kept, mixed = every_files(
-            root, plain, kind, bool(pointed), None, table
+            root, files, kind, bool(pointed), None, table
+        )
+        kept = kept if kind != "image" else labeled_files(
+            root, kept, mixed.parts
+        )
+        groups = every_groups(
+            root, [file.relative_to(root).as_posix() for file in kept], kind,
+            table, pointed, mixed
         )
     except ValueError:
         return None
-    if not kept or mixed.more is None and not (
+    if mixed.more is None and not (
         mixed.columns and (pointed or mixed.parts is not None)
     ):
         return None
 
-    # 表の列が指す同じ種類のファイル, 種類の違うファイル, 名前で決めた組の順 (読み込
-    # みが相手を足す順)
-    kinds = {
-        str(name): kind for name in table.columns if name != METADATA_FILE
-        and {metadata_key(value) for value in table[name]} & {*pointed}
-    } if table is not None else {}
-    kinds.update({name: str(kind_of(next(iter(found.values()))))
-                  for name, found in mixed.columns.items()})
-    if mixed.parts is not None:
-        kinds.update(dict.fromkeys(mixed.parts.others, kind))
-    if mixed.more is not None:
-        kinds.update({name: str(next(
-            kind_of(held[name]) for held in mixed.more.places.values()
-            if name in held
-        )) for name in mixed.more.others})
+    # 種類の違う相手のある件の数
+    kinds = [next((kind_of(place) for place in (*group.places, *group.extra)
+                   if place is not None), None) or kind for group in groups]
+    crossed = [group.places for group, own in zip(groups, kinds)
+               if own != kind]
+    count = sum(any(held) for held in zip(*crossed))
+    if not count:
+        return None
     used: set[str] = set()
     guess = {
         "main": "" if mixed.parts is None else mixed.parts.main,
-        "others": [*kinds], "kinds": [*kinds.values()],
-        "names": [material_name(name, used, KIND_WORDS[other]["base"])
-                  for name, other in kinds.items()],
-        "count": max(map(len, mixed.columns.values())) if (
-            mixed.more is None
-        ) else sum(map(bool, mixed.more.places.values())),
+        "others": [group.place for group in groups], "kinds": kinds,
+        "names": [material_name(group.column, used, KIND_WORDS[own]["base"])
+                  for group, own in zip(groups, kinds)],
+        "count": count,
     }
 
     return guess
+
+
+def planned_files(
+    root: Path, kind: str
+) -> tuple[list[Path], Optional[pd.DataFrame], dict[str, str]]:
+    """
+    組を決める前の件にするファイルと正解の表を, 読み込みと同じ手順で決める関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    kind: str
+        image か audio
+
+    Returns
+    ----------
+    planned: tuple[list[Path], Optional[pd.DataFrame], dict[str, str]]
+        件にするファイル (読み込みが理由を伝えて止まる, 全ての音声が正解の音声のフォル
+        ダでは空), 正解の表 (無いか使わなければ None), 表が指す同じ種類のファイルの
+        場所
+
+    Raises
+    ----------
+    ValueError
+        正解の表を使えず, 読み込みも止まる場合
+    """
+    files = list_files(root, extensions_of(kind), IMAGE_LEVELS)
+    kept, table, pointed = files, None, {}
+    if kind == "image" and files:
+        # ラベルの列などもある表では, 表が指す画像を件から外さない
+        plan = metadata_plan(root)
+        if plan is not None:
+            table, _ = read_planned(plan, root, files, None)
+        if table is not None and not plan["optional"]:
+            kept, pointed = split_pointed(table, root, files)
+    elif files and (root / METADATA_TABLE).is_file():
+        table = read_metadata(root / METADATA_TABLE, kind)
+        kept, record = split_target_audio(table, root, files)
+        pointed = dict(record.get("places") or {})
+
+    # 相手の側を file_name に書いた表なら, 件の側から見た表への置き換え
+    turned = None if kept and pointed else turned_table(table, kind)
+    planned = (kept, table, pointed) if turned is None else (
+        files, turned, {}
+    )
+
+    return planned
+
+
+def labeled_files(
+    root: Path, files: list[Path], parts: Optional[Parts]
+) -> list[Path]:
+    """
+    件にする画像のうち, ラベルの表に無くて読み込みが除くものを, 件から外す関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    files: list[Path]
+        件にする画像
+    parts: Optional[Parts]
+        同じ種類の組の分け方
+
+    Returns
+    ----------
+    kept: list[Path]
+        残る画像 (クラスのフォルダがあるか, ラベルの表が 1 つでなければ全て)
+
+    Raises
+    ----------
+    ValueError
+        ラベルの表を使えず, 読み込みも止まる場合
+    """
+    tables = label_tables(root) if (
+        pair_labels(root, files, parts, splits=True) is None
+    ) else []
+    kept = files if len(tables) != 1 else (
+        table_labels(root, files, *tables[0])[0]
+    )
+
+    return kept
+
+
+def every_groups(
+    root: Path, mains: list[str], kind: str, table: Optional[pd.DataFrame],
+    pointed: dict[str, str], mixed: Mixed
+) -> list[Group]:
+    """
+    EVERY_WAY で読むときの組を, 読み込む前に, 読み込みと同じ順で並べる関数
+
+    Parameters
+    ----------
+    root: Path
+        読むディレクトリ
+    mains: list[str]
+        件の場所
+    kind: str
+        件の種類
+    table: Optional[pd.DataFrame]
+        正解の表 (無ければ None)
+    pointed: dict[str, str]
+        正解の表が指す同じ種類のファイルの場所 (split_pointed)
+    mixed: Mixed
+        組の決め方 (every_files)
+
+    Returns
+    ----------
+    groups: list[Group]
+        表の列が指す同じ種類のファイル, 表の列が指す種類の違うファイル, 名前で決め
+        た同じ種類の組と種類の違う組の順
+
+    Raises
+    ----------
+    ValueError
+        正解の表の列を足せず, 読み込みも止まる場合
+    """
+    groups, columns = [], []
+    if table is not None:
+        rows, record = attach_metadata(
+            pd.DataFrame({"path": mains}), table, kind
+        )
+        columns = record["columns"]
+        groups = [*table_groups(root, rows, kind, columns, pointed),
+                  *crossed_groups(rows, mixed.columns)]
+
+    # 名前で決めた組の列は, 読み込みが作る列と正解の表の列に重ねない
+    taken = {*METADATA_KINDS[kind]["made"], *columns, "path", "label"}
+    for parts in (mixed.parts, mixed.more):
+        if parts is not None:
+            groups += [
+                group._replace(column=free_column(group.column, taken))
+                for group in named_groups(mains, parts)
+            ]
+
+    return groups
 
 
 def every_findings(data: Data) -> list[dict]:
