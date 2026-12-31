@@ -142,7 +142,8 @@ FOLDERS_HELP = (
     "は、blur/001.png と sharp/001.png のように名前の 1 か所だけが違うファイル"
     "を組にし、片方を 1 件ずつのデータ、もう片方をその相手にする。image/001.png "
     "と audio/001.wav のような画像と音声の組や、画像と点群の組も同じ。"
-    "pair_folder はフォルダの名前、pair_file はファイルの名前だけを、違う所とみ"
+    "pair_all は、left/001.png と right/001.png の組に cloud/001.ply も並ぶとき"
+    "に、種類の違う相手も全て足す。pair_folder はフォルダの名前、pair_file はファイルの名前だけを、違う所とみ"
     "なす)"
 )
 
@@ -1304,7 +1305,7 @@ def load_images(
         attach_files, folder_way, pair_labels, split_frames, split_pointed
     )
     from ml_eda.mixedkinds import (
-        Mixed, item_files, read_partner, turned_table
+        EVERY_WAY, Mixed, item_files, read_partner, turned_table
     )
 
     # ファイルの一覧 (無い場合は置き方を案内). ルートは絶対パス
@@ -1331,10 +1332,10 @@ def load_images(
     if written is not None and not plan["optional"]:
         files, pointed = split_pointed(written, root, files)
     mixed, beside = Mixed(None, {}, None), []
-    way = folder_way(options.get("folders"))
+    way = folder_way(options.get("folders"), (EVERY_WAY,))
     if path.is_dir() and way != "class":
-        turned = turned_table(written, "image") if way == "pair" and (
-            not pointed
+        turned = turned_table(written, "image") if (
+            way in ("pair", EVERY_WAY) and not pointed
         ) else None
         written = written if turned is None else turned
         files, mixed = item_files(root, files, "image", bool(pointed), base,
@@ -1412,7 +1413,7 @@ def load_images(
         frame = attach_files(
             frame, root, "image", mixed.parts,
             metadata["columns"] if metadata else [], pointed, base, paired,
-            beside, mixed.columns, mixed.same
+            beside, mixed.columns, mixed.same, mixed.more
         )
     # 学習用とテスト用などに分けたフォルダの名前 (カメラの位置のファイルに書いた分け
     # 方の列があれば, 同じ列を 2 つ作らない)
@@ -2843,11 +2844,13 @@ def add_paired(result: dict, findings: list[dict], data: Data) -> None:
     """
     # 組の部品は, この部品を使う側なので使うときに読む
     from ml_eda.filepairs import class_findings, file_findings
+    from ml_eda.mixedkinds import every_findings
     from ml_eda.paired import paired_findings
 
     findings.extend(paired_findings(data.source, data.kind))
     findings.extend(file_findings(data.source, data.kind))
     findings.extend(class_findings(data))
+    findings.extend(every_findings(data))
     add_drafts(result, data.source)
 
 
