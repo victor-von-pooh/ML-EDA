@@ -71,9 +71,10 @@ from ml_eda.names import (
 )
 from ml_eda.npzfiles import (
     LEAST_ITEMS, NPZ_SUFFIX, array_header, array_paths, item_place,
-    npz_groups, npz_headers, packs_problem
+    load_array, npz_groups, npz_headers, packed_array, packs_problem
 )
 from ml_eda.packed import EXTRA_OPTION, attach_packed, extra_advice
+from ml_eda.runcounts import attach_runs, runs_findings
 from ml_eda.runs import group_columns
 
 # 1 件 1 ファイルの配列の拡張子
@@ -1323,7 +1324,10 @@ def load_array_file(path: Path, **options: Any) -> Data:
         column_arrays(path, headers, count, names, chosen["single"])
         if path.suffix.lower() == ".npz" else ({}, [])
     )
-    frame = frame.assign(**values)
+    frame, counted = attach_runs(frame.assign(**values), values, {
+        name: shape for name, (shape, _) in headers.items()
+        if shape[:1] == (count,)
+    }, lambda name: packed_array(path, name))
 
     # 入力と正解のほかの配列
     added: dict = {}
@@ -1348,7 +1352,7 @@ def load_array_file(path: Path, **options: Any) -> Data:
     )
     data.source = {**array_source(sides, {
         **chosen, "skipped": skipped, "form": path.suffix.lower()
-    }), **added}
+    }), **added, **counted}
 
     return data
 
@@ -1507,7 +1511,8 @@ def value_columns(data: Data) -> list[str]:
     ----------
     names: list[str]
         読み込みが作った列 (件の名前, 統計, 元の長さ, 学習用やテスト用のフォルダ
-        の名前) と, 配列のファイルの場所を書いた列 (組の配列の列も) を除く列
+        の名前, 数えた回の番号) と, 配列のファイルの場所を書いた列 (組の配列の列
+        も) を除く列
     """
     # 長さの部品は, この部品を使う側なので使うときに読む
     from ml_eda.lengths import length_columns
@@ -1518,7 +1523,8 @@ def value_columns(data: Data) -> list[str]:
     framed = bool(choice.get("frames"))
     unused = {*made_columns(paired, framed), *(choice.get("places") or []),
               *paired_columns(data.source), *length_columns(data.source),
-              (data.source.get("folder_split") or {}).get("column")}
+              (data.source.get("folder_split") or {}).get("column"),
+              (data.source.get("counted_runs") or {}).get("column")}
     names = [str(name) for name in data.frame.columns if name not in unused]
 
     return names
@@ -2970,6 +2976,14 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     stacks = pairs.get("stacks")
     if stacks is not None:
         frame = attach_values(frame, root, stacks, len(sides) > 1)
+        if len(stacks.groups) == 1:
+            held, = stacks.groups.values()
+            frame, counted = attach_runs(frame, {
+                name: frame[name] for name in stacks.values
+            }, {name: array_header(root / place)[0]
+                for name, place in held.items()},
+                lambda name: load_array(root / held[name], "r"))
+            added |= counted
         added["array_kinds"] |= {
             "outside": len(stacks.outside),
             "outside_examples": stacks.outside[:EXAMPLES],
@@ -4023,6 +4037,7 @@ def array_findings(data: Data, result: dict) -> list[dict]:
     findings.extend(reading_findings(source, choice, result))
 
     # 分け方と並びの前提
+    findings.extend(runs_findings(source))
     findings.append(group_finding(
         data, result["groups"],
         result["recommended"].get("task") == "classification"

@@ -66,8 +66,10 @@ def load_records(root: Path, **columns: np.ndarray) -> Data:
 
 @pytest.mark.parametrize("columns, names", [
     ({"rewards": np.arange(COUNT) * 0.1, "terminals": end_marks(),
-      "timeouts": np.zeros(COUNT, bool)}, []),
-    ({"rewards": np.arange(COUNT) % 4, "dones": end_marks() * 1.0}, []),
+      "timeouts": np.zeros(COUNT, bool)}, ["episode"]),
+    ({"rewards": np.arange(COUNT) % 4, "dones": end_marks() * 1.0},
+     ["episode"]),
+    ({"rewards": np.arange(COUNT) % 4, "dones": np.ones(COUNT)}, []),
     ({"timestep": np.arange(COUNT) % LENGTH, "action": np.arange(COUNT) % 5},
      []),
     ({"terminals": end_marks(), "speed": np.arange(COUNT) % 3 * 0.5,
@@ -79,8 +81,8 @@ def test_marks_are_not_offered_as_groups(
     tmp_path: Path, columns: dict[str, np.ndarray], names: list[str]
 ) -> None:
     """
-    報酬, 終わりの印, 時刻の番号, 動作と, 2 種類だけの条件を勧めず, 回の番号を先頭に
-    するか. 問いの文にも同じ列だけが並ぶか
+    報酬, 終わりの印, 時刻の番号, 動作と, 2 種類だけの条件を勧めず, 回の番号 (無ければ,
+    終わりの印から数えたもの) を先頭にするか. 問いの文にも同じ列だけが並ぶか
 
     Parameters
     ----------
@@ -110,13 +112,30 @@ def test_marks_are_not_offered_as_groups(
     ("isTerminal", False, True), ("time_step", False, True),
     ("discrete_actions", False, True), ("step_size", False, False),
     ("流速", False, False), ("speed", False, False),
+    ("回", True, False), ("回数目", True, False), ("試行", True, False),
+    ("試行番号", True, False), ("試行_No.", True, False),
+    ("エピソードID", True, False), ("計算番号", True, False),
+    ("実験番号", True, False), ("シーン", True, False),
+    ("回転数", False, False), ("回数", False, False),
+    ("計算時間", False, False), ("実験条件", False, False),
+    ("報酬", False, True), ("終了フラグ", False, True),
+    ("終わりの印", False, True), ("打ち切り", False, True),
+    ("行動 1", False, True), ("動作", False, True),
+    ("次の状態", False, True), ("時刻 (s)", False, True),
+    ("時間［秒］", False, True), ("ステップ", False, True),
+    ("フレーム番号", False, True), ("時間ステップ", False, True),
+    ("反応時間", False, False), ("加熱時間", False, False),
+    ("終了_温度", False, False), ("動作モード", False, False),
+    ("ステップ幅", False, False), ("次元", False, False),
+    ("t", False, True), ("t_index", False, True), ("T", False, False),
+    ("T (K)", False, False), ("流速_t", False, False),
 ])
 def test_names_of_runs_and_moments(
     name: str, run: bool, moment: bool
 ) -> None:
     """
-    回の番号の名前と, 1 つの時刻の値の名前を見分けるか. 長さや条件の名前は, どちらに
-    もしないか
+    回の番号の名前と, 1 つの時刻の値の名前を, 日本語でも見分けるか. 長さや条件の名前
+    と, 温度のことが多い大文字の T は, どちらにもしないか
 
     Parameters
     ----------

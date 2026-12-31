@@ -5,6 +5,7 @@
 同じ値の件があっても回を表さないので, 名前と値の種類の数で見分ける
 """
 import re
+import unicodedata
 from typing import Collection
 
 import pandas as pd
@@ -12,24 +13,46 @@ import pandas as pd
 # 何回目の計算か記録かを表す名前の先頭の語と, 後ろに続いてよい番号の語
 RUN_WORDS = (
     "episode", "ep", "traj", "trajectory", "rollout", "run", "demo",
-    "sequence", "seq", "trial", "simulation", "sim", "scene"
+    "sequence", "seq", "trial", "simulation", "sim", "scene", "回", "回目",
+    "何回目", "回数目", "試行", "エピソード", "軌跡", "ロールアウト", "デモ", "実演",
+    "計算", "実験", "シミュレーション", "シーン", "場面"
 )
-NUMBER_WORDS = ("index", "idx", "id", "number", "no")
+NUMBER_WORDS = (
+    "index", "idx", "id", "number", "no", "番号", "番目", "回目", "回",
+    "インデックス"
+)
 
 # 動作をした後で分かる値の名前の語 (次の状態, 報酬, 終わりの印)
-LATER_WORDS = (
-    "next", "reward", "rewards", "done", "dones", "terminal", "terminals",
-    "terminated", "termination", "terminations", "truncated", "truncation",
-    "truncations", "timeout", "timeouts"
+NEXT_WORD = "next"
+REWARD_WORDS = ("reward", "rewards", "報酬")
+END_WORDS = (
+    "done", "dones", "terminal", "terminals", "terminated", "termination",
+    "terminations", "truncated", "truncation", "truncations", "timeout",
+    "timeouts", "終了", "終わり", "終端", "打ち切り", "打切り", "時間切れ"
 )
+LATER_WORDS = (NEXT_WORD, *REWARD_WORDS, *END_WORDS)
 
 # 選んだ動作の名前の終わりの語と, 回の中で何番目か何秒かの名前の語. 同じ値の件が, どの
 # 回にもある
-ACTION_WORDS = ("action", "actions")
+ACTION_WORDS = ("action", "actions", "動作", "行動")
 STEP_WORDS = (
     "step", "steps", "timestep", "timesteps", "frame", "frames", "time",
-    "times", "timestamp", "timestamps", "t"
+    "times", "timestamp", "timestamps", "t", "時刻", "時間", "ステップ",
+    "タイムステップ", "時間ステップ", "フレーム", "コマ", "タイムスタンプ"
 )
+
+# 温度のことが多い大文字の T. 時刻の t と取り違えないように, 小文字にしない
+TEMPERATURE = "T"
+
+# 名前の後ろに括弧で書いた単位と, 1 つの語 (英字の語と, ほかの文字の続き)
+UNITS = re.compile(r"[(\[][^)\]]*[)\]]")
+LETTERS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[^\W\d_A-Za-z]+")
+
+# 日本語の名前の, 語の間に空きが無い所. 「次の状態」の始めと, 「試行番号」「終了フラグ」
+# の終わり
+NEXT_HEAD = re.compile("次の(?=.)|次(?=状態|観測)")
+FLAG_WORDS = ("の印", "フラグ", "判定")
+TAIL = re.compile(f"(?<=.)({'|'.join((*NUMBER_WORDS, *FLAG_WORDS))})$")
 
 # 回や計算の番号と分からない列を勧めるときの, 値の種類の下限. 2 種類だけの値は, 印や条件
 # の有無のことが多く, 学習用, 検証用, テスト用の 3 つにも分けられない
@@ -38,7 +61,7 @@ LEAST_GROUPS = 3
 
 def words_of(name: str) -> list[str]:
     """
-    列の名前を, 英字の語に分ける関数
+    列の名前を, 語に分ける関数
 
     Parameters
     ----------
@@ -48,11 +71,24 @@ def words_of(name: str) -> list[str]:
     Returns
     ----------
     words: list[str]
-        小文字にした語 (記号と数字と, 小文字に続く大文字の前で分ける)
+        英字は小文字にした語 (記号と数字と, 小文字に続く大文字の前で分ける. 大文字の
+        T だけは温度のことが多いのでそのまま残す). 日本語は, 始めの「次の」を
+        NEXT_WORD に替え, 終わりの「番号」「フラグ」などを分けた語. 括弧に書いた単位
+        は除く
     """
-    words = [word.lower() for word in re.findall(
-        r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", name
-    )]
+    words = []
+    plain = UNITS.sub(" ", unicodedata.normalize("NFKC", name))
+    for word in LETTERS.findall(plain):
+        if word.isascii():
+            words.append(word if word == TEMPERATURE else word.lower())
+            continue
+        head = NEXT_HEAD.match(word)
+        if head is not None:
+            words.append(NEXT_WORD)
+            word = word[head.end():]
+        words += [word] if word in RUN_WORDS else [
+            part for part in TAIL.split(word) if part
+        ]
 
     return words
 
@@ -69,8 +105,8 @@ def is_run(name: str) -> bool:
     Returns
     ----------
     run: bool
-        run, episode, episode_index, traj_id などなら True. 長さや合計
-        (episode_length など) は False
+        run, episode, episode_index, traj_id, 試行番号 などなら True. 長さや合計
+        (episode_length, 計算時間 など) は False
     """
     words = words_of(name)
     run = bool(words) and words[0] in RUN_WORDS and all(
@@ -92,16 +128,18 @@ def is_moment(name: str) -> bool:
     Returns
     ----------
     moment: bool
-        reward, terminals, action, timestep などなら True. step_size のように, 時刻
-        の語にほかの語が続く名前は False
+        reward, terminals, action, timestep, 終了フラグ, 時刻 などなら True.
+        step_size や 加熱時間 のように, 時刻の語にほかの語が付く名前は False. 英語の
+        報酬と終わりの語は, ほかの語が付いても True (done_flag など)
     """
     words = words_of(name)
-    counted = not {*STEP_WORDS}.isdisjoint(words) and {*words} <= {
-        *STEP_WORDS, *NUMBER_WORDS
-    }
-    moment = not {*LATER_WORDS}.isdisjoint(words) or (
-        words[-1:] != [] and words[-1] in ACTION_WORDS
-    ) or counted
+    while words and words[-1] in NUMBER_WORDS:
+        words.pop()
+    whole = {*LATER_WORDS, *ACTION_WORDS, *STEP_WORDS, *FLAG_WORDS,
+             *NUMBER_WORDS}
+    moment = bool(words) and ({*words} <= whole or any(
+        word.isascii() and word in LATER_WORDS for word in words
+    ) or words[-1].isascii() and words[-1] in ACTION_WORDS)
 
     return moment
 
