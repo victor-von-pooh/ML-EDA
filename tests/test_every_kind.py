@@ -461,8 +461,8 @@ def test_photo_shared_by_clouds_is_told(tmp_path: Path, way: str) -> None:
 
 
 @pytest.mark.parametrize("extra, kind, names", [
-    ("label", "image", ["cloud", "right_array"]),
-    ("width", "image", ["cloud", "right_array"]),
+    ("label", "image", ["right", "cloud"]),
+    ("width", "image", ["right", "cloud"]),
     ("text", "image", ["right", "cloud"]),
     ("sample_rate", "audio", None),
 ])

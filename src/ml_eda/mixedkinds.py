@@ -20,8 +20,8 @@ from ml_eda.filepairs import (
     ANSWER_WORDS, FOLDER_WAYS, KIND_WORDS, MAIN_WORDS, PART_LIMIT, Parts,
     crossed_groups, depth_parts, divisions, extensions_of, find_parts,
     full_pairs, is_alike, is_known, kind_of, made_parts, main_files, main_part,
-    named_groups, natural_key, pair_labels, split_frames, split_pointed,
-    table_groups
+    named_groups, natural_key, pair_labels, split_frames, split_listed,
+    split_pointed, table_groups
 )
 from ml_eda.loaders import check_inside
 from ml_eda.media import (
@@ -411,9 +411,33 @@ def item_files(
             raise ValueError(
                 f"{owner}と組になる{noun}が見つかりません。{more}"
             )
-    kept, parts = main_files(root, files, kind, joined, base, chosen, more)
+    kept, parts = main_files(
+        root, files, kind, joined, base, chosen, more,
+        table_rows(table) if joined else ()
+    )
 
     return kept, Mixed(parts, {}, None)
+
+
+def table_rows(table: Optional[pd.DataFrame]) -> set[str]:
+    """
+    正解の表に自分の行があるファイルの場所を並べる関数
+
+    Parameters
+    ----------
+    table: Optional[pd.DataFrame]
+        正解の表 (無ければ None)
+
+    Returns
+    ----------
+    rows: set[str]
+        metadata_key でそろえた場所
+    """
+    rows = set() if table is None else {
+        metadata_key(value) for value in table[METADATA_FILE]
+    }
+
+    return rows
 
 
 def every_files(
@@ -469,7 +493,7 @@ def every_files(
     )
     kept, parts = main_files(
         root, files, kind, joined or bool(columns), base, "pair",
-        mixed_hint(places, others)
+        mixed_hint(places, others), table_rows(table) if joined else ()
     )
 
     # 同じ種類の組の, 件にする側だけと組にする
@@ -913,12 +937,12 @@ def planned_files(
     files = list_files(root, extensions_of(kind), IMAGE_LEVELS)
     kept, table, pointed = files, None, {}
     if kind == "image" and files:
-        # ラベルの列などもある表では, 表が指す画像を件から外さない
         plan = metadata_plan(root)
         if plan is not None:
             table, _ = read_planned(plan, root, files, None)
-        if table is not None and not plan["optional"]:
-            kept, pointed = split_pointed(table, root, files)
+        if table is not None:
+            split = split_listed if plan["optional"] else split_pointed
+            kept, pointed = split(table, root, files)
     elif files and (root / METADATA_TABLE).is_file():
         table = read_metadata(root / METADATA_TABLE, kind)
         kept, record = split_target_audio(table, root, files)
