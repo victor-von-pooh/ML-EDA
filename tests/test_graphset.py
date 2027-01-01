@@ -303,7 +303,7 @@ def test_same_network_stays_together(tmp_path: Path) -> None:
     recipe = {"unit": "graph", "split": {"same_network": "shared"}}
     assert "ではありません" in plan_graphs(data, recipe).notes[0]
 
-    # 列に書いてある分け方は, 同じ網が 2 つの分割に入っていても直さない
+    # 列に書いてある分け方は同じ網が 2 つの分割に入っていても直さない
     recipe = {"unit": "graph", "split": {"method": "given", "column": "part"}}
     order = data.frame["graph"].str.split("-", expand=True).astype(int)
     for spot, words in ((1, "ではありません"), (0, "入っています (元の網は 10")):
