@@ -269,7 +269,7 @@ def audio_chunks(path: Path) -> dict:
     ValueError
         読めないファイルの場合
     """
-    # 録音の区間は, ファイルのヘッダーの長さだけを替える
+    # 録音の区間はファイルのヘッダーの長さだけを替える
     part = part_of(path)
     if part is not None:
         chunks = audio_chunks(part.file)
@@ -391,7 +391,7 @@ def read_audio(
     ValueError
         読めない形式の場合
     """
-    # 読む範囲. 録音の区間は, ファイルの途中から決まった長さだけ
+    # 読む範囲. 録音の区間はファイルの途中から決まった長さだけ
     place = Path(path)
     part, first, count = part_of(place), 0, None
     if part is not None:

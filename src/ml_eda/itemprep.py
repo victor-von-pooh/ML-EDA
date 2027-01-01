@@ -1741,7 +1741,7 @@ def check_entry_steps(steps: Any, kind: str) -> list[dict]:
             )
         step = ITEM_STEPS[op]
 
-        # 登録簿の引数だけ (知らない引数は黙って無視しない). 元の数の縮め方は, 元の
+        # 登録簿の引数だけ (知らない引数は黙って無視しない). 元の数の縮め方は元の
         # 数にする手順と組で使うので, ファイルに残す項目では使えない
         params = [name for name in step.params
                   if op != "resize" or name != "method"]

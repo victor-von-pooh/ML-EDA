@@ -3616,7 +3616,7 @@ def check_kept_target(data: Data, recipe: dict) -> None:
     if target in numbers:
         return
 
-    # 直し方は, 外す, 数の列を選ぶ, クラスを予測する, の順
+    # 直し方は外す, 数の列を選ぶ, クラスを予測する, の順
     choose = (
         "値を残す場合は、数の列を選んでください (選べる列: "
         f"{'、'.join(numbers)})。" if numbers else ""
@@ -4516,7 +4516,7 @@ def group_finding(
     method = SPLIT_METHOD_NAMES["group"]
     frames = choice.get("frames")
     if frames is not None and frames["files"] == 1:
-        # 新しい計算での当たり方は, 1 回の計算からは測れない
+        # 新しい計算での当たり方は 1 回の計算からは測れない
         found = array_finding(
             "warning", "grouped_items",
             "計算が 1 回分だけなので、時刻の順に並べて、後ろの時刻を検証用と"

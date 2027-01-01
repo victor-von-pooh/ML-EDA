@@ -169,7 +169,7 @@ def align_materials(kind: str, recipe: dict) -> None:
     ----------
     None
     """
-    # 元の数の縮め方は, 元の数にする手順を置いた入力データだけのもの
+    # 元の数の縮め方は元の数にする手順を置いた入力データだけのもの
     shared = [
         {name: value for name, value in step.items()
          if step["op"] != "resize" or name != "method"}
