@@ -1448,7 +1448,7 @@ def split_frames(
     ----------
     split: tuple[list[Path], list[FrameFiles]]
         件にする画像と, 項目ごとの指された画像. 自分も写真である画像 (次の写真を
-        指す項目など) は件にも残す
+        指す項目など) は, 件にも残す
     """
     places = [file.relative_to(root).as_posix() for file in files]
     beside, left = frame_files(root, places, base)

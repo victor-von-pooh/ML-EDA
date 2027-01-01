@@ -516,7 +516,7 @@ def written_version(target: Path) -> Optional[int]:
         バージョン (dataset.yaml が無いか, 読めなければ None)
     """
     # format_version だけを見る. 調べられない場所 (権限の無いフォルダ
-    # など) は読めない理由の側で扱う
+    # など) は, 読めない理由の側で扱う
     path = target / "dataset.yaml"
     try:
         if not path.is_file():

@@ -531,7 +531,7 @@ def test_review_fixes_units_panel() -> None:
     )
 
     # 大きな列は標本で判定する (全ての値で判定するのと同じ答え). 日付の
-    # 区切りを含むが日時でない郵便番号の列は標本でも日時にしない
+    # 区切りを含むが日時でない郵便番号の列は, 標本でも日時にしない
     days = pd.Series(pd.date_range("2024-01-01", periods=30_000).strftime(
         "%Y-%m-%d"
     ))
