@@ -5,10 +5,10 @@
 ファイルは書き換えずに, 表の行だけを区間ごとに増やし, 場所の列に区間を付ける
 (frames.sound_part). 組の相手と正解の音声も, 同じ秒の区間にする
 
-- 最後の余りは, 録音の終わりに合わせて手前へずらした区間にする. 捨てる音も, 足す無
+- 最後の余りは録音の終わりに合わせて手前へずらした区間にする. 捨てる音も, 足す無
   音も無い代わりに, 1 つ前の区間と重なる
 - 分ける長さより短い録音だけは, 後ろに無音を足して 1 件にする
-- 隣の区間と重ねて分けることもできる. 区間の端は, モデルが外側の音を見られず, 周波数を
+- 隣の区間と重ねて分けることもできる. 区間の端はモデルが外側の音を見られず, 周波数を
   そろえる計算でも値が崩れるので, 推論で答えをつなぐときに, 端の答えを使わずに済む
 """
 import math
@@ -121,14 +121,14 @@ def chosen_overlap(given: Any, seconds: Optional[float]) -> float:
     label, whole = OPTION_NAMES[OVERLAP_OPTION], OPTION_NAMES[SECONDS_OPTION]
     if seconds is None:
         raise ValueError(
-            f"「{label}」は、録音を分けるときだけ使えます。「{whole}」も入れてくだ"
+            f"「{label}」は録音を分けるときだけ使えます。「{whole}」も入れてくだ"
             "さい。"
         )
 
     # 半分より長く重ねると, 1 つの所を 3 つ以上の区間が含む
     if not 0 < overlap <= seconds / 2:
         raise ValueError(
-            f"「{label}」は、0 以上で、「{whole}」の半分 ({seconds / 2:g}) までの"
+            f"「{label}」は 0 以上で、「{whole}」の半分 ({seconds / 2:g}) までの"
             f"数にしてください: {given}"
         )
 
@@ -240,12 +240,12 @@ def split_sounds(
                if name in frame.columns]
     if clashes:
         raise ValueError(
-            f"正解の表 {METADATA_TABLE} の列 {'、'.join(clashes)} は、録音を分け"
+            f"正解の表 {METADATA_TABLE} の列 {'、'.join(clashes)} は録音を分け"
             "るときに読み込みが作る列と名前が重なります。表の列の名前を変えてから、"
             "選び直してください。"
         )
 
-    # 録音ごとの区間. 読めない音声は, 理由を残したまま 1 行にする
+    # 録音ごとの区間. 読めない音声は理由を残したまま 1 行にする
     heads: dict[str, Optional[dict]] = {}
     places: dict[str, list] = {name: [] for name in ("path", *columns)}
     rows: list[int] = []
@@ -339,7 +339,7 @@ def partner_head(
     Returns
     ----------
     head: Optional[dict]
-        audio_chunks の結果 (相手が無いか, 読めなければ None. 読めない理由は, 1 件
+        audio_chunks の結果 (相手が無いか, 読めなければ None. 読めない理由は 1 件
         を読むときに伝わる)
     """
     if not isinstance(value, str):
@@ -397,7 +397,7 @@ def shared_groups(
     """
     同じ相手の音声を使う録音を, 1 つのまとまりにする関数
 
-    1 つの雑音の無い音声に, 違う雑音を足した録音などは, 学習用と検証用に分かれると,
+    1 つの雑音の無い音声に, 違う雑音を足した録音などは学習用と検証用に分かれると,
     正解が同じになる
 
     Parameters
@@ -788,7 +788,7 @@ def split_messages(data: Data) -> list[tuple[str, str, str, list[str]]]:
         f"録音 {record['files']:,} 本を、{record['seconds']:g} 秒ごとの "
         f"{len(parts):,} 件に分けて読みました。"
         + (overlap_text(parts, record["overlap"]) if record.get("overlap") else
-           "最後の余りは、録音の終わりに合わせて手前へずらした区間にしました (1 つ前の"
+           "最後の余りは録音の終わりに合わせて手前へずらした区間にしました (1 つ前の"
            "区間と重なります)。" if is_lapped(parts).any() else "")
         + "同じ録音の区間はよく似ているので、分割は"
         f"{split_text(split)}にしてください。"
@@ -873,7 +873,7 @@ def length_messages(data: Data) -> list[tuple[str, str, str, list[str]]]:
         messages.append(("warning", "silent_parts", (
             f"録音 {int((wholes < seconds).sum()):,} 本は {seconds:g} 秒より短いので、"
             f"後ろに無音を足しました。無音は全体の {share:.0%} です。正解の音も無音に"
-            "なるので、RMSE は、無音が無いときより約 "
+            "なるので、RMSE は無音が無いときより約 "
             f"{1 - math.sqrt(1 - share):.0%} 小さく出ます。「"
             f"{OPTION_NAMES[SECONDS_OPTION]}」を "
             f"{shorter_seconds(wholes, seconds):g} 秒以下にすると、無音を減らせます。"

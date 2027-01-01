@@ -23,7 +23,7 @@ from ml_eda.graphtables import (
 from ml_eda.loaders import place_name
 from ml_eda.recipe import category_key
 
-# 読み込みの設定の名前から, 学習した列の記録の名前. グラフの番号の列は, 頂点の表と
+# 読み込みの設定の名前から, 学習した列の記録の名前. グラフの番号の列は頂点の表と
 # 辺の表で名前が違うことがあるので, 記録は 2 つに分かれている
 OPTIONS = {"from_column": ("from",), "to_column": ("to",),
            "node_column": ("node",),
@@ -43,7 +43,7 @@ class NewGraphs(NamedTuple):
     # 渡した全てのグラフの名前と, 計算しない理由 (計算するグラフは空)
     names: list[str]
     reasons: list[str]
-    # 結果を並べる表 (nodes, edges, graphs). 頂点と辺の表は, 渡した行の順と列の
+    # 結果を並べる表 (nodes, edges, graphs). 頂点と辺の表は渡した行の順と列の
     # まま. graphs は 1 枚が 1 行
     tables: dict[str, pd.DataFrame]
     # 表の行ごとの, グラフの番号 (names の順)
@@ -68,7 +68,7 @@ def read_new_graphs(
         学習したグラフのデータセットの説明 (dataset.yaml の中身)
     names: Optional[Iterable[str]] = None
         使う値の名前 (GraphDataset.joined の名前. 省略すると, 書き出した全ての
-        値). 使わない列は, 渡した表に無くてよい
+        値). 使わない列は渡した表に無くてよい
     numpy: bool = False
         値を numpy の配列で返すか (False なら PyTorch のテンソル)
     **options: Any
@@ -255,7 +255,7 @@ def pick_tables(
             rest = [table for table in rest if table is not found[0]]
     if rest:
         raise ValueError(
-            f"{rest[0].name} は、頂点の表にも辺の表にも見えません。関係の無い表"
+            f"{rest[0].name} は頂点の表にも辺の表にも見えません。関係の無い表"
             "なら、フォルダから外してください。"
         )
 
@@ -308,7 +308,7 @@ def graph_owners(
         if empty:
             raise ValueError(
                 f"{PART_LABELS[part]}の表 ({tables[part].name}) の {empty:,} 行"
-                f"は、列「{columns[role]}」が空です。値を入れるか、その行を消し"
+                f"は列「{columns[role]}」が空です。値を入れるか、その行を消し"
                 "てください。"
             )
     codes, graphs = pd.factorize(np.concatenate([
@@ -325,7 +325,7 @@ def graph_owners(
         raise ValueError(
             f"{PART_LABELS[part]}の表 ({tables[part].name}) に、列"
             f"「{columns[OWNERS[part]]}」がありません。グラフが 2 枚以上あるとき"
-            "は、どのグラフの行かを書いてください。"
+            "はどのグラフの行かを書いてください。"
         )
     owners, start = {}, 0
     for part, names in held.items():
@@ -433,7 +433,7 @@ def found_nodes(
     ]))
     words = np.asarray(words, dtype=object)
     held = codes.reshape(2, -1)
-    # 名前が空の辺は, 後でグラフごと除く
+    # 名前が空の辺は後でグラフごと除く
     filled = (held >= 0).all(axis=0)
     order = np.argsort(owner[filled], kind="stable")
     joined = seen_nodes([part[filled][order] for part in held],
@@ -628,7 +628,7 @@ def raw_values(table: Table, column: str) -> pd.Series:
     """
     列の値を, 数や真偽値に直す前の文字で返す関数
 
-    学習のときに文字だった列は, 新しい表に 001 のような名前しか無くても, 数とし
+    学習のときに文字だった列は新しい表に 001 のような名前しか無くても, 数とし
     て読まないため
 
     Parameters
@@ -710,7 +710,7 @@ def coded_values(
     """
     known, kinds = texts.notna().to_numpy(), item.get("kinds")
     if kinds is not None:
-        # 欠けた値の番号は, 学習のときと同じく, 種類の数
+        # 欠けた値の番号は学習のときと同じく, 種類の数
         codes = pd.Index(kinds, dtype=object).get_indexer(
             texts.map(category_key, na_action="ignore").astype(object)
         )

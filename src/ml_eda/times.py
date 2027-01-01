@@ -34,7 +34,7 @@ TIME_FORMATS = (YEAR_FIRST, *FIXED_FORMATS, *(
 TURNED_DAYS = {**dict(zip(DAY_FIRST, MONTH_FIRST)),
                **dict(zip(MONTH_FIRST, DAY_FIRST))}
 
-# 数字だけの日時の形と書き方 (20261201 と 20261201100003). ほかの桁は, 年 (0001,
+# 数字だけの日時の形と書き方 (20261201 と 20261201100003). ほかの桁は年 (0001,
 # 1201) や短い時刻とも読めてしまうので, 日時とみなさない
 NUMBER_FORMATS = (
     (r"(?:19|20)\d{6}", "%Y%m%d"), (r"(?:19|20)\d{12}", "%Y%m%d%H%M%S")
@@ -264,7 +264,7 @@ def read_example(texts: pd.Series, form: str) -> list[str]:
     first = texts.iloc[0]
     time = pd.to_datetime(first, format=form)
     timed = ":" in first or "時" in first or form.endswith("%d%H%M%S")
-    # %Y は, OS によって 999 年までを 4 桁にそろえない (1-01-01 になる)
+    # %Y は OS によって 999 年までを 4 桁にそろえない (1-01-01 になる)
     parts = [
         *([f"{time.year:04}-%m-%d"] if not form.startswith("%H") else []),
         *(["%H:%M:%S"] if timed else [])

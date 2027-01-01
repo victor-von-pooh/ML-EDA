@@ -37,7 +37,7 @@ SPLIT_METHODS = (
 )
 
 # 分け方の列 (split.method が given) に書ける値と, 分割の名前 (小文字で比べる).
-# eval, 評価, holdout は, 検証用の意味のデータとテスト用の意味のデータがあり, 間
+# eval, 評価, holdout は検証用の意味のデータとテスト用の意味のデータがあり, 間
 # 違えるとテスト用の件で学習の時点を選ぶことになるので読まない
 GIVEN_SPLITS = {
     "train": "train", "training": "train", "学習": "train", "学習用": "train",
@@ -457,7 +457,7 @@ def fit_one_hot(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
         列ごとのカテゴリの並び
     """
     # 列ごとに頻度の上位のカテゴリ (欠損はカテゴリにしない). value_counts の
-    # 並べ替えは, 件数が同じカテゴリの順が pandas のバージョンで変わるので
+    # 並べ替えは件数が同じカテゴリの順が pandas のバージョンで変わるので
     # 使わない
     names = resolve_columns(frame, params.get("columns"), roles, "categorical")
     limit = int(params.get("max_categories", 20))
@@ -1029,7 +1029,7 @@ def apply_cast(
     to, form = params.get("to", "float"), params.get("format")
     if form and to != "datetime":
         raise ValueError(
-            "日時の書き方 (format) は、変換後の型が datetime のときだけ書けます。"
+            "日時の書き方 (format) は変換後の型が datetime のときだけ書けます。"
         )
     for name in resolve_columns(frame, params.get("columns"), {}):
         if to == "datetime" and form:
@@ -1908,7 +1908,7 @@ def check_item_step_params(
     表の手順 (check_step_params) と同じく, 知らない引数を黙って無視して
     別の配列を作らないよう, また空 (None) の引数で当てはめの時に分かり
     にくいエラーにならないよう, 読んだ時点で止める. 知らない手順と種類に
-    合わない手順は, 種類の分かる prepare で確かめる
+    合わない手順は種類の分かる prepare で確かめる
 
     Parameters
     ----------
@@ -2024,7 +2024,7 @@ def check_target_step_params(steps: Any, empty: bool = True) -> None:
     for index, step in enumerate(steps):
         if not isinstance(step, dict):
             raise ValueError(
-                f"正解の手順 {index + 1} は、op と引数の辞書で書いて"
+                f"正解の手順 {index + 1} は op と引数の辞書で書いて"
                 f"ください: {step}"
             )
         op = step.get("op")
@@ -2102,11 +2102,11 @@ def check_target_recipe(loaded: dict, task: str) -> None:
             "target に書いてください)。"
         )
 
-    # 正解の配列は, 位置ごとの数を予測する回帰
+    # 正解の配列は位置ごとの数を予測する回帰
     if loaded["target_steps"][-1].get("op") == ARRAY_STEP:
         if task != "regression":
             raise ValueError(
-                f"{quoted_step(ARRAY_STEP)}は、回帰 (task: regression) の"
+                f"{quoted_step(ARRAY_STEP)}は回帰 (task: regression) の"
                 f"レシピだけで使えます (今は {task})。"
             )
         return
@@ -2225,7 +2225,7 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
         )
     if treatment in (target, recipe.get("id")):
         raise ValueError(
-            f"処置の列 {treatment} は、結果の列と行の id の列と違う列に"
+            f"処置の列 {treatment} は結果の列と行の id の列と違う列に"
             "してください。"
         )
     outcome = recipe.get("outcome")
@@ -2516,7 +2516,7 @@ def check_train_part(part: Any) -> None:
         not 0 <= ratio < 1
     ):
         raise ValueError(
-            "学習用から検証用に取る割合は、0 以上 1 未満の数にしてください: "
+            "学習用から検証用に取る割合は 0 以上 1 未満の数にしてください: "
             f"{ratio}"
         )
     key = {"group": "column", "time": "time"}.get(method)
@@ -2579,7 +2579,7 @@ def check_targets(loaded: dict, task: str, unlabeled: str) -> None:
         isinstance(name, str) and name for name in targets
     ) or len(set(targets)) != len(targets):
         raise ValueError(
-            "targets は、違う列の名前を 1 つ以上並べてください。"
+            "targets は違う列の名前を 1 つ以上並べてください。"
         )
     if loaded.get("target") not in (None, targets[0]):
         raise ValueError(

@@ -1193,7 +1193,7 @@ def export_image_masks(
                     shutil.copyfile(source, target / row[key])
             rows.append(row)
 
-        # 正解の無い画像は, 正解の付いた件の後ろに unlabeled で書く
+        # 正解の無い画像は正解の付いた件の後ろに unlabeled で書く
         for index, (stem, image) in enumerate(alone, len(pairs)):
             place = item_dir(index)
             (target / place).mkdir(parents=True)
@@ -2072,7 +2072,7 @@ def export_capture_clouds(
     final, target = start_writing(path, overwrite, parent)
     try:
         rows, frame_shapes, cloud_shapes, conventions = [], [], [], []
-        # 正解の無い撮影は, 正解の付いた件の後ろに unlabeled で書く
+        # 正解の無い撮影は正解の付いた件の後ろに unlabeled で書く
         for index, (stem, position, cloud_path) in enumerate(pairs + alone):
             place = item_dir(index)
             summary = normalize_capture(
@@ -2423,7 +2423,7 @@ def missing_place(spec: dict, value: Any) -> bool:
     missing: bool
         場所が空か (表の列の値の項目は常に False)
     """
-    # 表の列の値は, 空でもその値
+    # 表の列の値は空でもその値
     if spec.get("placement") == "column":
         return False
     missing = value is None or value == "" or (
@@ -2764,7 +2764,7 @@ def load_items(
         placement = spec.get("placement") if isinstance(spec, dict) else None
         if placement not in PLACEMENTS:
             raise ValueError(
-                f"項目 {name} の置き方 {placement} は、このライブラリでは"
+                f"項目 {name} の置き方 {placement} はこのライブラリでは"
                 f"読めません ({', '.join(PLACEMENTS)} だけ)。"
             )
 

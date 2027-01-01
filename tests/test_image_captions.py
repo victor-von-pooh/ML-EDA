@@ -376,7 +376,7 @@ def test_image_metadata_table(tmp_path: Path) -> None:
         load_data(root)
     assert str(tmp_path) not in str(error.value)
 
-    # 読み込みの列と重なる列は, 名前の後ろに _ を付けて読む
+    # 読み込みの列と重なる列は名前の後ろに _ を付けて読む
     (root / "metadata.csv").write_text(
         "file_name,width,caption\n00.png,3,a\n", encoding="utf-8"
     )
@@ -386,7 +386,7 @@ def test_image_metadata_table(tmp_path: Path) -> None:
         20, "3", "a"
     )
     assert data.source["metadata"]["renamed"] == {"width": "width_"}
-    renamed = ("表 metadata.csv の、読み込みが作る列と同じ名前の列は、名前の後"
+    renamed = ("表 metadata.csv の、読み込みが作る列と同じ名前の列は名前の後"
                "ろに _ を付けて読みます (width は width_)。")
     assert check_place(root)["notes"][0].endswith(f"結び付けます。{renamed}")
     assert renamed in [item["message"] for item in profile(data)["findings"]]
@@ -471,7 +471,7 @@ def test_image_metadata_kept_label_table(tmp_path: Path) -> None:
 
 def test_label_numbers_are_columns(tmp_path: Path) -> None:
     """
-    数のラベルの列は, ラベルに使った上で数の列にもなり, 残りの列と一緒に, 推論
+    数のラベルの列はラベルに使った上で数の列にもなり, 残りの列と一緒に, 推論
     の読み方 (label_table=False) でも同じ名前で同じ写真に付くことを確認する関数
 
     Parameters
@@ -483,7 +483,7 @@ def test_label_numbers_are_columns(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 02 は正解が空, ghost は画像が無い. 名前は, ラベルの表と同じく拡張子が無くて
+    # 02 は正解が空, ghost は画像が無い. 名前はラベルの表と同じく拡張子が無くて
     # もよい
     pytest.importorskip("PIL")
     root = tmp_path / "photos"

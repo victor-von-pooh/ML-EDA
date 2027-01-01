@@ -329,7 +329,7 @@ def test_only_values(tmp_path: Path, way: str) -> None:
     place, _, options = write(tmp_path, way, {
         "speed": SPEED, "angle": SPEED * 3
     })
-    with pytest.raises(ValueError, match="1 つの値だけのデータは、表"):
+    with pytest.raises(ValueError, match="1 つの値だけのデータは表"):
         load_data(place, loader="array_folder", **options)
     assert guess_kinds(place) is None
     told = found(load_data(place, "array_folder")).get("pairable_files")

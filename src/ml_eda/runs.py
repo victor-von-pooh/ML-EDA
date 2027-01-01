@@ -68,7 +68,7 @@ NOT_WORDS = ("not", "non")
 START = "start"
 END = "end"
 
-# 回や計算の番号と分からない列を勧めるときの, 値の種類の下限. 2 種類だけの値は, 印や条件
+# 回や計算の番号と分からない列を勧めるときの, 値の種類の下限. 2 種類だけの値は印や条件
 # の有無のことが多く, 学習用, 検証用, テスト用の 3 つにも分けられない
 LEAST_GROUPS = 3
 
@@ -86,7 +86,7 @@ def words_of(name: str) -> list[str]:
     ----------
     words: list[str]
         英字は小文字にした語 (記号と数字と, 小文字に続く大文字の前で分ける. 大文字の
-        T だけは温度のことが多いのでそのまま残す). 日本語は, 始めの「次の」を
+        T だけは温度のことが多いのでそのまま残す). 日本語は始めの「次の」を
         NEXT_WORD に替え, 終わりの「番号」「フラグ」などを分けた語. 括弧に書いた単位
         は除く
     """
@@ -210,7 +210,7 @@ def group_columns(
     ----------
     columns: list[str]
         同じ値を持つ件がある列. 計算や回の番号と分かる列 (値が 2 種類以上) が先で, 続
-        くのは, is_moment でなく, 値が LEAST_GROUPS 種類以上の列
+        くのは is_moment でなく, 値が LEAST_GROUPS 種類以上の列
     """
     known = [name for name in names if name in runs or is_run(name)]
     others = [name for name in names if name not in known

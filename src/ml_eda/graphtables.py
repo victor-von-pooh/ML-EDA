@@ -19,7 +19,7 @@ from ml_eda.loaders import (
 )
 from ml_eda.recipe import category_key
 
-# 読む表の拡張子 (前の 2 つは, 中身が辺の表だと名前で分かるもの)
+# 読む表の拡張子 (前の 2 つは中身が辺の表だと名前で分かるもの)
 EDGE_SUFFIXES = (".edges", ".edgelist")
 TEXT_SUFFIXES = EDGE_SUFFIXES + (".csv", ".tsv", ".txt", ".dat", ".data")
 OTHER_SUFFIXES = {
@@ -139,7 +139,7 @@ def edge_columns(names: list) -> Optional[tuple[str, str]]:
     ----------
     pair: Optional[tuple[str, str]]
         辺の始まりと終わりの列の名前. 2 つがそろわなければ None (target
-        だけの表は, 正解の列を持つ普通の表なので辺の表としない)
+        だけの表は正解の列を持つ普通の表なので辺の表としない)
     """
     # 先に書いた組を優先
     known = {plain_name(name): str(name) for name in reversed(names)}
@@ -211,7 +211,7 @@ def edge_names(rows: list[list[str]]) -> list[str]:
     ----------
     names: list[str]
         列の名前. 1 列なら頂点の番号だけの表, 2 列からは辺の両端と辺の値.
-        3 列の文字の表は, 両端と関係の名前
+        3 列の文字の表は両端と関係の名前
     """
     width = max(len(row) for row in rows)
     full = [row for row in rows if len(row) == width]
@@ -225,7 +225,7 @@ def edge_names(rows: list[list[str]]) -> list[str]:
         return [SOURCE, TARGET, *(["weight"] if numeric else rest[:1]),
                 *rest[1:]]
 
-    # 関係の名前は, 両端と重ならない方の列
+    # 関係の名前は両端と重ならない方の列
     first, middle, last = ({row[index] for row in full} for index in range(3))
     if len(first & last) >= len(first & middle):
         return [SOURCE, "relation", TARGET]
@@ -301,7 +301,7 @@ def peek_text(path: Path) -> Optional[Peek]:
     sep = guess_delimiter("\n".join(body[:50]))
     rows = [split_line(line, sep) for line in body]
 
-    # 列の名前は, 注釈の最後の行, 先頭の行の順に探し, 無ければ値から決める
+    # 列の名前は注釈の最後の行, 先頭の行の順に探し, 無ければ値から決める
     notes = [line.lstrip().lstrip("".join(COMMENTS)) for line in lines[:skip]
              if line.strip()]
     noted = split_line(notes[-1].strip(), sep) if notes else []

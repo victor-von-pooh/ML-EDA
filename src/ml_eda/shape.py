@@ -364,7 +364,7 @@ def suggest_shape(
     header_row = find_header_row(rows, anchor)
     start = find_data_start(rows, usual, header_row, anchor)
 
-    # 全ての列が文字列の表は, 先頭の行を列の名前の行とする (pandas と同じ)
+    # 全ての列が文字列の表は先頭の行を列の名前の行とする (pandas と同じ)
     if header_row is None and start + 1 < len(rows) and all(
         cell.strip() for cell in rows[start]
     ):
@@ -393,7 +393,7 @@ def suggest_shape(
     if header_row is not None:
         options["headers"] = [texts[position] for position in positions]
 
-    # 設定なしで読めるのは, 先頭の行が列の名前の行で, その後に空行を
+    # 設定なしで読めるのは先頭の行が列の名前の行で, その後に空行を
     # 挟んでデータが始まり, 全ての列を使い, 列の名前の行と列の数が同じ
     # 場合 (pandas は空行を飛ばして読む)
     nonblank = next(index for index, row in enumerate(rows) if row)

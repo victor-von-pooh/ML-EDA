@@ -581,7 +581,7 @@ def test_group_split(tmp_path: Path) -> None:
 
     # 読み込みが作る列と同じ名前の配列は止める
     write_pair(tmp_path / "b.npz", a, a, mean=np.arange(50))
-    with pytest.raises(ValueError, match="配列 mean は、読み込みが作る列"):
+    with pytest.raises(ValueError, match="配列 mean は読み込みが作る列"):
         load_data(tmp_path / "b.npz")
 
 
@@ -739,7 +739,7 @@ def test_never_unpickles(tmp_path: Path) -> None:
 
 def test_skipped_object_column(tmp_path: Path) -> None:
     """
-    グループに使えそうな object 型の 1 次元の配列は, 読まずに直し方を
+    グループに使えそうな object 型の 1 次元の配列は読まずに直し方を
     気付きで伝えることを確認する関数
 
     Parameters
@@ -878,7 +878,7 @@ def test_other_folder_names(tmp_path: Path, names: tuple[str, str]) -> None:
     assert f"「{names[0]}」を入力、「{names[1]}」を正解として" in told
     assert load_data(root, target="targets").roles["target"] == "target"
 
-    # 片方だけの件は, 今の名前で伝える
+    # 片方だけの件は今の名前で伝える
     (root / targets[2]).unlink()
     with pytest.raises(ValueError, match=f"{names[1]} に組の無い入力が 1 件"):
         load_data(root)
@@ -1567,7 +1567,7 @@ def test_told_axes(tmp_path: Path) -> None:
         "先頭の軸を件として、入力 x を 64 件の (64, 300) の配列、正解 y を "
         "64 件の (64, 300) の配列と読みました。"
     ) in found["item_axis"]
-    assert "入力の 1 件の形 (64, 300) は、チャンネルの軸の無い" in (
+    assert "入力の 1 件の形 (64, 300) はチャンネルの軸の無い" in (
         found["channel_axis"]
     )
 
@@ -1581,7 +1581,7 @@ def test_told_axes(tmp_path: Path) -> None:
     # 12 誘導の心電図. 正解も 12 誘導なら, チャンネルか空間かを決められない
     ecg = np.random.default_rng(0).normal(size=(10, 12, 500))
     data = load_data(write_pair(tmp_path / "b.npz", ecg, ecg))
-    assert "入力の 1 件の形 (12, 500) は、" in messages(data)["channel_axis"]
+    assert "入力の 1 件の形 (12, 500) は" in messages(data)["channel_axis"]
 
     # 正解が 1 つの波形なら, 12 はチャンネル
     data = load_data(write_pair(tmp_path / "c.npz", ecg, ecg[:, 0]))

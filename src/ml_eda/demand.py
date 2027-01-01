@@ -450,7 +450,7 @@ def value_findings(
         ("stock_invalid", (missing["stock"] or 0) + (invalid["stock"] or 0),
          "stock", "在庫の数の列", "欠損したか、負か無限大の行"),
     ]
-    # 同じ商品の同じ日の行は, 行の集計の手順でもまとめられる
+    # 同じ商品の同じ日の行は行の集計の手順でもまとめられる
     merge = (
         "書き出しではエラーになるので、手順の先頭に"
         f"{quoted_step('aggregate_rows')}を足して 1 日 1 行にまとめるか、"
@@ -748,7 +748,7 @@ def check_demand_values(
         column_of(frame, names["stock"], "在庫の数の列"), names["stock"]
     ) if names.get("stock") else None
 
-    # 同じ商品の同じ日は, 合計に入れる行を決められない
+    # 同じ商品の同じ日は合計に入れる行を決められない
     twins = duplicate_days(products, days)
     if twins.any():
         examples = [

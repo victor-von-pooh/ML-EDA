@@ -45,10 +45,10 @@ def check_array_step(kind: str) -> None:
     ValueError
         数値の配列でない場合
     """
-    # 正解の配列を読めるのは, 数値の配列の読み込みだけ
+    # 正解の配列を読めるのは数値の配列の読み込みだけ
     if kind != "array":
         raise ValueError(
-            f"{quoted_step(ARRAY_STEP)}は、数値の配列のデータだけで使え"
+            f"{quoted_step(ARRAY_STEP)}は数値の配列のデータだけで使え"
             "ます。"
         )
 

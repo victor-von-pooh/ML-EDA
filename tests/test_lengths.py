@@ -367,7 +367,7 @@ def test_long_items_are_weighed(
 
 def test_deep_arrays_are_fitted_when_asked(tmp_path: Path) -> None:
     """
-    軸が 3 つ以上の配列は, 時刻ごとの場のこともあるので, 長さを書いたときだけそろえ
+    軸が 3 つ以上の配列は時刻ごとの場のこともあるので, 長さを書いたときだけそろえ
     ることを確かめる関数
 
     Parameters
@@ -636,7 +636,7 @@ def test_whole_numbers_are_filled_with_zero(
     tmp_path: Path, options: dict
 ) -> None:
     """
-    0 と 1 の印のように値が全て整数の配列は, 小数の型でも 0 で埋めることと, 新しい 1
+    0 と 1 の印のように値が全て整数の配列は小数の型でも 0 で埋めることと, 新しい 1
     件の値がたまたま全て整数でも, 学習と同じ埋め方になることを確かめる関数
 
     Parameters
@@ -668,7 +668,7 @@ def test_whole_numbers_are_filled_with_zero(
     message = told(data)["fitted_lengths"]["message"]
     assert (
         "後ろを 0 で埋めました" if options else
-        "短い件の後ろは、入力をその件の平均、正解を 0 で埋めました"
+        "短い件の後ろは入力をその件の平均、正解を 0 で埋めました"
     ) in message
     assert ("zero と書くと" in message) == (not options)
     assert "edge" not in message
@@ -733,8 +733,8 @@ def test_whole_measurements_are_told(
         not options
     )
     assert (
-        "短い件は、後ろを端の値で埋めました" if options else
-        "短い件の後ろは、入力を 0、正解をその件の平均で埋めました"
+        "短い件は後ろを端の値で埋めました" if options else
+        "短い件の後ろは入力を 0、正解をその件の平均で埋めました"
     ) in message
 
 
@@ -788,7 +788,7 @@ def test_fit_length(count: int, expected: list) -> None:
 
 def test_equal_lengths_are_not_touched() -> None:
     """
-    長さのそろった配列は, 長さを書かなければ何も変えないことを確かめる関数
+    長さのそろった配列は長さを書かなければ何も変えないことを確かめる関数
 
     Parameters
     ----------

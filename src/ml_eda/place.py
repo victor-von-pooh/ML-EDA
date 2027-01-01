@@ -321,11 +321,11 @@ def unreadable_reason(
         reason = form_reason(name, target)
         return reason
     if not found and not os.access(target, os.R_OK | os.X_OK):
-        reason = (f"{name} は、読み出しの権限が無くて中を読めません。権限を"
+        reason = (f"{name} は読み出しの権限が無くて中を読めません。権限を"
                   "付けてから、選び直してください。")
         return reason
     if not found and hidden_only(target):
-        reason = (f"{name} の中のファイルとフォルダは、名前が「.」で始まるので"
+        reason = (f"{name} の中のファイルとフォルダは名前が「.」で始まるので"
                   "読みません。「.」で始まらない名前に変えてください。")
         return reason
     if not found:
@@ -336,7 +336,7 @@ def unreadable_reason(
     images = [file for file in found
               if file.path.suffix.lower() in IMAGE_EXTENSIONS]
     if images and all(file.depth > IMAGE_LEVELS for file in images):
-        reason = (f"{name} の画像は、選んだフォルダから {IMAGE_LEVELS} 段より"
+        reason = (f"{name} の画像は選んだフォルダから {IMAGE_LEVELS} 段より"
                   "深いフォルダにあるので読めません。画像のある下のフォルダを"
                   "選び直してください。")
         return reason
@@ -355,7 +355,7 @@ def unreadable_reason(
     suffixes = [name_suffix(file.path) for file in main]
     table = lone_table([file.path for file in main])
     if table is not None:
-        reason = (f"{name} の中の表は、フォルダのままでは読めません。フォルダを開い"
+        reason = (f"{name} の中の表はフォルダのままでは読めません。フォルダを開い"
                   f"て {table.relative_to(target).as_posix()} を選び、入れ直して"
                   "ください。")
         return reason
@@ -371,7 +371,7 @@ def unreadable_reason(
                       if name_suffix(file.path) == common)
         known = form_reason("", sample)
     if not known.startswith("の形式"):
-        reason = f"{name} の中のファイルは、{known.lstrip('は').lstrip()}"
+        reason = f"{name} の中のファイルは{known.lstrip('は').lstrip()}"
         return reason
     reason = f"{name} は読める形のデータではありません。{READABLE_FORMS}"
 
@@ -420,14 +420,14 @@ def packed_reason(target: Path, count: int) -> str:
         読めない理由と直し方
     """
     # 1 つだけなら, 先頭の軸に件を並べたファイルのことが多いので, そのファイルを
-    # 選んでもらう. 1 件ずつ並べた .npz は, 中の配列の名前がそろえば読める
+    # 選んでもらう. 1 件ずつ並べた .npz は中の配列の名前がそろえば読める
     name = target.name
     if count == 1:
         reason = (f"{name} の .npz はフォルダのままでは読めません。フォルダを"
                   "開いて、その .npz を選んでください。")
         return reason
     reason = packs_problem(target) or (
-        f"{name} の .npz {count} 個は、ほかのファイルと混ざっているので読めませ"
+        f"{name} の .npz {count} 個はほかのファイルと混ざっているので読めませ"
         "ん。1 件を 1 つの .npz に入れて並べたデータなら、その .npz だけを入れた"
         "フォルダを選び直してください。"
     )
@@ -516,7 +516,7 @@ def written_version(target: Path) -> Optional[int]:
         バージョン (dataset.yaml が無いか, 読めなければ None)
     """
     # format_version だけを見る. 調べられない場所 (権限の無いフォルダ
-    # など) は, 読めない理由の側で扱う
+    # など) は読めない理由の側で扱う
     path = target / "dataset.yaml"
     try:
         if not path.is_file():
@@ -624,7 +624,7 @@ def locked_reason(target: Path, locked: list[Found]) -> str:
     # フォルダなら数と, 選んだ場所からのパスを名前の順に 3 つまで
     fix = "権限を付けてから、選び直してください。"
     if target.is_file():
-        reason = f"{target.name} は、読み出しの権限が無くて読めません。{fix}"
+        reason = f"{target.name} は読み出しの権限が無くて読めません。{fix}"
         return reason
     paths = sorted(file.path.relative_to(target).as_posix()
                    for file in locked)
@@ -654,7 +654,7 @@ def file_reason(name: str, suffix: str) -> str:
         読める形の案内)
     """
     # 形式ごとの理由. 圧縮した NIfTI (.nii.gz) は圧縮ファイルより先に見る.
-    # 直し方の道具は, コードを書かずに使えるものを先に挙げる
+    # 直し方の道具はコードを書かずに使えるものを先に挙げる
     head = f"{name} " if name else ""
     if suffix in NIFTI_EXTENSIONS:
         reason = (f"{head}は NIfTI (医用画像) の形式なので読めません。3D Slicer"
@@ -917,7 +917,7 @@ def unused_notes(
         通知の文の並び (無ければ空)
     """
     # ラベルの付け方, 画像のフォルダに置いた表, 読む数の上限. データ
-    # セット (dataset.yaml がある) は表を説明として持つので除く. 点群は, 一緒
+    # セット (dataset.yaml がある) は表を説明として持つので除く. 点群は一緒
     # に置いた表だけを伝える
     notes: list[str] = []
     if loader == "pointcloud" and target.is_dir() and not (
@@ -973,7 +973,7 @@ def label_notes(
     used = found[0] if labels is None and len(found) == 1 else None
     if used is not None:
         notes.append(
-            f"画像のラベルは、表 {used[0].name} の列 {used[1]} から"
+            f"画像のラベルは表 {used[0].name} の列 {used[1]} から"
             "付けます。表に無い画像と、ラベルが空の画像は読みません。"
         )
     elif skipped:
@@ -1094,7 +1094,7 @@ def ignored_note(tables: list[Path], labels: list[str]) -> str:
     classes = sorted(set(labels))
     shown = "、".join(classes[:3]) + (" など" if len(classes) > 3 else "")
     note = (f"表 {names} にはラベルの列がありますが、使っていません。"
-            f"ラベルは、クラスごとのフォルダ ({shown}) の名前で付けます。"
+            f"ラベルはクラスごとのフォルダ ({shown}) の名前で付けます。"
             "表のラベルを使うなら、画像をクラスごとのフォルダに分けずに"
             "置いてから、選び直してください。")
 
@@ -1196,7 +1196,7 @@ def table_note(tables: list[Path], several: bool = False) -> str:
     """
     画像のフォルダに置いた表を使わないことの通知の文を返す関数
 
-    ラベルの付け方の案内は, ラベルの表に見えるとき (名前に label を
+    ラベルの付け方の案内はラベルの表に見えるとき (名前に label を
     含むか, 見出しにファイルの列とラベルの列がある) だけ足す (関係の
     無い表に出すと, 読む人が迷うため)
 
@@ -1217,10 +1217,10 @@ def table_note(tables: list[Path], several: bool = False) -> str:
     more = " など" if len(tables) > 3 else ""
     note = f"表のファイル {len(tables)} 個 ({names}{more}) は使っていません。"
     if several:
-        note += ("ラベルの表は、選んだフォルダの直下に 1 つだけ置いてから、"
+        note += ("ラベルの表は選んだフォルダの直下に 1 つだけ置いてから、"
                  "選び直してください。")
     elif any(looks_like_labels(table) for table in tables[:20]):
-        note += ("画像のラベルは、クラスごとのフォルダ (cat、dog など) に"
+        note += ("画像のラベルはクラスごとのフォルダ (cat、dog など) に"
                  "分けると付きます。ファイルの列とラベルの列 (label、class "
                  "など) を持つ CSV を、選んだフォルダの直下に置いても"
                  "付きます。")

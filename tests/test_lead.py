@@ -391,7 +391,7 @@ def test_single_targets(tmp_path: Path, ahead: bool) -> None:
         del info["name"], info["created_at"]
     assert listed == single
 
-    # 値も同じ. 1 件の正解は, 軸の無い値 1 つ
+    # 値も同じ. 1 件の正解は軸の無い値 1 つ
     first, second = (load_dataset(tmp_path / name)
                      for name in ("single", "listed"))
     assert first.targets == second.targets == ["rain"]

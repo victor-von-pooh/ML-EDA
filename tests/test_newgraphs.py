@@ -238,7 +238,7 @@ def test_only_the_wrong_graph_is_left_out(
 
 def test_unused_columns_are_not_needed(houses: Any, tmp_path: Path) -> None:
     """
-    使わない列は, 渡した表に無くても, 学習に無い名前があっても読める. 使う列が無
+    使わない列は渡した表に無くても, 学習に無い名前があっても読める. 使う列が無
     ければ, 足す列を伝えて止まる
     """
     parts = "建物,部材,重さ\nX,柱1,5\nX,柱2,6\n"
@@ -292,9 +292,9 @@ def test_other_column_names_can_be_chosen(
 @pytest.mark.parametrize("parts, links, extra, told", [
     (None, NEW_LINKS, None, "頂点の表がありません。.*「部材」"),
     (NEW_PARTS, None, None, "辺の表がありません。.*「元」と「先」"),
-    (NEW_PARTS, NEW_LINKS, "人,数\na,1\n", "houses.csv は、頂点の表にも辺の表に"
+    (NEW_PARTS, NEW_LINKS, "人,数\na,1\n", "houses.csv は頂点の表にも辺の表に"
                                            "も見えません"),
-    (NEW_PARTS + ",柱1,鉄,1\n", NEW_LINKS, None, "1 行は、列「建物」が空です"),
+    (NEW_PARTS + ",柱1,鉄,1\n", NEW_LINKS, None, "1 行は列「建物」が空です"),
     ("建物,部材,材質,重さ\n", "建物,元,先,長さ\n", None,
      "parts.csv.*に、値の行がありません")
 ])
@@ -389,7 +389,7 @@ def test_values_of_whole_graphs(tmp_path: Path) -> None:
 
 def test_marked_blanks_are_read(tmp_path: Path) -> None:
     """
-    学習したデータにも空の値があった列は, 値があるかの印と一緒に, 空のまま読む
+    学習したデータにも空の値があった列は値があるかの印と一緒に, 空のまま読む
     """
     dataset = learned(tmp_path, PARTS.replace("柱2,木,1", "柱2,木,"), LINKS,
                       graph_column="建物", node_column="部材",

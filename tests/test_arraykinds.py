@@ -251,7 +251,7 @@ def test_choose_kinds(tmp_path: Path) -> None:
     assert names["candidates"] == ["force", "heat", "moved", "shape"]
     assert names["value_columns"] == [] and names["groups"] == []
 
-    # 組の列は, 1 つの値の目的変数にできない
+    # 組の列は1 つの値の目的変数にできない
     with pytest.raises(ValueError, match="「正解の配列」で選んで"):
         exported(data, tmp_path / "bad", task="classification", target="moved")
 
@@ -358,7 +358,7 @@ def test_swapped(
     data = load_data(flat, "array_folder", folders=wrong)
     assert len(data.frame) == 4 and "array_kinds_swapped" not in found(data)
 
-    # 入力の種類の名前を選んでも直る. 推論は, この名前で新しいデータを読む
+    # 入力の種類の名前を選んでも直る. 推論はこの名前で新しいデータを読む
     data = load_data(flat, "array_folder", folders="pair", input="heat")
     assert data.source["array_kinds"]["main"] == "heat"
     assert len(data.frame) == 3 and "array_kinds_swapped" not in found(data)
@@ -436,9 +436,9 @@ def test_missing(tmp_path: Path) -> None:
         "force/001.npy)",
         "force の配列 2 件に、正解にした配列 moved がありません (例: "
         "force/000.npy、force/004.npy)",
-        "配列 heat のうち 1 個は、組になる force の配列が無い",
+        "配列 heat のうち 1 個は組になる force の配列が無い",
         "正解にした配列 moved のうち 1 個は",
-        "配列 1 個は、組の置き方に合わない"
+        "配列 1 個は組の置き方に合わない"
     ):
         assert any(words in text for text in messages), words
 
@@ -448,7 +448,7 @@ def test_missing(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="列 heat に空の行があります"):
         exported(data, tmp_path / "bad", steps=[])
 
-    # 正解だけが足りない件は, 前と後の様子でも使わない
+    # 正解だけが足りない件は前と後の様子でも使わない
     recipe = profile(data)["items"]["recommended"]
     shown = preview_items(data, {**recipe, **SPLIT}, 3)["items"]
     assert len(shown) == 3 and all(item["label"] for item in shown)
@@ -770,7 +770,7 @@ def test_complex_beside_real(tmp_path: Path, layout: str) -> None:
 
 def test_one_mistaken_item(tmp_path: Path) -> None:
     """
-    1 件だけ間違えて複素数で保存したクラスのフォルダは, 種類とみなさず, 組にする読
+    1 件だけ間違えて複素数で保存したクラスのフォルダは種類とみなさず, 組にする読
     み方も勧めないことを確認する関数
 
     Parameters
@@ -837,7 +837,7 @@ def test_input_alone(tmp_path: Path, layout: str, items: int) -> None:
     入力の種類しか残っていない新しいデータも, 学習と同じ設定で読めることを確認する
     関数
 
-    正解の配列は, 新しいデータには無い. 番号の側を種類と取り違えると, 選んだ入力が
+    正解の配列は新しいデータには無い. 番号の側を種類と取り違えると, 選んだ入力が
     無いと伝えて止まる
 
     Parameters

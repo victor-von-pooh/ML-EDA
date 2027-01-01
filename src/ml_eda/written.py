@@ -26,14 +26,14 @@ LISTED_KINDS = 50
 # この文字数を超える値がある入力の列は, 文とみて値を並べない
 LONG_TEXT = 100
 
-# 値の種類がこれより多い目的の列は, 値がそのままクラスになる列ではなく量と
+# 値の種類がこれより多い目的の列は値がそのままクラスになる列ではなく量と
 # みる (整数の列をカテゴリとみなす上限と同じ)
 MANY_KINDS = 10
 
 # 範囲 (最小と最大) を書ける型
 RANGED_TYPES = ("integer", "float", "datetime")
 
-# 条件の印としてだけモデルの入力に届くときも, 値を書く型. 文字と日時は, 外した
+# 条件の印としてだけモデルの入力に届くときも, 値を書く型. 文字と日時は外した
 # 列の氏名や生年月日が残らないように書かない
 MARKED_TYPES = ("integer", "float", "boolean")
 
@@ -46,7 +46,7 @@ TYPE_WORDS = {
 }
 
 # 目的の列にかけても元の値が分かる手順. 上は値に触らないもの (目的の列が欠損の
-# 行は, 前処理の前に除かれる), 下は値の書き方をそろえるか行を選ぶだけのもの
+# 行は前処理の前に除かれる), 下は値の書き方をそろえるか行を選ぶだけのもの
 UNTOUCHED_STEPS = (
     "datetime_parts", "drop_duplicates", "drop_missing", "impute", "lag",
     "lead", "neighbor_rows"
@@ -81,7 +81,7 @@ def plain_value(value: Any) -> Any:
     Returns
     ----------
     plain: Any
-        真偽, 整数, 小数は型を残した Python の値. 他は文字 (日時は, 説明の
+        真偽, 整数, 小数は型を残した Python の値. 他は文字 (日時は説明の
         classes と同じ 2024-01-31 00:00:00 の形)
     """
     if isinstance(value, (bool, np.bool_)):
@@ -142,7 +142,7 @@ def value_type(column: pd.Series) -> str:
         return "float"
     if pd.api.types.is_datetime64_any_dtype(column):
         return "datetime"
-    # 全て空の文字の列の型は, pandas 3 でだけ文字と分かるので, 書き分けない
+    # 全て空の文字の列の型は pandas 3 でだけ文字と分かるので, 書き分けない
     if column.isna().all():
         return "other"
     found = pd.api.types.infer_dtype(column, skipna=True)
@@ -223,7 +223,7 @@ def describe_column(column: pd.Series, listed: bool) -> dict:
     if not listed:
         return entry
 
-    # 文の入った列は, 種類が少なくても並べない
+    # 文の入った列は種類が少なくても並べない
     found = describe_kinds(kinds)
     if not any(isinstance(value, str) and len(value) > LONG_TEXT
                for value in found.get("values", [])):
@@ -358,9 +358,9 @@ def describe_columns(
     """
     モデルが使う元の列の型と, 学習用の行にある値を返す関数
 
-    値を書くのは, 値がモデルの入力まで届く列だけ. データセットは人に渡すことが
+    値を書くのは値がモデルの入力まで届く列だけ. データセットは人に渡すことが
     あるので, 使わない列 (氏名や会員の番号など) と, 条件の印か日時の一部だけを
-    残して外した文字と日時の列の値は書かない. 数えるのは, 前処理を終えて学習に
+    残して外した文字と日時の列の値は書かない. 数えるのは前処理を終えて学習に
     残った行だけ (正解の無い行や除いた行にしか無い値を, 学習した値と書かない
     ため)
 
@@ -490,7 +490,7 @@ def matched_name(answer: str, names: list[str]) -> Optional[str]:
     答えと同じ値を, 並びから選ぶ関数
 
     同じ文字が無ければ, 数として同じもの (1 と 1.0, 全角の数字) を選ぶ.
-    01 と 1 は, 並びに 0 で始まる番号が無いときだけ同じとみる (CSV の 01 は
+    01 と 1 は並びに 0 で始まる番号が無いときだけ同じとみる (CSV の 01 は
     数の 1 として読まれるため)
 
     Parameters
@@ -857,7 +857,7 @@ def class_values(
         書き方をそろえた後の値と, クラスの文字 (行の名前は values と同じ. 行を
         絞る手順で落ちた値は無い). 手順をかけられないか, 説明のクラスがそろわ
         なければ, 別の時点のデータなので None (学習用の分割に無い値のクラス
-        -1 は, 当てはめた値に残っている値からは作れない)
+        -1 は当てはめた値に残っている値からは作れない)
     """
     head = spelling_count(steps)
     try:
@@ -986,7 +986,7 @@ def gathered_classes(
         if name in empty and zeros:
             chosen[name] = pd.Series([*zeros, *chosen[name].tolist()])
 
-    # まとまりの全てにある値は, ほかのクラスにもあるかが分かるように残す
+    # まとまりの全てにある値はほかのクラスにもあるかが分かるように残す
     shared = {category_key(value) for part in common.values()
               for value in part}
     entries = []
@@ -1074,7 +1074,7 @@ def exported_kinds(
     """
     目的の列の元の値から, データセットに無い値を除く関数
 
-    番号に変える手順は, 学習用の分割に無い値を -1 にする. 検証用かテスト用に
+    番号に変える手順は学習用の分割に無い値を -1 にする. 検証用かテスト用に
     ある値だけを残し, 除いた行にしか無い値は残さない
 
     Parameters
@@ -1218,7 +1218,7 @@ def describe_written(
         version, target (分類のときだけ. 元の値が分からなければ無い),
         columns (表と時系列だけ). 書くことが無ければ None
     """
-    # 列の名前は, 前処理と同じく文字にそろえる
+    # 列の名前は前処理と同じく文字にそろえる
     if frame is not None:
         frame = frame.copy(deep=False)
         frame.columns = [str(name) for name in frame.columns]
@@ -1294,7 +1294,7 @@ def day_value(name: str) -> Optional[pd.Timestamp]:
     Returns
     ----------
     day: Optional[pd.Timestamp]
-        日時 (数か, 年から書いた日時でなければ None. now や 12:30 は, 今日の
+        日時 (数か, 年から書いた日時でなければ None. now や 12:30 は今日の
         日時と読まれるので除く)
     """
     if not name[:4].isdecimal() or number_text(name) is not None:
@@ -1558,7 +1558,7 @@ class Written:
         """
         陽性クラスの答えが, どのクラスかを決める関数
 
-        データに書いてある値として読む. 条件で付けた値として読むのは, その値が
+        データに書いてある値として読む. 条件で付けた値として読むのはその値が
         データに無いときと, 種類の多い値を条件で分けたとき. どちらとも読めて
         違うクラスになるなら, 決めない
 
@@ -1591,7 +1591,7 @@ class Written:
         named = made_labels(answer, steps)
 
         # 条件で付けた値と同じ値は必ず並べてあるので, 並びに無いのに範囲に
-        # 入る値は, 条件で付けた値に無いときだけ, ある値とみる
+        # 入る値は条件で付けた値に無いときだけ, ある値とみる
         if value is None and not named:
             labels = self.ranged_labels(answer)
             value = number_text(answer) if labels else None

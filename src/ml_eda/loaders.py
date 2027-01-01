@@ -33,7 +33,7 @@ SNIFF_BYTES = 64 * 1024
 TITLE_ROWS = 20
 
 # 数の前に付けてよい通貨の記号と, 後に付けてよい単位 (これ以外の文字が
-# 付いた値は, 型番や ID かもしれないので数にしない)
+# 付いた値は型番や ID かもしれないので数にしない)
 CURRENCIES = "¥$€£"
 UNITS = (
     "万円", "千円", "円", "ドル", "%", "個", "件", "人", "本", "回", "点", "歳",
@@ -366,7 +366,7 @@ def detect(path: Union[str, Path], **options: Any) -> list[dict]:
     # 循環の import を避けるため, ここで読む
     from ml_eda.hdf5files import hdf5_files, hdf5_heads
 
-    # HDF5 は, 形と型だけを書いた .npz に置き換えて聞く (読めなければ候補は無い)
+    # HDF5 は形と型だけを書いた .npz に置き換えて聞く (読めなければ候補は無い)
     target = Path(path).expanduser()
     if not target.exists():
         raise FileNotFoundError(f"{place_name(target)} がありません。")
@@ -425,7 +425,7 @@ def load_data(
     # 循環の import を避けるため, ここで読む
     from ml_eda.hdf5files import open_hdf5, read_restored
 
-    # 読み込みの選択. HDF5 は, 同じ中身の .npz に広げた場所を読む
+    # 読み込みの選択. HDF5 は同じ中身の .npz に広げた場所を読む
     target = Path(path).expanduser()
     place, notes = open_hdf5(
         target, option_flag(options, "follow_links", False)
@@ -566,7 +566,7 @@ def type_message(name: str, owner: str, column: str, kind: str,
         型の違うファイルの名前
     owner: str
         その列の型を決めたファイルの名前 (先頭のファイルで全てが欠損の
-        列は, 値のある最初のファイル)
+        列は値のある最初のファイル)
     column: str
         型の違う列
     kind: str
@@ -723,7 +723,7 @@ def load_tables(
     # 場所の確認と, 全てに使う読み込みの決定
     if isinstance(paths, (str, Path)):
         raise TypeError(
-            "つなげる表のファイルは、ファイルの並びで渡してください。"
+            "つなげる表のファイルはファイルの並びで渡してください。"
         )
     targets = [Path(path).expanduser() for path in paths]
     if not targets:
@@ -933,7 +933,7 @@ def encoding_of(raw: bytes) -> str:
 
     英数字だけの所はどの文字コードでも同じなので, 先頭だけでは決められないこと
     がある. 英数字でない字が初めて出る所から推定する. 壊れた字が少し混ざった
-    UTF-8 は, 違う文字コードと取り違えずに UTF-8 とする
+    UTF-8 は違う文字コードと取り違えずに UTF-8 とする
 
     Parameters
     ----------
@@ -945,7 +945,7 @@ def encoding_of(raw: bytes) -> str:
     encoding: str
         推定した文字コード
     """
-    # 英数字でない字の場所は, 読めなかった位置から求める (正規表現で探すより速い)
+    # 英数字でない字の場所は読めなかった位置から求める (正規表現で探すより速い)
     start = 0
     try:
         raw.decode("ascii")
@@ -1225,7 +1225,7 @@ def readable_as_datetime(
 
     読み込みが文字の列を日時に変えるとき (to_datetime) と同じ決まりで
     判定する. 設定 (time_column, kind) を渡さずに読み込んだときに日時に
-    するかを返す. 大きな列は, 欠損でない値から無作為に選んだ sample 個で
+    するかを返す. 大きな列は欠損でない値から無作為に選んだ sample 個で
     判定する (区切りを含むのに日時でない値の多い列は, 全ての値を読むと
     遅いため). 割合が 8 割の境目に近い列では, 全ての値で判定したときと
     答えが変わりうる
@@ -1294,7 +1294,7 @@ def to_numbers(column: pd.Series) -> Optional[pd.Series]:
         return None
     if unit == "|" and not values.str.contains(",").any():
         return None
-    # 単位の付いた形は, 読めた値が全て同じ単位の場合だけ (1kg と 500g の
+    # 単位の付いた形は読めた値が全て同じ単位の場合だけ (1kg と 500g の
     # ように単位の違う値を欠損にしない). 0 で始まる値 (001件) は ID とみて
     # 数にしない
     if unit != "|" and (
@@ -1361,7 +1361,7 @@ def finish_table(frame: pd.DataFrame, options: dict) -> Data:
         表, 時系列, 文のデータ
     """
     # 列の名前を重ならない文字にし, カンマ付きの数を数にする (文字のまま読む
-    # 列は, 数にも日時にもしない)
+    # 列は数にも日時にもしない)
     kept = frozenset(
         written_places(list(frame.columns), options).values()
     )
@@ -1419,7 +1419,7 @@ def written_names(value: Any, names: list[str]) -> list[str]:
     Parameters
     ----------
     value: Any
-        設定の値 (名前のリスト. 画面の欄に書いた文字は, 1 つの列の名前か,
+        設定の値 (名前のリスト. 画面の欄に書いた文字は 1 つの列の名前か,
         カンマで区切った名前として読む. None と空は指定なし)
     names: list[str]
         表の列の名前
@@ -1446,7 +1446,7 @@ def written_names(value: Any, names: list[str]) -> list[str]:
         written = list(dict.fromkeys(value))
     else:
         raise ValueError(
-            "文字のまま読む列は、列の名前のリストで指定してください。"
+            "文字のまま読む列は列の名前のリストで指定してください。"
         )
 
     return written
@@ -1484,7 +1484,7 @@ def written_places(columns: list, options: dict) -> dict[int, str]:
         )
         raise ValueError(
             f"文字のまま読む列 {'、'.join(missing)} が、表にありません。使える"
-            f"列は、{'、'.join(names[:LISTED_COLUMNS])} {more}です。"
+            f"列は{'、'.join(names[:LISTED_COLUMNS])} {more}です。"
         )
     places = {
         place: name for place, name in enumerate(names) if name in written
@@ -1880,7 +1880,7 @@ def to_positions(value: Any) -> Optional[list[int]]:
         isinstance(item, str) and not item.strip() for item in value
     ):
         raise ValueError(
-            "使う列の位置は、0,1,4 のようにカンマで区切って指定して"
+            "使う列の位置は 0,1,4 のようにカンマで区切って指定して"
             "ください。"
         )
     positions = [to_position(item, "使う列の位置") for item in value]
@@ -1918,7 +1918,7 @@ def to_names(value: Any) -> Optional[list[str]]:
         isinstance(item, str) for item in value
     ):
         raise ValueError(
-            "列の名前は、使う列ごとに 1 つずつ指定してください。"
+            "列の名前は使う列ごとに 1 つずつ指定してください。"
         )
     names = [item.strip() for item in value]
 
@@ -2131,7 +2131,7 @@ def blank_as_empty(cells: list[str]) -> list[str]:
     """
     空白だけの行を空のリストにする関数
 
-    1 つのセルが空白だけの行は, split_line と同じく空行とする. 区切り
+    1 つのセルが空白だけの行は split_line と同じく空行とする. 区切り
     文字だけの行 (タブ区切りの「\\t\\t」など) は, 空のセルのリストの
     ままにする
 
@@ -2326,7 +2326,7 @@ def read_shaped(
         data_start = 0 if header_row is None else header_row + 1
     if header_row is not None and data_start <= header_row:
         raise ValueError(
-            "データの始まる行は、列の名前の行より後にしてください。"
+            "データの始まる行は列の名前の行より後にしてください。"
         )
     settings = {
         "sep": r"\s+" if sep == " " else sep, "encoding": encoding,
@@ -2534,7 +2534,7 @@ def derive_columns(frame: pd.DataFrame, specs: Any) -> pd.DataFrame:
             raise ValueError("作る列の名前を入れてください。")
         if name in result.columns:
             raise ValueError(
-                f"作る列の名前 {name} は、もうある列と同じです。"
+                f"作る列の名前 {name} はもうある列と同じです。"
                 "別の名前にしてください。"
             )
         if column not in result.columns:
@@ -2587,7 +2587,7 @@ def only_text_column(text: str, options: dict) -> bool:
         列の名前の行 (先頭の空でない行) が, 設定の文の列か文字のまま読む列の
         名前だけか
     """
-    # 名前は引用符で囲んで書かれることもある. 前後の空白とタブは, 列の名前の
+    # 名前は引用符で囲んで書かれることもある. 前後の空白とタブは列の名前の
     # 一部か, 値の無い列の区切りなので取り除かない
     first = next((line for line in split_lines(text) if line.strip()), "")
     names = [options.get("text_column"), *written_names(
@@ -2675,7 +2675,7 @@ def load_csv(path: Path, **options: Any) -> Data:
             path.name, head.decode(encoding, errors="replace"), sep
         ))
 
-    # 条件から作る列は, 数の列と比べられるよう, 文字に入れ替える前の値で作る
+    # 条件から作る列は数の列と比べられるよう, 文字に入れ替える前の値で作る
     places = list(written_places(list(frame.columns), options))
     frame = derive_columns(frame, options.get("derive"))
     if places:
@@ -2866,7 +2866,7 @@ def load_parquet(path: Path, **options: Any) -> Data:
         ファイル
     **options: Any
         time_column, kind, text_column, as_written (文字のまま読む列. 数で保
-        存された列は, 値を書いた文字にする)
+        存された列は値を書いた文字にする)
 
     Returns
     ----------
@@ -3051,7 +3051,7 @@ def title_message(name: str, sheet: str) -> str:
     # 何が起きたかと, Excel での直し方 (1 行目が列の名前の行で, 右の列の
     # 名前が空の表も同じ判定に当たるので, その直し方も添える)
     message = (
-        f"{name} のシート「{sheet}」は、表の上に題か空の行があるので、列の"
+        f"{name} のシート「{sheet}」は表の上に題か空の行があるので、列の"
         "名前の行が分かりません。Excel で表より上の行を消し、1 行目を列の"
         "名前の行にして保存し直してから、選び直してください。列の名前が"
         " 1 行目にあり、右の列の名前が空のときは、空の列にも名前を入れて"

@@ -7,9 +7,9 @@
 - 小数と複素数は平均する. 測れなかった所の印 (0 や -9999) や種類の番号がある配列は
   平均しない. 印と測れた値や, 違う種類の番号が混ざるのを防ぐため. 入力と正解の
   どちらかにあれば, 全てのチャンネルで同じ位置の 1 点を使う
-- 割り切れない軸は, 終わりの点を使わない. 点の間隔を全ての位置でそろえるため
+- 割り切れない軸は終わりの点を使わない. 点の間隔を全ての位置でそろえるため
 - dataset.yaml の arrays の shape は粗くした後の形で, 元の形は coarsened に書く.
-  新しい 1 件は, 元の形で受け取る
+  新しい 1 件は元の形で受け取る
 """
 from itertools import chain
 from math import prod
@@ -28,13 +28,13 @@ COARSE_STEP = "coarsen_array"
 METHODS = ("auto", "mean", "point")
 
 # 整数だけの配列を, 印か種類の番号とみなす値の種類の数の上限 (8 ビットの画像の
-# 明るさは, 1 枚に 100 種類ほどある)
+# 明るさは 1 枚に 100 種類ほどある)
 KIND_LIMIT = 64
 
 # 端の値 (最小か最大) を印とみなす, 他の値との隔たりの下限 (他の値の標準偏差の
-# 倍数と, 最大の大きさに占める割合. 割合は, 同じ値の丸めの差を除くため) と, 他の
+# 倍数と, 最大の大きさに占める割合. 割合は同じ値の丸めの差を除くため) と, 他の
 # 値が占める割合の下限 (点の音源のような, ほとんどが 0 で数点だけ値がある場の 0
-# は, 印ではないため)
+# は印ではないため)
 MARK_GAP = 2
 MARK_SHARE = 0.001
 FIELD_SHARE = 0.01
@@ -122,7 +122,7 @@ def check_coarse_params(spec: dict) -> None:
             is_count(size) for size in value
         ):
             raise ValueError(
-                f"{quoted_step(COARSE_STEP)}の{quoted_param(name)}は、1 以上の"
+                f"{quoted_step(COARSE_STEP)}の{quoted_param(name)}は 1 以上の"
                 "整数か、軸ごとの整数の並び ([1, 2, 2] など) にしてください: "
                 f"{value}"
             )
@@ -230,7 +230,7 @@ def coarse_plan(step: dict, sides: dict, paired: bool) -> Plan:
     if not paired:
         if asked is not None:
             raise ValueError(
-                f"{head}は、正解も数値の配列のときだけ書けます。消してください。"
+                f"{head}は正解も数値の配列のときだけ書けます。消してください。"
             )
         return Plan(cells, None)
 
@@ -423,7 +423,7 @@ def is_marked(values: np.ndarray) -> bool:
         return True
 
     # 測れなかった所を 0 や -9999 で埋めた場. 値がその値まで続いている場 (壁で 0 に
-    # なる流れなど) は離れないので, 印とみなさない. 複素数は, 大きさが場所ごとに
+    # なる流れなど) は離れないので, 印とみなさない. 複素数は大きさが場所ごとに
     # 一定の波もあるので, 0 で埋めた所だけを見る
     marked = False
     edges = (low, high) if whole else ((low,) if low == 0 else ())

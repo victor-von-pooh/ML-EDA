@@ -198,11 +198,11 @@ def test_one_new_room(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("names, expected", [
-    # フォルダの番号と同じ番号は, 桁のそろえ方が違っても除く
+    # フォルダの番号と同じ番号は桁のそろえ方が違っても除く
     (("pose_{i:02}",), {"pose"}), (("pose_{i}",), {"pose"}),
     (("{i:02}",), {"array"}), (("pose_{i:02}", "flow_{i:02}"),
                                {"pose", "flow"}),
-    # 違う番号と, 番号を除くと同じになる名前は, 番号を残す
+    # 違う番号と, 番号を除くと同じになる名前は番号を残す
     (("layer1",), {"layer1"}), (("layer4", "layer5"), {"layer4", "layer5"}),
 ])
 def test_numbers_of_one_new_room(
@@ -234,7 +234,7 @@ def test_number_of_the_item_itself(tmp_path: Path) -> None:
 
 def test_gathered_arrays_of_one_item(tmp_path: Path) -> None:
     """
-    件ごとに 1 つの値を 1 つにまとめた配列は, 件が 1 つだけだと 1 件の配列と見分けられ
+    件ごとに 1 つの値を 1 つにまとめた配列は件が 1 つだけだと 1 件の配列と見分けられ
     ないので, 使わずに伝える. 1 件ずつのフォルダに入れたものは使う
     """
     root = write_rooms(tmp_path / "data", "pointcloud", count=1)

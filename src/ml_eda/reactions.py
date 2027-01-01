@@ -120,7 +120,7 @@ def role_columns(
     # 提示は表示だけの記録を結び付けるためのもの
     if presentation is not None and shown is None:
         raise ValueError(
-            "提示の列は、表示だけのフラグの列と一緒に渡してください。"
+            "提示の列は表示だけのフラグの列と一緒に渡してください。"
         )
 
     return columns

@@ -89,7 +89,7 @@ def read_offsets(value: Any) -> list[int]:
     )
     if not valid:
         raise ValueError(
-            "行のずれ (offsets) は、0 でない整数を並べてください。次の行なら "
+            "行のずれ (offsets) は 0 でない整数を並べてください。次の行なら "
             f"[1]、2 つ前の行なら [-2] です。{MAX_OFFSET} 行より遠い行は使え"
             f"ません: {value}"
         )
@@ -119,12 +119,12 @@ def clock_values(values: pd.Series, name: str) -> pd.Series:
     ValueError
         数でも日時でもない場合
     """
-    # 文字の日時は, 読み込みで日時の列になっている
+    # 文字の日時は読み込みで日時の列になっている
     if pd.api.types.is_datetime64_any_dtype(values):
         clock = (values - values.min()).dt.total_seconds()
         return clock
     if not pd.api.types.is_numeric_dtype(values):
-        raise ValueError(f"時刻の列 {name} は、数か日時の列にしてください。")
+        raise ValueError(f"時刻の列 {name} は数か日時の列にしてください。")
     clock = values.astype(float)
 
     return clock
@@ -196,7 +196,7 @@ def apply_neighbor_rows(
     ----------
     result: pd.DataFrame
         <列>_next<行のずれ> か <列>_prev<行のずれ> の列を足した表. 元の値が
-        欠けた行の値は, edge によらず欠損
+        欠けた行の値は edge によらず欠損
 
     Raises
     ----------
@@ -226,7 +226,7 @@ def apply_neighbor_rows(
     edge = params.get("edge") or EDGES[0]
     if edge not in EDGES:
         raise ValueError(
-            f"足りない行の扱い (edge) は、{' か '.join(EDGES)} にしてください: "
+            f"足りない行の扱い (edge) は{' か '.join(EDGES)} にしてください: "
             f"{edge}"
         )
 
@@ -336,7 +336,7 @@ def edge_notes(steps: list) -> list[str]:
         ] if counts.get("prev") else []
         if spec["op"] == NEIGHBOR_STEP and parts:
             notes.append(
-                f"手順 {number} の{quoted_step(NEIGHBOR_STEP)}は、"
+                f"手順 {number} の{quoted_step(NEIGHBOR_STEP)}は"
                 f"{'を、'.join(parts)}を繰り返して入れました。"
             )
 
@@ -394,14 +394,14 @@ def check_neighbor_steps(
         ahead = max(read_offsets(spec.get("offsets", [1]))) > 0
         if target and ahead:
             raise ValueError(
-                f"手順 {number} の{quoted_step(NEIGHBOR_STEP)}は、目的変数のあ"
+                f"手順 {number} の{quoted_step(NEIGHBOR_STEP)}は目的変数のあ"
                 "る表では先の行の値を使えません。予測するときにはまだ分からな"
                 "い値が、学習に使う列に入るためです。前の行だけにするか、目的"
                 "変数を選ばずに書き出してください。"
             )
         if number > head:
             raise ValueError(
-                f"手順 {number} の{quoted_step(NEIGHBOR_STEP)}は、値を学ぶ最初"
+                f"手順 {number} の{quoted_step(NEIGHBOR_STEP)}は値を学ぶ最初"
                 "の手順より前に置いてください。学習用と検証用に分けた後では、"
                 "隣の行が別の側に入っているためです。"
             )

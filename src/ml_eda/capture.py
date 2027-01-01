@@ -952,7 +952,7 @@ def describe_captures(data: Data) -> dict:
                 f"{len(wide)} 件の撮影で、物の周りを回った方位に "
                 f"{WIDE_GAP:.0f} 度以上の隙間があります (最大 "
                 f"{float(wide['view_gap'].max()):.0f} 度)。その向きから"
-                "見た形は、撮った画像からは分かりません。"
+                "見た形は撮った画像からは分かりません。"
             ),
             "columns": ["view_gap"],
         })
@@ -961,7 +961,7 @@ def describe_captures(data: Data) -> dict:
         findings.append({
             "severity": "info", "code": "no_orbit",
             "message": (
-                f"{len(still)} 件の撮影は、物の周りを回った撮影と見なせない"
+                f"{len(still)} 件の撮影は物の周りを回った撮影と見なせない"
                 "ので、方位の隙間を求めていません (視線がほぼ平行か、物の中心"
                 "が多くのカメラの後ろか、その場で向きだけを変えたか、"
                 "のどれか)。"

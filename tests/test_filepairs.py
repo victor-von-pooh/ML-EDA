@@ -244,7 +244,7 @@ def test_pairs_stay_together(tmp_path: Path, layout: str) -> None:
 
 def test_class_above_pairs_is_kept(tmp_path: Path) -> None:
     """
-    組のフォルダの上のフォルダの名前は, クラスとして残るか
+    組のフォルダの上のフォルダの名前はクラスとして残るか
     """
     for name in ("river", "tower"):
         write_pairs(tmp_path / name)
@@ -707,7 +707,7 @@ def test_numbers_in_pictures(tmp_path: Path, mode: str) -> None:
     array = dataset.transform_material("depth", place, data.source)
     assert np.array_equal(array, depths[3][None])
 
-    # 8 ビットの深度の画像は, 同じ単位の数ではないので断る
+    # 8 ビットの深度の画像は同じ単位の数ではないので断る
     Image.new("L", (8, 6)).save(root / "depth" / "flat.png")
     with pytest.raises(ValueError, match="1 色の 16 ビットか浮動小数"):
         dataset.transform_material("depth", "depth/flat.png", data.source)
@@ -1616,13 +1616,13 @@ def test_plain_pictures_stay(tmp_path: Path) -> None:
     ([{"op": "raw_values"}, {"op": "raw_values"}], "1 つだけ置き"),
     ([{"op": "raw_values", "scale": 0}], "0 より大きい数"),
     ([{"op": "raw_values", "scale": "mm"}], "0 より大きい数"),
-    ([{"op": "raw_values", "missing": "mm"}], "測れなかった所の印」は、数"),
-    ([{"op": "raw_values", "missing": True}], "測れなかった所の印」は、数"),
+    ([{"op": "raw_values", "missing": "mm"}], "測れなかった所の印」は数"),
+    ([{"op": "raw_values", "missing": True}], "測れなかった所の印」は数"),
     ([{"op": "raw_values", "missing": float("nan")}],
-     "測れなかった所の印」は、数"),
+     "測れなかった所の印」は数"),
     ([{"op": "raw_values", "fill": "mean"}],
-     "測れなかった所の扱い」は、zero か near"),
-    ([{**SMALL, "method": "area"}], "元の数の縮め方」は、nearest か mean"),
+     "測れなかった所の扱い」はzero か near"),
+    ([{**SMALL, "method": "area"}], "元の数の縮め方」はnearest か mean"),
     ([{**SMALL, "method": "mean"}], "前に「元の数のまま使う」を置いて"),
     ([{**SMALL, "method": "mean"}, {"op": "raw_values"}],
      "前に「元の数のまま使う」を置いて")

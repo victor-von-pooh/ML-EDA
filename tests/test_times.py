@@ -116,7 +116,7 @@ def test_unsure_formats_are_told() -> None:
 ])
 def test_plain_numbers_are_not_dates(values: tuple) -> None:
     """
-    数字だけの列は, 全てが年月日の 8 桁か, 秒まで続けた 14 桁のときのほかは, 日時と
+    数字だけの列は全てが年月日の 8 桁か, 秒まで続けた 14 桁のときのほかは, 日時と
     みなさないことを確かめる関数
 
     Parameters

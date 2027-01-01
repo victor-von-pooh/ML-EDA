@@ -287,7 +287,7 @@ def aggregate_rows(
         )
     if time is not None and time not in by:
         raise ValueError(
-            f"日にそろえる列 (time) {time} は、まとめる列 (by) にも"
+            f"日にそろえる列 (time) {time} はまとめる列 (by) にも"
             "書いてください。"
         )
     if how != "count":
@@ -295,7 +295,7 @@ def aggregate_rows(
         if texts:
             raise ValueError(
                 f"集計する列 {', '.join(texts)} が数ではありません。数で"
-                "ない列は、集計の仕方を count にするか、集計する列から"
+                "ない列は集計の仕方を count にするか、集計する列から"
                 "外してください。"
             )
 
@@ -303,7 +303,7 @@ def aggregate_rows(
     source = frame.copy()
     if time is not None:
         source[time] = day_column(source[time], time, op)
-    # observed は, 既定が pandas のバージョンで違うので書く (分類の型の列で
+    # observed は既定が pandas のバージョンで違うので書く (分類の型の列で
     # まとめると, pandas 2 の既定では表に無い組み合わせの行もできる)
     groups = source.groupby(by, dropna=False, sort=True, observed=True)
     if not columns:
@@ -715,7 +715,7 @@ def check_shape_steps(steps: list) -> None:
         names = "と".join(sorted({quoted_step(op) for _, op in late}))
         numbers = ", ".join(str(number) for number, _ in late)
         raise ValueError(
-            f"{names}の手順は、手順の先頭 (他の手順より前) に置いてください"
+            f"{names}の手順は手順の先頭 (他の手順より前) に置いてください"
             f" (手順 {numbers})。読み込んだ表の形を先に整えてから、他の手順"
             "をかけるためです。"
         )

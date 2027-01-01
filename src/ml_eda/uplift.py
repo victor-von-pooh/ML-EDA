@@ -107,7 +107,7 @@ def treatment_values(values: pd.Series, name: str) -> pd.Series:
     labels, others = zero_one(values)
     if labels is None:
         raise ValueError(
-            f"処置の列 {name} は、処置群を 1 か真、対照群を 0 か偽に"
+            f"処置の列 {name} は処置群を 1 か真、対照群を 0 か偽に"
             f"してください (他の値: {', '.join(others)})。"
         )
 
@@ -148,7 +148,7 @@ def choose_outcome_kind(
     labels, others = zero_one(values)
     if kind == "binary" and labels is None:
         raise ValueError(
-            f"結果の列 {name} は、binary では 1 か真、0 か偽にしてください "
+            f"結果の列 {name} は binary では 1 か真、0 か偽にしてください "
             f"(他の値: {', '.join(others)})。"
         )
     numeric = labels is not None or (

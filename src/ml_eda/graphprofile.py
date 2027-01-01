@@ -1,8 +1,8 @@
 """
 グラフの分析と気付き
 
-重複した辺や, どこともつながっていない頂点は, 直さずに数を伝える. 間違いか,
-意味のある記録かは, データを持つ人にしか決められないため
+重複した辺や, どこともつながっていない頂点は直さずに数を伝える. 間違いか,
+意味のある記録かはデータを持つ人にしか決められないため
 """
 from pathlib import Path
 from typing import Any, Optional
@@ -125,7 +125,7 @@ def link_facts(graphs: Graphs) -> dict[str, Any]:
     extra = int(rows[""].duplicated().sum())
     same = int(rows.astype(str).duplicated().sum())
 
-    # つながっている頂点は, 自分以外の頂点との辺があるもの
+    # つながっている頂点は自分以外の頂点との辺があるもの
     loops = src == dst
     counts = np.bincount(
         np.concatenate([src[~loops], dst[~loops]]), minlength=total
@@ -151,7 +151,7 @@ def shared_names(graphs: Graphs) -> list[str]:
     """
     つながりの違う 2 つ以上の網に出てくる, 頂点の名前を返す関数
 
-    番号だけの名前は, 違う網でも 0 から付けるのが普通なので数えない
+    番号だけの名前は違う網でも 0 から付けるのが普通なので数えない
 
     Parameters
     ----------
@@ -287,7 +287,7 @@ def missing_findings(data: Data) -> list[dict]:
     # 循環の import を避けるため, ここで読む
     from ml_eda.graphset import COUNTED, PART_LABELS, chosen_columns
 
-    # 選ばなくても書き出す列だけを見る. 行ごとに違う文の列などは, 選ばなければ
+    # 選ばなくても書き出す列だけを見る. 行ごとに違う文の列などは選ばなければ
     # 学習に使わない
     graphs = data.graphs
     held = {*COUNTED, *graphs.nodes.columns, *graphs.edges.columns}
@@ -313,18 +313,18 @@ def missing_findings(data: Data) -> list[dict]:
     if len(found) > EXAMPLES:
         listed += f"。ほかに {len(found) - EXAMPLES:,} 列にもあります"
 
-    # 欠けた値に入れる数は, 書き出し (coded) と同じ
+    # 欠けた値に入れる数は書き出し (coded) と同じ
     numeric = {pd.api.types.is_numeric_dtype(frames[part][name])
                for part, name, _ in found}
     code = "どの種類とも違う番号"
     filled = " 0 " if numeric == {True} else code if numeric == {False} else (
-        f" 0 (文字の列は、{code}) "
+        f" 0 (文字の列は{code}) "
     )
     kept = "" if len(graphs) == 1 else "グラフは 1 枚も除かずに、"
     findings = [finding(
         "warning", "graph_missing_values",
         f"値の無い行があります。{listed}。学習では、{kept}値の無い所を{filled}"
-        "として計算します。値があるかどうかは、名前の終わりに _known を付けた値 "
+        "として計算します。値があるかどうかは名前の終わりに _known を付けた値 "
         "(1 か 0) で分かるので、答えにする列なら、値のある所だけで学習できます。"
         "間違って空になっているなら、元の表に値を入れてから、選び直してください。",
         []
@@ -357,15 +357,15 @@ def network_findings(graphs: Graphs, group: str) -> list[dict]:
     if networks == 1:
         findings.append(finding(
             "info", "graph_one_network",
-            f"{count:,} 枚のグラフは、頂点と辺のつながりが全て同じなので、1 つの"
-            "網を何度も記録したものです。学習していない網でも当たるかは、この"
+            f"{count:,} 枚のグラフは頂点と辺のつながりが全て同じなので、1 つの"
+            "網を何度も記録したものです。学習していない網でも当たるかはこの"
             "データでは確認できません。", [NETWORK_COLUMN]
         ))
     elif networks < count:
         findings.append(finding(
             "info", "graph_same_networks",
             f"{count:,} 枚のグラフの中に、頂点と辺のつながりが同じものがあり、"
-            f"元の網は {networks:,} 個です。どれが同じ網かは、列 "
+            f"元の網は {networks:,} 個です。どれが同じ網かは列 "
             f"{NETWORK_COLUMN} の番号で分かります。同じ網が学習用とテスト用の"
             "両方に入ると、学習していない網でも当たるかが分からなくなります。",
             [NETWORK_COLUMN]
@@ -375,7 +375,7 @@ def network_findings(graphs: Graphs, group: str) -> list[dict]:
         findings.append(finding(
             "info", "graph_same_nodes",
             "全てのグラフが同じ頂点を使い、つながりだけが違います。学習していない"
-            "頂点でも当たるかは、このデータでは確認できません。", []
+            "頂点でも当たるかはこのデータでは確認できません。", []
         ))
     elif names:
         findings.append(finding(

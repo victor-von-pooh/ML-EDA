@@ -118,7 +118,7 @@ DEPTH_SCALES = ("integer_depth_scale", "depth_unit_scale_factor")
 
 # transforms.json の 1 枚の項目のうち, 写真の場所のキーと, 写真のほかに指すファイル
 # (深度, マスクなど) の場所のキーの終わりと, 深度のキーの名前に入る語. NeRFCapture
-# と instant-ngp は, 深度の場所を depth_path に, 倍率を integer_depth_scale に書く
+# と instant-ngp は深度の場所を depth_path に, 倍率を integer_depth_scale に書く
 PHOTO_KEY = "file_path"
 PLACE_KEY = "_path"
 DEPTH_WORD = "depth"
@@ -818,7 +818,7 @@ def read_llff(file: Path, base: Optional[Path]) -> Source:
         )
     shots = []
     for row in table.astype(np.float64):
-        # 軸の並びは, 下, 右, 後ろ. 最後の列は高さ, 幅, 焦点距離
+        # 軸の並びは下, 右, 後ろ. 最後の列は高さ, 幅, 焦点距離
         matrix = row[:15].reshape(3, 5)
         down, right, back, center, (height, width, focal) = matrix.T
         shots.append(Shot(
@@ -881,7 +881,7 @@ def match_photos(
     書かれた写真の場所を, 読んだ写真の場所に当てる関数
 
     書かれた場所の上にフォルダを足すと読んだ写真になる (a.png と
-    images/a.png) ものを当てる. 絶対パスと .. で始まる場所は, 別の PC の場所の
+    images/a.png) ものを当てる. 絶対パスと .. で始まる場所は別の PC の場所の
     こともあるので, 後ろの部分が読んだ写真と同じなら当てる
 
     Parameters
@@ -918,7 +918,7 @@ def match_photos(
             found = {(): exact[()]} if () in exact else {}
         choices.append(found)
 
-    # 上に足すフォルダは, 最も多くの写真に当たるものを 1 つ
+    # 上に足すフォルダは最も多くの写真に当たるものを 1 つ
     counts = Counter(above for found in choices for above in found)
     best = min(counts, key=lambda above: (
         -counts[above], len(above), above != ("images",), above
@@ -1083,7 +1083,7 @@ def find_scenes(
     """
     場面のフォルダごとに, カメラの位置を書いたファイルを並べる関数
 
-    場面のフォルダは, カメラの位置を書いたファイルから上にたどって, 初めに写真の
+    場面のフォルダはカメラの位置を書いたファイルから上にたどって, 初めに写真の
     あるフォルダ (scene/sparse/0/images.bin と scene/images/0.png なら scene)
 
     Parameters
@@ -1595,7 +1595,7 @@ def read_scenes(
     Returns
     ----------
     scenes: list[Scene]
-        場面ごとのカメラ (名前の順). 写真とファイルの場所は, 読むディレクトリから
+        場面ごとのカメラ (名前の順). 写真とファイルの場所は読むディレクトリから
         の形にそろえる
     """
     found = find_scenes(root, items, base)
@@ -1899,12 +1899,12 @@ def camera_message(record: dict, noun: str) -> str:
     if scenes:
         least, most = scenes["radius"]
         message += (
-            f"場面の名前は、列「{scenes['column']}」に入れました。分割の方法を"
+            f"場面の名前は列「{scenes['column']}」に入れました。分割の方法を"
             f"「{SPLIT_METHOD_NAMES['group']}」にして、この列を選ぶと、同じ場面"
             f"の{noun}が学習用と検証用に分かれません。世界座標の原点、向き、長さ"
-            "の単位は、場面ごとに違うことがあります。場面をまたいで、カメラの位置"
+            "の単位は場面ごとに違うことがあります。場面をまたいで、カメラの位置"
             "や距離を比べないでください。カメラの位置の平均から最も遠いカメラまで"
-            f"の距離は、場面ごとに {least:.3g} から {most:.3g} です。"
+            f"の距離は場面ごとに {least:.3g} から {most:.3g} です。"
         )
     else:
         middle = ", ".join(f"{value:.3g}" for value in record["center"])
@@ -1921,7 +1921,7 @@ def camera_message(record: dict, noun: str) -> str:
         counts = record["splits"]
         message += (
             f"元のファイルに書いてある分け方 (学習用 {counts['train']:,} 件、"
-            f"検証用 {counts['valid']:,} 件、テスト用 {counts['test']:,} 件) は、"
+            f"検証用 {counts['valid']:,} 件、テスト用 {counts['test']:,} 件) は"
             f"列「{record['split_column']}」に入れました。分割の方法を"
             f"「{SPLIT_METHOD_NAMES['given']}」にして、この列を選ぶと、同じ"
             "分け方で書き出せます。"
@@ -1964,15 +1964,15 @@ def camera_warnings(
             f"{keep.format(column=POSE)}"
         )),
         "extra": ("camera_extra", (
-            f"カメラの位置のうち {record['extra']:,} 件分は、{noun}が無いか、"
+            f"カメラの位置のうち {record['extra']:,} 件分は{noun}が無いか、"
             f"位置の値を読めないので使いません (例: {examples['extra']})。"
         )),
         "no_lens": ("camera_no_lens", (
-            f"{noun} {record['no_lens']:,} 件は、焦点距離が書いていないので "
+            f"{noun} {record['no_lens']:,} 件は焦点距離が書いていないので "
             f"{LENS} がありません (例: {examples['no_lens']})。"
         )),
         "odd": ("camera_reshaped", (
-            f"{noun} {record['odd']:,} 件は、縦と横の比がカメラの記録と違います "
+            f"{noun} {record['odd']:,} 件は縦と横の比がカメラの記録と違います "
             f"(例: {examples['odd']})。切り抜いたか、向きを変えた{noun}では、"
             f"{LENS} が合いません。カメラの位置を求めたときの{noun}を使って"
             "ください。"
@@ -1993,7 +1993,7 @@ def camera_warnings(
             f"位置がありません。{scenes['reason']}"
         )))
 
-    # 魚眼などは, 焦点距離と主点だけでは画素から光線を求められない
+    # 魚眼などは焦点距離と主点だけでは画素から光線を求められない
     curved = [model for model in record["models"]
               if any(word in model.upper() for word in CURVED_MODELS)]
     undistort = (
@@ -2002,7 +2002,7 @@ def camera_warnings(
     )
     if curved:
         warnings.append(("camera_distortion", (
-            f"カメラモデル {'、'.join(curved)} は、{LENS} だけでは画素ごとの光線"
+            f"カメラモデル {'、'.join(curved)} は{LENS} だけでは画素ごとの光線"
             f"の向きを表せません。{undistort}"
         )))
     elif record["distortion"]:
@@ -2106,6 +2106,6 @@ def check_camera_frame(frame: pd.DataFrame, recipe: dict) -> None:
         f"この手順を外し、{quoted_step('resize')}で大きさをそろえてください。"
     )
     raise ValueError(
-        f"{quoted_step(last)}は、{width} x {height} の写真の端を切り抜くか、余白"
+        f"{quoted_step(last)}は{width} x {height} の写真の端を切り抜くか、余白"
         f"を足すので、焦点距離と主点 ({LENS}) が合わなくなります。{way}"
     )

@@ -4,7 +4,7 @@
 
 組の決め方は, 同じ種類のファイルの組 (filepairs) と同じで, 名前の 1 か所だけが違
 うファイルか, 正解の表 metadata.csv の列に場所を書いたファイル. 同じ名前で拡張子だ
-けが違うファイルも組にする. 件にするのは, 読み込みで選んだ種類の側. 読み込みの設定
+けが違うファイルも組にする. 件にするのは読み込みで選んだ種類の側. 読み込みの設定
 folders で組を選んだときだけ組にし, ほかでは気付きで伝える
 """
 from pathlib import Path
@@ -92,7 +92,7 @@ def beside_parts(
     others: list[str]
         種類の違うファイルの場所
     keys: Mapping[str, tuple[str, ...]] = MappingProxyType({})
-        件の場所から, 相手と比べる場所 (bare_keys. 無い件は, 件の場所のまま比べる)
+        件の場所から, 相手と比べる場所 (bare_keys. 無い件は件の場所のまま比べる)
 
     Returns
     ----------
@@ -268,7 +268,7 @@ def mixed_ways(
     ----------
     mixed: Optional[Mixed]
         読み方 (種類の違う組にしなければ None. 1 つのファイルを何件もの相手にした表
-        は, 件の側からは組にできない). 同じ種類のファイルどうしも組にできる
+        は件の側からは組にできない). 同じ種類のファイルどうしも組にできる
         ときは, 全ての件に種類の違う相手があり, 同じ種類の組が is_named_pair でな
         いときだけ. ただし, 同じ種類の組が全てのファイルをまとめた 1 組だけなら,
         相手の無い件があってもよい
@@ -690,7 +690,7 @@ def turned_table(
     相手の種類のファイルを file_name に書いた正解の表を, 件の側から見た表にする関
     数
 
-    写真の場所を file_name, 音の場所を別の列に書いた表は, 音声のフォルダとして読むと
+    写真の場所を file_name, 音の場所を別の列に書いた表は音声のフォルダとして読むと
     きも同じ組になる
 
     Parameters
@@ -1034,7 +1034,7 @@ def every_groups(
         groups = [*table_groups(root, rows, kind, columns, pointed),
                   *crossed_groups(rows, mixed.columns)]
 
-    # 名前で決めた組の列は, 読み込みが作る列と正解の表の列に重ねない
+    # 名前で決めた組の列は読み込みが作る列と正解の表の列に重ねない
     taken = {*METADATA_KINDS[kind]["made"], *columns, "path", "label"}
     for parts in (mixed.parts, mixed.more):
         if parts is not None:

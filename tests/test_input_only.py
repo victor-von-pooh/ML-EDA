@@ -223,7 +223,7 @@ def test_paired_array_is_left_out(
 
 def test_value_column(tmp_path: Path) -> None:
     """
-    1 件に 1 つの値の列は, 名前から正解と推定しただけなら使わず, レシピの
+    1 件に 1 つの値の列は名前から正解と推定しただけなら使わず, レシピの
     目的変数に書けば, 他の種類と同じく値を残すことを確認する関数
 
     Parameters
@@ -326,7 +326,7 @@ def test_told_how_to_export(tmp_path: Path) -> None:
 
 def test_unused_arrays_are_named(tmp_path: Path) -> None:
     """
-    書き出さない配列は, 正解の候補が決まらないときも, 検証用に分けた配列も,
+    書き出さない配列は正解の候補が決まらないときも, 検証用に分けた配列も,
     全て挙げ, 表に残る 1 件に 1 つの値は挙げないことを確認する関数
 
     Parameters

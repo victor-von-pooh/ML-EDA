@@ -628,7 +628,7 @@ def fit_extractor(items: list, params: dict) -> dict:
     if not wave and seconds is not None:
         raise ValueError(
             f"学習済みのモデル {model} は長さをモデルが決めるので、{step}の"
-            "「そろえる長さ (秒)」は書かないでください。長さの決まらないモデルは、"
+            "「そろえる長さ (秒)」は書かないでください。長さの決まらないモデルは"
             f"前に{quoted_step('fix_length')}を置いてそろえてください。"
         )
     if not wave and mask:

@@ -84,21 +84,21 @@ def check_align_step(kind: str, item_steps: list) -> None:
     # 形と, 波形のままの入力が前提
     if kind != "audio":
         raise ValueError(
-            f"{quoted_step(ALIGN_STEP)}は、音声のデータだけで使えます。"
+            f"{quoted_step(ALIGN_STEP)}は音声のデータだけで使えます。"
         )
     ops = [spec.get("op") for spec in item_steps if isinstance(spec, dict)]
     absent = [op for op in ALIGN_OPS if op not in ops]
     if absent:
         names = "、".join(quoted_step(op) for op in absent)
         raise ValueError(
-            f"{quoted_step(ALIGN_STEP)}は、正解の音声を入力と同じ形にする"
+            f"{quoted_step(ALIGN_STEP)}は正解の音声を入力と同じ形にする"
             f"ために、1 件ごとの前処理の{names}を使います。1 件ごとの前処理に"
             "置いてください。"
         )
     conflicts = [op for op in ALIGN_CONFLICTS if op in ops]
     if conflicts:
         raise ValueError(
-            f"{quoted_step(ALIGN_STEP)}は、{quoted_step(conflicts[0])}と一緒に"
+            f"{quoted_step(ALIGN_STEP)}は{quoted_step(conflicts[0])}と一緒に"
             "使えません (入力が波形でなくなり、正解の音声と同じ形にならない"
             f"ため)。1 件ごとの前処理から{quoted_step(conflicts[0])}を除いて"
             "ください。"
@@ -196,7 +196,7 @@ def target_places(frames: dict, target: str) -> dict:
     ValueError
         音声の場所でない値 (欠損, 音声の拡張子で終わらない文字) がある場合
     """
-    # 正解の音声の列は, 正解の表が指す音声を読み込みが場所にそろえた列
+    # 正解の音声の列は正解の表が指す音声を読み込みが場所にそろえた列
     from ml_eda.audio import AUDIO_EXTENSIONS
     from ml_eda.frames import frame_file
     from ml_eda.media import METADATA_TABLE
@@ -212,7 +212,7 @@ def target_places(frames: dict, target: str) -> dict:
     ]
     if wrong:
         raise ValueError(
-            f"目的変数の列 {target} は、正解の音声の場所の列ではありません。"
+            f"目的変数の列 {target} は正解の音声の場所の列ではありません。"
             f"正解の表 {METADATA_TABLE} の列に、選んだフォルダからの正解の"
             "音声の場所 (clean/0001.wav など) を書き、その列を目的変数に"
             "してください。"
