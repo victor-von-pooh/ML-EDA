@@ -237,7 +237,7 @@ def test_one_side_is_complex(tmp_path: Path) -> None:
     scale = model_inputs(tmp_path / "restore")["input_scale"]
     assert scale["center"][0] > 1
 
-    # 正解が 1 件に 1 つの値なら, 正解は, 表の列
+    # 正解が 1 件に 1 つの値なら, 正解は表の列
     np.savez(tmp_path / "class.npz", x=wave, y=np.arange(20) % 2)
     data = load_data(tmp_path / "class.npz")
     recipe = {**profile(data)["items"]["recommended"],

@@ -445,7 +445,7 @@ def test_table_not_used(tmp_path: Path) -> None:
     np.savez(root / "spare/old.npz", x=np.zeros(3))
     (root / "README.md").write_text("説明", encoding="utf-8")
     assert open_hdf5(root)[1][-1] == (
-        "使わないものはほかの種類のファイル 2 個 (photo.png、old.npz)です。"
+        "使わないものは、ほかの種類のファイル 2 個 (photo.png、old.npz)です。"
     )
 
 
@@ -622,7 +622,7 @@ def test_told(tmp_path: Path) -> None:
     assert notes[1:] == [
         "番号の順に並ぶように、名前の番号の桁をそろえます (demo_0 は demo_00)。",
         "一部の件に無い配列があります (obs/pose は 1 件に無い)。",
-        "使わないものは JPEG に圧縮したままの写真 12 個 (front)、文字の配列 "
+        "使わないものは、JPEG に圧縮したままの写真 12 個 (front)、文字の配列 "
         "1 個 (train)、記録のグループの外にある配列 1 個 (grid)です。",
     ]
     with np.load(place / "demo_00.npz") as held:
