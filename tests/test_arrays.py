@@ -739,7 +739,7 @@ def test_never_unpickles(tmp_path: Path) -> None:
 
 def test_skipped_object_column(tmp_path: Path) -> None:
     """
-    グループに使えそうな object 型の 1 次元の配列は読まずに直し方を
+    グループに使えそうな object 型の 1 次元の配列は, 読まずに直し方を
     気付きで伝えることを確認する関数
 
     Parameters
@@ -1581,7 +1581,7 @@ def test_told_axes(tmp_path: Path) -> None:
     # 12 誘導の心電図. 正解も 12 誘導なら, チャンネルか空間かを決められない
     ecg = np.random.default_rng(0).normal(size=(10, 12, 500))
     data = load_data(write_pair(tmp_path / "b.npz", ecg, ecg))
-    assert "入力の 1 件の形 (12, 500) は" in messages(data)["channel_axis"]
+    assert "入力の 1 件の形 (12, 500) は、" in messages(data)["channel_axis"]
 
     # 正解が 1 つの波形なら, 12 はチャンネル
     data = load_data(write_pair(tmp_path / "c.npz", ecg, ecg[:, 0]))

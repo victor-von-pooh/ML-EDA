@@ -636,7 +636,7 @@ def test_whole_numbers_are_filled_with_zero(
     tmp_path: Path, options: dict
 ) -> None:
     """
-    0 と 1 の印のように値が全て整数の配列は小数の型でも 0 で埋めることと, 新しい 1
+    0 と 1 の印のように値が全て整数の配列は, 小数の型でも 0 で埋めることと, 新しい 1
     件の値がたまたま全て整数でも, 学習と同じ埋め方になることを確かめる関数
 
     Parameters

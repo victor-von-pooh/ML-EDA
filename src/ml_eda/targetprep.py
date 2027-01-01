@@ -309,7 +309,7 @@ def target_start(
         付けるか, 設定に値が無ければ None
     """
     # 先頭の番号を付ける tokenizer (Whisper の言語と課題, BART の <s>) は
-    # そのまま使う. 付けない tokenizer (T5, Marian) は生成の始まりの番号を
+    # そのまま使う. 付けない tokenizer (T5, Marian) は, 生成の始まりの番号を
     # モデルの設定だけが持つ
     if target_prefix(tokenizer, []):
         return None

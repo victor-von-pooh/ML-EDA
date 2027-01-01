@@ -770,7 +770,7 @@ def test_complex_beside_real(tmp_path: Path, layout: str) -> None:
 
 def test_one_mistaken_item(tmp_path: Path) -> None:
     """
-    1 件だけ間違えて複素数で保存したクラスのフォルダは種類とみなさず, 組にする読
+    1 件だけ間違えて複素数で保存したクラスのフォルダは, 種類とみなさず, 組にする読
     み方も勧めないことを確認する関数
 
     Parameters

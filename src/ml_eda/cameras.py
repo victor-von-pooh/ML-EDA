@@ -1921,7 +1921,7 @@ def camera_message(record: dict, noun: str) -> str:
         counts = record["splits"]
         message += (
             f"元のファイルに書いてある分け方 (学習用 {counts['train']:,} 件、"
-            f"検証用 {counts['valid']:,} 件、テスト用 {counts['test']:,} 件) は"
+            f"検証用 {counts['valid']:,} 件、テスト用 {counts['test']:,} 件) は、"
             f"列「{record['split_column']}」に入れました。分割の方法を"
             f"「{SPLIT_METHOD_NAMES['given']}」にして、この列を選ぶと、同じ"
             "分け方で書き出せます。"

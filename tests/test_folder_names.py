@@ -271,7 +271,7 @@ def test_values_beside_split_clouds(tmp_path: Path) -> None:
 
 def test_deep_cloud_beside_photos_is_not_the_data(tmp_path: Path) -> None:
     """
-    写真から作った 1 つの点群を深い所に添えたフォルダは今までどおり画像として読むか
+    写真から作った 1 つの点群を深い所に添えたフォルダは, 今までどおり画像として読むか
     """
     root = write_items(tmp_path / "scene", "image",
                        [f"images/{number:03}" for number in range(3)])

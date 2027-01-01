@@ -1914,7 +1914,7 @@ def check_arrays(info: dict) -> None:
         if per in (*spans, GRAPH) and into in (None, *spans):
             continue
         raise ValueError(
-            f"配列 {item['name']} (per が {per}、points_to が {into}) は"
+            f"配列 {item['name']} (per が {per}、points_to が {into}) は、"
             "このバージョンの ML-EDA では読めません。ML-EDA を新しくして"
             "ください。"
         )

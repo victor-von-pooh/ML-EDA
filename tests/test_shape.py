@@ -120,7 +120,7 @@ def test_suggest_shape_for_plain_csv(tmp_path: Path) -> None:
     assert shape["needed"] is False
     assert shape["options"]["data_start"] == 1
 
-    # 列の名前の行の次にある 1 欄だけの注の行はデータとみなさない
+    # 列の名前の行の次にある 1 欄だけの注の行は, データとみなさない
     for note in ("単位", "(注),", "2020", "2020/1/1 作成"):
         (tmp_path / "note.csv").write_text(
             f"a,b,c\n{note}\n"

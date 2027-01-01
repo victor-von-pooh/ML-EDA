@@ -3661,7 +3661,7 @@ def check_array_recipe(data: Data, recipe: dict) -> None:
         check_kept_target(data, recipe)
         return
 
-    # 1 件に 1 つの値 (クラスか数) の正解は表の列をそのまま書く
+    # 1 件に 1 つの値 (クラスか数) の正解は, 表の列をそのまま書く
     steps = recipe.get("target_steps") or []
     columns = value_columns(data)
     asked = recipe.get("targets") or [recipe.get("target")]
