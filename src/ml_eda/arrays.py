@@ -4516,7 +4516,7 @@ def group_finding(
     method = SPLIT_METHOD_NAMES["group"]
     frames = choice.get("frames")
     if frames is not None and frames["files"] == 1:
-        # 新しい計算での当たり方は, 1 回の計算からは測れない
+        # 新しい計算での当たり方は 1 回の計算からは測れない
         found = array_finding(
             "warning", "grouped_items",
             "計算が 1 回分だけなので、時刻の順に並べて、後ろの時刻を検証用と"

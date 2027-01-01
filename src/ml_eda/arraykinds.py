@@ -155,7 +155,7 @@ def kinds_seen(
     listed = [names_of(groups) for _, groups in ways]
     seen = [names for names in listed if options.get("target") in names] + [
         item.names for item in found
-        # 名前が 1 つだけの分け方は, 深い所のものほど配列の種類に近い
+        # 名前が 1 つだけの分け方は深い所のものほど配列の種類に近い
     ] + listed[::-1]
     names = next((
         names for names in seen if names and "" not in names
@@ -619,7 +619,7 @@ def readings(
             else:
                 target = others[0]
 
-        # 相手のある件が半分に満たない分け方は, 組の置き方ではない
+        # 相手のある件が半分に満たない分け方は組の置き方ではない
         joined = sum(len(held) > 1 for held in owners)
         used = {*common_names(groups, names, main)}
         full = sum(used <= {*held} for held in owners)

@@ -170,7 +170,7 @@ def test_only_y_varies(tmp_path: Path, layout: str) -> None:
     assert "(x は調べた全ての件で同じ値です)" in told
     assert "y だけを使う課題" in told
 
-    # x から y を求める読み方は, 選べば今までどおり
+    # x から y を求める読み方は選べば今までどおり
     data = load_data(tmp_path, folders="pair", target="y")
     assert sides(data) == ("x", "y", [])
 
