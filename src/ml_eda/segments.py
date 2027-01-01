@@ -1,6 +1,6 @@
 """
-時間の区間の正解. 音声のフォルダに置いた区間の表 (segments.csv) を音声ごとの
-区間の列に読み, 正解の手順 segment_frames で刻みごとのクラスの並びにする
+時間の区間の正解. 音声のフォルダの区間の表 (segments.csv) を区間の列に読み,
+正解の手順 segment_frames で刻みごとのクラスの並びにする
 """
 import json
 import math
@@ -17,8 +17,7 @@ from ml_eda.names import quoted_step
 # 区間の表の名前 (音声のフォルダの直下に置く)
 SEGMENTS_TABLE = "segments.csv"
 
-# 区間の表の音声の場所の列 (正解の表 metadata.csv と同じ名前. 同じ
-# フォルダに 2 つの表を書くとき, 片方だけ名前が違うと迷うため)
+# 区間の表の音声の場所の列 (正解の表 metadata.csv と同じ名前にそろえる)
 FILE_COLUMN = "file_name"
 
 # 区間の表の列 (音声の場所, 始まりと終わりの秒, 区間の種類)
@@ -30,12 +29,11 @@ SEGMENTS_COLUMN = "segments"
 # 区間を刻みごとのクラスの並びにする正解の手順の名前
 SEGMENT_STEP = "segment_frames"
 
-# 刻みの秒の既定 (多くの学習済みの音声のモデルの出力の 1 刻みと同じ)
+# 刻みの秒の既定 (学習済みのモデルの出力の 1 刻みと同じ)
 DEFAULT_STEP = 0.02
 
-# 刻みの秒の下限. 学習済みの音声のモデルの多くは出力の 1 刻みが 0.02 秒で,
-# スペクトログラムから作るモデルでも 0.01 秒が多い. それより細かい正解は
-# モデルが出せないので, 0.01 秒のモデルにも半分の余裕を残した値にする
+# 刻みの秒の下限. モデルが出せない細かさの正解を避けるため, 0.01 秒のモデル
+# にも半分の余裕を残した値にする
 SEGMENT_MIN_STEP = 0.005
 
 # 秒どうしの比べで, 丸めの誤差とみなす幅
@@ -63,19 +61,15 @@ def read_segments(table: Path) -> pd.DataFrame:
     Returns
     ----------
     segments: pd.DataFrame
-        1 行が 1 つの区間の表 (key は音声の場所を比べる形にしたもの,
-        file_name は表に書いた場所, start と end は秒の float, label は区間の
-        種類). 全ての列が空の行は除く
+        1 行が 1 つの区間の表 (key は比べる形の場所, file_name は書いた場所,
+        start と end は秒, label は種類)
 
     Raises
     ----------
     ValueError
-        表を読めない, 列が足りない, 音声の場所か種類が空, 秒が数でない,
-        始まりが 0 より小さい, 始まりが終わり以上の行がある場合
+        表を読めない, 列が足りない, 区間として読めない行がある場合
     """
-    # 列の名前 (列 file で書いた表には, 正解の表と同じ名前にするよう
-    # 添える). 読み込みの登録が正解の手順を読むので, 読み込みの部品は
-    # ここで読む
+    # 列の名前の確認. 読み込みの登録が正解の手順を読むので, 部品はここで読む
     from ml_eda.media import metadata_key, read_string_table
 
     frame = read_string_table(table, TITLE)
@@ -95,8 +89,7 @@ def read_segments(table: Path) -> pd.DataFrame:
     frame = frame[list(SEGMENT_COLUMNS)]
     frame = frame[frame.notna().any(axis=1)].reset_index(drop=True)
 
-    # 音声の場所と種類は空にできない (どの音声のどの区間かが決まらない
-    # ため)
+    # 音声の場所と種類は空にできない (どの区間かが決まらないため)
     blank = int(frame[[FILE_COLUMN, "label"]].isna().any(axis=1).sum())
     if blank:
         raise ValueError(
@@ -132,7 +125,7 @@ def read_segments(table: Path) -> pd.DataFrame:
                 f"(例: {shown})。{fix}、選び直してください。"
             )
 
-    # 比べる形にそろえた場所と種類 (種類も Unicode の NFC にそろえる)
+    # 比べる形にそろえた場所と種類 (NFC にそろえる)
     segments = pd.DataFrame({
         "key": frame[FILE_COLUMN].map(metadata_key),
         FILE_COLUMN: frame[FILE_COLUMN].str.strip(),
@@ -161,19 +154,15 @@ def attach_segments(
     Returns
     ----------
     attached: tuple[pd.DataFrame, dict]
-        区間の列 (1 件の区間の並びの JSON. 区間の無い音声は空の並び) を
-        足した行と, 表の記録 (rows 区間の行の数, clipped 音声の終わりで
-        切った区間の数, clipped_examples その例, missing 音声の見つから
-        ない行の数, missing_examples その例)
+        区間の列 (1 件の区間の並びの JSON) を足した行と, 表の記録 (rows,
+        clipped, clipped_examples, missing, missing_examples)
 
     Raises
     ----------
     ValueError
-        読み込みの行に区間の列と同じ名前の列がある場合と, 始まりが音声の
-        長さ以上の区間がある場合
+        区間の列と同じ名前の列がある場合と, 始まりが音声の長さ以上の場合
     """
-    # 正解の表の列と名前が重なれば止める (目的変数に選ぶ列を取り違える
-    # ため)
+    # 正解の表の列と名前が重なれば止める (列を取り違えるため)
     if SEGMENTS_COLUMN in frame.columns:
         raise ValueError(
             f"正解の表 metadata.csv の列 {SEGMENTS_COLUMN} は、{TITLE} から"
@@ -181,8 +170,7 @@ def attach_segments(
             "選び直してください。"
         )
 
-    # 音声の見つからない行は使わない (数と例を気付きにする). 読み込みの
-    # 部品はここで読む (read_segments と同じ)
+    # 音声の見つからない行は使わない. 部品はここで読む (read_segments と同じ)
     from ml_eda.media import metadata_key
 
     paths = frame["path"].map(metadata_key)
@@ -193,8 +181,8 @@ def attach_segments(
     missing = table.loc[~found, FILE_COLUMN].tolist()
     used = table[found].reset_index(drop=True)
 
-    # 始まりが音声の長さ以上の区間は置けないので止める. 終わりが長さを
-    # 超える区間は音声の終わりで切る (長さの丸めの違いでよく起きるため)
+    # 始まりが長さ以上なら止め, 終わりが超える区間は切る (丸めの違いでよく
+    # 起きるため)
     length = used["key"].map(durations).astype(float)
     known = length.notna()
     outside = used[known & (used["start"] >= length)]
@@ -245,13 +233,12 @@ def attach_segments(
 
 def segments_findings(record: Optional[dict]) -> list[dict]:
     """
-    区間の表の, 音声の終わりで切った区間と, 音声の見つからない行の気付きを
-    返す関数
+    切った区間と, 音声の見つからない行の気付きを返す関数
 
     Parameters
     ----------
     record: Optional[dict]
-        読み込みが source の segments に残した表の記録 (無ければ None)
+        読み込みが source の segments に残した表の記録
 
     Returns
     ----------
@@ -340,16 +327,14 @@ def segment_seconds(item_steps: list) -> float:
     Returns
     ----------
     seconds: float
-        最後に長さをそろえる手順 (fix_length か, seconds を書いた
-        pretrained_feature_extractor) の秒数
+        最後に長さをそろえる手順の秒数
 
     Raises
     ----------
     ValueError
         長さをそろえる手順が無い場合と, fix_length が真ん中を残す場合
     """
-    # 区間は音声の先頭から数えるので, 先頭を残してそろえた音声にだけ
-    # 合わせられる
+    # 区間は先頭から数えるので, 先頭を残した音声にだけ合わせられる
     seconds = None
     for spec in item_steps:
         op = spec.get("op") if isinstance(spec, dict) else None
@@ -393,11 +378,9 @@ def segment_step(value: Any) -> float:
     Raises
     ----------
     ValueError
-        0 より大きい有限の数でない場合と, 下限 SEGMENT_MIN_STEP より
-        細かい場合
+        0 より大きい有限の数でないか, 下限より細かい場合
     """
-    # 細かすぎる刻みはモデルが出せない細かさで正解の配列を大きくする
-    # だけなので止める
+    # 細かすぎる刻みはモデルが出せないので止める
     step = positive_number(SEGMENT_STEP, "step", value)
     if step < SEGMENT_MIN_STEP - TOLERANCE:
         raise ValueError(
@@ -414,8 +397,7 @@ def segment_step(value: Any) -> float:
 
 def check_segment_step(kind: str, item_steps: list) -> None:
     """
-    区間の正解の手順を, 中身を読まずに種類と 1 件ごとの前処理で確かめる
-    関数
+    区間の正解の手順を, 種類と 1 件ごとの前処理で確かめる関数
 
     Parameters
     ----------
@@ -455,11 +437,9 @@ def frame_count(seconds: float, step: float) -> int:
     Returns
     ----------
     count: int
-        割り切れれば商, 割り切れなければ切り上げた数 (最後の刻みは
-        そろえた長さの後ろにはみ出す). 1 以上
+        割り切れれば商, 割り切れなければ切り上げた数 (1 以上)
     """
-    # 3 / 0.02 が 150.00000000000003 になるような丸めの誤差は割り切れた
-    # とみなす
+    # 3 / 0.02 が 150.00000000000003 になる誤差は割り切れたとみなす
     ratio = seconds / step
     nearest = round(ratio)
     count = nearest if abs(ratio - nearest) < DIVISIBLE else math.ceil(ratio)
@@ -477,20 +457,17 @@ def fit_segment_frames(values: list, params: dict) -> dict:
     values: list
         学習用の件ごとの区間の並び (parse_segments の値)
     params: dict
-        step (刻みの秒. 既定 0.02) と seconds (音声をそろえる秒数.
-        segment_seconds の値)
+        step (刻みの秒), seconds (音声をそろえる秒数)
 
     Returns
     ----------
     state: dict
-        classes (学習用の区間の種類を名前の順に並べたもの), step (刻みの
-        秒), seconds (そろえた秒数)
+        classes (学習用の区間の種類), step, seconds
 
     Raises
     ----------
     ValueError
-        刻みの秒が 0 より大きい数でないか下限より細かい場合と, 学習用に
-        区間が 1 つも無い場合
+        刻みの秒が使えない場合と, 学習用に区間が 1 つも無い場合
     """
     # 種類は学習用に出たものだけ
     step = segment_step(params.get("step", DEFAULT_STEP))
@@ -511,8 +488,7 @@ def fit_segment_frames(values: list, params: dict) -> dict:
 
 def unseen_labels(found: dict, classes: list) -> Optional[str]:
     """
-    検証用とテスト用の区間に学習用に無い種類があれば, 直し方の文を返す
-    関数
+    学習用に無い種類があれば, 直し方の文を返す関数
 
     Parameters
     ----------
@@ -582,17 +558,14 @@ def segment_array(segments: list, state: dict) -> np.ndarray:
     Parameters
     ----------
     segments: list
-        (始まりの秒, 終わりの秒, 種類) の並び (種類は state の classes の
-        どれか)
+        (始まりの秒, 終わりの秒, 種類) の並び
     state: dict
         当てはめた値 (classes, step, seconds)
 
     Returns
     ----------
     array: np.ndarray
-        (刻みの数, クラスの数) の uint8. 刻みの時間 (刻みの番号 × step
-        から step 秒) の半分以上が, そのクラスの区間に入れば 1. 区間は
-        0 秒からそろえた秒数までに切る
+        (刻みの数, クラスの数) の uint8. 刻みの半分以上がそのクラスの区間なら 1
     """
     # 刻みの境目は番号 × 刻みの秒 (足し合わせの誤差をためないため)
     step = float(state["step"])
@@ -639,8 +612,7 @@ def encode_segments(value: Any, params: dict, state: dict) -> np.ndarray:
     Raises
     ----------
     ValueError
-        値が区間の並びとして読めない場合と, 学習用に無い種類の区間がある
-        場合
+        値を読めない場合と, 学習用に無い種類がある場合
     """
     # 当てはめたときに無かった種類は, 刻みのどのクラスにも置けない
     segments = parse_segments(value, SEGMENTS_COLUMN)

@@ -1,9 +1,8 @@
 """
-1 つの .npz に入れた, 入力と正解のほかの配列を, 1 件ごとの配列として読む部品 (力,
-形, 温度, 動いた量を 1 つのファイルに保存した計算の結果など)
+1 つの .npz に入れた, 入力と正解のほかの配列を, 1 件ごとの配列として読む部品
 
-読み込みの設定 extra_arrays を選んだときだけ使う. 件の数が入力と同じ配列が, 組の配
-列 (paired) になる. 表の列に書く 1 件の場所は membrane.npz/heat[3] の形
+読み込みの設定 extra_arrays を選んだときだけ使う. 件の数が入力と同じ配列が, 組の
+配列 (paired) になる. 表の列に書く 1 件の場所は membrane.npz/heat[3] の形
 """
 from functools import partial
 from pathlib import Path
@@ -19,7 +18,7 @@ from ml_eda.paired import (
 # 残りの配列も読むかの設定の名前
 EXTRA_OPTION = "extra_arrays"
 
-# array_kinds の way のうち, 1 つのファイルの中の配列の名前が種類であるもの
+# array_kinds の way のうち, 配列の名前が種類であるもの
 ARRAY_WAY = "array"
 
 # 種類の名前が使えない (英数字が無い) ときの, 学習のコードでの名前
@@ -39,14 +38,14 @@ def packed_form(
     root: Path
         ファイルのあるディレクトリ (使わない)
     place: str
-        1 件の場所 (membrane.npz/heat[3])
+        1 件の場所
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (使わない)
+        外を指すリンクを確かめるルート (使わない)
 
     Returns
     ----------
     form: tuple[tuple, Any, Optional[str]]
-        1 件の形, 型, 使えない理由 (読む前に使える配列だけを選んでいるので None)
+        1 件の形, 型, 使えない理由 (使える配列だけを選んでいるので None)
     """
     name = PACKED_PLACE.fullmatch(place.rpartition("[")[0])[2]
     shape, dtype = headers[name]
@@ -64,7 +63,7 @@ def attach_packed(
     Parameters
     ----------
     frame: pd.DataFrame
-        件の行 (列 path を持つ)
+        件の行
     path: Path
         .npz のファイル
     headers: dict
@@ -75,9 +74,8 @@ def attach_packed(
     Returns
     ----------
     attached: tuple[pd.DataFrame, dict]
-        列を足した行と, 読み込みの記録に足すもの. paired_arrays (describe_group の
-        記録に main (入力の配列の名前) を足したもの) と, array_kinds (フォルダの組
-        と同じ項目. way は array)
+        列を足した行と, 読み込みの記録に足すもの. paired_arrays (describe_group
+        の記録に main を足したもの) と, array_kinds (way は array)
     """
     main, target, count = chosen["input"], chosen["target"], len(frame)
     names = extra_names(chosen)

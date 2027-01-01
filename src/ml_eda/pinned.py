@@ -12,8 +12,7 @@ NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 # 開いた親の下のディレクトリを開くときの目印 (リンクはたどらない)
 DIRECTORY_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | NOFOLLOW
 
-# 開いた親の下のファイルを読むときの目印 (リンクはたどらず, FIFO などを
-# 待たない)
+# 開いた親の下のファイルを読むときの目印 (リンクはたどらず, 待たない)
 FILE_READ_FLAGS = os.O_RDONLY | NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
 
 # 開いた親の下に写すファイルの目印 (リンクはたどらず, 既にあればエラー)
@@ -30,7 +29,7 @@ def entry_name(final: Path) -> str:
     Parameters
     ----------
     final: Path
-        書き出す場所 (最後の部分だけを使う)
+        書き出す場所 (最後だけを使う)
 
     Returns
     ----------
@@ -42,7 +41,7 @@ def entry_name(final: Path) -> str:
     ValueError
         名前が空か, . か .. の場合
     """
-    # 親の中の 1 つの名前 (途中は使わない)
+    # 親の中の 1 つの名前
     name = final.name
     if name in ("", ".", ".."):
         raise ValueError(
@@ -66,8 +65,8 @@ def entry_state(parent: int, name: str) -> Optional[str]:
     Returns
     ----------
     state: Optional[str]
-        無ければ None, dataset.yaml を普通のファイルで持つディレクトリなら
-        dataset, 他 (リンクも) は other
+        無ければ None, dataset.yaml を持つディレクトリなら dataset,
+        ほかは other
     """
     # リンクは中を見ずに other
     try:
@@ -98,7 +97,7 @@ def remove_entry(parent: int, name: str) -> None:
     """
     開いた親の中の名前を, リンクをたどらずに消す関数
 
-    ディレクトリは中から消す. リンクはリンクそのものだけを消す
+    ディレクトリは中から消し, リンクはそれ自体だけを消す
 
     Parameters
     ----------
@@ -111,7 +110,7 @@ def remove_entry(parent: int, name: str) -> None:
     ----------
     None
     """
-    # ディレクトリでないもの (リンクも) はそのものの消去
+    # ディレクトリでないものは, それ自体の消去
     try:
         mode = os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode
     except FileNotFoundError:
@@ -120,7 +119,7 @@ def remove_entry(parent: int, name: str) -> None:
         os.unlink(name, dir_fd=parent)
         return
 
-    # 中を開いて 1 つずつ消した後の, ディレクトリの消去
+    # 中を 1 つずつ消した後の, ディレクトリの消去
     fd = os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
     try:
         for child in os.listdir(fd):
@@ -134,14 +133,14 @@ def copy_entry(source: Path, parent: int, name: str) -> None:
     """
     手元のディレクトリを, 開いた親の中に新しく写す関数
 
-    写す先はリンクをたどらずに作って開く (既にあればエラー)
+    写す先はリンクをたどらずに作る (既にあればエラー)
 
     Parameters
     ----------
     source: Path
         写すディレクトリ
     parent: int
-        写す先の親のディレクトリの記述子
+        写す先の親の記述子
     name: str
         写す先の親の中の名前
 
@@ -152,14 +151,14 @@ def copy_entry(source: Path, parent: int, name: str) -> None:
     Raises
     ----------
     OSError
-        写す先が既にある場合と, 普通のファイルでもディレクトリでもない
-        ものがある場合
+        写す先が既にあるか, 普通のファイルでもディレクトリでもないものが
+        ある場合
     """
-    # 写す先のディレクトリの作成と記述子
+    # 写す先の作成と記述子
     os.mkdir(name, dir_fd=parent)
     fd = os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
 
-    # 中のディレクトリは奥へ, ファイルは開いた先への新しい書き込み
+    # ディレクトリは奥へ, ファイルは開いた先へ新しく書く
     try:
         with os.scandir(source) as entries:
             for entry in entries:
@@ -185,8 +184,8 @@ def make_holder(name: str) -> Path:
     """
     開いた親に書く中身を置く, 手元の一時の場所を作る関数
 
-    自分だけが読み書きできる一時のディレクトリの下に, 名前のディレクトリ
-    を作る (中のディレクトリは普通の権限で作る)
+    自分だけが読み書きできる一時のディレクトリの下に作る (中のディレクトリは
+    普通の権限)
 
     Parameters
     ----------
@@ -198,7 +197,7 @@ def make_holder(name: str) -> Path:
     target: Path
         中身を書くディレクトリ
     """
-    # tempfile の一時のディレクトリ (途中の場所を含まない)
+    # tempfile の一時のディレクトリ
     holder = Path(tempfile.mkdtemp(prefix=HOLDER_PREFIX))
     target = holder / name
     try:
@@ -217,23 +216,22 @@ def drop_holder(target: Path) -> None:
     Parameters
     ----------
     target: Path
-        make_holder が返したディレクトリ
+        make_holder のディレクトリ
 
     Returns
     ----------
     None
     """
-    # 自分だけが読み書きできる一時のディレクトリごとの消去
+    # 一時のディレクトリごとの消去
     shutil.rmtree(target.parent, ignore_errors=True)
 
 
 def clear_leftover(parent: int, leftover: str, final: Path) -> None:
     """
-    前の失敗で親の中に残った一時の名前を, 書き出しの目印があるときだけ消す
-    関数
+    前の失敗で残った一時の名前を, 目印があるときだけ消す関数
 
-    目印は dataset.yaml (この書き出しは説明を書いてから親の中に移すので,
-    残ったものは説明を持つ). 目印の無いものは使う側のものかもしれないので
+    目印は dataset.yaml (説明を書いてから親の中に移すので, 残ったものは
+    説明を持つ). 目印の無いものは使う側のものかもしれないので,
     消さずに断る
 
     Parameters
@@ -241,9 +239,9 @@ def clear_leftover(parent: int, leftover: str, final: Path) -> None:
     parent: int
         親のディレクトリの記述子
     leftover: str
-        親の中の一時の名前 (.<名前>.writing か .<名前>.old)
+        親の中の一時の名前
     final: Path
-        書き出す場所 (理由の文に使う)
+        書き出す場所 (文に使う)
 
     Returns
     ----------
@@ -252,7 +250,7 @@ def clear_leftover(parent: int, leftover: str, final: Path) -> None:
     Raises
     ----------
     FileExistsError
-        一時の名前に目印の無いもの (リンクも) がある場合
+        一時の名前に目印の無いものがある場合
     """
     # 目印のあるディレクトリだけの消去
     state = entry_state(parent, leftover)
@@ -271,9 +269,8 @@ def replace_entry(
     """
     親の中の一時ディレクトリを, 前のデータセットと入れ替える関数
 
-    前のものは先に退避の名前 (.<名前>.old) に移し, 移した後のものを
-    確かめてから消す (確認と消去の間に替えられても, データセットで
-    ないものを消さないため). データセットでなければ元の名前に戻す
+    前のものは退避の名前に移し, 確かめてから消す (替えられても, データ
+    セットでないものを消さないため)
 
     Parameters
     ----------
@@ -284,7 +281,7 @@ def replace_entry(
     name: str
         親の中の名前
     final: Path
-        書き出す場所 (理由の文に使う)
+        書き出す場所 (文に使う)
 
     Returns
     ----------
@@ -293,9 +290,9 @@ def replace_entry(
     Raises
     ----------
     FileExistsError
-        前のものがデータセットではない (リンクも) 場合
+        前のものがデータセットでない場合
     """
-    # 前のものの退避 (無ければ退避しない)
+    # 前のものの退避
     aside = f".{name}.old"
     clear_leftover(parent, aside, final)
     try:
@@ -304,7 +301,7 @@ def replace_entry(
     except FileNotFoundError:
         moved = False
 
-    # 退避したものの確認 (データセットでなければ元の名前に戻して断る)
+    # 退避したものの確認 (データセットでなければ戻して断る)
     if moved and entry_state(parent, aside) != "dataset":
         if entry_state(parent, name) is None:
             os.rename(aside, name, src_dir_fd=parent, dst_dir_fd=parent)
@@ -312,7 +309,7 @@ def replace_entry(
             f"{final} はデータセットではないので置き換えません。"
         )
 
-    # 新しいものを置いてから, 退避した前のデータセットの消去
+    # 新しいものを置いてから, 退避した前のものの消去
     os.rename(writing, name, src_dir_fd=parent, dst_dir_fd=parent)
     if moved:
         remove_entry(parent, aside)
@@ -322,20 +319,19 @@ def move_into(target: Path, parent: int, name: str, final: Path) -> None:
     """
     手元に書いた中身を, 開いた親の中の名前に入れ替える関数
 
-    親の中の一時ディレクトリ (.<名前>.writing) に移し (別のファイル
-    システムならリンクをたどらずに写す), 前のデータセットと入れ替える
-    (replace_entry). どれも親に対する相対の操作で, リンクをたどらない
+    一時ディレクトリに移してから入れ替える. どれも親に対する相対の操作で,
+    リンクをたどらない
 
     Parameters
     ----------
     target: Path
-        make_holder が返し, 中身を書き終えたディレクトリ
+        中身を書き終えたディレクトリ (make_holder)
     parent: int
-        書き出す場所の親のディレクトリの記述子
+        書き出す場所の親の記述子
     name: str
         親の中の名前
     final: Path
-        書き出す場所 (理由の文に使う)
+        書き出す場所 (文に使う)
 
     Returns
     ----------
@@ -344,10 +340,10 @@ def move_into(target: Path, parent: int, name: str, final: Path) -> None:
     Raises
     ----------
     FileExistsError
-        書き出す場所がデータセットではない (リンクも) 場合と, 親の中の
-        一時の名前に目印の無いものがある場合
+        書き出す場所がデータセットでないか, 一時の名前に目印の無いもの
+        がある場合
     """
-    # 前の失敗の残り (目印のあるものだけ) を消してからの移し
+    # 前の失敗の残り (目印のあるものだけ) を消してから移す
     writing = f".{name}.writing"
     placed = False
     try:
@@ -376,30 +372,29 @@ def move_into(target: Path, parent: int, name: str, final: Path) -> None:
 
 def open_under(parent: int, name: str, place: Any) -> BinaryIO:
     """
-    開いた親の中のデータセットのファイルを, リンクをたどらずに開く関数
+    データセットの中のファイルを, リンクをたどらずに開く関数
 
-    データセットのディレクトリから一段ずつ O_NOFOLLOW で開き, 最後の
-    ファイルも普通のファイルであることを開いた後に確かめる
+    一段ずつ O_NOFOLLOW で開き, 最後も普通のファイルかを確かめる
 
     Parameters
     ----------
     parent: int
-        データセットの親のディレクトリの記述子
+        データセットの親の記述子
     name: str
         親の中のデータセットの名前
     place: Any
-        説明に書かれた場所 (データセットからの相対)
+        説明に書かれた場所 (データセットから)
 
     Returns
     ----------
     file: BinaryIO
-        読むために開いたファイル (閉じるのは呼ぶ側)
+        開いたファイル (閉じるのは呼ぶ側)
 
     Raises
     ----------
     ValueError
-        場所が文字でないか外を指す (絶対パスや ..) 場合と, 途中か場所が
-        リンクか普通のファイルでない場合
+        場所が文字でないか外を指すか, 途中か場所がリンクか普通のファイル
+        でない場合
     FileNotFoundError
         ファイルが無い場合
     """
@@ -410,7 +405,7 @@ def open_under(parent: int, name: str, place: Any) -> BinaryIO:
     if not parts or os.path.isabs(text) or ".." in parts:
         raise ValueError(f"データセットの外か空の場所です: {place}")
 
-    # データセットから一段ずつの, リンクをたどらない開き
+    # 一段ずつの, リンクをたどらない開き
     fds: list[int] = []
     try:
         names = [name, *parts]
@@ -450,21 +445,20 @@ def refused_reason(
     Parameters
     ----------
     where: int
-        開けなかった場所の親のディレクトリの記述子
+        開けなかった場所の親の記述子
     part: str
         開けなかった場所の名前
     before: list[str]
-        その場所より前の名前 (先頭はデータセットの名前. データセット自体
-        なら空)
+        その場所より前の名前 (データセット自体なら空)
     last: bool
-        読むファイルそのものか (False ならディレクトリのはずの場所)
+        読むファイルそのものか
 
     Returns
     ----------
     reason: str
         何がリンクか, ディレクトリでないかの文
     """
-    # 場所の呼び方 (データセット, 途中のディレクトリ, 読むファイル)
+    # 場所の呼び方
     if not before and not last:
         what = f"データセットのディレクトリ {part}"
     elif last:
@@ -475,7 +469,7 @@ def refused_reason(
             f"{'/'.join([*before[1:], part])}"
         )
 
-    # リンクか, それ以外 (ディレクトリでないものなど) かの見分け
+    # リンクか, それ以外かの見分け
     try:
         mode = os.stat(part, dir_fd=where, follow_symlinks=False).st_mode
         linked = stat.S_ISLNK(mode)
@@ -492,27 +486,26 @@ def refused_reason(
 
 def open_previous(final: Path, parent: Optional[int] = None) -> int:
     """
-    書き出す場所にある前のデータセットのディレクトリを, リンクをたどらずに
-    開く関数
+    前のデータセットのディレクトリを, リンクをたどらずに開く関数
 
     Parameters
     ----------
     final: Path
         書き出す場所
     parent: Optional[int] = None
-        開いた親の記述子 (渡すと final の最後の部分を親の中の名前とする)
+        開いた親の記述子 (渡すと final の最後を親の中の名前とする)
 
     Returns
     ----------
     fd: int
-        前のデータセットのディレクトリの記述子 (閉じるのは呼ぶ側)
+        ディレクトリの記述子 (閉じるのは呼ぶ側)
 
     Raises
     ----------
     OSError
         無い場合と, リンクかディレクトリでない場合
     """
-    # 開いた親の中の名前か, 書き出す場所そのもの
+    # 親の中の名前か, 書き出す場所そのもの
     if parent is not None:
         fd = os.open(entry_name(final), DIRECTORY_FLAGS, dir_fd=parent)
     else:
@@ -525,10 +518,9 @@ def same_tree(
     source: Path, fd: int, skip: frozenset[str] = frozenset()
 ) -> bool:
     """
-    手元のディレクトリと開いたディレクトリの中身が, バイトまで同じかを
-    返す関数
+    手元と開いたディレクトリの中身が, バイトまで同じかを返す関数
 
-    開いた側はリンクをたどらずに読み, リンクや普通のファイルでもディレク
+    開いた側はリンクをたどらずに読み, リンクや, 普通のファイルでもディレク
     トリでもないものがあれば違うとする
 
     Parameters
@@ -543,7 +535,7 @@ def same_tree(
     Returns
     ----------
     same: bool
-        名前の組, ディレクトリの形, ファイルの中身が全て同じか
+        名前の組, 形, 中身が全て同じか
     """
     # 名前の組の比べ
     with os.scandir(source) as entries:
@@ -553,7 +545,7 @@ def same_tree(
     if set(mine) != theirs:
         return False
 
-    # ディレクトリは奥へ, ファイルは大きさと中身の比べ
+    # ディレクトリは奥へ, ファイルは大きさと中身を比べる
     for name, entry in mine.items():
         if entry.is_dir(follow_symlinks=False):
             try:
@@ -576,8 +568,7 @@ def same_tree(
 
 def same_file(source: Path, fd: int, name: str) -> bool:
     """
-    手元のファイルと開いたディレクトリの中のファイルの中身が同じかを
-    返す関数
+    手元と開いたディレクトリの中のファイルの中身が同じかを返す関数
 
     Parameters
     ----------
@@ -591,7 +582,7 @@ def same_file(source: Path, fd: int, name: str) -> bool:
     Returns
     ----------
     same: bool
-        相手が普通のファイルで, 中身がバイトまで同じか
+        相手が普通のファイルで, 中身まで同じか
     """
     # リンクをたどらない開きと, 普通のファイルかの確認
     try:
@@ -623,7 +614,7 @@ def read_file(fd: int, name: str, limit: Optional[int] = None) -> bytes:
     name: str
         ファイルの名前
     limit: Optional[int] = None
-        読む大きさの上限 (バイト. None なら上限なし)
+        読む大きさの上限 (バイト. None なら無し)
 
     Returns
     ----------
@@ -633,7 +624,7 @@ def read_file(fd: int, name: str, limit: Optional[int] = None) -> bytes:
     Raises
     ----------
     OSError
-        無いか開けない場合, 普通のファイルでない場合, 上限より大きい場合
+        無いか開けないか, 普通のファイルでないか, 上限より大きい場合
     """
     # リンクをたどらない開きと, 普通のファイルかの確認
     with os.fdopen(os.open(name, FILE_READ_FLAGS, dir_fd=fd), "rb") as file:

@@ -1,9 +1,8 @@
 """
-学習に使ったグラフのデータセットと同じ列の名前と種類の番号で, 新しいグラフを読
-む部分
+学習に使ったグラフと同じ列の名前と種類の番号で, 新しいグラフを読む部分
 
-学習したモデルで計算した頂点や辺の値を, 渡した表の行の順に戻せるように, 値の行が
-表のどの行にあたるかも返す. 直す所のあるグラフには理由を付け, ほかのグラフは読む
+計算した値を表の行の順に戻せるように, 値の行が表のどの行かも返す. 直す所のある
+グラフには理由を付け, ほかのグラフは読む
 """
 from pathlib import Path
 from typing import Any, Iterable, Mapping, NamedTuple, Optional, Union
@@ -23,8 +22,8 @@ from ml_eda.graphtables import (
 from ml_eda.loaders import place_name
 from ml_eda.recipe import category_key
 
-# 読み込みの設定の名前から, 学習した列の記録の名前. グラフの番号の列は頂点の表と
-# 辺の表で名前が違うことがあるので, 記録は 2 つに分かれている
+# 読み込みの設定の名前から, 学習した列の記録の名前. グラフの番号の列は頂点と辺で
+# 名前が違うことがあるので, 記録は 2 つに分かれている
 OPTIONS = {"from_column": ("from",), "to_column": ("to",),
            "node_column": ("node",),
            "graph_column": ("node_graph", "edge_graph")}
@@ -32,19 +31,17 @@ OPTIONS = {"from_column": ("from",), "to_column": ("to",),
 # 真偽値の列の, 学習のときと同じ数
 TRUTHS = {"True": 1, "False": 0, "true": 1, "false": 0, "TRUE": 1, "FALSE": 0}
 
-# 表の名前から, その表のグラフの番号の列の, 記録の名前
+# 表の名前から, グラフの番号の列の記録の名前
 OWNERS = {"nodes": "node_graph", "edges": "edge_graph"}
 
 
 class NewGraphs(NamedTuple):
-    # 計算するグラフの値. 名前から, グラフの番号で選べる入れ物 (形は
-    # GraphDataset.joined と同じ)
+    # 計算するグラフの値 (形は GraphDataset.joined と同じ)
     values: dict[str, Any]
     # 渡した全てのグラフの名前と, 計算しない理由 (計算するグラフは空)
     names: list[str]
     reasons: list[str]
-    # 結果を並べる表 (nodes, edges, graphs). 頂点と辺の表は渡した行の順と列の
-    # まま. graphs は 1 枚が 1 行
+    # 結果を並べる表 (nodes, edges, graphs). graphs は 1 枚が 1 行
     tables: dict[str, pd.DataFrame]
     # 表の行ごとの, グラフの番号 (names の順)
     owners: dict[str, np.ndarray]
@@ -58,19 +55,18 @@ def read_new_graphs(
     **options: Any
 ) -> NewGraphs:
     """
-    学習したデータセットと同じ列の名前と種類の番号で, 新しいグラフを読む関数
+    学習したグラフと同じ列の名前と種類の番号で, 新しいグラフを読む関数
 
     Parameters
     ----------
     source: Union[str, Path, Mapping[str, pd.DataFrame]]
-        頂点の表と辺の表のフォルダか, 辺の表のファイルか, 名前から表の辞書
+        表のフォルダか, ファイルか, 名前から表の辞書
     info: dict
-        学習したグラフのデータセットの説明 (dataset.yaml の中身)
+        学習したグラフの説明 (dataset.yaml の中身)
     names: Optional[Iterable[str]] = None
-        使う値の名前 (GraphDataset.joined の名前. 省略すると, 書き出した全ての
-        値). 使わない列は渡した表に無くてよい
+        使う値の名前 (省略すると全ての値). 使わない列は表に無くてよい
     numpy: bool = False
-        値を numpy の配列で返すか (False なら PyTorch のテンソル)
+        値を numpy の配列で返すか (False ならテンソル)
     **options: Any
         学習のときと違う列の名前 (from_column, to_column, node_column,
         graph_column)
@@ -107,7 +103,7 @@ def read_new_graphs(
     frames["graphs"] = graph_table(tables, columns, graphs)
     owners["graphs"] = np.arange(len(graphs))
 
-    # 使う列を数にし, 計算できないグラフの理由を集めて除く
+    # 使う列を数にし, 計算できないグラフを除く
     reasons: list[list[str]] = [[] for _ in graphs]
     arrays = value_arrays(
         tables, frames, owners, info, names, reasons
@@ -123,20 +119,19 @@ def read_new_graphs(
 
 def named_columns(info: dict, options: Mapping[str, Any]) -> dict[str, str]:
     """
-    頂点の名前などを読む列を, 学習の記録と読み込みの設定から決める関数
+    読む列を, 学習の記録と読み込みの設定から決める関数
 
     Parameters
     ----------
     info: dict
-        学習したグラフのデータセットの説明
+        学習したグラフの説明
     options: Mapping[str, Any]
         学習のときと違う列の名前
 
     Returns
     ----------
     columns: dict[str, str]
-        役割 (from, to, node, node_graph, edge_graph) から, 列の名前. 学習した表
-        に無かった役割は無い
+        役割 (from, to, node, node_graph, edge_graph) から, 列の名前
 
     Raises
     ----------
@@ -202,7 +197,7 @@ def pick_tables(
     tables: list[Table], columns: Mapping[str, str], info: dict
 ) -> dict[str, Table]:
     """
-    読んだ表を, 学習したときの列の名前で, 頂点, 辺, グラフの表に分ける関数
+    読んだ表を, 頂点, 辺, グラフの表に分ける関数
 
     Parameters
     ----------
@@ -211,12 +206,12 @@ def pick_tables(
     columns: Mapping[str, str]
         役割から, 列の名前
     info: dict
-        学習したグラフのデータセットの説明
+        学習したグラフの説明
 
     Returns
     ----------
     picked: dict[str, Table]
-        nodes, edges, graphs から表 (渡していない表は無い)
+        nodes, edges, graphs から表
 
     Raises
     ----------
@@ -268,8 +263,7 @@ def graph_owners(
     """
     表の行ごとに, どのグラフの行かを決める関数
 
-    学習のときに 1 枚分の表を全てのグラフで使ったなら, ここでグラフの枚数だけ並
-    べ直す (tables の表を替える)
+    1 枚分の表を全てのグラフで使ったなら, 枚数だけ並べ直す (tables を替える)
 
     Parameters
     ----------
@@ -278,20 +272,20 @@ def graph_owners(
     columns: Mapping[str, str]
         役割から, 列の名前
     stem: str
-        グラフの番号の列が無いときの, 1 枚のグラフの名前
+        1 枚のグラフの名前
 
     Returns
     ----------
     owners: dict[str, np.ndarray]
         nodes と edges から, 行ごとのグラフの番号
     graphs: list[str]
-        グラフの名前 (頂点の表, 辺の表, グラフの表の順に, 初めて出てきた順)
+        グラフの名前 (初めて出てきた順)
 
     Raises
     ----------
     ValueError
-        値の行が無い場合, グラフの番号が空の行がある場合と, 片方の表にだけグラフ
-        の番号の列が無くて, どのグラフの行かが分からない場合
+        値の行が無い, グラフの番号が空の行がある, どのグラフの行かが分からない
+        場合
     """
     held, lost = {}, []
     for part in ("nodes", "edges", "graphs"):
@@ -348,14 +342,14 @@ def spread_table(
     Parameters
     ----------
     table: Table
-        1 枚分の表 (グラフの番号の列が無いもの)
+        1 枚分の表
     graphs: list[str]
         グラフの名前
 
     Returns
     ----------
     spread: Table
-        グラフの名前の列を先頭に足した表 (1 枚なら元のまま)
+        グラフの名前の列を先頭に足した表
     owner: np.ndarray
         行ごとのグラフの番号
     """
@@ -379,7 +373,7 @@ def spread_table(
 
 def shown_table(table: Table, columns: Iterable[str]) -> pd.DataFrame:
     """
-    結果を並べる表を, 名前の列を書いてあるとおりにして返す関数
+    結果を並べる表を, 書いてあるとおりの名前で返す関数
 
     Parameters
     ----------
@@ -391,7 +385,7 @@ def shown_table(table: Table, columns: Iterable[str]) -> pd.DataFrame:
     Returns
     ----------
     frame: pd.DataFrame
-        表. 数として読むと変わる名前 (001 など) の列は, 文字のまま
+        表 (001 のような名前の列は文字のまま)
     """
     frame = table.frame.copy()
     for name in {*columns} & {*frame.columns}:
@@ -408,12 +402,12 @@ def found_nodes(
     columns: Mapping[str, str]
 ) -> tuple[pd.DataFrame, np.ndarray]:
     """
-    頂点の表の無いデータで, 辺に出てくる頂点の表を作る関数
+    辺に出てくる頂点から, 頂点の表を作る関数
 
     Parameters
     ----------
     ends: Mapping[str, pd.Series]
-        from と to から, 辺の両端の頂点の名前
+        from と to から, 辺の端の頂点の名前
     owner: np.ndarray
         辺の行ごとのグラフの番号
     graphs: list[str]
@@ -424,7 +418,7 @@ def found_nodes(
     Returns
     ----------
     frame: pd.DataFrame
-        グラフの番号の列 (2 枚以上か, 辺の表にあるとき) と, 頂点の名前 node の表
+        グラフの番号の列と, 頂点の名前 node の表
     owners: np.ndarray
         頂点ごとのグラフの番号
     """
@@ -468,12 +462,12 @@ def graph_table(
     Returns
     ----------
     frame: pd.DataFrame
-        グラフの名前の列と, グラフごとの値の表の列 (表に無いグラフの行は欠損)
+        グラフの名前の列と, グラフごとの値の列
 
     Raises
     ----------
     ValueError
-        グラフごとの値の表に, 同じグラフが 2 行以上ある場合
+        同じグラフが 2 行以上ある場合
     """
     group = columns.get("node_graph", columns.get("edge_graph", GRAPH_COLUMN))
     frame = pd.DataFrame({group: graphs})
@@ -511,7 +505,7 @@ def value_arrays(
     owners: Mapping[str, np.ndarray]
         表の行ごとのグラフの番号
     info: dict
-        学習したグラフのデータセットの説明
+        学習したグラフの説明
     names: Optional[Iterable[str]]
         使う値の名前 (None なら全て)
     reasons: list[list[str]]
@@ -589,7 +583,7 @@ def column_texts(
     Returns
     ----------
     texts: pd.Series
-        結果を並べる表の行の順の値 (空の値は欠損)
+        表の行の順の値 (空の値は欠損)
 
     Raises
     ----------
@@ -628,8 +622,7 @@ def raw_values(table: Table, column: str) -> pd.Series:
     """
     列の値を, 数や真偽値に直す前の文字で返す関数
 
-    学習のときに文字だった列は新しい表に 001 のような名前しか無くても, 数とし
-    て読まないため
+    学習のときに文字だった列を, 001 のような名前でも数として読まないため
 
     Parameters
     ----------
@@ -641,7 +634,7 @@ def raw_values(table: Table, column: str) -> pd.Series:
     Returns
     ----------
     values: pd.Series
-        値 (空の値は欠損. 文字で書いたファイルでなければ, 表の値のまま)
+        値 (空の値は欠損)
     """
     if table.texts is None:
         values = table.frame[column]
@@ -673,7 +666,7 @@ def shared_texts(
     Returns
     ----------
     values: pd.Series
-        グラフごとの値 (行の無いグラフは欠損)
+        グラフごとの値
     """
     groups = texts.groupby(owner)
     for index in groups.nunique(dropna=False).loc[lambda n: n > 1].index:
@@ -696,10 +689,9 @@ def coded_values(
     texts: pd.Series
         値 (空の値は欠損)
     item: Mapping[str, Any]
-        学習したデータセットの, 配列の説明
+        学習した配列の説明
     filled: bool
-        空の値を, 計算できない値とみなすか (学習したデータにも空の値があり, 値が
-        あるかの印を持つなら False)
+        空の値を計算できない値とみなすか
 
     Returns
     ----------
@@ -746,7 +738,7 @@ def grouped_words(
     Returns
     ----------
     found: dict[int, list[str]]
-        グラフの番号から, 異なる値 (空の値だけなら空)
+        グラフの番号から, 異なる値
     """
     groups = texts[rows].groupby(owner[rows])
     found = {int(index): [*dict.fromkeys(words.dropna())]
@@ -767,7 +759,7 @@ def link_reasons(
     labels: pd.Series
         頂点の名前
     ends: Mapping[str, pd.Series]
-        from と to から, 辺の両端の頂点の名前
+        from と to から, 辺の端の頂点の名前
     owners: Mapping[str, np.ndarray]
         表の行ごとのグラフの番号
     reasons: list[list[str]]
@@ -823,7 +815,7 @@ def joined_graphs(
     labels: pd.Series
         頂点の名前
     ends: Mapping[str, pd.Series]
-        from と to から, 辺の両端の頂点の名前
+        from と to から, 辺の端の頂点の名前
     owners: Mapping[str, np.ndarray]
         表の行ごとのグラフの番号
     good: np.ndarray
@@ -836,8 +828,7 @@ def joined_graphs(
     values: dict[str, Any]
         名前から入れ物
     rows: dict[str, np.ndarray]
-        nodes, edges, graphs から, 計算するグラフを順につなげた値の行が, 表のど
-        の行か
+        nodes, edges, graphs から, つなげた値の行が表のどの行か
     """
     # 計算するグラフだけに, 番号を付け直して並べる
     count, order = int(good.sum()), np.cumsum(good) - 1

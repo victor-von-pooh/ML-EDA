@@ -1,8 +1,8 @@
 """
 同じ計算や同じ回から取った件をまとめて分けるときに, まとめる列を選ぶ部品
 
-ロボットや制御の記録では, 1 件が 1 つの時刻で, 報酬や終わりの印も件ごとの値として並ぶ.
-同じ値の件があっても回を表さないので, 名前と値の種類の数で見分ける
+ロボットや制御の記録では, 報酬や終わりの印も件ごとに並ぶ. 同じ値の件があっても回を
+表さないので, 名前と値の種類の数で見分ける
 """
 import re
 import unicodedata
@@ -32,8 +32,8 @@ END_WORDS = (
 )
 LATER_WORDS = (NEXT_WORD, *REWARD_WORDS, *END_WORDS)
 
-# 選んだ動作の名前の終わりの語と, 回の中で何番目か何秒かの名前の語. 同じ値の件が, どの
-# 回にもある
+# 選んだ動作の名前の終わりの語と, 回の中で何番目か何秒かの名前の語
+# (同じ値の件が, どの回にもある)
 ACTION_WORDS = ("action", "actions", "動作", "行動")
 STEP_WORDS = (
     "step", "steps", "timestep", "timesteps", "frame", "frames", "time",
@@ -48,15 +48,13 @@ TEMPERATURE = "T"
 UNITS = re.compile(r"[(\[][^)\]]*[)\]]")
 LETTERS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[^\W\d_A-Za-z]+")
 
-# 日本語の名前の, 語の間に空きが無い所. 「次の状態」の始めと, 「試行番号」「終了フラグ」
-# の終わり
+# 日本語の名前の, 語の間に空きが無い所 (「次の状態」の始めと「試行番号」の終わり)
 NEXT_HEAD = re.compile("次の(?=.)|次(?=状態|観測)")
 FLAG_WORDS = ("の印", "フラグ", "判定")
 TAIL = re.compile(f"(?<=.)({'|'.join((*NUMBER_WORDS, *FLAG_WORDS))})$")
 
-# 回の始まりの行に立つ印と, 終わりの行に立つ印の名前の語のうち, 条件や動作の値の名前に
-# も使うもの (first_layer, last_action, 開始_温度). 付いている語が MARK_WORDS だけ
-# なら印とみなす
+# 回の始まりと終わりの行に立つ印の名前の語. 条件や動作の名前にも使う語なので
+# (first_layer, 開始_温度), 付いている語が MARK_WORDS だけなら印とみなす
 START_WORDS = ("first", "start", "starts", "始まり", "開始")
 LAST_WORDS = ("last", "end", "ends")
 MARK_WORDS = ("is", "flag", *RUN_WORDS, *FLAG_WORDS)
@@ -68,8 +66,8 @@ NOT_WORDS = ("not", "non")
 START = "start"
 END = "end"
 
-# 回や計算の番号と分からない列を勧めるときの, 値の種類の下限. 2 種類だけの値は印や条件
-# の有無のことが多く, 学習用, 検証用, テスト用の 3 つにも分けられない
+# 回や計算の番号と分からない列を勧めるときの, 値の種類の下限. 2 種類だけでは 3 つの
+# 分割に分けられない
 LEAST_GROUPS = 3
 
 
@@ -85,10 +83,8 @@ def words_of(name: str) -> list[str]:
     Returns
     ----------
     words: list[str]
-        英字は小文字にした語 (記号と数字と, 小文字に続く大文字の前で分ける. 大文字の
-        T だけは温度のことが多いのでそのまま残す). 日本語は始めの「次の」を
-        NEXT_WORD に替え, 終わりの「番号」「フラグ」などを分けた語. 括弧に書いた単位
-        は除く
+        英字は小文字にした語 (大文字の T は温度のことが多いので残す). 日本語は始め
+        の「次の」を NEXT_WORD に替え, 終わりの「番号」などを分けた語
     """
     words = []
     plain = UNITS.sub(" ", unicodedata.normalize("NFKC", name))
@@ -119,8 +115,7 @@ def is_run(name: str) -> bool:
     Returns
     ----------
     run: bool
-        run, episode, episode_index, traj_id, 試行番号 などなら True. 長さや合計
-        (episode_length, 計算時間 など) は False
+        run, episode_index, 試行番号 などなら True. 長さや合計は False
     """
     words = words_of(name)
     run = bool(words) and words[0] in RUN_WORDS and all(
@@ -142,10 +137,9 @@ def edge_of(name: str) -> Optional[str]:
     Returns
     ----------
     edge: Optional[str]
-        is_first, episode_starts, 開始フラグ などなら START. is_last, terminals,
-        done_flag, 終わりの印 などなら END. last_action, 開始_温度 のように, ほかの
-        語が付く名前と, next_done, not_done は None. END_WORDS の英語だけは, ほか
-        の語が付いても END (dones_float など)
+        is_first, 開始フラグ などなら START. terminals, 終わりの印 などなら END.
+        last_action のようにほかの語が付く名前と, next_done, not_done は None.
+        END_WORDS の英語だけは, ほかの語が付いても END
     """
     words = {*words_of(name)}
     core = words - {*MARK_WORDS}
@@ -163,7 +157,7 @@ def edge_of(name: str) -> Optional[str]:
 
 def is_moment(name: str) -> bool:
     """
-    回や計算でなく, 1 つの時刻の動作か, その結果か, 時刻の番号の名前かを返す関数
+    1 つの時刻の動作か, その結果か, 時刻の番号の名前かを返す関数
 
     Parameters
     ----------
@@ -173,9 +167,9 @@ def is_moment(name: str) -> bool:
     Returns
     ----------
     moment: bool
-        reward, terminals, is_first, action, timestep, 終了フラグ, 時刻 などなら
-        True. step_size や 加熱時間 のように, 時刻の語にほかの語が付く名前は False.
-        英語の報酬と終わりの語は, ほかの語が付いても True (done_flag など)
+        reward, action, timestep, 時刻 などなら True. step_size のように, 時刻の
+        語にほかの語が付く名前は False. 英語の報酬と終わりの語は, ほかの語が付いて
+        も True
     """
     words = words_of(name)
     while words and words[-1] in NUMBER_WORDS:
@@ -204,13 +198,13 @@ def group_columns(
     names: list[str]
         調べる列
     runs: Collection[str] = ()
-        名前によらず, 計算や回を表すと分かっている列
+        計算や回を表すと分かっている列
 
     Returns
     ----------
     columns: list[str]
-        同じ値を持つ件がある列. 計算や回の番号と分かる列 (値が 2 種類以上) が先で, 続
-        くのは is_moment でなく, 値が LEAST_GROUPS 種類以上の列
+        同じ値を持つ件がある列. 計算や回の番号と分かる列が先で, 続くのは
+        時刻ごとの値でなく, 値が LEAST_GROUPS 種類以上の列
     """
     known = [name for name in names if name in runs or is_run(name)]
     others = [name for name in names if name not in known

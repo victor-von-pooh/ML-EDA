@@ -1,11 +1,9 @@
 """
-1 件を 1 つの .npz に入れて並べたフォルダ (run_000.npz, run_001.npz, …) を, .npy のフ
-ォルダと同じに読む部品
+1 件を 1 つの .npz に入れて並べたフォルダを, .npy のフォルダと同じに読む部品
 
-配列が 2 つ以上入った .npz は, .npy を入れたフォルダと同じとみなし, 中の配列の場所を
-run_000.npz/heat の形で書く. 配列が 1 つだけの .npz は.npy 1 つと同じとみなす. .npy
-を開く所はどれもこの部品の array_header と load_array を使い, どちらの場所も同じに
-開く
+配列が 2 つ以上入った .npz は, 中の配列の場所を run_000.npz/heat の形で書く. 1 つ
+だけなら .npy と同じに扱う. .npy を開く所は, この部品の array_header と load_array
+を使う
 """
 import struct
 import zipfile
@@ -44,12 +42,12 @@ def npz_headers(path: Path) -> dict[str, tuple[tuple, np.dtype]]:
     Returns
     ----------
     headers: dict[str, tuple[tuple, np.dtype]]
-        配列の名前から形と型 (ファイルの中の順)
+        配列の名前から形と型
 
     Raises
     ----------
     ValueError
-        頭の形式を知らない配列がある場合
+        頭の形式を知らない場合
     zipfile.BadZipFile
         .npz として読めない場合
     """
@@ -64,16 +62,16 @@ def kept_headers(path: Path, modified: int, size: int) -> dict:
     """
     .npz の中の配列の形と型を読んで, 覚えておく関数
 
-    何千個の .npz を並べたフォルダでは, 分け方を選ぶ間に同じ頭を何度も見るため
+    .npz を何千個並べたフォルダでは, 同じ頭を何度も見るため
 
     Parameters
     ----------
     path: Path
         .npz のファイル
     modified: int
-        更新時刻 (書き直したファイルの古い頭を返さないため)
+        更新時刻 (古い頭を返さないため)
     size: int
-        ファイルの大きさ (同じ理由)
+        ファイルの大きさ (同じ)
 
     Returns
     ----------
@@ -105,8 +103,7 @@ def placed_names(path: Path) -> list[str]:
     Returns
     ----------
     names: list[str]
-        名前 (ファイルの中の順). 上のフォルダを指す名前 (../a) など, 場所にすると別
-        のものになる名前と, .npz として読めないファイルの名前は除く
+        名前 (場所にすると別のものを指す ../a などは除く)
     """
     try:
         names = [*npz_headers(path)]
@@ -135,18 +132,15 @@ def array_paths(
     levels: int = 2
         探す深さ (list_files と同じ)
     wanted: tuple = ()
-        設定で選んだ配列の名前. 配列が 1 つだけの .npz でも, その名前がこの中にあ
-        れば中の配列の場所にする (正解の無い新しいデータでは, 入力の配列しか入っ
-        ていない)
+        設定で選んだ配列の名前 (配列が 1 つだけの .npz でも中の場所にする)
     each: bool = False
-        配列が 1 つだけの .npz も, 中の配列の場所にするか
+        配列が 1 つだけの .npz も中の場所にするか
 
     Returns
     ----------
     paths: list[Path]
-        .npy の場所と, .npz の中の配列の場所 (run_000.npz/heat). どの .npz にも配
-        列が 1 つだけなら, その .npz の場所. .npy の方が多いフォルダでは, .npz は
-        横に置いた別のものとみて入れない
+        .npy の場所と, .npz の中の配列の場所 (run_000.npz/heat). .npy の方が多い
+        フォルダでは .npz を入れない
     """
     files = list_files(root, (ARRAY_SUFFIX, NPZ_SUFFIX), levels) if (
         root.is_dir()
@@ -177,18 +171,18 @@ def npz_spot(path: Path) -> Optional[tuple[Path, str]]:
     Parameters
     ----------
     path: Path
-        場所 (run_000.npz/heat か, 配列が 1 つだけの .npz)
+        場所 (run_000.npz/heat か .npz)
 
     Returns
     ----------
     spot: Optional[tuple[Path, str]]
-        .npz のファイルと, 配列の名前 (.npz の中でなければ None)
+        .npz のファイルと配列の名前 (.npz の中でなければ None)
 
     Raises
     ----------
     ValueError
-        .npz のファイルそのものの場所で, 中の配列が 1 つでない場合と, .npz として読
-        めない場合
+        .npz そのものの場所で中の配列が 1 つでない場合と, .npz として読め
+        ない場合
     """
     for parent in path.parents:
         if parent.suffix.lower() == NPZ_SUFFIX and parent.is_file():
@@ -260,8 +254,7 @@ def load_array(path: Path, mode: Optional[str] = None) -> np.ndarray:
     Raises
     ----------
     ValueError
-        .npy でない場合, その名前の配列が無い場合, Python のオブジェクトの配列の場
-        合
+        .npy でない場合, その名前の配列が無い場合, オブジェクトの配列の場合
     """
     spot = npz_spot(path)
     if spot is None:
@@ -282,10 +275,10 @@ def packed_array(path: Path, name: str, whole: bool = False) -> np.ndarray:
     """
     .npz の中の配列の 1 つを開く関数
 
-    1 件ずつ読むたびに全体を読まないように, 圧縮していないファイルでは中身をディス
-    クに置いたまま開き, 圧縮したファイルでは広げた配列を覚えておく. ディスクに置い
-    たまま開くと, PC がほかの作業でディスクに書いている間は 1 回に数ミリ秒待つの
-    で, 全て使うなら, その所をそのまま読む
+    1 件ずつ読むたびに全体を読まないように, 圧縮していないファイルは中身をディスク
+    に置いたまま開き, 圧縮したファイルは広げた配列を覚えておく. 全て使うなら whole
+    でそのまま読む方が速い (ディスクに置いたままだと, 読むたびに待つことが
+    あるため)
 
     Parameters
     ----------
@@ -299,7 +292,7 @@ def packed_array(path: Path, name: str, whole: bool = False) -> np.ndarray:
     Returns
     ----------
     held: np.ndarray
-        配列 (whole なら, 書き換えてもほかの読み込みに影響しない)
+        配列 (whole なら書き換えてもほかに影響しない)
 
     Raises
     ----------
@@ -321,8 +314,8 @@ def packed_array(path: Path, name: str, whole: bool = False) -> np.ndarray:
                 held[name] = archive[name]
         return np.array(held[name]) if whole else held[name]
 
-    # 圧縮していなければ, .npy がそのまま入っている. 頭の形式は読み込みのときに
-    # file_headers が確かめている
+    # 圧縮していなければ .npy がそのまま入っている (頭の形式は読み込みのときに
+    # file_headers が確かめ済み)
     with path.open("rb") as file:
         file.seek(entry.header_offset + ZIP_SIZES)
         sizes = struct.unpack("<HH", file.read(ZIP_HEAD - ZIP_SIZES))
@@ -355,14 +348,14 @@ def unpacked_arrays(path: Path, modified: int, size: int) -> dict:
     path: Path
         .npz のファイル
     modified: int
-        更新時刻 (書き直したファイルの古い中身を返さないため)
+        更新時刻 (古い中身を返さないため)
     size: int
-        ファイルの大きさ (同じ理由)
+        ファイルの大きさ (同じ)
 
     Returns
     ----------
     held: dict
-        配列の名前から, 広げた配列 (呼んだ側が足す. 別のファイルを読むと忘れる)
+        配列の名前から, 広げた配列 (別のファイルを読むと忘れる)
     """
     held: dict = {}
 
@@ -371,7 +364,7 @@ def unpacked_arrays(path: Path, modified: int, size: int) -> dict:
 
 def npz_groups(places: list[str]) -> dict[str, dict[str, str]]:
     """
-    .npz の中の配列の場所を, ファイルごとの, 配列の名前からの辞書にする関数
+    .npz の中の配列の場所を, ファイルごとの辞書にする関数
 
     Parameters
     ----------
@@ -381,7 +374,7 @@ def npz_groups(places: list[str]) -> dict[str, dict[str, str]]:
     Returns
     ----------
     groups: dict[str, dict[str, str]]
-        .npz の場所から, 配列の名前から場所への辞書 (.npz の中の場所が無ければ空)
+        .npz の場所から, 配列の名前から場所への辞書
     """
     groups: dict[str, dict[str, str]] = {}
     for place in places:
@@ -404,7 +397,7 @@ def item_place(place: str) -> str:
     Returns
     ----------
     item: str
-        .npz の場所 (.npz の中の場所でなければ, 渡したまま)
+        .npz の場所 (中の場所でなければ渡したまま)
     """
     parts = PurePosixPath(place).parts
     index = next((index for index, part in enumerate(parts[:-1], 1)
@@ -416,7 +409,7 @@ def item_place(place: str) -> str:
 
 def is_split_packs(places: list[str]) -> bool:
     """
-    全ての件を train.npz と test.npz のように分けて入れた置き方かを返す関数
+    train.npz と test.npz のように分けて入れた置き方かを返す関数
 
     Parameters
     ----------
@@ -426,8 +419,7 @@ def is_split_packs(places: list[str]) -> bool:
     Returns
     ----------
     splits: bool
-        .npz の名前が, どれも学習用やテスト用の言葉なら True (1 つの .npz は 1 件で
-        はない)
+        どれも学習用やテスト用の名前なら True
     """
     groups = npz_groups(places)
     splits = bool(groups) and all(

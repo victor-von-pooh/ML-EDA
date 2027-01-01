@@ -1,14 +1,12 @@
 """
-動画のコマと, parquet の列に入った画像を, 1 枚の画像として読む部品と, 長い録音の区間
-を指す場所の書き方
+動画のコマ, parquet の列の画像, 長い録音の区間を指す場所の書き方
 
 表の列には, ファイルの場所の後ろに, どのコマかを付けた文字を入れる
 
-- 動画のコマ: `<動画>#t=<秒>` (動画に書いてある, そのコマの時刻)
+- 動画のコマ: `<動画>#t=<秒>`
 - 深度の動画のコマ: `<動画>#t=<秒>&depth=<最小>,<最大>,<ずらし>,<log か linear>`
-  (後ろは動画の番号を距離に戻すための値)
 - parquet の列の画像: `<parquet>#column=<列>&row=<行>`
-- 録音の区間: `<音声>#t=<始まりの秒>,<終わりの秒>` (読むのは audio の部品)
+- 録音の区間: `<音声>#t=<始まりの秒>,<終わりの秒>`
 
 元のフォルダに画像を書き出さずに, 読むときに 1 枚ずつ取り出すため
 """
@@ -21,8 +19,8 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
-# コマを指す場所の最後の部分の形. 動画と parquet だけを見るので, 名前に #
-# を持つ普通の画像 (a#1.png など) はファイルのまま読む
+# コマを指す場所の最後の部分の形. 動画と parquet だけを見るので, a#1.png の
+# ような普通の画像はファイルのまま読む
 FRAME_FORM = re.compile(
     r"(?P<name>.+\.(?:mp4|mkv|mov|avi|webm|parquet))#"
     r"(?:t=(?P<seconds>\d+(?:\.\d+)?)(?:&depth=(?P<depth>[-+.,\w]+))?|"
@@ -51,7 +49,7 @@ SAME_SECONDS = 1e-4
 # キーフレームの後ろに着いたときに, 初めに戻る秒 (着くまで 2 倍ずつ増やす)
 BACK_SECONDS = 0.1
 
-# 時刻を残す動画の数 (実演ごとに 1 つの動画がある形でも, 読み直さない数)
+# 時刻を残す動画の数 (実演ごとに 1 つの動画がある形でも読み直さない数)
 KEPT_TIMES = 1024
 
 # 深度の動画の画素のビットの数と, 番号の最大の値
@@ -64,18 +62,18 @@ VIDEO_HELP = "動画を読むには PyAV が必要です (pip install av)。"
 
 class DepthRange(NamedTuple):
     """
-    深度の動画の番号を, 距離に戻すための値 (LeRobot の決まり. 単位はメートル)
+    深度の動画の番号を, 距離に戻すための値 (単位はメートル)
 
     Attributes
     ----------
     low: float
-        番号 0 にした距離 (測れなかった所の 0 も, この番号になる)
+        番号 0 にした距離
     high: float
         最後の番号にした距離
     shift: float
         対数を取る前に足した距離
     log: bool
-        番号を対数の間隔で決めたか (False なら等しい間隔)
+        番号を対数の間隔で決めたか
     """
     low: float
     high: float
@@ -118,7 +116,7 @@ class Part(NamedTuple):
     start: float
         区間の始まりの, 録音の先頭からの秒
     end: float
-        区間の終わりの秒 (録音の終わりより先なら, 足りない所は無音)
+        区間の終わりの秒 (録音より先は無音)
     """
     file: Path
     start: float
@@ -138,7 +136,7 @@ def video_frame(
     seconds: float
         動画の先頭からの秒
     depth: Optional[DepthRange] = None
-        深度の動画なら, 番号を距離に戻すための値
+        深度の動画の, 番号を距離に戻すための値
 
     Returns
     ----------
@@ -157,7 +155,7 @@ def video_frame(
 
 def depth_range(text: str) -> DepthRange:
     """
-    深度の動画のコマを指す文字の後ろを, 距離に戻すための値にする関数
+    深度の動画の場所の後ろを, 距離に戻すための値にする関数
 
     Parameters
     ----------
@@ -222,7 +220,7 @@ def sound_part(file: str, start: float, end: float) -> str:
     Returns
     ----------
     place: str
-        表の列に入れる文字 (秒は小数の 6 桁まで. サンプルの番号に戻せる細かさ)
+        表の列に入れる文字 (秒は小数の 6 桁まで)
     """
     shown = ",".join(
         f"{seconds:.6f}".rstrip("0").rstrip(".") for seconds in (start, end)
@@ -244,8 +242,8 @@ def part_of(path: Any) -> Optional[Part]:
     Returns
     ----------
     part: Optional[Part]
-        ファイルと区間 (普通のファイルの場所か, 場所でなければ None. その名前のフ
-        ァイルが本当にあれば, 区間とみなさない)
+        ファイルと区間 (区間を指さなければ None. その名前のファイルが本当に
+        あれば, 区間とみなさない)
     """
     if not isinstance(path, (str, Path)):
         return None
@@ -268,12 +266,12 @@ def frame_of(path: Any) -> Optional[Frame]:
     Parameters
     ----------
     path: Any
-        場所 (開いた画像のファイルを読む側が渡すこともある)
+        場所
 
     Returns
     ----------
     frame: Optional[Frame]
-        ファイルとコマ (普通のファイルの場所か, 場所でなければ None)
+        ファイルとコマ (コマを指さなければ None)
     """
     if not isinstance(path, (str, Path)):
         return None
@@ -296,7 +294,7 @@ def frame_of(path: Any) -> Optional[Frame]:
 
 def frame_file(path: Path) -> Path:
     """
-    コマか録音の区間を指す場所から, ファイルの場所だけを返す関数
+    場所から, ファイルの場所だけを返す関数
 
     Parameters
     ----------
@@ -330,7 +328,7 @@ def import_av() -> Any:
     Raises
     ----------
     ImportError
-        入っていない場合 (入れ方を案内)
+        入っていない場合
     """
     try:
         import av
@@ -368,9 +366,8 @@ class VideoReader:
         ----------
         None
         """
-        # 前のコマに頼るキーフレーム (HEVC やオープン GOP) から読むと, その
-        # 手前に見せるコマは飛ばされ, 後ろのコマから始まる. 手前から始まる
-        # まで, さらに前のキーフレームに戻る
+        # 前のコマに頼るキーフレームから読むと手前のコマが飛ばされるので,
+        # 手前から始まるまで前のキーフレームに戻る
         back = 0.0
         while True:
             start = max(seconds - back, self.first)
@@ -395,7 +392,7 @@ class VideoReader:
         seconds: float
             コマの時刻
         codes: bool = False
-            色に直さず, 深度の動画の番号のまま読むか
+            深度の動画の番号のまま読むか
 
         Returns
         ----------
@@ -405,8 +402,7 @@ class VideoReader:
         Raises
         ----------
         ValueError
-            その時刻のコマが無い場合 (近くの違うコマは返さない) と, codes なのに
-            12 ビットの動画でない場合
+            その時刻のコマが無い場合と, codes なのに 12 ビットの動画でない場合
         """
         with self.lock:
             # 少し先なら続きを読み, 他は手前のキーフレームから読み直す
@@ -431,7 +427,7 @@ class VideoReader:
 
     def codes(self) -> np.ndarray:
         """
-        今のコマの, 深度の番号を読む関数
+        今のコマの深度の番号を読む関数
 
         Parameters
         ----------
@@ -447,8 +443,8 @@ class VideoReader:
         ValueError
             12 ビットの動画でない場合
         """
-        # PyAV の古いバージョンは 12 ビットの形式を配列にできないので, 明るさの面
-        # をそのまま読む (1 行の後ろに, 使わない余りが付くことがある)
+        # PyAV の古いバージョンは 12 ビットの形式を配列にできないので, 明るさ
+        # の面をそのまま読む
         shown: Any = self.shown
         if shown.format.components[0].bits != DEPTH_BITS:
             raise ValueError(
@@ -466,7 +462,7 @@ class VideoReader:
 @lru_cache(maxsize=KEPT_TIMES)
 def video_times(path: Path, modified: int) -> np.ndarray:
     """
-    動画の全てのコマの時刻を, 画像に戻さずに読む関数
+    動画の全てのコマの時刻を読む関数
 
     Parameters
     ----------
@@ -623,8 +619,7 @@ def read_video(frame: Frame) -> np.ndarray:
     Returns
     ----------
     array: np.ndarray
-        (高さ, 幅, 3) の uint8 の配列 (深度の動画なら, (高さ, 幅) の uint16 の番
-        号)
+        (高さ, 幅, 3) の uint8 の配列 (深度の動画なら uint16 の番号)
     """
     reader = open_video(frame.file, frame.file.stat().st_mtime_ns)
     array = reader.read(float(frame.seconds or 0.0), frame.depth is not None)
@@ -636,7 +631,7 @@ def depth_millimeters(codes: np.ndarray, depth: DepthRange) -> np.ndarray:
     """
     深度の動画の番号を, ミリメートルの距離に戻す関数
 
-    深度のカメラの 16 ビットの画像と同じ単位にする
+    深度のカメラの 16 ビットの画像と同じ単位にするため
 
     Parameters
     ----------
@@ -648,8 +643,7 @@ def depth_millimeters(codes: np.ndarray, depth: DepthRange) -> np.ndarray:
     Returns
     ----------
     distances: np.ndarray
-        float32 の距離. 番号 0 は測れなかった所の 0 か, 測れる範囲より近い所なの
-        で, 数でない値
+        float32 の距離 (番号 0 は測れなかった所か近すぎる所なので, 数でない値)
     """
     low, high = depth.low, depth.high
     if depth.log:
@@ -666,7 +660,7 @@ def depth_millimeters(codes: np.ndarray, depth: DepthRange) -> np.ndarray:
 @lru_cache(maxsize=4096)
 def video_header(path: Path, modified: int) -> dict:
     """
-    動画の幅, 高さを, コマを取り出さずに返す関数
+    動画の幅と高さを返す関数
 
     Parameters
     ----------

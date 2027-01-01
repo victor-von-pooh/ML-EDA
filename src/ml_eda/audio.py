@@ -58,8 +58,7 @@ OVERLAP_HELP = (
 )
 
 # MP3 を途中から読むときに, 余分に手前から読むサンプルの数. 前の枠の続きに書かれた値
-# があるので, 22.05 kHz と 24 kHz では, 飛んだ先の初めの 400 サンプルほどが正しく戻ら
-# ない. 1 枠 (1,152 サンプル) 手前から読めば合うが, 余裕を見て 4 枠にする
+# があり, 飛んだ先の初めは正しく戻らない. 1 枠 (1,152 サンプル) 手前から読めば合うが, 余裕を見て 4 枠にする
 LEAD_SAMPLES = 4 * 1152
 
 # 形式の番号 (WAVE の fmt の欄)
@@ -70,14 +69,13 @@ EXTENSIBLE = 0xFFFE
 # 無音とする RMS (満点を 1 とした値. 約 -60 dBFS)
 SILENT_RMS = 1e-3
 
-# 音の割れとする標本の割合 (振幅の端は clip_level で形式ごとに決める)
+# 音の割れとする標本の割合 (振幅の端は clip_level)
 CLIPPED_SHARE = 0.01
 
 # 長さのばらつきを気付きにする, 最も長いものと最も短いものの比
 LENGTH_RATIO = 2.0
 
-# 分析で 1 つの音声から読む長さ (秒. 先頭から. 長い録音で記憶を使い
-# すぎないように)
+# 分析で 1 つの音声から読む長さ (秒. メモリを使いすぎないため)
 ANALYSIS_SECONDS = 30.0
 
 
@@ -99,8 +97,8 @@ def wave_chunks(path: Path) -> dict:
     Raises
     ----------
     ValueError
-        WAVE でない場合, fmt か data の欄が無い場合, 読めない形式の場合,
-        1 つの標本の組のバイト数 (block align) が足りない場合
+        WAVE でない場合と, 欄が無いか, 形式が読めないか, block align が
+        足りない場合
     """
     # RIFF の頭と, 欄を順にたどる (data の中身は読まない)
     with open(path, "rb") as stream:
@@ -144,7 +142,7 @@ def wave_chunks(path: Path) -> dict:
             f"({channels * (bits // 8)}) より小さいです。"
         )
 
-    # 書かれた大きさがファイルより長い場合 (書きかけ) は, ある分だけ
+    # 書かれた大きさがファイルより長ければ, ある分だけ
     offset, size = data
     size = min(size, max(file_size - offset, 0))
     chunks = {
@@ -189,8 +187,7 @@ def soundfile_module() -> Any:
 
 def library_chunks(path: Path) -> dict:
     """
-    soundfile で読む音声のヘッダー (形式, 周波数, チャンネル, 長さ) を
-    読む関数
+    soundfile で読む音声のヘッダーを読む関数
 
     Parameters
     ----------
@@ -225,8 +222,7 @@ def library_chunks(path: Path) -> dict:
                 "読めません (1.1 以上が必要です)。"
             )
 
-    # ヘッダーと中身の形式
-    # libsndfile の英語の文と手元の場所はログだけに残す
+    # ヘッダーと中身の形式 (libsndfile の英語の文はログだけに残す)
     try:
         info = module.info(str(path))
     except RuntimeError as error:
@@ -259,8 +255,8 @@ def audio_chunks(path: Path) -> dict:
     Returns
     ----------
     chunks: dict
-        format, sample_rate, channels, bits, frames (と WAVE の欄の位置).
-        録音の区間を指す場所なら, frames は区間の長さ
+        format, sample_rate, channels, bits, frames (と WAVE の欄の位置. 区間を
+        指す場所なら frames は区間の長さ)
 
     Raises
     ----------
@@ -371,18 +367,16 @@ def read_audio(
     Parameters
     ----------
     path: Union[str, Path]
-        音声のファイル (WAVE の PCM の 8, 16, 24, 32 bit と, 32 bit の
-        浮動小数. FLAC, MP3, Ogg, AIFF は soundfile で). 録音の区間を指す場所
-        (`<音声>#t=<始まりの秒>,<終わりの秒>`) なら, その区間だけを読む
+        音声のファイル (WAVE の PCM と 32 bit の浮動小数. 他は soundfile で). 録
+        音の区間を指す場所 (`<音声>#t=<始まりの秒>,<終わりの秒>`) もよい
     seconds: Optional[float] = None
         先頭から読む長さ (秒. None は全て)
 
     Returns
     ----------
     audio: dict
-        samples ((標本の数, チャンネル) の float32. 整数の形式は満点を 1
-        にそろえた値, 浮動小数はそのままの値. 録音の終わりより先の区間は 0) と
-        sample_rate (1 秒の標本の数)
+        samples ((標本の数, チャンネル) の float32. 整数の形式は満点を 1 にそろ
+        えた値) と sample_rate (1 秒の標本の数)
 
     Raises
     ----------
@@ -391,7 +385,7 @@ def read_audio(
     ValueError
         読めない形式の場合
     """
-    # 読む範囲. 録音の区間はファイルの途中から決まった長さだけ
+    # 読む範囲 (録音の区間は途中から決まった長さだけ)
     place = Path(path)
     part, first, count = part_of(place), 0, None
     if part is not None:
@@ -409,8 +403,7 @@ def read_audio(
         else read_wave
     )(place, chunks, first, count)
     if part is not None and len(audio["samples"]) < count:
-        # 録音の終わりより先は無音 (分ける長さより短い録音と, 数サンプルだけ短
-        # い組の相手)
+        # 録音の終わりより先は無音 (分ける長さより短い録音や, 少し短い組の相手)
         samples = np.zeros((count, audio["samples"].shape[1]), np.float32)
         samples[:len(audio["samples"])] = audio["samples"]
         audio["samples"] = samples
@@ -452,7 +445,7 @@ def read_wave(
     width = chunks["bits"] // 8
     channels = chunks["channels"]
 
-    # 組の後ろの埋め草を除く (多くのファイルは埋め草が無いのでコピーしない)
+    # 組の後ろの埋め草を除く (無ければコピーしない)
     packed = width * channels
     if align == packed:
         data = memoryview(raw)[:count * align]
@@ -492,8 +485,7 @@ def read_wave(
 
 def sniff_audio(path: Path) -> float:
     """
-    音声 (1 つのファイルか, 音声を集めたディレクトリ) として読めるかの
-    確率を返す関数
+    音声として読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -505,8 +497,7 @@ def sniff_audio(path: Path) -> float:
     score: float
         確率
     """
-    # 1 つの音声か, 音声が多いディレクトリ (soundfile が無くても, 拡張子
-    # が合えば読み込みで理由を返す)
+    # 1 つの音声か, 音声が多いディレクトリ (soundfile が無くても拡張子で見る)
     if path.is_file():
         if path.suffix.lower() not in AUDIO_EXTENSIONS:
             return 0.0
@@ -535,13 +526,13 @@ def audio_files(path: Path, way: str = "class") -> list[Path]:
     path: Path
         ディレクトリ
     way: str = "class"
-        読み込みの設定 folders の値 (組として読むなら, 学習用とテスト用やクラス
-        のフォルダの下に組のフォルダを置けるように, 画像と同じ深さまで探す)
+        読み込みの設定 folders の値 (組として読むなら, クラスのフォルダの下に組
+        のフォルダを置けるように深くまで探す)
 
     Returns
     ----------
     files: list[Path]
-        名前の順の音声 (2 段下までに 1 つも無ければ, もっと深い所も探す)
+        名前の順の音声 (2 段下までに無ければもっと深い所も探す)
     """
     files = list_files(path, AUDIO_EXTENSIONS) if way == "class" else []
     files = files or list_files(path, AUDIO_EXTENSIONS, IMAGE_LEVELS)
@@ -563,8 +554,8 @@ def pointed_keys(table: pd.DataFrame, name: str) -> list[str]:
     Returns
     ----------
     keys: list[str]
-        metadata_key でそろえた場所 (空の値と, その行の file_name と同じ
-        値は空の文字. 自分を指す値は正解の音声にしないため)
+        metadata_key でそろえた場所 (自分を指す値は正解の音声にしないので空の文
+        字)
     """
     # file_name と同じ書き方でそろえてから比べる
     files = [metadata_key(value) for value in table[METADATA_FILE]]
@@ -592,12 +583,12 @@ def target_audio_columns(
     Returns
     ----------
     columns: list[str]
-        file_name と読み込みが作る列の他で, 自分を指さない値が 1 つ以上
-        あり, 空でない値が全てその種類の拡張子で終わる列 (表の列の順)
+        自分を指さない値があり, 空でない値が全てその種類の拡張子で終わる列
+        (表の列の順)
     """
-    # 読み込みが作る列と名前の重なる列は, 正解の表を読むときのエラーに
-    # 任せて見分けない. 画像の列 label は画像の場所ならラベルの表とみなさ
-    # ないので (media.value_label), ここで見分ける
+    # 読み込みが作る列と名前の重なる列は, 正解の表を読むときのエラーに任せる.
+    # 画像の列 label は画像の場所ならラベルの表とみなさないので
+    # (media.value_label), ここで見分ける
     made = {*METADATA_KINDS[kind]["made"],
             *(["label"] if kind == "audio" else [])}
     extensions = AUDIO_EXTENSIONS if kind == "audio" else IMAGE_EXTENSIONS
@@ -635,10 +626,8 @@ def split_target_audio(
     Returns
     ----------
     found: tuple[list[Path], dict]
-        入力の件にする音声と, 正解の音声の記録 (columns: 正解の音声の列,
-        places: metadata_key でそろえた場所から, 指された音声の読む
-        ディレクトリからの場所への辞書). 正解の音声の列が無ければ, 音声は
-        そのままで記録は空の辞書
+        入力の件にする音声と, 正解の音声の記録 (columns, places). 正解の音声の列
+        が無ければ記録は空の辞書
     """
     # 正解の音声の列が無ければそのまま
     columns = target_audio_columns(table, kind)
@@ -666,8 +655,7 @@ def attach_target_audio(
     frame: pd.DataFrame, targets: dict
 ) -> tuple[pd.DataFrame, Optional[dict]]:
     """
-    正解の音声の列の値を, 指された音声の読むディレクトリからの場所に
-    そろえる関数
+    正解の音声の列の値を, 指された音声の場所にそろえる関数
 
     Parameters
     ----------
@@ -680,17 +668,14 @@ def attach_target_audio(
     ----------
     attached: tuple[pd.DataFrame, Optional[dict]]
         値をそろえた行 (見つからない音声を指す値は欠損) と, 記録 (columns,
-        files: 入力から外した音声の数, missing: 見つからない音声を指す行の
-        数, missing_examples: その値の例). 正解の音声の列が無ければ記録は
-        None
+        files, missing, missing_examples). 正解の音声の列が無ければ記録は None
     """
     # 正解の音声の列が無ければそのまま
     if not targets:
         attached: tuple[pd.DataFrame, Optional[dict]] = (frame, None)
         return attached
 
-    # 値を音声の場所に替え, 見つからない音声を指す値は欠損に (正解の無い件
-    # として扱うため)
+    # 値を音声の場所に替え, 見つからない音声は欠損に (正解の無い件とする)
     frame = frame.copy()
     places = targets["places"]
     missed = pd.Series(False, index=frame.index)
@@ -716,14 +701,12 @@ def attach_target_audio(
 
 def target_audio_findings(record: Optional[dict]) -> list[dict]:
     """
-    正解の音声の列が指した音声と, 見つからない音声を指す行の気付きを返す
-    関数
+    正解の音声の列が指した音声と, 見つからない音声を指す行の気付きを返す関数
 
     Parameters
     ----------
     record: Optional[dict]
-        読み込みが source の metadata の target_audio に残した記録 (無ければ
-        None)
+        source の metadata の target_audio の記録 (無ければ None)
 
     Returns
     ----------
@@ -769,44 +752,32 @@ def load_audio(
     path: Path, partner_kind: Optional[str] = None, **options: Any
 ) -> Data:
     """
-    音声 (1 つのファイルか, 音声のファイルを集めたディレクトリ) を読む
-    関数
+    音声 (1 つのファイルか, 音声を集めたディレクトリ) を読む関数
 
     Parameters
     ----------
     path: Path
         ファイルかディレクトリ
     partner_kind: Optional[str] = None
-        組の相手の種類 (image か audio). None なら, ファイルの名前と中身から決
-        める. 推論が, 学習のときと同じ種類の組にするために渡す内側の引数で, 読
-        み込みの設定の一覧には出さない
+        組の相手の種類 (image か audio. None ならファイルから決める). 推論が渡す
+        内側の引数で, 読み込みの設定の一覧には出さない
     **options: Any
-        follow_links (既定 False. True なら外を指すリンクの先も読む),
-        folders (既定 class. pair なら, 名前の 1 か所だけが違う音声を組にし,
-        片方だけを行にする. 組の相手は画像でもよい), split_seconds (既定は無
-        し. 秒の数なら, 1 つの音声を決まった長さの区間に分けて, 1 行を 1 つの
-        区間にする), split_overlap
-        (既定は無し. 分けるときに, 隣の区間と重ねる秒)
+        follow_links (外を指すリンクの先も読むか), folders (class か pair. pair
+        は名前の 1 か所だけが違う音声を組にする), split_seconds (1 つの音声を分
+        ける長さの秒), split_overlap (隣の区間と重ねる秒)
 
     Returns
     ----------
     data: Data
-        1 行が 1 つの音声のデータ (path, label, 標本化の周波数, チャンネル,
-        長さなど. ヘッダーだけを読む). 音は load_item で読む. 直下に
-        正解の表があればその列を, 区間の表があれば区間の並びの列 segments
-        を足す. 正解の表が正解として指す音声は行にせず, その列の値を
-        音声の場所にそろえる (file_loader で読める). 音声と組になる .npy が
-        あれば, その場所の列も足す (paired.attach_arrays). 組の相手の音声の
-        場所の列も足す (filepairs.attach_files). 区間に分けたときの行と列は
-        longsounds.split_sounds
+        1 行が 1 つの音声のデータ (path, label, 標本化の周波数, チャンネル, 長さ
+        など. 音は load_item で読む). 正解の表の列, 区間の表の列 segments, 組の
+        配列と組の相手の音声の場所の列も足す. 正解として指す音声は行にしない
 
     Raises
     ----------
     ValueError
-        音声のファイルが無い場合, 全ての音声が正解の音声の場合, folders の
-        値を知らないか, pair なのに組にできる音声が無い場合, split_seconds が
-        0 より大きい数でないか, 分けられないデータの場合, split_overlap が
-        split_seconds の半分より長い場合と, 正解の表か区間の表を読めない場合
+        音声のファイルが無い場合, 全ての音声が正解の音声の場合, 設定の値が使えな
+        い場合, 正解の表か区間の表を読めない場合
     ImportError
         全てのファイルが soundfile で読む形式で, soundfile が無い場合
     """
@@ -833,8 +804,7 @@ def load_audio(
     capped = len(files) >= MAX_FILES
     base = link_base(path, options)
 
-    # 直下の正解の表が正解として指す音声 (雑音の除去の雑音の無い音声など)
-    # の除外. クラスのフォルダも外した後の音声での決定
+    # 直下の正解の表が正解として指す音声の除外
     metadata = None
     targets: dict = {}
     table = root / METADATA_TABLE
@@ -877,8 +847,7 @@ def load_audio(
         root, files, mixed.parts, splits=True
     ) if path.is_dir() else None
 
-    # ファイルごとのヘッダー (soundfile が無くて読めない件は数える. 外を
-    # 指すリンクは読まずに理由を残す)
+    # ファイルごとのヘッダー (読めない件は数える)
     rows = []
     missing = 0
     for index, file in enumerate(files):
@@ -908,9 +877,8 @@ def load_audio(
         if name not in frame.columns:
             frame[name] = None
 
-    # 直下の正解の表の列 (文字起こしの文, 正解の音声の場所など) と, 区間の
-    # 表の区間 (話した区間など) を音声の行に足す. 正解として指した音声は,
-    # 表の行の音声の無い行に数えない
+    # 直下の正解の表の列と, 区間の表の区間を音声の行に足す. 正解として指した音声
+    # は, 表の行の音声の無い行に数えない
     record = None
     if metadata is not None:
         frame, record = attach_metadata(
@@ -946,8 +914,8 @@ def load_audio(
     # 学習用とテスト用などに分けたフォルダの名前
     frame, folders = attach_splits(frame)
 
-    # 長い録音を, 決まった長さの区間に分ける. 組の配列と区間の表は録音の全体に
-    # 対するものなので, 一緒には分けられない
+    # 長い録音を決まった長さの区間に分ける (組の配列と区間の表は録音の全体のもの
+    # なので一緒に分けられない)
     divided = None
     if seconds is not None:
         blocks = [
@@ -992,8 +960,8 @@ def load_audio(
     changed = [paired.pop("modified")] if "modified" in paired else []
     data.source.update(paired)
     if record is not None or spans is not None or changed:
-        # 表や配列だけを書き直してもディレクトリの更新時刻は変わらないので, 最も
-        # 新しい時刻を残す (取り込んだ後の変化に気付けるように)
+        # 表や配列だけを書き直すとディレクトリの更新時刻は変わらないので, 最も
+        # 新しい時刻を残す
         places = [path, *([table] if record is not None else []),
                   *([segments] if spans is not None else [])]
         data.source["modified"] = max(
@@ -1008,12 +976,12 @@ def read_inside(
     seconds: Optional[float] = None
 ) -> dict:
     """
-    読むディレクトリからの場所の音を, 外を指すリンクでないことを確かめてから読む関数
+    場所の音を, 外を指すリンクでないことを確かめてから読む関数
 
     Parameters
     ----------
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        リンクを確かめるときのルート (None なら確かめない)
     root: Path
         読むディレクトリ
     place: str
@@ -1035,8 +1003,7 @@ def read_inside(
 
 def clip_level(bits: Optional[int], form: str) -> np.float32:
     """
-    音の割れとする振幅 (満点を 1 とした端の値) を, 形式と bit 数から
-    求める関数
+    音の割れとする振幅を, 形式と bit 数から求める関数
 
     Parameters
     ----------
@@ -1048,12 +1015,10 @@ def clip_level(bits: Optional[int], form: str) -> np.float32:
     Returns
     ----------
     level: np.float32
-        整数の形式は正の最大の値 ((2^(bits-1) - 1) / 2^(bits-1). 8 bit は
-        127 / 128), 浮動小数と compressed は 1 (1 を超える値も割れと
-        数える)
+        整数の形式は正の最大の値, 浮動小数と compressed は 1
     """
     # 読んだ振幅と同じ float32 で比べる (32 bit の PCM の端は 1 に丸まる).
-    # 圧縮した形式は割れた所の復号した波が 1 を超える
+    # 圧縮した形式は, 割れた所の復号した波が 1 を超える
     if form != "pcm" or bits is None or pd.isna(bits):
         level = np.float32(1.0)
         return level
@@ -1104,16 +1069,15 @@ def describe_audio(data: Data, seed: int = 0, sample: int = 200) -> dict:
     seed: int = 0
         見本を選ぶ乱数のシード
     sample: int = 200
-        中身を読む見本の件数 (音の大きさ. 1 件は先頭の ANALYSIS_SECONDS 秒)
+        中身を読む見本の件数 (1 件は先頭の ANALYSIS_SECONDS 秒)
 
     Returns
     ----------
     result: dict
-        count, unreadable, sample_rates, channels, duration (秒の最小,
-        中央値, 最大, 合計), level (見本の RMS と最大の振幅の中央値),
-        silent, clipped (見本の数), missing_reader (soundfile が無くて
-        読めない数) と気付き (findings). 録音を区間に分けたデータなら,
-        recommended の split に分割の下書き
+        count, unreadable, sample_rates, channels, duration (秒の最小, 中央値,
+        最大, 合計), level (見本の RMS と最大の振幅の中央値), silent, clipped,
+        missing_reader と気付き (findings). 区間に分けたデータは recommended の
+        split に分割の下書きも持つ
     """
     # 読めた音声の長さ, 標本化の周波数, チャンネル
     frame = data.frame
@@ -1136,7 +1100,7 @@ def describe_audio(data: Data, seed: int = 0, sample: int = 200) -> dict:
         } if len(durations) else None,
     }
 
-    # 見本の音の大きさ (無音と割れ. 1 つの音声の先頭の決まった長さだけ)
+    # 見本の音の大きさ (無音と割れ. 先頭の決まった長さだけ)
     rng = np.random.default_rng(seed)
     chosen = rng.choice(
         valid.index.to_numpy(), min(sample, len(valid)), replace=False
@@ -1192,14 +1156,13 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
         too_many_files, unreadable_items, missing_reader, folder_splits,
         mixed_sizes, mixed_lengths, silent_items, clipped_items,
         unlisted_audio, missing_audio, target_audio_items,
-        missing_target_audio, segments_over_length, missing_segment_audio
-        と, 録音の区間
-        (longsounds.sound_split_findings) の気付き
+        missing_target_audio, segments_over_length, missing_segment_audio,
+        録音の区間 (longsounds.sound_split_findings) の気付き
     """
     # 区間に分ける部品はこの部品を使う側なので使うときに読む
     from ml_eda.longsounds import sound_split_findings
 
-    # ファイルの上限と読めないファイル (soundfile が無くて読めない件は別)
+    # ファイルの上限と読めないファイル (soundfile が無い件は別)
     findings = []
     missing = result.get("missing_reader", 0)
     unreadable = result["unreadable"] - missing
@@ -1235,7 +1198,7 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
             "columns": ["error"],
         })
 
-    # 学習用とテスト用などに分けたフォルダと, 標本化の周波数とチャンネルのばらつき
+    # 学習用とテスト用に分けたフォルダと, 周波数とチャンネルのばらつき
     findings.extend(split_folder_findings(data.source, "audio"))
     if len(result["sample_rates"]) > 1 or len(result["channels"]) > 1:
         findings.append({

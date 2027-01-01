@@ -1,19 +1,16 @@
 """
-件ごとに長さの違う配列 (メルスペクトログラムの 80 x 212 と 80 x 347, 動きの記録の
-時刻 x 関節の数など) を, 読むときに決めた長さにそろえる部品
+件ごとに長さの違う配列 (メルスペクトログラムの 80 x 212 と 80 x 347 など) を, 読む
+ときに決めた長さにそろえる部品
 
-- そろえるのは件ごとに長さの違う軸が 1 つだけの配列. 足りない所はいつも後ろを埋め
-  るので, 元の長さの列だけから, 埋めた所が分かる
-- どの件でも元の長さが同じ配列 (音と口の動き, 入力と正解など) は, 同じ長さにそろえ
-  る. 別々に決めると, 片方だけが切られて時刻がずれるため
-- 長さを選んでいなければ, 一番長い件に合わせる. 少しの件だけ長さが違う (書き間違い
-  か, 壊れたファイルかもしれない) ときと, メモリに載らないときは, そろえずに直し方を
-  伝える
-- 埋めるのはその件の平均. 0 で埋めると, 0 から離れた値 (300 K の周りの温度, 対数の
-  スペクトログラムなど) では, 標準化の平均と幅も, 学習で比べる正解もずれる. 値が全て整
-  数の配列は途中の値に意味の無い番号や印のことがあるので 0
-- 元の長さの列は正解の候補にもモデルの入力にも自動では選ばない. 長さだけで正解が当た
-  るデータで, 気付かずに良い数字が出るのを防ぐため
+- そろえるのは長さの違う軸が 1 つだけの配列. 足りない所は後ろを埋める
+- 元の長さが同じ配列は同じ長さにそろえる. 別々に決めると時刻がずれるため
+- 長さを選んでいなければ一番長い件に合わせる. 少しの件だけ違うときと, メモリに載ら
+  ないときは, そろえずに直し方を伝える
+- 埋めるのはその件の平均. 0 から離れた値を 0 で埋め
+  ると, 標準化も学習で比べる正解もずれるため. 値が全て整数の配列は, 番号や印のこ
+  とがあるので 0
+- 元の長さの列は正解の候補にもモデルの入力にも選ばない. 長さだけで正解が当たるのを
+  防ぐため
 """
 from collections import Counter
 from math import ceil, prod
@@ -41,27 +38,26 @@ LENGTH_OPTION, FILL_OPTION, CUT_OPTION = (
 FILLS = {"mean": "その件の平均", "zero": " 0 ", "edge": "端の値"}
 CUTS = {"start": "先頭", "center": "真ん中"}
 
-# 元の長さを入れる列の名前 (入力の配列の長さ. 長さの違う配列は前に名前を付ける)
+# 元の長さを入れる列の名前 (長さの違う配列は前に名前を付ける)
 LENGTH_COLUMN = "length"
 
-# 入力と正解の, 設定に書く名前. ほかの種類は種類の名前で書く
+# 入力と正解の, 設定に書く名前 (ほかは種類の名前)
 INPUT_KEY, TARGET_KEY, PAIRED_KEY = "input", "target", "paired"
 
-# 長さを選んでいないときにそろえる, 1 件の軸の数の上限. 軸が 3 つ以上あれば, 時刻ごと
-# の場を並べたファイルのこともある
+# 長さを選んでいないときにそろえる, 1 件の軸の数の上限 (3 つ以上は時刻ごとの場を並べ
+# たファイルのこともある)
 AUTO_AXES = 2
 
 # 書き間違いか壊れたファイルとみなす, 長さの違う件の数と割合の上限
 SLIP_COUNT, SLIP_SHARE = 2, 0.1
 
-# 一番長い件が真ん中の長さのこの倍を超えれば, 短い長さを勧める. 勧める長さはこの割
-# 合の件が切れずに入る長さ
+# 真ん中の長さのこの倍を超える件があれば, この割合の件が切れずに入る長さを勧める
 LONG_RATIO, COVERED = 2, 0.95
 
 # 値が全て整数の配列かを, 中身を読んで調べる件の数
 LOOKED = 20
 
-# 長さの違う配列を切ったときに, 同じ時間を残したとみなす, 残す割合の違いの上限
+# 同じ時間を残したとみなす, 残す割合の違いの上限
 SAME_SPAN = 1.02
 
 
@@ -72,17 +68,17 @@ class Side(NamedTuple):
     Attributes
     ----------
     key: str
-        入力なら INPUT_KEY, 正解なら TARGET_KEY, ほかの種類は PAIRED_KEY
+        INPUT_KEY か TARGET_KEY か PAIRED_KEY
     word: str
-        設定に書く名前 (種類の名前. 種類の名前が無ければ key)
+        設定に書く名前 (種類の名前が無ければ key)
     label: str
         画面の文での呼び方
     places: list[Optional[str]]
         件ごとのファイルの場所 (無ければ None)
     shapes: list[Optional[tuple]]
-        件ごとの, 元の軸の並びの形 (無いか読めなければ None)
+        件ごとの, 元の軸の並びの形 (読めなければ None)
     width: int
-        書き出すときの 1 つの値のバイト数
+        1 つの値のバイト数
     """
     key: str
     word: str
@@ -93,8 +89,7 @@ class Side(NamedTuple):
 
 
 class Given(NamedTuple):
-    # 設定で決めた長さと, 軸の番号と埋め方 (学習のときの記録から読むときだけ. ほかは
-    # None)
+    # 設定で決めた長さと, 軸の番号と埋め方 (記録から読むときだけ. ほかは None)
     length: int
     axis: Optional[int] = None
     fill: Optional[str] = None
@@ -105,21 +100,20 @@ def folder_sides(
     marks: list[bool], kinds: Any, form: Callable[[str], tuple]
 ) -> list[Side]:
     """
-    フォルダから読む 1 件に使う, 全ての種類の配列を並べる関数
+    フォルダから読む 1 件の, 全ての種類の配列を並べる関数
 
     Parameters
     ----------
     names: list[str]
-        入力と, あれば正解の配列の名前
+        入力と正解の配列の名前
     beside: list[tuple[list, list[str]]]
-        names の順の, 件ごとの形 (file_forms の結果) と場所 (正解の無い件の場所は
-        空)
+        names の順の, 件ごとの形と場所 (file_forms の結果)
     marks: list[bool]
         names の順の, 複素数の配列か
     kinds: Any
-        組として読むときの種類の分け方 (arraykinds の Kinds. 組でなければ None)
+        種類の分け方 (arraykinds の Kinds. 組でなければ None)
     form: Callable[[str], tuple]
-        場所から, 形, 型, 使えない理由を返す関数 (ほかの種類の配列に使う)
+        場所から, 形, 型, 使えない理由を返す関数
 
     Returns
     ----------
@@ -153,11 +147,9 @@ def folder_sides(
 
 def looks_other(root: Path, side: Side, counts: list[Optional[int]]) -> bool:
     """
-    読み方を選んでいないフォルダが, 1 件に 2 種類以上の配列を使うデータか, まとめた配
-    列に見えるかを返す関数
+    フォルダが, 1 件に 2 種類以上の配列を使うデータか, まとめた配列かを返す関数
 
-    1 つのファイルを 1 件として長さをそろえると, 意味の違う配列を同じものとして学ん
-    でしまうので, そのときは読まずに, 読み方の選び方を伝える
+    1 件として長さをそろえると, 意味の違う配列を同じものとして学ぶため
 
     Parameters
     ----------
@@ -210,8 +202,7 @@ def fit_folder(
     root: Path
         読むディレクトリ
     chosen: bool
-        1 つのファイルを 1 件とすることが, 設定か, 正解の表か, 置き方から決まって
-        いるか
+        1 つのファイルを 1 件とすることが決まっているか
 
     Returns
     ----------
@@ -237,8 +228,7 @@ def whole_range(root: Path, side: Side) -> Optional[tuple[float, float]]:
     """
     値が全て整数の配列なら, 値の範囲を返す関数
 
-    番号の並びや, 0 と 1 の印のことがあり, 途中の値で埋めると意味が無くなる. 先頭か
-    ら最後までの件から, 同じ間隔で LOOKED 件までを読む
+    番号や印のことがあり, 途中の値で埋めると意味が無くなるため. LOOKED 件まで読む
 
     Parameters
     ----------
@@ -250,8 +240,7 @@ def whole_range(root: Path, side: Side) -> Optional[tuple[float, float]]:
     Returns
     ----------
     found: Optional[tuple[float, float]]
-        読んだ値の最小と最大 (整数でない値があるか, 複素数の配列か, 1 件も読めない
-        ときは None)
+        読んだ値の最小と最大 (整数でない値があるか, 読めなければ None)
     """
     places = [place for place, shape in zip(side.places, side.shapes)
               if place is not None and shape is not None]
@@ -275,19 +264,18 @@ def spatial_axes(
     plans: list[Optional[dict]]
 ) -> list[dict]:
     """
-    長さをそろえた軸を, 形からの推定でチャンネルの軸にしていれば, 空間の軸に戻す関
-    数
+    そろえた軸をチャンネルの軸と推定していれば, 空間の軸に戻す関数
 
-    時刻の軸の長さはたまたまチャンネルの数ほど短いこともあるため
+    時刻の軸の長さはチャンネルの数ほど短いこともあるため
 
     Parameters
     ----------
     sides: list[dict]
         describe_sides の結果
     shapes: list[tuple]
-        元の軸の並びの 1 件の形
+        元の軸の並びの形
     given: dict
-        チャンネルの軸の設定の名前から値 (sides の順. 選んだ軸は変えない)
+        チャンネルの軸の設定の名前から値 (sides の順)
     plans: list[Optional[dict]]
         そろえ方
 
@@ -343,14 +331,14 @@ def fitted_forms(
 
 def check_unused(options: dict, stacked: bool) -> None:
     """
-    長さをそろえられない読み方で, そろえる設定を書いていないかを確かめる関数
+    長さをそろえられない読み方で, そろえる設定が無いかを見る関数
 
     Parameters
     ----------
     options: dict
         読み込みの設定
     stacked: bool
-        全ての件をまとめた配列として読むか (False なら, 時刻ごとに分ける読み方)
+        全ての件をまとめた配列として読むか (False なら時刻ごとに分ける)
 
     Returns
     ----------
@@ -383,7 +371,7 @@ def check_unused(options: dict, stacked: bool) -> None:
 
 def uneven_advice(shapes: list[tuple], name: Optional[str]) -> str:
     """
-    1 つの軸の長さだけが違うデータに, そろえて読む設定を伝える文を返す関数
+    1 つの軸の長さだけが違うデータに, 設定の書き方を伝える文を返す関数
 
     Parameters
     ----------
@@ -433,8 +421,7 @@ def varied_axes(shapes: list[Optional[tuple]]) -> Optional[list[int]]:
     Returns
     ----------
     axes: Optional[list[int]]
-        長さの違う軸 (全ての件が同じ形なら空. 軸の数が違うか, 配列が無ければ
-        None)
+        長さの違う軸 (同じ形なら空. 軸の数が違うか配列が無ければ None)
     """
     held = {shape for shape in shapes if shape is not None}
     if len({*map(len, held)}) != 1:
@@ -547,8 +534,8 @@ def given_lengths(
     Parameters
     ----------
     value: Any
-        設定の値. 1 つの数, 「mel=300, wave=76800」の形の文字, 名前から数への辞書
-        か, 書き出しの記録 (kept_lengths の結果)
+        設定の値 (数, 「mel=300, wave=76800」の形の文字, 辞書, kept_lengths の結
+        果)
     sides: list[Side]
         配列の種類
     first: int
@@ -609,7 +596,7 @@ def given_lengths(
 
 def is_slip(total: int, odd: int) -> bool:
     """
-    長さの違う件が, 書き間違いか壊れたファイルと思えるほど少ないかを返す関数
+    長さの違う件が, 書き間違いと思えるほど少ないかを返す関数
 
     Parameters
     ----------
@@ -646,8 +633,8 @@ def apart_items(
     Returns
     ----------
     apart: Optional[list[int]]
-        同じ長さにそろえる組なら, 長さの違う件の番号 (書き間違いと思えるほど少ない
-        ときだけ. 無ければ空). 違う長さの配列なら None
+        同じ長さにそろえる組なら, 長さの違う件の番号 (無ければ空). 違う長さの配列な
+        ら None
     """
     both = [index for index, pair in enumerate(zip(one, other))
             if None not in pair]
@@ -672,7 +659,7 @@ def group_lengths(
     Returns
     ----------
     groups: list[dict[int, list[int]]]
-        組ごとの, 種類の番号から, 組の先頭の種類と長さの違う件の番号
+        組ごとの, 種類の番号から, 先頭の種類と長さの違う件の番号
     """
     groups: list[dict[int, list[int]]] = []
     for index, counts in lengths.items():
@@ -757,7 +744,7 @@ def check_slips(
     side: Side, counts: list[Optional[int]], axis: int
 ) -> None:
     """
-    少しの件だけ長さの違うデータを, ファイルの名前を挙げて止める関数
+    少しの件だけ長さの違うデータを, 名前を挙げて止める関数
 
     Parameters
     ----------
@@ -893,7 +880,7 @@ def check_room(
     room: Optional[float]
 ) -> None:
     """
-    そろえた後の配列がメモリに載るかを, 中身を読む前に確かめる関数
+    そろえた後の配列がメモリに載るかを, 読む前に見る関数
 
     Parameters
     ----------
@@ -917,8 +904,7 @@ def check_room(
     Raises
     ----------
     ValueError
-        載らない場合 (勧める長さを添える. 短くしても載らなければ何もしない. 件を減
-        らすように伝えるのは読み込みの共通の確認)
+        載らない場合 (勧める長さを添える)
     """
     if room is None:
         return
@@ -977,28 +963,23 @@ def plan_lengths(
     room: Optional[float] = None
         学習に使えるメモリのバイト数 (分からなければ None)
     doubt: Optional[Callable[[list[Optional[int]]], bool]] = None
-        長さを選んでいないときに, 件ごとの長さから, ほかの読み方のデータに見えるか
-        を返す関数 (True ならそろえない. None なら見ない)
+        ほかの読み方のデータに見えるかを返す関数 (True ならそろえない)
     whole: Optional[Callable[[Side], Optional[tuple]]] = None
-        値が全て整数の配列なら, 値の最小と最大を返す関数 (返せば, 平均でなく 0 で埋
-        める. None なら見ない)
+        値が全て整数の配列なら値の最小と最大を返す関数 (返せば 0 で埋める)
 
     Returns
     ----------
     plans: list[Optional[dict]]
-        sides の順の, そろえ方 (そろえない配列は None). axis (元の並びの軸の番
-        号), length (そろえる長さ), fill, cut (FILLS と CUTS の値), shortest,
-        median, longest (元の長さの, 一番短い, 真ん中, 一番長い値), long_items
-        (length より長い件の数), blank (埋めた所の割合). 長い件が一部だけなら
-        advised (勧める長さ) も持つ. 同じ長さの組の配列で, 少しの件だけ長さが違え
-        ば, apart (その件の数) と apart_examples も持つ. 値が全て整数なので平均の代
-        わりに 0 で埋めた配列は, 0 と 1 だけでなければ whole (True) も持つ
+        sides の順の, そろえ方 (そろえない配列は None). 項目は axis, length,
+        fill, cut, shortest, median, longest (元の長さ), long_items (切った件の
+        数), blank (埋めた所の割合). advised, apart, apart_examples, whole が付くこ
+        ともある
 
     Raises
     ----------
     ValueError
-        設定の値が読めない場合, 少しの件だけ長さが違う場合, そろえるとメモリに載ら
-        ない場合, 長さが 0 の配列がある場合
+        設定の値が読めない, 少しの件だけ長さが違う, メモリに載らない, 長さが 0 の配
+        列がある場合
     """
     plans: list[Optional[dict]] = [None] * len(sides)
     varied = [varied_axes(side.shapes) for side in sides]
@@ -1080,9 +1061,9 @@ def check_blank(
     sides: list[Side], lengths: dict[int, list[Optional[int]]]
 ) -> None:
     """
-    入力か正解に長さが 0 の配列があれば, ファイルの名前を挙げて止める関数
+    入力か正解に長さが 0 の配列があれば, 名前を挙げて止める関数
 
-    ほかの種類は使うまで止めない (前から, 形の違う件として伝えている)
+    ほかの種類は, 形の違う件として前から伝えているので止めない
 
     Parameters
     ----------
@@ -1131,7 +1112,7 @@ def is_plain(
     group: dict[int, list[int]]
         group_lengths の組
     longest: int
-        組の一番長い件
+        一番長い件
     doubt: Optional[Callable[[list[Optional[int]]], bool]]
         ほかの読み方のデータに見えるかを返す関数
 
@@ -1215,9 +1196,8 @@ def add_length_columns(
     Returns
     ----------
     added: tuple[pd.DataFrame, list[Optional[dict]]]
-        列を足した行と, 列の名前 (column) を足したそろえ方. 列の名前は入力なら
-        length, ほかは target_length や wave_length. どの件でも同じ長さの配列は前
-        の列を一緒に使う. 表に同じ名前の列があれば, 前に array_ を付ける
+        列を足した行と, 列の名前 (column) を足したそろえ方. 名前は length や
+        target_length で, 表に同じ名前があれば前に array_ を付ける
     """
     taken, named = {*map(str, frame.columns)}, []
     held: dict[str, list[Optional[int]]] = {}
@@ -1300,7 +1280,7 @@ def length_columns(source: dict) -> list[str]:
 
 def kept_lengths(source: dict) -> dict:
     """
-    新しいデータも学習と同じ長さにそろえるための, 読み込みの設定を返す関数
+    新しいデータを学習と同じ長さにそろえる, 読み込みの設定を返す関数
 
     Parameters
     ----------
@@ -1310,9 +1290,8 @@ def kept_lengths(source: dict) -> dict:
     Returns
     ----------
     options: dict
-        item_length (種類ごとの軸と長さと埋め方. 新しいデータが 1 件だけでも, どの軸
-        かが分かるように軸も残す), length_fill, length_cut (長さをそろえていなければ
-        空)
+        item_length (種類ごとの軸と長さと埋め方. 1 件だけでも軸が分かるように
+        残す), length_fill, length_cut (そろえていなければ空)
     """
     found = fitted_arrays(source)
     if not found:
@@ -1335,7 +1314,7 @@ def fit_materials(source: dict, recipe: dict) -> None:
     """
     組の配列の入力データに, 読み込みで決めたそろえ方を書く関数
 
-    新しい 1 件の入力データは書き出したレシピだけから学習と同じ形にする
+    新しい 1 件はレシピだけから学習と同じ形にするため
 
     Parameters
     ----------
@@ -1372,9 +1351,8 @@ def length_findings(source: dict) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        fitted_lengths (元の長さが同じ配列の組ごとの, そろえ方), apart_lengths (同
-        じ長さのはずの配列で, 長さの違う件), cut_times (長さの違う配列を別々に切っ
-        たときの, 時刻の対応) の気付き (長さをそろえていなければ空)
+        fitted_lengths (組ごとのそろえ方), apart_lengths (組と長さの違う件),
+        cut_times (時刻の対応) の気付き (そろえていなければ空)
     """
     groups: dict[str, list[tuple[str, str, int, dict]]] = {}
     for item in fitted_arrays(source):
@@ -1404,7 +1382,7 @@ def length_pairs(
     items: list[tuple[str, str, int, dict]], lengths: list[int]
 ) -> str:
     """
-    配列ごとの長さを, そろえる長さの設定に書く形の文字にする関数
+    配列ごとの長さを, 設定に書く形の文字にする関数
 
     Parameters
     ----------
@@ -1428,8 +1406,7 @@ def cut_finding(
     items: list[tuple[str, str, int, dict]], columns: list[str], kinds: bool
 ) -> Optional[dict]:
     """
-    元の長さの違う配列を別々に切って, 残した所の時間の長さが変わったときの気付きを
-    返す関数
+    長さの違う配列を別々に切って, 残した時間が変わったときの気付きを返す関数
 
     Parameters
     ----------
@@ -1443,8 +1420,7 @@ def cut_finding(
     Returns
     ----------
     found: Optional[dict]
-        cut_times の気付き (配列が 1 つか, 切っていないか, どの配列も同じ割合を残し
-        ていれば None)
+        cut_times の気付き (同じ時間を残していれば None)
     """
     plans = [item[3] for item in items]
     shares = [plan["length"] / plan["median"] for plan in plans]
@@ -1530,8 +1506,7 @@ def filled_text(
     Returns
     ----------
     text: str
-        「短い件は後ろをその件の平均で埋めました」か, 埋めた値が配列ごとに違えば「短
-        い件の後ろは入力をその件の平均、正解を 0 で埋めました」の形の文字
+        「短い件は後ろをその件の平均で埋めました」の形の文字
     """
     held: dict[str, list[str]] = {}
     for key, name, _, fitted in items:
@@ -1564,13 +1539,12 @@ def fitted_finding(
     kinds: bool
         種類の名前のある読み方か
     written: str
-        長さを変えるときに, 設定に書く形の例 (数だけでよければ空)
+        設定に書く形の例 (数だけでよければ空)
 
     Returns
     ----------
     found: dict
-        fitted_lengths の気付き. 切った件か, 長い件が一部だけで埋めた所の多いデー
-        タでは warning
+        fitted_lengths の気付き (切った件があるか長い件が一部だけなら warning)
     """
     key, name, axes, fitted = items[0]
     names = joined([shown_name(kind, word, kinds)

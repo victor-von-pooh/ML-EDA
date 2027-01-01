@@ -36,9 +36,9 @@ SPLIT_METHODS = (
     "stratified_group", "given", "none"
 )
 
-# 分け方の列 (split.method が given) に書ける値と, 分割の名前 (小文字で比べる).
-# eval, 評価, holdout は検証用の意味のデータとテスト用の意味のデータがあり, 間
-# 違えるとテスト用の件で学習の時点を選ぶことになるので読まない
+# 分け方の列 (split.method が given) に書ける値と, 分割の名前. eval, 評価,
+# holdout は検証用とテスト用のどちらの意味でも使われ, 間違えるとテスト用の件で学
+# 習の時点を選ぶので読まない
 GIVEN_SPLITS = {
     "train": "train", "training": "train", "学習": "train", "学習用": "train",
     "訓練": "train", "訓練用": "train",
@@ -47,49 +47,45 @@ GIVEN_SPLITS = {
     "test": "test", "testing": "test", "テスト": "test", "テスト用": "test",
 }
 
-# 分け方の列に検証用が無いときに, 学習用から検証用に取る取り方を書く分割の鍵と, 取り
-# 方の種類と, 取る割合の既定
+# 学習用から検証用に取る取り方の鍵と, 取り方の種類と割合の既定
 TRAIN_PART = "from_train"
 PART_METHODS = ("random", "group", "time")
 PART_RATIO = 0.2
 
-# 目的の列の欠けた行の扱い (落とすか, unlabeled の分割に残すか. normal
-# は異常の検知で正常と見なす)
+# 目的の列の欠けた行の扱い (normal は異常の検知で正常と見なす)
 UNLABELED_MODES = ("drop", "keep", "normal")
 
-# 異常の検知の分割のしかた (正常の行を無作為に分ける)
+# 異常の検知の分割のしかた
 ANOMALY_METHODS = ("random",)
 
-# 効果の見積もりの分割の方法 (処置で層を作る)
+# 効果の見積もりの分割のしかた
 UPLIFT_METHODS = ("stratified",)
 
-# 効果の見積もりの結果の種類 (買ったかの 0 と 1 か, 買った額)
+# 効果の見積もりの結果の種類
 OUTCOME_KINDS = ("binary", "amount")
 
 # 行の id の列 (レシピの id) を書けるタスク
 ID_TASKS = ("anomaly", "uplift", "price", "demand")
 
-# 価格の最適化の分割のしかた (値段の段で層を作る)
+# 価格の最適化の分割のしかた
 PRICE_METHODS = ("stratified",)
 
-# 価格の最適化だけで書ける鍵 (値段と原価の列)
+# 価格の最適化だけで書ける鍵
 PRICE_KEYS = ("price", "cost")
 
 # 商品の id の列 (レシピの product) を書けるタスク
 PRODUCT_TASKS = ("price", "demand")
 
-# 需要の予測の分割のしかた (発注を決める日の時刻の順)
+# 需要の予測の分割のしかた
 DEMAND_METHODS = ("time",)
 
-# 需要の予測だけで書ける鍵 (日付と在庫の数の列, 先の期間の日数, 発注を
-# 決める日の間隔)
+# 需要の予測だけで書ける鍵
 DEMAND_KEYS = ("date", "stock", "horizon", "interval")
 
-# 値段の列を変えられる手順 (列ごとに値を変え, 列の名前を変えない手順)
+# 値段の列を変えられる手順
 PRICE_STEPS = ("clip", "log", "standardize", "minmax")
 
-# 手順で変えられず, 落とす drop_columns だけを書ける役割の列 (書き出しには
-# 元の値)
+# 手順で変えられず, 落とす drop_columns だけを書ける役割の列
 FIXED_ROLES = {
     "treatment": "処置の列", "cost": "原価の列", "product": "商品の id の列",
     "stock": "在庫の数の列"
@@ -100,15 +96,15 @@ FIXED_ROLES = {
 class Step:
     # 手順の名前 (レシピの op)
     name: str
-    # 当てはめ (学習用のデータから値を学ぶ. 学ばない手順は None)
+    # 当てはめ (学習用のデータから値を学ぶ)
     fit: Optional[Callable[[pd.DataFrame, dict, dict], dict]]
     # 適用 (当てはめた値を使って表を変える)
     apply: Callable[[pd.DataFrame, dict, dict], pd.DataFrame]
-    # 引数の説明 (書いた鍵だけを手順の引数として受け付ける)
+    # 引数の説明
     params: dict = field(default_factory=dict)
     # 説明
     description: str = ""
-    # 行を増やしたり減らしたりするか (目的の列と並べ直す必要)
+    # 行を増やしたり減らしたりするか
     changes_rows: bool = False
     # 省けない引数
     required: tuple = ()
@@ -117,20 +113,17 @@ class Step:
 # 手順の登録簿
 STEPS: dict[str, Step] = {}
 
-# 手順の引数の他に手順が持つ鍵 (手順の名前と, 当てはめた値)
+# 手順の引数の他に手順が持つ鍵
 STEP_KEYS = {"op", "state"}
 
-# 分割に使う日時のコピーの列と, 正解を先へずらす手順 (lead) が書く正解の
-# 時刻の列 (処理の間だけ使う)
+# 分割に使う日時のコピーの列と, lead が書く正解の時刻の列 (処理の間だけ使う)
 TIME_COPY = "__time__"
 LEAD_TIME = "__lead__"
 
-# 処理の間だけ使う列 (分割, 日時のコピー, 元の行の位置, グループのコピー,
-# 正解の時刻)
+# 処理の間だけ使う列 (分割, 日時のコピー, 元の行の位置, グループのコピー, 正解の時刻)
 HIDDEN = ("__split__", TIME_COPY, "__row__", "__group__", LEAD_TIME)
 
-# 正解を先へずらす手順 (lead) の正解の作り方 (horizon 期先の 1 つと, 1 から
-# horizon 期先の全て)
+# lead の正解の作り方 (horizon 期先の 1 つと, 1 から horizon 期先の全て)
 LEAD_MODES = ("point", "range")
 
 # 行を絞る手順と条件から列を作る手順の比べ方
@@ -139,7 +132,7 @@ COMPARES = ("==", "!=", "<", "<=", ">", ">=", "in", "notna", "isna")
 # 日時を分ける手順 (datetime_parts) が作る部分の既定
 DATE_PARTS = ("year", "month", "day", "weekday", "hour")
 
-# columns が auto のときに選ぶ列の型 (書いていない手順は数値の列)
+# columns が auto のときに選ぶ列の型
 WANT = {
     "one_hot": "categorical", "label_encode": "categorical",
     "normalize_text": "categorical",
@@ -151,8 +144,7 @@ def category_key(value: Any) -> str:
     """
     カテゴリの値を, 型に依らない文字の鍵にする関数
 
-    整数の列に欠損が入ると float になり 1 が 1.0 になるので, 整数の値の
-    float は整数の文字にそろえる
+    整数の列に欠損が入ると float になり 1 が 1.0 になるのでそろえる
 
     Parameters
     ----------
@@ -200,7 +192,7 @@ def describe_steps() -> list[dict]:
     Returns
     ----------
     steps: list[dict]
-        名前, 引数の説明, 説明, 当てはめるか の辞書の並び
+        op, params, description, fits の辞書の並び
     """
     # JSON にできる形に変換
     steps = [
@@ -225,7 +217,7 @@ def resolve_columns(
     frame: pd.DataFrame
         表
     spec: Any
-        列の名前の並び, 1 つの名前, auto (目的の列などを除く, want の型の列)
+        列の名前の並び, 1 つの名前, auto (want の型の列)
     roles: dict
         列の役割
     want: str = "numeric"
@@ -368,7 +360,7 @@ def fit_scale(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
     Returns
     ----------
     state: dict
-        列ごとの引く値と割る値 (standard は平均と標準偏差, minmax は最小値と, 最大値との差)
+        列ごとの引く値と割る値
     """
     # 列ごとに引く値と割る値
     names = resolve_columns(frame, params.get("columns"), roles)
@@ -400,7 +392,7 @@ def apply_scale(
     params: dict
         使わない
     state: dict
-        列ごとの引く値と割る値 (standard は平均と標準偏差, minmax は最小値と, 最大値との差)
+        列ごとの引く値と割る値
 
     Returns
     ----------
@@ -419,8 +411,8 @@ def as_text(column: pd.Series) -> pd.Series:
     """
     列の値を文字にする関数 (欠損は欠損のまま)
 
-    pandas 2 の astype(str) は欠損を「nan」や「None」の文字にし, pandas 3 は
-    欠損のまま残す. どちらでも同じ結果になるように, 欠損を残す
+    pandas のバージョンによって astype(str) が欠損を「nan」の文字にするので,
+    どちらでも同じ結果になるように欠損を残す
 
     Parameters
     ----------
@@ -447,7 +439,7 @@ def fit_one_hot(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
     frame: pd.DataFrame
         学習用の表
     params: dict
-        columns, max_categories (多い場合は頻度の上位だけ, 残りは other)
+        columns, max_categories (多ければ頻度の上位だけ)
     roles: dict
         列の役割
 
@@ -456,9 +448,8 @@ def fit_one_hot(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
     state: dict
         列ごとのカテゴリの並び
     """
-    # 列ごとに頻度の上位のカテゴリ (欠損はカテゴリにしない). value_counts の
-    # 並べ替えは件数が同じカテゴリの順が pandas のバージョンで変わるので
-    # 使わない
+    # 列ごとに頻度の上位のカテゴリ (欠損はカテゴリにしない). value_counts の並
+    # べ替えは同じ件数のカテゴリの順が pandas のバージョンで変わるので使わない
     names = resolve_columns(frame, params.get("columns"), roles, "categorical")
     limit = int(params.get("max_categories", 20))
     categories = {
@@ -513,16 +504,14 @@ def fit_label_encode(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
     カテゴリに付ける番号を決める関数
 
     番号を学習用のデータから決めると, 行の少ないカテゴリが検証用だけに入ったとき
-    に, 番号が付かず, ほかのカテゴリの番号もずれる. 番号とカテゴリの組を先に決め
-    ておくときは, categories に並びを書く
+    に番号が付かず, ほかのカテゴリの番号もずれる
 
     Parameters
     ----------
     frame: pd.DataFrame
         学習用の表
     params: dict
-        columns と, categories (番号を 0 から付けるカテゴリの並び. どの列にも同じ
-        並びを使う. 省略すると, 列ごとに学習用のデータの値を文字の順に並べる)
+        columns と, categories (番号を 0 から付けるカテゴリの並び)
     roles: dict
         列の役割
 
@@ -534,8 +523,8 @@ def fit_label_encode(frame: pd.DataFrame, params: dict, roles: dict) -> dict:
     Raises
     ----------
     ValueError
-        categories が並びでない場合, 同じカテゴリが 2 回ある場合, 学習用のデータの
-        値が categories に無い場合
+        categories が並びでない, 同じカテゴリが 2 回ある, 学習用のデータの値が
+        categories に無い場合
     """
     # 値の並びを決める
     names = resolve_columns(frame, params.get("columns"), roles, "categorical")
@@ -733,9 +722,7 @@ def apply_drop_missing(
     result: pd.DataFrame
         行を落とした表
     """
-    # 指定の列 (省略するとグループのコピーを除く全ての列) に欠損がある行の
-    # 削除 (グループのコピーは落とした列の欠損を残すので見ない. 時刻のコピーは
-    # 見る)
+    # 指定の列に欠損がある行の削除 (グループのコピーは落とした列の欠損を残すので除く)
     columns = params.get("columns")
     subset = [c for c in frame.columns if c != "__group__"] if columns in (
         None, "auto"
@@ -758,7 +745,7 @@ def apply_drop_duplicates(
     frame: pd.DataFrame
         表
     params: dict
-        columns (比べる列の名前の並び. 省略すると全ての列)
+        columns (比べる列. 省略すると全ての列)
     state: dict
         使わない
 
@@ -813,8 +800,7 @@ def apply_normalize_text(
     frame: pd.DataFrame, params: dict, state: dict
 ) -> pd.DataFrame:
     """
-    文字の列の表記のゆれ (全角と半角, 前後の空白, 大文字と小文字) を
-    そろえる関数
+    文字の列の表記のゆれ (全角と半角, 空白, 大文字と小文字) をそろえる関数
 
     Parameters
     ----------
@@ -828,7 +814,7 @@ def apply_normalize_text(
     Returns
     ----------
     result: pd.DataFrame
-        そろえた表 (欠損はそのまま. 文字の型は保つ)
+        そろえた表 (欠損はそのまま)
 
     Raises
     ----------
@@ -898,7 +884,7 @@ def compare_rows(column: pd.Series, op: str, value: Any) -> pd.Series:
     Returns
     ----------
     matched: pd.Series
-        合う行が True (欠損の値は notna と isna の他は False)
+        合う行が True (欠損は notna と isna の他は False)
 
     Raises
     ----------
@@ -1015,7 +1001,7 @@ def apply_cast(
         表
     params: dict
         columns, to (float, int, str, category, datetime), format (日時の読み方.
-        to が datetime のときだけ. 書かなければ, 初めの値から pandas が決める)
+        to が datetime のときだけ)
     state: dict
         使わない
 
@@ -1098,17 +1084,15 @@ def apply_lag(
     params: dict
         columns, lags (ずらし幅の並び), windows (移動平均の幅の並び),
         gap (移動平均をいくつ前から始めるか. 既定 1),
-        by (系列を分ける列の並び. 店ごとの売上のように, 複数の系列が同じ
-        時刻に並ぶ場合は, 系列ごとにずらす), time と freq と match (時刻で
-        ずらす場合. apply_time_lag)
+        by (系列を分ける列の並び), time と freq と match (時刻でずらす場合.
+        apply_time_lag)
     state: dict
         使わない
 
     Returns
     ----------
     result: pd.DataFrame
-        列を足した表 (始めの行は欠損になる. 時刻でずらす場合の移動平均は,
-        期間にある値だけの平均で, 値が 1 つでもあれば欠損にならない)
+        列を足した表 (始めの行は欠損になる)
 
     Raises
     ----------
@@ -1163,7 +1147,7 @@ def window_gap(params: dict) -> int:
     Returns
     ----------
     gap: int
-        1 以上の整数 (既定 1. 1 なら 1 つ前から)
+        1 以上の整数 (既定 1)
 
     Raises
     ----------
@@ -1208,8 +1192,7 @@ def window_means(
     columns: list, shift: pd.Timedelta, span: pd.Timedelta
 ) -> dict[str, np.ndarray]:
     """
-    行ごとに, [時刻 - shift - span, 時刻 - shift) にある値の平均を求める
-    関数
+    行ごとに, [時刻 - shift - span, 時刻 - shift) にある値の平均を求める関数
 
     Parameters
     ----------
@@ -1218,7 +1201,7 @@ def window_means(
     base: pd.DataFrame
         求める行の系列の鍵と時刻 (元の表の並び)
     keys: list
-        系列の鍵の列 (無ければ空)
+        系列の鍵の列
     time_key: str
         時刻の列
     columns: list
@@ -1318,8 +1301,7 @@ def time_steps(
     if pd.isna(step) or step <= pd.Timedelta(0):
         raise ValueError("freq は正の間隔 (1D, 1h など) にしてください。")
 
-    # 日時の細かさ (秒, ミリ秒など) が違う時刻どうしは突き合わせられないので,
-    # 間隔を足した後の細かさにそろえる (型だけを見るので, 値は足さない)
+    # 細かさの違う時刻は突き合わせられないので, 間隔を足した後の細かさにそろえる
     times = times.astype((times.iloc[:0] + step).dtype)
 
     return times, step
@@ -1379,8 +1361,7 @@ def ahead_values(
     Returns
     ----------
     values: dict
-        何期先かから, ずらした列の表 (行は frame と同じ. 先の値が無ければ
-        欠損)
+        何期先かから, ずらした列の表 (行は frame と同じ)
     """
     # 行でずらす場合は系列ごとに行の位置で
     values = {}
@@ -1395,8 +1376,7 @@ def ahead_values(
             )
         return values
 
-    # 時刻でずらす場合は, shift × freq 後の時刻の同じ系列の行 (無ければ
-    # 欠損. 系列と時刻が重なる行は後の行)
+    # 時刻でずらす場合は, shift × freq 後の時刻の同じ系列の行 (無ければ欠損)
     times, step = time_steps(frame, params)
     keys = [f"__lead_by{k}" for k in range(len(by))]
     base = pd.DataFrame(
@@ -1430,25 +1410,23 @@ def apply_lead(
     frame: pd.DataFrame
         表 (行でずらす場合は時刻の順に並んだ表)
     params: dict
-        column (目的の列. 前処理が目的変数を入れる), horizon (何期先か),
-        mode (point は horizon 期先の 1 つで目的の列を置き換え, range は
-        1 から horizon 期先を <列>_lead<k> の列にする. 既定 point),
-        by (系列を分ける列の並び), time と freq (時刻でずらす場合),
-        others (他の正解の列. point で同じくずらす. 前処理が入れる)
+        column (目的の列), horizon (何期先か), mode (point は horizon 期先の
+        1 つで目的の列を置き換え, range は <列>_lead<k> の列にする. 既定 point),
+        by (系列を分ける列の並び), time と freq (時刻でずらす場合), others
+        (他の正解の列. point で同じくずらす)
     state: dict
         使わない
 
     Returns
     ----------
     result: pd.DataFrame
-        ずらした表 (先の値が無い行は削除. 分割に使う日時のコピーがあれば,
-        正解の時刻を LEAD_TIME の列に書く)
+        ずらした表 (先の値が無い行は削除. 日時のコピーがあれば正解の時刻を
+        LEAD_TIME の列に書く)
 
     Raises
     ----------
     ValueError
-        目的の列か系列を分ける列が無い場合, horizon と mode が違う場合,
-        行が残らない場合
+        目的の列か系列を分ける列が無い, horizon と mode が違う, 行が残らない場合
     """
     # 引数と列の確認
     name = params.get("column")
@@ -1466,8 +1444,7 @@ def apply_lead(
     if missing:
         raise ValueError(f"系列を分ける列がありません: {', '.join(missing)}")
 
-    # 先の値 (point は他の正解の列も. 分割に使う日時のコピーがあれば,
-    # 正解の時刻も)
+    # 先の値 (point は他の正解の列も. 日時のコピーがあれば正解の時刻も)
     others = list(params.get("others") or []) if mode == "point" else []
     missing = [other for other in others if other not in frame.columns]
     if missing:
@@ -1489,7 +1466,7 @@ def apply_lead(
     if TIME_COPY in frame.columns:
         result[LEAD_TIME] = ahead[horizon][TIME_COPY]
 
-    # 先の値が無い行 (各系列の最後の行など) は削除
+    # 先の値が無い行は削除
     result = result[result[labels].notna().all(axis=1)]
     if result.empty:
         raise ValueError(
@@ -1512,8 +1489,7 @@ def apply_time_lag(
         表 (並びは問わない. 返す表は元の並び)
     params: dict
         columns, lags, windows, gap, time (時刻の列), freq (1 つ分の間隔.
-        1D, 1h など), match (previous はその時刻が無ければそれより前で
-        最も近い値, exact は無ければ欠損. 既定 previous)
+        1D, 1h など), match (previous か exact. 既定 previous)
     by: list
         系列を分ける列の並び
 
@@ -1534,9 +1510,9 @@ def apply_time_lag(
     if match not in ("previous", "exact"):
         raise ValueError(f"match は previous か exact にしてください: {match}")
 
-    # 過去の値の表 (系列と時刻ごとに 1 つ. 重なれば後の行) と, 探す側の表
+    # 過去の値の表と, 探す側の表
     result = frame.copy()
-    # 内部の列の名前 (表の列と重ならない名前)
+    # 内部の列の名前
     taken = {str(name) for name in frame.columns}
 
     def fresh(name: str) -> str:
@@ -1585,10 +1561,8 @@ def apply_time_lag(
             )
             result[f"{name}_lag{lag}"] = values
 
-    # 移動平均は w × freq 前からその時刻の前まで (その時刻は含めない. 同じ
-    # 時刻の行は全て平均に入れ, 期間にある値だけの平均). gap が g なら, ウィンドウを
-    # (g - 1) × freq だけ前にずらし, 累積和でウィンドウの平均を直接求める (ずらした
-    # 時刻に行が無い休みの日も, ウィンドウに値があれば平均を出す)
+    # 移動平均は w × freq 前からその時刻の前まで (その時刻は含めない). gap が g
+    # なら, ウィンドウを (g - 1) × freq だけ前にずらし, 累積和で平均を直接求める
     gap = window_gap(params)
     positions = base.assign(**{row_key: np.arange(len(base))})
     for window in params.get("windows", []):
@@ -1822,9 +1796,8 @@ def check_empty_params(place: str, step: dict) -> None:
     """
     手順の引数に空 (None, YAML の空) が無いかを確かめる関数
 
-    既定を使う場合は引数を省く決まりなので, 空の引数はエラーにする
-    (vocabulary の max_tokens の int(None) のように, 当てはめの時に
-    分かりにくいエラーになるため)
+    既定を使う場合は引数を省く決まりなので, 空の引数はエラーにする (当てはめの
+    時に分かりにくいエラーになるため)
 
     Parameters
     ----------
@@ -1860,10 +1833,8 @@ def check_step_params(
     """
     手順の引数が, その手順の知っている引数だけで, 空でないかを確かめる関数
 
-    知らない引数を黙って無視すると, 新しいバージョンの ML-EDA で書いたレシピを
-    古いバージョンで読んだときに, 別の列を作って後の手順で分かりにくいエラーに
-    なるため, 読んだ時点で止める. 空 (None) の引数も, 当てはめの時に
-    分かりにくいエラーになるため, 読んだ時点で止める
+    知らない引数と空 (None) の引数は, 当てはめの時に分かりにくいエラーになるの
+    で, 読んだ時点で止める
 
     Parameters
     ----------
@@ -1902,13 +1873,10 @@ def check_item_step_params(
     index: int, step: Any, empty: bool = True
 ) -> None:
     """
-    中身の手順の引数が, その手順の知っている引数だけで, 空でないかを
-    確かめる関数
+    中身の手順の引数が, 知っている引数だけで空でないかを確かめる関数
 
-    表の手順 (check_step_params) と同じく, 知らない引数を黙って無視して
-    別の配列を作らないよう, また空 (None) の引数で当てはめの時に分かり
-    にくいエラーにならないよう, 読んだ時点で止める. 知らない手順と種類に
-    合わない手順は種類の分かる prepare で確かめる
+    表の手順 (check_step_params) と同じ理由で, 読んだ時点で止める. 知らない手順
+    と種類に合わない手順は種類の分かる prepare で確かめる
 
     Parameters
     ----------
@@ -1928,7 +1896,7 @@ def check_item_step_params(
     ValueError
         知らない引数か, empty の場合に空 (None) の引数がある場合
     """
-    # 登録簿にある手順だけ (op と当てはめた値 state の他は登録した引数)
+    # 登録簿にある手順だけ
     if not isinstance(step, dict) or step.get("op") not in ITEM_STEPS:
         return
     params = ITEM_STEPS[step["op"]].params
@@ -1950,8 +1918,7 @@ def check_recipe_steps(
     steps: Any, item_steps: Any, empty: bool = True, target_steps: Any = None
 ) -> None:
     """
-    レシピの表の手順, 中身の手順, 正解の手順の, 手順の名前と引数を
-    確かめる関数
+    レシピの表の手順, 中身の手順, 正解の手順の名前と引数を確かめる関数
 
     Parameters
     ----------
@@ -1971,9 +1938,8 @@ def check_recipe_steps(
     Raises
     ----------
     ValueError
-        表の手順と正解の手順の知らない手順, 3 つの手順の知らない引数,
-        empty の場合に空 (None) の引数がある場合と, item_steps か
-        target_steps が並びでない場合
+        知らない手順, 知らない引数, empty の場合に空 (None) の引数がある場合と,
+        item_steps か target_steps が並びでない場合
     """
     # 表の手順は名前と引数
     for index, step in enumerate(steps):
@@ -2011,8 +1977,8 @@ def check_target_step_params(steps: Any, empty: bool = True) -> None:
     Raises
     ----------
     ValueError
-        並びでない, 知らない手順, 2 つ以上の手順, 知らない引数, empty の
-        場合に空 (None) の引数か省けない引数の無い場合
+        並びでない, 知らない手順, 2 つ以上の手順, 知らない引数, empty の場合に
+        空 (None) の引数か省けない引数の無い場合
     """
     # 書いていなければ何もしない. 書けるのは 1 つ
     if steps is None:
@@ -2089,8 +2055,7 @@ def check_target_recipe(loaded: dict, task: str) -> None:
     Raises
     ----------
     ValueError
-        正解の手順があるのに, 目的変数が無い場合と, タスクが手順に合わない
-        場合 (正解の配列をそろえる手順は regression, 他の手順は none)
+        正解の手順があるのに目的変数が無い場合と, タスクが手順に合わない場合
     """
     # 手順の無いレシピは何もしない
     if not loaded.get("target_steps"):
@@ -2121,8 +2086,7 @@ def check_anomaly_recipe(
     recipe: dict, task: str, method: str, unlabeled: str
 ) -> None:
     """
-    異常の検知だけの書き方 (id, split.unlabeled: normal) と, 異常の検知の
-    分割のしかたを確かめる関数
+    異常の検知だけの書き方と分割のしかたを確かめる関数
 
     Parameters
     ----------
@@ -2142,9 +2106,8 @@ def check_anomaly_recipe(
     Raises
     ----------
     ValueError
-        異常の検知, 効果を見積もる, 価格の最適化, 需要の予測でないのに
-        id を書いた場合, 異常の検知でないのに normal を書いた場合, 異常の
-        検知で分割のしかたが random でない場合, id が文字でない場合
+        id を書けないタスクで id を書いた, 異常の検知でないのに normal を書いた,
+        異常の検知で分割のしかたが random でない, id が文字でない場合
     """
     # 異常の検知だけの書き方
     anomaly = task == "anomaly"
@@ -2177,8 +2140,7 @@ def check_anomaly_recipe(
 
 def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
     """
-    効果を見積もるだけの書き方 (treatment, outcome) と, 効果の見積もりの
-    結果の列, 処置の列, 分割のしかたを確かめる関数
+    効果を見積もるだけの書き方と, 結果の列, 処置の列, 分割のしかたを確かめる関数
 
     Parameters
     ----------
@@ -2196,9 +2158,8 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
     Raises
     ----------
     ValueError
-        効果の見積もりでないのに treatment か outcome を書いた場合, 効果の
-        見積もりで結果の列か処置の列が無い場合, 2 つが同じ列の場合,
-        結果の種類のエラーの場合, 分割のしかたが stratified でない場合
+        効果の見積もりでないのに treatment か outcome を書いた, 結果の列か処置の
+        列が無いか同じ列, 結果の種類のエラー, 分割のしかたが stratified でない場合
     """
     # 効果を見積もるだけの書き方
     uplift = task == "uplift"
@@ -2245,8 +2206,8 @@ def check_uplift_recipe(recipe: dict, task: str, method: str) -> None:
 
 def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     """
-    価格の最適化だけの書き方 (price, cost, product) と, 価格の最適化
-    の売れた数の列, 値段の列, 分割のしかたを確かめる関数
+    価格の最適化だけの書き方と, 売れた数の列, 値段の列, 分割のしかたを確かめる
+    関数
 
     Parameters
     ----------
@@ -2264,9 +2225,9 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     Raises
     ----------
     ValueError
-        価格の最適化でないのに price, cost, product を書いた場合, 価格の
-        最適化で売れた数の列か値段の列が無い場合, 列の名前が文字でない
-        場合, 役割の列が重なる場合, 分割のしかたが stratified でない場合
+        価格の最適化でないのに price, cost, product を書いた, 売れた数の列か値段
+        の列が無い, 列の名前が文字でない, 役割の列が重なる, 分割のしかたが
+        stratified でない場合
     """
     # 価格の最適化だけの書き方 (商品の id は需要の予測でも書ける)
     price = task == "price"
@@ -2284,7 +2245,7 @@ def check_price_recipe(recipe: dict, task: str, method: str) -> None:
     if not price:
         return
 
-    # 売れた数の列, 値段の列, 原価と商品の id の列 (書いた場合)
+    # 売れた数の列, 値段の列, 原価と商品の id の列
     target = recipe.get("target")
     if not isinstance(target, str) or not target:
         raise ValueError(
@@ -2356,8 +2317,7 @@ def column_key(recipe: dict, key: str, label: str) -> str:
 
 def check_demand_lags(steps: list, product: str, date: str) -> None:
     """
-    需要の予測の lag が, 1 以上の整数のずらし幅で, 商品ごと (by) に日付
-    (time) でずらすことを確かめる関数
+    需要の予測の lag が, 商品ごと (by) に日付 (time) でずらすことを確かめる関数
 
     Parameters
     ----------
@@ -2375,11 +2335,11 @@ def check_demand_lags(steps: list, product: str, date: str) -> None:
     Raises
     ----------
     ValueError
-        ずらし幅が 1 以上の整数でない場合, by に商品の id の列が無い場合,
-        time が日付の列でない場合
+        ずらし幅が 1 以上の整数でない, by に商品の id の列が無い, time が日付の
+        列でない場合
     """
-    # ずらし幅が 0 以下だと発注を決める日か先の日の売れた数 (目的の値) を
-    # 読み, by と time が無いと別の商品の値か並びの順の値を読むため
+    # ずらし幅が 0 以下だと目的の値を読み, by と time が無いと別の商品の値か並
+    # びの順の値を読むため
     for number, spec in enumerate(steps, 1):
         if not isinstance(spec, dict) or spec.get("op") != "lag":
             continue
@@ -2412,8 +2372,8 @@ def check_demand_lags(steps: list, product: str, date: str) -> None:
 
 def check_demand_recipe(recipe: dict, task: str, method: str) -> None:
     """
-    需要の予測だけの書き方 (date, stock, horizon, interval) と, 需要の予測
-    の売れた数, 商品の id, 日付の列, 期間, 分割のしかたを確かめる関数
+    需要の予測だけの書き方と, 売れた数, 商品の id, 日付の列, 期間, 分割のしかた
+    を確かめる関数
 
     Parameters
     ----------
@@ -2431,10 +2391,9 @@ def check_demand_recipe(recipe: dict, task: str, method: str) -> None:
     Raises
     ----------
     ValueError
-        需要の予測でないのに date, stock, horizon, interval を書いた場合,
-        需要の予測で売れた数, 商品の id, 日付の列が無い場合, 列の名前が
-        文字でない場合, 役割の列が重なる場合, 期間が 1 以上の整数でない
-        場合, lag の書き方が決まりに合わない場合, 分割のしかたが time で
+        需要の予測でないのに date, stock, horizon, interval を書いた, 売れた数,
+        商品の id, 日付の列が無い, 列の名前が文字でない, 役割の列が重なる, 期間が
+        1 以上の整数でない, lag の書き方が決まりに合わない, 分割のしかたが time で
         ない場合
     """
     # 需要の予測だけの書き方
@@ -2447,7 +2406,7 @@ def check_demand_recipe(recipe: dict, task: str, method: str) -> None:
     if not demand:
         return
 
-    # 売れた数, 商品の id, 日付の列と, 在庫の数の列 (書いた場合)
+    # 売れた数, 商品の id, 日付の列と, 在庫の数の列
     names = [
         column_key(recipe, "target", "日ごとの販売数の列"),
         column_key(recipe, "product", "商品の id の列"),
@@ -2529,9 +2488,8 @@ def check_train_part(part: Any) -> None:
 
 def check_targets(loaded: dict, task: str, unlabeled: str) -> None:
     """
-    複数の正解の列 (targets と lead の mode: range) の決まりを確かめ,
-    targets の最初の列を target にする関数 (1 列だけの targets は, その列を
-    target に書いたときと同じ意味)
+    複数の正解の列 (targets と lead の mode: range) の決まりを確かめ, targets の
+    最初の列を target にする関数
 
     Parameters
     ----------
@@ -2549,8 +2507,8 @@ def check_targets(loaded: dict, task: str, unlabeled: str) -> None:
     Raises
     ----------
     ValueError
-        targets の形, タスク, target との食い違い, unlabeled: keep, range
-        の lead との組み合わせのエラーの場合
+        targets の形, タスク, target との食い違い, unlabeled: keep, range の
+        lead との組み合わせのエラーの場合
     """
     # 複数の正解の列を使うか (targets か, range の lead)
     targets = loaded.get("targets")
@@ -2596,54 +2554,34 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     Parameters
     ----------
     recipe: Union[str, Path, dict]
-        YAML のファイルか辞書. 鍵は次の通り. 省けない鍵は課題ごとに
-        決まっていて, 効果の見積もりは target と treatment, 価格の
-        最適化は target と price, 需要の予測は target, product, date を
-        必ず書く. target_steps と split.unlabeled: keep にも target が要る
+        YAML のファイルか辞書. 鍵は次の通り
         - format_version: 形式のバージョン (既定 1)
-        - task: classification, regression, forecasting, anomaly,
-          uplift, price, demand, none のどれか (既定 none)
-        - target, targets: 目的変数の列と, 複数の正解の列の並び (targets
-          は回帰と時系列の予測だけ. 1 列だけ並べると, その列を target に
-          書いたときと同じ)
+        - task: classification, regression, forecasting, anomaly, uplift,
+          price, demand, none のどれか (既定 none)
+        - target, targets: 目的変数の列と, 複数の正解の列の並び (targets は
+          regression と forecasting だけ)
         - steps: 表にかける手順の並び (describe_steps)
-        - item_steps: 画像, 文, 点群, 音声, 数値の配列に 1 件ずつかける
-          手順の並び (describe_item_steps)
-        - materials: 足す入力データの並び (1 件に入力データが 2 つ以上あるときだけ).
-          要素は name (モデルの入力の名前), kind (table, text, image,
-          array). table は columns (使う元の列. 前処理は steps), 他は
-          column (中身か, 中身のファイルの場所を持つ列) と item_steps
-        - target_steps: 正解の手順の並び (describe_target_steps. task が
-          none のときだけ. align_array は regression のときだけ)
+        - item_steps: 1 件ずつかける手順の並び (describe_item_steps)
+        - materials: 足す入力データの並び. 要素は name, kind (table, text,
+          image, array), columns か column, item_steps
+        - target_steps: 正解の手順の並び (describe_target_steps)
         - split: 分割のしかた. 省くと分けない. 鍵は次の通り
             - method: random, stratified, time, group, group_time,
-              stratified_group, given, none のどれか (省くと random).
-              given は column の値 (GIVEN_SPLITS) のとおりに分ける. 回帰と
-              時系列の予測では stratified_group を使えない. 異常の検知
-              は random, 効果の見積もりと価格の最適化は stratified,
-              需要の予測は time だけ
+              stratified_group, given, none のどれか (省くと random)
             - valid, test, seed: 検証用とテスト用の割合と乱数の種
               (既定 0.2, 0, 0)
-            - column: group, group_time, stratified_group で同じ分割に
-              入れる行を決める列. given では分け方を書いた列
-            - from_train: given の列に valid の行が無いとき, 学習用から検証
-              用に取る取り方. 鍵は method (random, group, time. 省くと
-              random), valid (学習用のうちの割合. 省くと 0.2), seed, column
-              (group のまとまりの列), time (time の時刻の列). 省くと取らず,
-              valid の行があれば使わない
+            - column: 同じ分割に入れる行を決める列 (given では分け方の列)
+            - from_train: 学習用から検証用に取る取り方. 鍵は method
+              (random, group, time), valid, seed, column, time
             - time: time と group_time で時刻の順に並べる日時の列
-            - unlabeled: 正解の欠けた行の扱い. drop は除き (既定), keep
-              は unlabeled の分割に残し, normal は正常と見なす (異常の
-              検知だけ)
-        - id: 行の id の列 (異常の検知, 効果の見積もり, 価格の最適化,
-          需要の予測だけ)
-        - treatment, outcome: 処置の列と結果の種類 (効果の見積もりだけ.
-          outcome は binary か amount で, 省くと値から決める)
-        - price, cost: 値段の列と原価の列 (価格の最適化だけ)
-        - product: 商品の id の列 (価格の最適化と需要の予測だけ)
-        - date, stock, horizon, interval: 需要の予測だけで書く.
-          日付の列, 在庫の数の列, 先の期間の日数 (既定 7), 発注を決める
-          日の間隔 (既定は horizon)
+            - unlabeled: 正解の欠けた行の扱い (drop, keep, normal. 既定 drop)
+        - id: 行の id の列 (anomaly, uplift, price, demand)
+        - treatment, outcome: 処置の列と結果の種類 (uplift. outcome は binary
+          か amount)
+        - price, cost: 値段の列と原価の列 (price)
+        - product: 商品の id の列 (price, demand)
+        - date, stock, horizon, interval: 日付の列, 在庫の数の列, 先の期間の
+          日数 (既定 7), 発注を決める日の間隔 (demand)
 
     Returns
     ----------
@@ -2653,10 +2591,9 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     Raises
     ----------
     ValueError
-        新しいバージョン, 知らない手順, 手順と中身の手順の知らない引数と空 (None)
-        の引数, 形のエラーの場合と, 目的の列の無いレシピで split.unlabeled
-        が keep の場合, 異常の検知, 効果を見積もる, 価格の最適化,
-        需要の予測, 正解の文の手順の決まりに合わない場合
+        新しいバージョン, 知らない手順, 知らない引数か空 (None) の引数, 形の
+        エラー, 目的の列の無いレシピで split.unlabeled が keep, 課題ごとの
+        決まりに合わない場合
     """
     # ファイルなら読み込み
     if isinstance(recipe, (str, Path)):
@@ -2666,7 +2603,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     if not isinstance(loaded, dict):
         raise ValueError("レシピは辞書 (YAML のマップ) にしてください。")
 
-    # バージョン (書かなければバージョン 1), 手順, 分割の確認
+    # バージョン, 手順, 分割の確認
     version = loaded.setdefault("format_version", 1)
     if loaded.get("steps") is None:
         loaded["steps"] = []
@@ -2724,8 +2661,8 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
 
         check_materials(loaded)
 
-    # keep は目的の列を書いたレシピだけ (読み込んだ時点で分かるように.
-    # 書かないと前と後の様子と書き出しの全てでエラーになるため)
+    # keep は目的の列を書いたレシピだけ (書かないと前と後の様子と書き出しの全
+    # てでエラーになるため)
     if unlabeled == "keep" and not loaded.get("target"):
         raise ValueError(
             "split.unlabeled: keep には目的変数が必要です (目的変数に欠損のある行を"
@@ -2737,6 +2674,5 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
 
 register_builtin_steps()
 
-# このライブラリの手順 (後から register_step で足した手順か, 同じ名前で置き換え
-# た手順かを見分けるため)
+# このライブラリの手順 (後から足した手順や置き換えた手順と見分けるため)
 BUILTIN_STEPS = dict(STEPS)

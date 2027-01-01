@@ -1,9 +1,8 @@
 """
 グラフの, 学習用の書き出しと読み直し (データセットのバージョン 5)
 
-大きさの違うグラフを, 詰め物を入れずに持つ. 頂点ごとの値と辺ごとの値を
-つなげた配列と, グラフごとの区切りの位置を書き, 渡すときに選んだグラフの分を
-つなげる. 「分けない」では, 1 枚のグラフを毎回全て渡す
+大きさの違うグラフを, 詰め物を入れずに持つ. 頂点と辺の値をつなげた配列と, グラフごと
+の区切りの位置を書き, 渡すときに選んだグラフの分をつなげる
 """
 import copy
 import datetime as dt
@@ -33,20 +32,19 @@ from ml_eda.recipe import to_plain
 UNITS = tuple(UNIT_NAMES)
 GRAPH_SPLIT_METHODS = ("random", "group", "time", "size", "given", "none")
 
-# 値の種類ごとの, 1 件の中の数え方の名前 (レシピの鍵と, 説明に書く名前)
+# 値の種類ごとの数え方の名前 (レシピの鍵と, 説明に書く名前)
 PARTS = {"nodes": "node", "edges": "edge", "graphs": "graph"}
 PART_LABELS = {"nodes": "頂点", "edges": "辺", "graphs": "グラフ"}
 
-# つながりを表す配列の名前 (頂点の番号, 辺の両端, 頂点ごとのグラフの番号,
-# グラフごとの頂点と辺の数)
+# つながりを表す配列の名前 (頂点の番号, 辺の両端, グラフの番号, 頂点と辺の数)
 NODE, GRAPH, SOURCE, TARGET = "node", "graph", "src", "dst"
 NODE_COUNT, EDGE_COUNT = "nodes", "edges"
 LINK_NAMES = (NODE, GRAPH, SOURCE, TARGET, NODE_COUNT, EDGE_COUNT)
 
-# 1 枚を 1 行にした表のうち, 数えて作った列 (値としては書かない)
+# 1 枚を 1 行にした表のうち, 数えて作った列
 COUNTED = (GRAPH_COLUMN, NODE_COUNT, EDGE_COUNT, NETWORK_COLUMN)
 
-# 書く列を選んでいないときに, 番号に直す文字の列の種類の上限
+# 列を選んでいないときに, 番号に直す文字の列の種類の上限
 MAX_KINDS = 50
 
 # レシピの鍵. 前処理の手順はまだ使えない
@@ -118,12 +116,12 @@ class Joined:
         Parameters
         ----------
         index: Any
-            件の番号, 番号の並び, 範囲, 真偽値の並びのどれか
+            件の番号, 並び, 範囲, 真偽値の並びのどれか
 
         Returns
         ----------
         chosen: Any
-            つなげた値. 頂点を指す番号はつなげた後の頂点の位置にずらす
+            つなげた値 (頂点を指す番号はずらす)
         """
         picked = picked_items(index, self.count)
         first, sizes = spans_of(self.starts, picked)
@@ -145,12 +143,12 @@ class Joined:
 class Owners(Joined):
     def __getitem__(self, index: Any) -> Any:
         """
-        選んだ件の行ごとに, 選んだ中で何番目の件かを返す関数
+        選んだ件の行ごとに, 何番目の件かを返す関数
 
         Parameters
         ----------
         index: Any
-            件の番号, 番号の並び, 範囲, 真偽値の並びのどれか
+            件の番号, 並び, 範囲, 真偽値の並びのどれか
 
         Returns
         ----------
@@ -171,7 +169,7 @@ class Counts(Joined):
         Parameters
         ----------
         index: Any
-            件の番号, 番号の並び, 範囲, 真偽値の並びのどれか
+            件の番号, 並び, 範囲, 真偽値の並びのどれか
 
         Returns
         ----------
@@ -188,7 +186,7 @@ def unchanged(values: np.ndarray) -> np.ndarray:
     """
     渡された配列を, そのまま返す関数
 
-    名前の無い関数は pickle できず, 入れ物を別のプロセスに渡せないため
+    名前の無い関数は pickle できず, 別のプロセスに渡せないため
 
     Parameters
     ----------
@@ -210,7 +208,7 @@ def picked_items(index: Any, count: int) -> np.ndarray:
     Parameters
     ----------
     index: Any
-        件の番号, 番号の並び, 範囲, 真偽値の並びのどれか
+        件の番号, 並び, 範囲, 真偽値の並びのどれか
     count: int
         件数
 
@@ -282,8 +280,7 @@ def graph_recipe(data: Data, seed: int = 0) -> dict:
     Returns
     ----------
     recipe: dict
-        1 枚なら「分けない」, 2 枚以上なら「グラフ」を 1 件とするレシピ (分け
-        られるまとまりが 2 つだけなら, テスト用は作らない)
+        1 枚なら「分けない」, 2 枚以上なら「グラフ」を 1 件とするレシピ
     """
     graphs = data.graphs
     recipe: dict[str, Any] = {"format_version": 1, "unit": "whole"}
@@ -305,7 +302,7 @@ def graph_recipe(data: Data, seed: int = 0) -> dict:
 
 def load_graph_recipe(recipe: Union[str, Path, dict], count: int) -> dict:
     """
-    グラフのレシピを読み, 使えるかを確かめる関数
+    グラフのレシピを読み, 使えるかを見る関数
 
     Parameters
     ----------
@@ -317,12 +314,12 @@ def load_graph_recipe(recipe: Union[str, Path, dict], count: int) -> dict:
     Returns
     ----------
     loaded: dict
-        既定の値を入れたレシピのコピー
+        既定の値を入れたレシピ
 
     Raises
     ----------
     ValueError
-        1 件が何かを選んでいない場合と, 知らない鍵, 使えない分け方の場合
+        1 件が何かを選んでいない場合と, 鍵か分け方を使えない場合
     """
     if isinstance(recipe, (str, Path)):
         loaded = yaml.safe_load(Path(recipe).read_text(encoding="utf-8"))
@@ -358,7 +355,7 @@ def load_graph_recipe(recipe: Union[str, Path, dict], count: int) -> dict:
 
 def check_unit(recipe: dict, count: int) -> None:
     """
-    1 件が何かの選び方が, グラフの数と合うかを確かめる関数
+    1 件が何かの選び方が, グラフの数と合うかを見る関数
 
     Parameters
     ----------
@@ -374,8 +371,7 @@ def check_unit(recipe: dict, count: int) -> None:
     Raises
     ----------
     ValueError
-        選んでいない場合, グラフの数と合わない場合, 「分けない」で分け方を
-        書いた場合
+        選んでいない場合と, グラフの数や分け方と合わない場合
     """
     unit = recipe.get("unit")
     names = "、".join(f"{key} ({name})" for key, name in UNIT_NAMES.items())
@@ -407,7 +403,7 @@ def check_unit(recipe: dict, count: int) -> None:
 
 def graph_split(split: dict) -> dict:
     """
-    分け方に既定の値を入れ, 使えるかを確かめる関数
+    分け方に既定の値を入れ, 使えるかを見る関数
 
     Parameters
     ----------
@@ -417,7 +413,7 @@ def graph_split(split: dict) -> dict:
     Returns
     ----------
     filled: dict
-        既定の値を入れた分け方 (列に書いた分け方では, 使わない割合などを除く)
+        既定の値を入れた分け方
 
     Raises
     ----------
@@ -586,14 +582,13 @@ def coded(
     label: str
         エラーに書く列の呼び名
     learned: Optional[np.ndarray] = None
-        文字の種類の一覧を作る行 (学習用の行. None は全ての行)
+        文字の種類の一覧を作る行 (None は全ての行)
 
     Returns
     ----------
     result: tuple[np.ndarray, Optional[list[str]], Optional[np.ndarray]]
-        値 (数は float32 で, 欠けた値は 0. 文字は番号の int64 で, 欠けた値と
-        一覧に無い文字は一覧の数), 番号ごとの文字 (数の列は None), 値のある行
-        (欠けた値が無ければ None)
+        値 (数は float32, 文字は番号の int64), 番号ごとの文字 (数の列は None),
+        値のある行 (欠けた値が無ければ None)
 
     Raises
     ----------
@@ -621,7 +616,7 @@ def coded(
 
 def filled_notes(column: Column, label: str) -> list[str]:
     """
-    値の無い行と, 学習用に無い文字の行に入れた数を伝える文を作る関数
+    値の無い行と, 学習用に無い文字の行の数を伝える文を作る関数
 
     Parameters
     ----------
@@ -692,7 +687,7 @@ def value_columns(
         ]),
     }
 
-    # 書く列を選んでいなければ, 分け方を書いた列は学習に使う値に入れない
+    # 分け方を書いた列は, 選んでいなければ学習に使う値に入れない
     split = recipe.get("split") or {}
     marked = split.get("column") if split.get("method") == "given" else None
     held = [part for part, frame in frames.items()
@@ -712,7 +707,7 @@ def value_columns(
         )
     ]
 
-    # 頂点か辺の列から選んだグラフの列は, 頂点か辺の値として書いてある
+    # 頂点か辺から選んだグラフの列は, 頂点か辺の値として書いてある
     if recipe.get("graphs") is None:
         held = {column for part, column, _ in chosen if part != "graphs"}
         chosen = [item for item in chosen
@@ -756,7 +751,7 @@ def array_names(
     Returns
     ----------
     names: list[str]
-        配列の名前. 頂点と辺で同じ名前の列は node_ と edge_ を前に付ける
+        配列の名前 (頂点と辺で同じ名前の列は node_ と edge_ を前に付ける)
 
     Raises
     ----------
@@ -789,7 +784,7 @@ def array_names(
 
 def file_stem(name: str, index: int, used: set[str]) -> str:
     """
-    値の配列を置くファイルの, 重ならない名前を決める関数
+    値の配列を置くファイルの名前を決める関数
 
     Parameters
     ----------
@@ -803,8 +798,8 @@ def file_stem(name: str, index: int, used: set[str]) -> str:
     Returns
     ----------
     stem: str
-        拡張子を除いた名前. 英数字でない名前と, 大文字と小文字だけが違う名前は,
-        value と番号にする (区別しないファイルシステムで重なるため)
+        拡張子を除いた名前 (英数字でない名前と, 大文字と小文字だけが違う名前は
+        value と番号. 区別しないファイルシステムで重なるため)
     """
     stem = name
     if not name.isascii() or name.lower() in used:
@@ -818,7 +813,7 @@ def file_stem(name: str, index: int, used: set[str]) -> str:
 
 def tied_groups(first: np.ndarray, second: np.ndarray) -> np.ndarray:
     """
-    2 つの番号のどちらかが同じ行を, 1 つのまとまりにする関数
+    どちらかの番号が同じ行を, 1 つのまとまりにする関数
 
     Parameters
     ----------
@@ -832,7 +827,7 @@ def tied_groups(first: np.ndarray, second: np.ndarray) -> np.ndarray:
     groups: np.ndarray
         まとまりの番号
     """
-    # 同じ番号の行の, 最も小さい番号に合わせることを, 変わらなくなるまで繰り返す
+    # 同じ番号の行を最も小さい番号に合わせ, 変わらなくなるまで繰り返す
     groups = np.arange(len(first))
     while True:
         before = groups
@@ -862,8 +857,8 @@ def spread_groups(
     Returns
     ----------
     labels: np.ndarray
-        グラフごとの分割の名前. 入れたい数が 0 でない分割には, まとまりが
-        足りる限り 1 つは入れる
+        グラフごとの分割の名前 (入れたい数が 0 でない分割には, まとまりが
+        足りる限り 1 つは入れる)
     """
     sizes = pd.Series(groups).value_counts(sort=False).sort_values(
         ascending=False, kind="stable"
@@ -899,9 +894,8 @@ def assign_graphs(data: Data, split: dict) -> np.ndarray:
     Raises
     ----------
     ValueError
-        列が無い場合, 列に書いた分け方のとおりに分けられない場合, 同じ網を
-        まとめると分けられない場合, 同じ大きさのグラフが多く, 大きいグラフを
-        テスト用にできない場合
+        列が無い, 書いた分け方で分けられない, 同じ網をまとめると分けられない,
+        大きいグラフをテスト用にできない場合
     """
     # 分けない場合と, 使う列
     frame, networks = data.frame, data.graphs.networks
@@ -916,8 +910,8 @@ def assign_graphs(data: Data, split: dict) -> np.ndarray:
             f"{'、'.join(str(name) for name in frame.columns)})。"
         )
     if method == "given":
-        # 元から決まっている分け方なので, 同じ網が 2 つの分割に入っていても
-        # 直さない (結果の読み方は split_notes が伝える)
+        # 元から決まっている分け方なので, 同じ網が 2 つの分割に入っていても直
+        # さない
         labels = written_splits(frame[column])
         return labels
     keep = split["same_network"] == "separate"
@@ -969,12 +963,12 @@ def assign_graphs(data: Data, split: dict) -> np.ndarray:
 
 def written_splits(column: pd.Series) -> np.ndarray:
     """
-    列に書いてある分け方のとおりに, グラフを割り当てる関数
+    列に書いた分け方のとおりに, グラフを割り当てる関数
 
     Parameters
     ----------
     column: pd.Series
-        グラフごとの, 分け方の値 (train, valid, test など)
+        グラフごとの分け方の値 (train, valid, test)
 
     Returns
     ----------
@@ -984,8 +978,7 @@ def written_splits(column: pd.Series) -> np.ndarray:
     Raises
     ----------
     ValueError
-        値の無いグラフか, 分割の名前でない値のグラフがある場合と, 学習用の
-        グラフが無い場合
+        値が無いか分割の名前でないグラフがある場合と, 学習用のグラフが無い場合
     """
     named = read_splits(column)
     empty = column.isna() | (column.astype(str).str.strip() == "")
@@ -1014,7 +1007,7 @@ def written_splits(column: pd.Series) -> np.ndarray:
 
 def check_times(column: pd.Series) -> None:
     """
-    時刻の順に分ける列に, 日時か数の順が付くかを確かめる関数
+    時刻の順に分ける列に, 日時か数の順が付くかを見る関数
 
     Parameters
     ----------
@@ -1054,8 +1047,7 @@ def size_limit(sizes: np.ndarray, count: int) -> int:
     Returns
     ----------
     limit: int
-        これより頂点の多いグラフを全てテスト用にする (入れたい数に最も近く
-        なる境目. テスト用のどのグラフも, 学習用のどのグラフより大きい)
+        これより頂点の多いグラフを全てテスト用にする
 
     Raises
     ----------
@@ -1078,7 +1070,7 @@ def check_networks_apart(
     labels: np.ndarray, networks: np.ndarray, keep: bool
 ) -> None:
     """
-    時刻の順に分けたときに, 同じ網が 2 つの分割に入っていれば止める関数
+    時刻の順に分けて, 同じ網が 2 つの分割に入れば止める関数
 
     Parameters
     ----------
@@ -1184,7 +1176,7 @@ def split_notes(
 
 def plan_graphs(data: Data, recipe: Union[str, Path, dict]) -> Plan:
     """
-    書き出す値と分け方を, 書く前に決める関数 (画面で中身を見るときにも使う)
+    書き出す値と分け方を, 書く前に決める関数
 
     Parameters
     ----------
@@ -1240,7 +1232,7 @@ def part_starts(graphs: Graphs) -> dict[str, Optional[np.ndarray]]:
     Returns
     ----------
     starts: dict[str, Optional[np.ndarray]]
-        値の種類 (PARTS の鍵) から, 始まりの位置 (全てのグラフで同じ表は None)
+        値の種類 (PARTS の鍵) から, 始まりの位置 (全てのグラフが同じ表なら None)
     """
     starts = {
         "nodes": graphs.node_starts, "edges": graphs.edge_starts,
@@ -1294,15 +1286,15 @@ class Writer:
         part: str
             値の種類 (PARTS の鍵)
         stem: str
-            ファイルの名前の, 分割の後ろに付ける部分
+            ファイルの名前の, 分割の後ろの部分
         values: np.ndarray
             全てのグラフをつなげた値
 
         Returns
         ----------
         files: dict
-            shared (全ての件で同じ値か) と, file (同じ値か, 分けない場合) か
-            files (分割の名前からファイルの名前)
+            shared (全ての件で同じ値か) と, file か files (分割の名前からファイ
+            ルの名前)
         """
         shared = self.plan.splits is not None and self.starts[part] is None
         if shared or self.plan.splits is None:
@@ -1373,8 +1365,8 @@ class Writer:
         Returns
         ----------
         spans: dict
-            頂点 (node) と辺 (edge) ごとの, count (1 枚の数. 分けないか, 全ての
-            グラフで同じ表の場合) か starts (分割の名前からファイルの名前)
+            node と edge ごとの, count (1 枚の数) か starts (分割の名前からファ
+            イルの名前)
         """
         spans: dict[str, dict] = {}
         for part in ("nodes", "edges"):
@@ -1407,8 +1399,7 @@ class Writer:
         Returns
         ----------
         files: dict
-            nodes (頂点の名前の表) と graphs (グラフごとの表) の, ファイルの
-            名前 (分割で違うものは, 分割の名前からファイルの名前)
+            nodes (頂点の名前の表) と graphs (グラフごとの表) の, ファイルの名前
         """
         names = pd.DataFrame({NODE: self.graphs.node_names.astype(str)})
         if self.plan.splits is None:
@@ -1477,7 +1468,7 @@ def export_graphs(
     parent: Optional[int] = None
 ) -> dict:
     """
-    グラフを, 学習用のディレクトリに書き出す関数 (export_dataset から呼ぶ)
+    グラフを, 学習用のディレクトリに書き出す関数
 
     Parameters
     ----------
@@ -1492,7 +1483,7 @@ def export_graphs(
     overwrite: bool = False
         既にあるディレクトリを置き換えるか
     parent: Optional[int] = None
-        書き出す場所の親のディレクトリの記述子 (export_dataset と同じ)
+        親のディレクトリの記述子 (export_dataset と同じ)
 
     Returns
     ----------
@@ -1550,13 +1541,12 @@ class GraphDataset:
         self.info = info
         self.recipe = recipe
 
-        # 説明に書かれたファイルを, データセットの中に限って開く関数
+        # 説明のファイルを, データセットの中に限って開く関数
         self.place = place
 
     def __getattr__(self, name: str) -> Any:
         """
-        1 行が 1 件のデータセットの関数を呼ばれたときに, 代わりを伝えて止まる
-        関数
+        1 行が 1 件のデータセット用の関数を呼ぶと, 代わりを伝えて止まる関数
 
         Parameters
         ----------
@@ -1643,14 +1633,13 @@ class GraphDataset:
         Parameters
         ----------
         numpy: bool = False
-            numpy の配列で返すか (False なら PyTorch のテンソル)
+            numpy の配列で返すか (False ならテンソル)
 
         Returns
         ----------
         values: dict[str, Any]
-            名前から値. 頂点の番号 node, 辺の両端の頂点の番号 src と dst, 頂点と
-            辺の数 nodes と edges (長さ 1), 書き出した列の値 (頂点の列は頂点の
-            順, 辺の列は辺の順, グラフの列は長さ 1)
+            名前から値. node (頂点の番号), src と dst (辺の両端), nodes と
+            edges (頂点と辺の数), 書き出した列の値
 
         Raises
         ----------
@@ -1674,25 +1663,23 @@ class GraphDataset:
         """
         1 枚を 1 件とする分割の, 選んだグラフをつなげて返す入れ物を返す関数
 
-        入れ物は len() で件数を返し, value[index] で選んだグラフの値を 1 つに
-        つなげて返す. src と dst はつなげた後の頂点の位置を指す. PyTorch
-        Geometric の edge_index は src と dst を重ねたもの, batch は graph と
-        同じ
+        入れ物は len() で件数を返し, value[index] で選んだグラフの値をつなげて
+        返す. PyTorch Geometric の edge_index は src と dst を重ねたもの, batch
+        は graph と同じ
 
         Parameters
         ----------
         split: str
             train, valid, test のどれか
         numpy: bool = False
-            numpy の配列で返すか (False なら PyTorch のテンソル)
+            numpy の配列で返すか (False ならテンソル)
 
         Returns
         ----------
         values: dict[str, Any]
-            名前から入れ物. グラフの中の頂点の番号 node, 頂点ごとの, 選んだ中で
-            何番目のグラフか graph, 辺の両端 src と dst, グラフごとの頂点と辺の
-            数 nodes と edges, 書き出した列の値 (グラフの列は 1 枚に 1 つの値の
-            配列)
+            名前から入れ物. node (グラフの中の頂点の番号), graph (頂点ごとの, 選
+            んだ中で何番目のグラフか), src と dst (辺の両端), nodes と edges (グ
+            ラフごとの頂点と辺の数), 書き出した列の値
 
         Raises
         ----------
@@ -1718,7 +1705,7 @@ class GraphDataset:
 
     def check_split(self, split: Optional[str]) -> None:
         """
-        分割の名前が, 書き出したものにあるかを確かめる関数
+        分割の名前が, 書き出したものにあるかを見る関数
 
         Parameters
         ----------
@@ -1778,8 +1765,8 @@ class GraphDataset:
         Returns
         ----------
         frame: pd.DataFrame
-            joined か whole が返す頂点かグラフの順の表. 分割した頂点の表は,
-            グラフの名前の列 graph も持つ
+            joined か whole が返す頂点かグラフの順の表 (分割した頂点の表は列
+            graph も持つ)
         """
         file = self.info["names"][part]
         if self.info["unit"] == "whole":
@@ -1809,7 +1796,7 @@ def joined_values(
     convert: Callable[[np.ndarray], Any]
 ) -> dict[str, Any]:
     """
-    つながりと値の配列を, グラフの番号で選べる入れ物にする関数
+    つながりと値の配列を, 番号で選べる入れ物にする関数
 
     Parameters
     ----------
@@ -1825,7 +1812,7 @@ def joined_values(
     Returns
     ----------
     values: dict[str, Any]
-        名前から入れ物 (グラフごとの値は, 番号をずらさないなら配列のまま)
+        名前から入れ物
     """
     values: dict[str, Any] = {
         NODE: Joined(count, starts[NODE], convert=convert),
@@ -1891,8 +1878,7 @@ def read_frame(file: Path) -> pd.DataFrame:
 
 def check_arrays(info: dict) -> None:
     """
-    配列が何ごとの値かと, 番号が指す先を, このライブラリが読めるかを確かめる
-    関数
+    配列が何ごとの値かと, 番号が指す先を読めるかを見る関数
 
     Parameters
     ----------
@@ -1906,7 +1892,7 @@ def check_arrays(info: dict) -> None:
     Raises
     ----------
     ValueError
-        区切り (spans) の書かれていないものごとの値か, それを指す番号がある場合
+        区切り (spans) の無いものごとの値か, それを指す番号がある場合
     """
     spans = tuple(info["spans"])
     for item in info["arrays"]:
@@ -1924,7 +1910,7 @@ def load_graph_dataset(
     path: Path, info: dict, place: partial
 ) -> GraphDataset:
     """
-    書き出したグラフのデータセットを読む関数 (load_dataset から呼ぶ)
+    書き出したグラフのデータセットを読む関数
 
     Parameters
     ----------
@@ -1933,7 +1919,7 @@ def load_graph_dataset(
     info: dict
         説明 (dataset.yaml)
     place: partial
-        説明に書かれた場所を, データセットの中に限って返す関数
+        説明の場所を, データセットの中に限って返す関数
 
     Returns
     ----------
@@ -1943,7 +1929,7 @@ def load_graph_dataset(
     Raises
     ----------
     ValueError
-        1 件が何かか, 配列が何ごとの値かが, このライブラリの知らないものの場合
+        1 件が何かか, 配列が何ごとの値かを知らない場合
     """
     if info.get("unit") not in UNITS:
         raise ValueError(

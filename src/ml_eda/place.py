@@ -1,10 +1,9 @@
 """
 データの場所を, 読む前に確認する関数
 
-読み込みは表の全ての行や全ての画像を読むので, 大きなデータでは何分も
-かかる. 読む前に, 読めるか, 読めないなら何が悪くてどうすればよいか,
-読めても黙って使わないファイルが無いか, どれだけの大きさかを, 拡張子と
-ファイルの数と先頭の数行だけから決める
+読み込みは大きなデータでは何分もかかる. 読む前に, 読めるか, 読めないなら直し方は何
+か, 黙って使わないファイルが無いか, どれだけの大きさかを, 拡張子とファイルの数と先頭
+の数行だけから決める
 """
 import csv
 import io
@@ -37,7 +36,7 @@ ARCHIVE_EXTENSIONS = (".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z",
 DOCUMENT_EXTENSIONS = (".pdf", ".doc", ".docx", ".ppt", ".pptx", ".rtf",
                        ".odt", ".pages", ".key", ".html", ".htm", ".md")
 
-# 論文の一覧の書き出しの拡張子 (文献管理のアプリが書くもの)
+# 論文の一覧の書き出しの拡張子
 REFERENCE_EXTENSIONS = (".bib", ".ris", ".enw", ".nbib")
 
 # 読めない画像の拡張子 (iPhone の写真と, カメラの RAW)
@@ -51,7 +50,7 @@ OTHER_AUDIO_EXTENSIONS = (".m4a", ".aac", ".wma", ".amr", ".caf")
 VIDEO_EXTENSIONS = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".wmv",
                     ".mpg", ".mpeg", ".3gp")
 
-# 医用画像の拡張子 (DICOM と NIfTI. NIfTI は gzip で圧縮したものも)
+# 医用画像の拡張子 (DICOM と NIfTI. 圧縮した NIfTI も)
 DICOM_EXTENSIONS = (".dcm", ".dicom")
 NIFTI_EXTENSIONS = (".nii", ".nii.gz")
 
@@ -65,40 +64,37 @@ SQLITE_EXTENSIONS = (".sqlite", ".sqlite3", ".db3")
 MATLAB_EXTENSIONS = (".mat",)
 NETCDF_EXTENSIONS = (".nc", ".nc4", ".cdf")
 
-# 中身の目印 (始まる位置, 目印, 形式を表す拡張子). 拡張子の無い DICOM
-# と, .db などの拡張子の SQLite を見分けるため
+# 中身の目印 (始まる位置, 目印, 形式を表す拡張子). 拡張子で分からない形式のため
 MAGIC_FORMS = (
     (128, b"DICM", ".dcm"),
     (0, b"\x89HDF\r\n\x1a\n", ".h5"),
     (0, b"SQLite format 3\x00", ".sqlite"),
 )
 
-# 表のファイルの拡張子 (画像のフォルダに置いても使わない)
+# 表のファイルの拡張子 (画像のフォルダでは使わない)
 TABLE_EXTENSIONS = (".csv", ".tsv", ".xlsx", ".xlsm", ".xls", ".json",
                     ".jsonl", ".parquet")
 
 # 行を数える区切りの表の拡張子
 LINE_TABLE_EXTENSIONS = (".csv", ".tsv")
 
-# 中を調べるファイルの数の上限 (読み込みが読む画像の上限を超えるかが分かる数.
-# それより多くは数えずにすぐ返す)
+# 中を調べるファイルの数の上限 (多ければ数えずに返す)
 SCAN_FILES = MAX_FILES + 1
 
-# OS が置く隠しのファイル (これだけのフォルダは空のフォルダとして扱う)
+# OS が置く隠しのファイル (これだけのフォルダは空として扱う)
 SYSTEM_FILES = (".DS_Store", ".localized")
 
-# 先頭の行を読む大きさ (行の数え方と, ラベルの表の見出しを見るため)
+# 先頭の行を読む大きさ (行の数とラベルの表の見出しを見るため)
 HEAD_BYTES = 1 << 16
 
-# ラベルの表に見えるファイルの列の名前 (小文字にして比べる. ラベルの列は
-# 読み込みと同じ LABEL_COLUMNS)
+# ラベルの表に見えるファイルの列の名前 (小文字にして比べる)
 FILE_COLUMNS = ("file", "filename", "file_name", "path", "image", "img",
                 "name", "id")
 
 # 読み込みが直下と 1 つ下だけを探す種類の深さ (画像は IMAGE_LEVELS)
 FOLDER_LEVELS = 2
 
-# 読める形の案内 (読めない理由が分からないときに出す)
+# 読める形の案内 (理由が分からないときに出す)
 READABLE_FORMS = (
     "表 (csv、tsv、xlsx、json、parquet)、画像のフォルダ (png、jpg など)、"
     "1 行に 1 つずつ文を書いた txt、音声 (wav など)、点群 (ply など)、"
@@ -123,9 +119,9 @@ class Found(NamedTuple):
     size: int
         大きさ (バイト. 調べられなければ 0)
     depth: int
-        選んだ場所からの深さ (直下が 1. ファイルを選んだ場合は 0)
+        選んだ場所からの深さ (直下が 1)
     readable: bool
-        調べられたか (権限が無いなどで調べられなければ False)
+        調べられたか (権限が無ければ False)
     """
     path: Path
     size: int
@@ -145,13 +141,9 @@ def check_place(path: Union[str, Path]) -> dict:
     Returns
     ----------
     result: dict
-        readable (読めそうか), reason (読めない理由と直し方の 2 文.
-        読めるなら None), notes (読めても黙って使わないものなどの
-        通知の文の並び), bytes (大きさの合計. ディレクトリは調べた
-        ファイルまで), files (ファイルの数. ディレクトリは調べた数まで),
-        truncated (ファイルが多く, 数え切らずに止めたか), loader (最も
-        確からしい読み込みの名前. ファイルの組のデータセットは items.
-        読めなければ None)
+        readable (読めそうか), reason (読めない理由と直し方. 読めるなら None),
+        notes (通知の文の並び), bytes (大きさの合計), files (ファイルの数),
+        truncated (数え切らずに止めたか), loader (最も確からしい読み込みの名前)
 
     Raises
     ----------
@@ -166,14 +158,13 @@ def check_place(path: Union[str, Path]) -> dict:
     truncated = len(files) > SCAN_FILES
     files = files[:SCAN_FILES]
     size = sum(file.size for file in files)
-    # ファイルの組のデータセットは load_items で読む (load_data の候補には
-    # 出ない)
+    # ファイルの組のデータセットは load_items で読む
     if is_items(target):
         candidates = [{"loader": "items"}]
     else:
         candidates = detect(target)
     loader = candidates[0]["loader"] if candidates else None
-    # 権限の無いファイルがあると, 読み込みは途中で止まるので先に断る
+    # 権限の無いファイルがあると読み込みが止まるので先に断る
     reason = None
     levels = IMAGE_LEVELS if loader == "image_folder" else FOLDER_LEVELS
     if written_version(target) == GRAPHS_FORMAT_VERSION:
@@ -201,12 +192,10 @@ def check_place(path: Union[str, Path]) -> dict:
 
 def list_place(target: Path) -> list[Found]:
     """
-    場所の中のファイルを, 調べる上限より 1 つ多いところまで並べる関数
+    場所の中のファイルを, 調べる上限まで並べる関数
 
-    数十万のファイルでもすぐ返すように, os.scandir の項目の種類と大きさ
-    を使い, 上限を超えたら止める. 隠しのディレクトリと道具のディレクトリ
-    (node_modules など) には入らず, 隠しのファイルは数えない. 調べられない
-    項目 (権限の無いディレクトリなど) は飛ばす
+    数十万のファイルでもすぐ返すように, os.scandir を使い上限で止める. 隠しのディレ
+    クトリと道具のディレクトリには入らず, 調べられない項目は飛ばす
 
     Parameters
     ----------
@@ -244,7 +233,7 @@ def list_place(target: Path) -> list[Found]:
 
 def entry_size(entry: os.DirEntry) -> Optional[int]:
     """
-    項目の大きさを返す関数 (調べられなければ None)
+    項目の大きさを返す関数
 
     Parameters
     ----------
@@ -267,7 +256,7 @@ def entry_size(entry: os.DirEntry) -> Optional[int]:
 
 def file_size(file: Path) -> Optional[int]:
     """
-    ファイルの大きさを返す関数 (調べられなければ None)
+    ファイルの大きさを返す関数
 
     Parameters
     ----------
@@ -292,8 +281,7 @@ def unreadable_reason(
     target: Path, files: Optional[list[Found]] = None
 ) -> str:
     """
-    読める読み込みが無い場所について, 何が起きたかとどうすればよいかの
-    2 文を返す関数
+    読める読み込みが無い場所の, 理由と直し方を返す関数
 
     Parameters
     ----------
@@ -307,7 +295,7 @@ def unreadable_reason(
     reason: str
         読めない理由と直し方
     """
-    # 権限, ファイルは拡張子から, ディレクトリは中のファイルの拡張子から
+    # 権限, ファイルは拡張子から, ディレクトリは中の拡張子から
     name = target.name
     found = (list_place(target) if files is None else files)[:SCAN_FILES]
     locked = locked_files(found)
@@ -359,8 +347,7 @@ def unreadable_reason(
                   f"て {table.relative_to(target).as_posix()} を選び、入れ直して"
                   "ください。")
         return reason
-    # 最も多い拡張子が, 理由の分かる読めない形なら, その理由を使う.
-    # 拡張子から分からなければ, その拡張子の 1 つ目のファイルの中身の目印
+    # 最も多い拡張子から理由が分かればその理由, 分からなければ中身の目印
     common = most_common(suffixes)
     if common == ".npz":
         reason = packed_reason(target, suffixes.count(common))
@@ -392,7 +379,7 @@ def hdf5_reason(target: Path) -> str:
     reason: str
         読めない理由と直し方
     """
-    # 広げられるのに読み込みの候補が無いときは, ほかの形式と同じ文
+    # 広げられるのに候補が無いときは, ほかの形式と同じ文
     try:
         read_plan(target)
         reason = (f"{target.name} は読める形のデータではありません。"
@@ -405,7 +392,7 @@ def hdf5_reason(target: Path) -> str:
 
 def packed_reason(target: Path, count: int) -> str:
     """
-    .npz を集めたフォルダを読めない理由と, 直し方の文を返す関数
+    .npz を集めたフォルダの, 読めない理由と直し方を返す関数
 
     Parameters
     ----------
@@ -419,8 +406,7 @@ def packed_reason(target: Path, count: int) -> str:
     reason: str
         読めない理由と直し方
     """
-    # 1 つだけなら, 先頭の軸に件を並べたファイルのことが多いので, そのファイルを
-    # 選んでもらう. 1 件ずつ並べた .npz は中の配列の名前がそろえば読める
+    # 1 つだけなら, 先頭の軸に件を並べたファイルのことが多いので選んでもらう
     name = target.name
     if count == 1:
         reason = (f"{name} の .npz はフォルダのままでは読めません。フォルダを"
@@ -437,7 +423,7 @@ def packed_reason(target: Path, count: int) -> str:
 
 def is_explained(suffix: str) -> bool:
     """
-    フォルダの中のファイルを読めない理由が, 拡張子から分かるかを返す関数
+    読めない理由が, 拡張子から分かるかを返す関数
 
     Parameters
     ----------
@@ -468,7 +454,7 @@ def most_common(suffixes: list[str]) -> str:
     Returns
     ----------
     common: str
-        最も多い拡張子 (同じ数なら, 読めない理由の分かる方, 先に出た方の順)
+        最も多い拡張子 (同じ数なら, 理由の分かる方, 先に出た方)
     """
     counts = Counter(suffixes)
     common = max(counts, key=lambda key: (counts[key], is_explained(key)))
@@ -478,7 +464,7 @@ def most_common(suffixes: list[str]) -> str:
 
 def lone_table(files: list[Path]) -> Optional[Path]:
     """
-    表を 1 つだけ置いたフォルダの, その表のファイルを返す関数
+    表を 1 つだけ置いたフォルダの, その表を返す関数
 
     Parameters
     ----------
@@ -488,8 +474,7 @@ def lone_table(files: list[Path]) -> Optional[Path]:
     Returns
     ----------
     table: Optional[Path]
-        表のファイル. 表が 1 つでないか, 2 個以上ある種類か, 文書ではないデータの
-        形式 (動画, HDF5 など) があれば, そちらを読みたいのかもしれないので None
+        表のファイル (表が 1 つでないか, ほかのデータの形式があれば None)
     """
     counts = Counter(map(name_suffix, files))
     tables = [file for file in files if name_suffix(file) in TABLE_EXTENSIONS]
@@ -503,7 +488,7 @@ def lone_table(files: list[Path]) -> Optional[Path]:
 
 def written_version(target: Path) -> Optional[int]:
     """
-    場所が書き出したデータセットなら, dataset.yaml のバージョンを返す関数
+    書き出したデータセットなら, dataset.yaml のバージョンを返す関数
 
     Parameters
     ----------
@@ -515,8 +500,7 @@ def written_version(target: Path) -> Optional[int]:
     version: Optional[int]
         バージョン (dataset.yaml が無いか, 読めなければ None)
     """
-    # format_version だけを見る. 調べられない場所 (権限の無いフォルダ
-    # など) は, 読めない理由の側で扱う
+    # format_version だけを見る (調べられない場所は読めない理由の側で扱う)
     path = target / "dataset.yaml"
     try:
         if not path.is_file():
@@ -534,8 +518,7 @@ def written_version(target: Path) -> Optional[int]:
 
 def is_items(target: Path) -> bool:
     """
-    場所がファイルの組のデータセット (dataset.yaml のバージョンが 2 か 3
-    のディレクトリ) かを返す関数
+    場所がファイルの組のデータセットかを返す関数
 
     Parameters
     ----------
@@ -545,7 +528,7 @@ def is_items(target: Path) -> bool:
     Returns
     ----------
     items: bool
-        ファイルの組のデータセットか (dataset.yaml が読めなければ False)
+        ファイルの組のデータセットか (読めなければ False)
     """
     items = written_version(target) in ITEMS_FORMAT_VERSIONS
 
@@ -554,8 +537,7 @@ def is_items(target: Path) -> bool:
 
 def hidden_only(target: Path) -> bool:
     """
-    フォルダに, 名前が . で始まるもの (OS が置くファイルを除く) がある
-    かを返す関数
+    フォルダに, 名前が . で始まるものがあるかを返す関数
 
     Parameters
     ----------
@@ -606,8 +588,7 @@ def locked_files(
 
 def locked_reason(target: Path, locked: list[Found]) -> str:
     """
-    権限が無くて読めないファイルについて, 何が起きたかとどうすればよいか
-    の 2 文を返す関数
+    権限が無くて読めないファイルの, 理由と直し方を返す関数
 
     Parameters
     ----------
@@ -621,7 +602,7 @@ def locked_reason(target: Path, locked: list[Found]) -> str:
     reason: str
         読めない理由と直し方
     """
-    # フォルダなら数と, 選んだ場所からのパスを名前の順に 3 つまで
+    # フォルダなら数と, パスを名前の順に 3 つまで
     fix = "権限を付けてから、選び直してください。"
     if target.is_file():
         reason = f"{target.name} は読み出しの権限が無くて読めません。{fix}"
@@ -638,23 +619,21 @@ def locked_reason(target: Path, locked: list[Found]) -> str:
 
 def file_reason(name: str, suffix: str) -> str:
     """
-    読めないファイルについて, 拡張子から理由と直し方の 2 文を返す関数
+    読めないファイルの, 拡張子からの理由と直し方を返す関数
 
     Parameters
     ----------
     name: str
-        ファイルの名前 (空なら名前を付けずに「は」から始める)
+        ファイルの名前 (空なら「は」から始める)
     suffix: str
         拡張子 (小文字, 点付き)
 
     Returns
     ----------
     reason: str
-        読めない理由と直し方 (拡張子から分からなければ「の形式」で始まる
-        読める形の案内)
+        読めない理由と直し方 (拡張子から分からなければ読める形の案内)
     """
-    # 形式ごとの理由. 圧縮した NIfTI (.nii.gz) は圧縮ファイルより先に見る.
-    # 直し方の道具はコードを書かずに使えるものを先に挙げる
+    # 形式ごとの理由 (圧縮した NIfTI は圧縮ファイルより先に見る)
     head = f"{name} " if name else ""
     if suffix in NIFTI_EXTENSIONS:
         reason = (f"{head}は NIfTI (医用画像) の形式なので読めません。3D Slicer"
@@ -721,7 +700,7 @@ def file_reason(name: str, suffix: str) -> str:
 
 def form_reason(name: str, path: Path) -> str:
     """
-    読めないファイルについて, 名前と中身の目印から理由と直し方を返す関数
+    読めないファイルの, 名前と目印からの理由と直し方を返す関数
 
     Parameters
     ----------
@@ -772,10 +751,9 @@ def name_suffix(path: Path) -> str:
 
 def form_suffix(path: Path) -> str:
     """
-    ファイルの形式を表す拡張子を, 名前と中身の目印から返す関数
+    形式を表す拡張子を, 名前と中身の目印から返す関数
 
-    名前から理由の分かる形式なら名前の拡張子. 分からなければ, 先頭の
-    目印 (DICOM, HDF5, SQLite) からその形式の拡張子を返す
+    名前から理由の分かる形式なら名前の拡張子, 分からなければ先頭の目印から返す
 
     Parameters
     ----------
@@ -830,8 +808,7 @@ def head_lines(target: Path) -> Optional[list[str]]:
     """
     ファイルの先頭の, 空でない行を返す関数
 
-    改行は LF, CRLF, CR のどれでも行を分ける (古い Mac の Excel が書く
-    CR だけの CSV も読み込みは読めるため)
+    改行は LF, CRLF, CR のどれでも行を分ける (CR だけの CSV も読めるため)
 
     Parameters
     ----------
@@ -841,8 +818,7 @@ def head_lines(target: Path) -> Optional[list[str]]:
     Returns
     ----------
     lines: Optional[list[str]]
-        先頭 (HEAD_BYTES まで) の空でない行 (読めなければ None. 文字
-        コードが分からない文字は置き換える)
+        先頭 (HEAD_BYTES まで) の空でない行 (読めなければ None)
     """
     # 行の区切りは splitlines (CR だけも区切る)
     try:
@@ -858,10 +834,9 @@ def head_lines(target: Path) -> Optional[list[str]]:
 
 def empty_table_reason(target: Path) -> Optional[str]:
     """
-    区切りの表に, 見出しの後のデータの行が無いときの理由を返す関数
+    区切りの表に, データの行が無いときの理由を返す関数
 
-    読み込みは見出しだけの表も 0 行の表として読めるが, 後の段階で使えない
-    ので, 確認では読めないとする
+    見出しだけの表は読み込みは読めるが, 後の段階で使えないため
 
     Parameters
     ----------
@@ -871,12 +846,10 @@ def empty_table_reason(target: Path) -> Optional[str]:
     Returns
     ----------
     reason: Optional[str]
-        データが 0 行なら理由と直し方. 1 行以上ある, 読めない, または
-        ファイルが HEAD_BYTES より大きいときは None
+        データが 0 行なら理由と直し方 (ほかは None)
     """
-    # 空でない行が 1 行以下なら, 見出しだけかまったく空. ただし, ファイル
-    # が HEAD_BYTES より大きいときは決めない (列の多い表は見出しの行だけで
-    # HEAD_BYTES を超え, データの行が先頭に入らないため)
+    # 空でない行が 1 行以下なら, 見出しだけかまったく空 (ただし HEAD_BYTES より大き
+    # いファイルは決めない. 列の多い表は見出しだけで超えるため)
     lines = head_lines(target)
     if lines is None or len(lines) >= 2:
         return None
@@ -899,8 +872,7 @@ def unused_notes(
     target: Path, files: list[Found], loader: str
 ) -> list[str]:
     """
-    読めても黙って使わないものと, ラベルの付け方についての通知の文を
-    返す関数
+    黙って使わないものと, ラベルの付け方の通知の文を返す関数
 
     Parameters
     ----------
@@ -916,9 +888,8 @@ def unused_notes(
     notes: list[str]
         通知の文の並び (無ければ空)
     """
-    # ラベルの付け方, 画像のフォルダに置いた表, 読む数の上限. データ
-    # セット (dataset.yaml がある) は表を説明として持つので除く. 点群は一緒
-    # に置いた表だけを伝える
+    # ラベルの付け方, 画像のフォルダに置いた表, 読む数の上限 (データセットは表を説
+    # 明として持つので除く)
     notes: list[str] = []
     if loader == "pointcloud" and target.is_dir() and not (
         target / "dataset.yaml"
@@ -945,11 +916,10 @@ def label_notes(
     target: Path, files: list[Found], images: list[Found]
 ) -> list[str]:
     """
-    画像のラベルの付け方と, 使わない表についての通知の文を返す関数
+    画像のラベルの付け方と, 使わない表の通知の文を返す関数
 
-    読み込みと同じ順で決める. クラスのフォルダでラベルが決まればフォルダ,
-    決まらず直下のラベルの表が 1 つならその表. 直下の正解の表
-    (metadata_plan) は, 使っていない表に入れず, 列を足すことを通知する
+    読み込みと同じ順で決める. クラスのフォルダで決まればフォルダ, 決まらず直下のラベ
+    ルの表が 1 つならその表
 
     Parameters
     ----------
@@ -982,7 +952,7 @@ def label_notes(
     if ignored:
         notes.append(ignored_note(ignored, labels or []))
 
-    # 正解の表 (metadata_plan) の列の, 画像ごとの行への追加の通知
+    # 正解の表の列を, 画像ごとの行に足す通知
     plan = metadata_plan(target)
     metadata = None if plan is None else plan["table"]
     if plan is not None:
@@ -1000,7 +970,7 @@ def label_notes(
 
 def columns_note(plan: dict, kind: str) -> str:
     """
-    正解の表の列を, 画像か点群の行に足して読むことの通知の文を返す関数
+    正解の表の列を, 画像か点群の行に足す通知の文を返す関数
 
     Parameters
     ----------
@@ -1014,7 +984,7 @@ def columns_note(plan: dict, kind: str) -> str:
     note: str
         通知の文
     """
-    # ラベルの列などのある表と点群の表では, どの列を足すかも書く
+    # ラベルの列のある表と点群の表では, どの列を足すかも書く
     noun = METADATA_KINDS[kind]["noun"]
     named = "" if not plan["optional"] else (
         f" ({'、'.join(plan['columns'][:5])}"
@@ -1031,8 +1001,7 @@ def columns_note(plan: dict, kind: str) -> str:
 
 def cloud_notes(target: Path, files: list[Found]) -> list[str]:
     """
-    点群と一緒に置いた表を読むか, 読まないならどう置けば読めるかの通知の文を返
-    す関数
+    点群と一緒に置いた表を読むかどうかの通知の文を返す関数
 
     Parameters
     ----------
@@ -1046,7 +1015,7 @@ def cloud_notes(target: Path, files: list[Found]) -> list[str]:
     notes: list[str]
         通知の文の並び (表が無ければ空)
     """
-    # 列 label の名前が重なるかは, 読み込みと同じくクラスのフォルダで決まる
+    # 列 label の名前が重なるかは, クラスのフォルダで決まる
     clouds = [file.path for file in files
               if file.path.suffix.lower() in CLOUD_EXTENSIONS]
     plan = metadata_plan(
@@ -1074,8 +1043,7 @@ def cloud_notes(target: Path, files: list[Found]) -> list[str]:
 
 def ignored_note(tables: list[Path], labels: list[str]) -> str:
     """
-    クラスのフォルダでラベルが決まり, 直下のラベルの表を使わないことの
-    通知の文を返す関数
+    クラスのフォルダでラベルが決まり, 表を使わないことの通知の文を返す関数
 
     Parameters
     ----------
@@ -1133,7 +1101,7 @@ def split_note(
                 "使うことも、分け直すこともできます。")
         return note
 
-    # 決まらなければ, 直接の画像がある分割と, クラスのフォルダがある分割
+    # 決まらなければ, 直接の画像の分割とクラスのフォルダの分割
     flat, classed = split_kinds(target, paths, skipped)
     if flat and classed:
         note = (f"{'、'.join(flat)} のフォルダには、クラスごとのフォルダに"
@@ -1156,8 +1124,7 @@ def split_kinds(
     target: Path, paths: list[Path], skipped: list[str]
 ) -> tuple[list[str], list[str]]:
     """
-    分割のフォルダを, 直接の画像があるものと, 下のクラスのフォルダが 2 つ
-    以上あるものに分ける関数
+    分割のフォルダを, 直接の画像があるものとクラスのフォルダがあるものに分ける関数
 
     Parameters
     ----------
@@ -1194,11 +1161,10 @@ def split_kinds(
 
 def table_note(tables: list[Path], several: bool = False) -> str:
     """
-    画像のフォルダに置いた表を使わないことの通知の文を返す関数
+    画像のフォルダの表を使わないことの通知の文を返す関数
 
-    ラベルの付け方の案内はラベルの表に見えるとき (名前に label を
-    含むか, 見出しにファイルの列とラベルの列がある) だけ足す (関係の
-    無い表に出すと, 読む人が迷うため)
+    ラベルの付け方の案内は, ラベルの表に見えるときだけ足す (関係の無い表では読む人が
+    迷うため)
 
     Parameters
     ----------
@@ -1263,8 +1229,7 @@ def looks_like_labels(table: Path) -> bool:
 
 def count_text(count: int) -> str:
     """
-    数を画面の言い方 (1 万で割り切れれば「10 万 」, それ以外は桁区切り)
-    にする関数
+    数を画面の言い方 (1 万で割り切れれば「10 万 」) にする関数
 
     Parameters
     ----------

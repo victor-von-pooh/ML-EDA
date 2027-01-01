@@ -2,8 +2,8 @@
 1 件に 1 つの値だけを入れた .npy (計算ごとの速さの run_000/speed.npy など) を, 表の
 列として読む部品
 
-全ての件を 1 つにまとめた配列 (.npz の中の speed など) の 1 件に 1 つの値は, 表の列に
-なる. 1 件 1 ファイルに分けて置いても, 同じ名前の同じ種類の列になるようにする
+全ての件をまとめた配列の, 1 件に 1 つの値は表の列になる. 1 件 1 ファイルに分けて
+置いても, 同じ名前の同じ種類の列になるようにする
 """
 from pathlib import Path
 from typing import NamedTuple, Optional
@@ -22,7 +22,7 @@ VALUE_GROUPS = ("biuf", "US", "M")
 
 
 class Values(NamedTuple):
-    # 計算や件ごとのファイルの場所 (無ければ None) と, 1 つのファイルから作る件の数
+    # 件ごとのファイルの場所と, 1 つのファイルから作る件の数
     files: list[Optional[str]]
     lengths: list[int]
     # ファイルの値が時刻ごとに並ぶか (並ばなければ, どの時刻も同じ値)
@@ -50,9 +50,7 @@ def all_values(
     Returns
     ----------
     values: bool
-        形が () か, どの軸の長さも 1 (MATLAB から移した値の (1, 1) など. 時刻を並べ
-        たファイルでは, 先頭の軸を除いて) で, 型を 1 つの列にまとめられれば True. 1
-        つでも違うか, 読めないか, ファイルが無ければ False
+        どの軸の長さも 1 で, 型を 1 つの列にまとめられれば True
     """
     found = None
     for index, place in enumerate(files):
@@ -90,7 +88,7 @@ def read_values(root: Path, values: Values) -> pd.Series:
     Returns
     ----------
     column: pd.Series
-        件ごとの値 (ファイルの無い件と, 空か空白だけの文字は欠損)
+        件ごとの値 (ファイルの無い件と, 空白だけの文字は欠損)
 
     Raises
     ----------
@@ -121,20 +119,20 @@ def value_kind(column: str, places: list[str]) -> str:
     """
     1 件に 1 つの値の列の名前から, 種類の名前を返す関数
 
-    種類の名前が, 読み込みが作る列 (mean など) と重なると, 列の名前の後ろに _array
-    が付く (free_column). 書き出したデータセットの設定には, 列の名前が残る
+    種類の名前が読み込みの作る列と重なると, 列の名前の後ろに _array が付く
+    (free_column)
 
     Parameters
     ----------
     column: str
         設定で選んだ正解の名前
     places: list[str]
-        読むディレクトリからの, 配列のファイルの場所
+        配列のファイルの場所
 
     Returns
     ----------
     name: str
-        種類の名前 (場所のどれかに入っている名前なら, そのまま)
+        種類の名前
     """
     name = column
     while name.endswith(f"_{BESIDE}") and not any(
@@ -161,15 +159,15 @@ def value_record(
     values: Values
         ファイルの場所と, 件との対応
     items: list[str]
-        入力のファイルの場所 (values の files と同じ並び)
+        入力のファイルの場所 (files と同じ並び)
     extra: list[str]
         組になる入力の無いファイルの場所
 
     Returns
     ----------
     record: dict
-        place (種類の名前), column (列の名前), missing (値の無い入力のファイルの
-        数), missing_examples, extra (使わないファイルの数), extra_examples
+        place (種類の名前), column (列の名前), missing (値の無い入力の数),
+        missing_examples, extra (使わないファイルの数), extra_examples
     """
     lost = [item for item, file in zip(items, values.files) if file is None]
     record = {

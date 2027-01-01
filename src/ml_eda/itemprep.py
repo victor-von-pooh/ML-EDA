@@ -24,9 +24,8 @@ FIT_SAMPLE = 500
 
 
 class Picture(np.ndarray):
-    # 1 色の 16 ビットか浮動小数の画像. 画素はほかの画像と同じ 0 から 255 に縮
-    # めた uint8 で, 元の数を numbers に持つ. 計算や切り出しをした配列は元の数
-    # を持たない普通の画像になる
+    # 1 色の 16 ビットか浮動小数の画像. 画素は 0 から 255 に縮めた uint8 で, 元
+    # の数を numbers に持つ. 計算や切り出しをした配列は元の数を持たない
     numbers: Optional[np.ndarray]
 
     def __array_finalize__(self, source: Any) -> None:
@@ -83,8 +82,8 @@ class ItemStep:
     description: str = ""
     # 当てはめに全ての学習用の件を使うか (語を数えるだけの軽いもの)
     fit_all: bool = False
-    # 当てはめに読む件の数の上限 (None なら見本の全て. 中身から学ばず,
-    # 形だけを見る手順の読み込みを減らすため)
+    # 当てはめに読む件の数の上限 (None なら見本の全て. 形だけを見る手順の読み込
+    # みを減らすため)
     fit_count: Optional[int] = None
     # 省けない引数
     required: tuple = ()
@@ -93,8 +92,7 @@ class ItemStep:
 # 中身の手順の登録簿
 ITEM_STEPS: dict[str, ItemStep] = {}
 
-# バージョン 2 の書き出しの項目の種類ごとに, かけられる中身の手順 (かけた後もその
-# 項目のファイルの形に収まるもの)
+# バージョン 2 の書き出しの項目の種類ごとに, かけられる中身の手順
 ENTRY_STEPS = {
     "image": ("resize", "grayscale", "rgb"),
     "capture": ("resize", "grayscale", "rgb"),
@@ -108,8 +106,7 @@ PRETRAINED_STEPS = (
     "pretrained_image_processor"
 )
 
-# 元の数で使う画像の縮め方 (最も近い 1 画素を選ぶ, 測れた画素だけを平均する) と, 測
-# れなかった所の扱い (0 にする, 周りの測れた値で埋める). 先頭が既定
+# 元の数で使う画像の縮め方と, 測れなかった所の扱い (先頭が既定)
 SHRINK_METHODS = ("nearest", "mean")
 LOST_FILLS = ("zero", "near")
 
@@ -183,9 +180,8 @@ def resize(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     resized: np.ndarray
         大きさを変えた配列
     """
-    # Pillow で縮小と拡大 (uint8 にそろえてから). 元の数は測れなかった所の 0 や
-    # 物の境目の値を混ぜないように, 最も近い画素を選ぶ. 平均を選んだときも, 0 は
-    # 混ぜない
+    # Pillow で縮小と拡大 (uint8 にそろえてから). 元の数は 0 や物の境目の値を混
+    # ぜないよう, 最も近い画素を選ぶ (平均を選んでも 0 は混ぜない)
     from PIL import Image
 
     width, height = int(params["width"]), int(params["height"])
@@ -208,26 +204,25 @@ def resize(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
 
 def raw_values(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     """
-    1 色の 16 ビットか浮動小数の画像を, 0 から 1 に縮めずに, 元の数にする関数
+    1 色の 16 ビットか浮動小数の画像を, 元の数のまま使う関数
 
-    深度の画像のように, 画素の数が明るさでなく測った値のときに使う
+    画素の数が明るさでなく測った値のときに使う
 
     Parameters
     ----------
     image: np.ndarray
         read_image で読んだ画像
     params: dict
-        scale (元の数に掛ける数. 省けば 1), missing (測れなかった所の印に使って
-        いる元の数. 省けば, 印は無いとみなす), fill (測れなかった所の扱い.
-        LOST_FILLS のどれか)
+        scale (元の数に掛ける数), missing (測れなかった所の印の元の数), fill
+        (測れなかった所の扱い. LOST_FILLS のどれか)
     state: dict
         使わない
 
     Returns
     ----------
     numbers: np.ndarray
-        (高さ, 幅) の float32. 数でない値, 無限大, 印の数は測れなかった所なの
-        で 0. 埋めるなら, その 0 と元からの 0 を, 周りの測れた値にする
+        (高さ, 幅) の float32. 測れなかった所は 0 (埋めるなら, 元からの 0 も含めて
+        周りの測れた値にする)
 
     Raises
     ----------
@@ -268,8 +263,7 @@ def check_number_choices(steps: list) -> None:
     Raises
     ----------
     ValueError
-        決まった値でない場合と, 平均で縮める手順の前に, 元の数にする手順が無い
-        場合 (測れなかった所の印が混ざるか, 縮め方が効かないため)
+        決まった値でない場合と, 平均で縮める手順の前に元の数にする手順が無い場合
     """
     ops = [spec.get("op") if isinstance(spec, dict) else spec
            for spec in steps]
@@ -410,8 +404,7 @@ def measured_mean(array: np.ndarray, width: int, height: int) -> np.ndarray:
     resized: np.ndarray
         (height, width) の float32 (測れた画素が 1 つも入らない所は 0)
     """
-    # 同じ範囲の, 測れた値の平均と, 測れた画素の割合. 大きくする向きでは, 最も近い
-    # 1 画素になる
+    # 同じ範囲の, 測れた値の平均と測れた画素の割合 (大きくする向きでは 1 画素)
     from PIL import Image
 
     size, array = (width, height), np.asarray(array, dtype=np.float32)
@@ -460,7 +453,7 @@ def nearest(array: np.ndarray, width: int, height: int) -> np.ndarray:
 
 def resize_mask(mask: np.ndarray, params: dict, state: dict) -> np.ndarray:
     """
-    領域の大きさを, 最も近い画素で変える関数 (領域の値を混ぜない)
+    領域の大きさを, 最も近い画素で変える関数
 
     Parameters
     ----------
@@ -517,7 +510,7 @@ def grayscale(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
 
 def rgb(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     """
-    画像を 3 チャンネル (RGB) にする関数 (灰色とカラーが混ざる場合)
+    画像を 3 チャンネル (RGB) にする関数
 
     Parameters
     ----------
@@ -643,7 +636,7 @@ def normalize_image(
 
 def normalize_item_text(text: Any, params: dict, state: dict) -> str:
     """
-    文の表記のゆれ (全角と半角, 前後の空白, 大文字と小文字) をそろえる関数
+    文の表記のゆれをそろえる関数
 
     Parameters
     ----------
@@ -708,15 +701,13 @@ def fit_vocabulary(items: list, params: dict) -> dict:
     items: list
         学習用の文
     params: dict
-        max_tokens (語彙の上限, 既定 20000. 部分語は語彙の大きさで既定
-        8000), min_count (最小の出現数, 既定 1. 部分語では使わない),
-        lowercase, unit (word, char, subword)
+        max_tokens (語彙の上限. 部分語は既定 8000, ほかは 20000), min_count
+        (最小の出現数), lowercase, unit (word, char, subword)
 
     Returns
     ----------
     state: dict
-        語彙 (0 は埋め草, 1 は語彙に無い語. 部分語は区切りの JSON の
-        tokenizer も)
+        語彙 (0 は埋め草, 1 は語彙に無い語. 部分語は tokenizer も)
     """
     # 部分語は学習用の文での BPE の区切りの作成
     if params.get("unit", "word") == "subword":
@@ -727,8 +718,7 @@ def fit_vocabulary(items: list, params: dict) -> dict:
             [str(item).lower() if lower else str(item) for item in items],
             int(params.get("max_tokens", 8000))
         )
-        # 語彙の並びは区切りの JSON と重なるが, 番号を語に戻す使い手の
-        # ため (前と後の表示, 語彙の大きさ) の保存
+        # 番号を語に戻すために, 語彙の並びも保存する
         return {
             "vocabulary": subword_vocabulary(serialized),
             "tokenizer": serialized,
@@ -764,9 +754,8 @@ def vocabulary_index(vocabulary: list) -> dict[str, int]:
     index: dict[str, int]
         語から番号
     """
-    # 語彙の並びの id でキャッシュする (多くなったら捨てる). 消えた語彙の
-    # id は別の語彙に使い回されるので, 同じ並びのものかも見る (並びを
-    # 持っておくので, 持っている間は使い回されない)
+    # 語彙の並びの id でキャッシュする (多くなったら捨てる). id は別の語彙に使い
+    # 回されるので, 同じ並びのものかも見る
     key = id(vocabulary)
     cached = INDEX_CACHE.get(key)
     if (cached is not None and cached[0] is vocabulary
@@ -852,22 +841,20 @@ def fit_pretrained(items: list, params: dict) -> dict:
     Parameters
     ----------
     items: list
-        学習用の文 (使わない. 語彙は学習済みのモデルのもの)
+        学習用の文 (使わない)
     params: dict
-        model (モデルの名前), revision (省けば既定), length (トークン列の
-        長さ, 既定 128)
+        model (モデルの名前), revision, length (トークン列の長さ, 既定 128)
 
     Returns
     ----------
     state: dict
-        model (モデルの名前) と revision (分かればコミットのハッシュに
-        固定したもの. 保存したディレクトリでは書かれた値)
+        model と revision (分かればコミットのハッシュに固定したもの)
 
     Raises
     ----------
     ValueError
         transformers が無い, tokenizer を読めない, パディングトークンが無い,
-        トークン列の長さがモデルの上限を超える場合
+        並びの長さが上限を超える場合
     """
     # 読み込み (配布元のコードは動かさない) と, 長さをそろえられるかの確認
     from ml_eda.textunits import pinned_revision, pretrained_tokenizer
@@ -892,8 +879,7 @@ def fit_pretrained(items: list, params: dict) -> dict:
             "にしてください。"
         )
 
-    # 推論でも同じトークンの分け方で同じ番号になるよう, revision を
-    # ハッシュに固定して残す
+    # 推論でも同じ番号になるよう, revision をハッシュに固定して残す
     state = {"model": model, "revision": pinned_revision(model, revision)}
 
     return state
@@ -901,8 +887,7 @@ def fit_pretrained(items: list, params: dict) -> dict:
 
 def encode_pretrained(text: str, params: dict, state: dict) -> np.ndarray:
     """
-    文を学習済みのモデルの tokenizer で, input_ids と attention_mask の決まった
-    長さの 2 行の配列にする関数
+    文を, input_ids と attention_mask の決まった長さの 2 行の配列にする関数
 
     Parameters
     ----------
@@ -910,17 +895,15 @@ def encode_pretrained(text: str, params: dict, state: dict) -> np.ndarray:
         文
     params: dict
         model, revision, length (トークン列の長さ, 既定 128), prefix (文の前に
-        付ける言葉. 「query: 」のような決まった言葉を付けて学習したモデルで,
-        同じ言葉を付ける)
+        付ける言葉)
     state: dict
         当てはめたモデルと revision (無ければ params のもの)
 
     Returns
     ----------
     pair: np.ndarray
-        (2, length) の int64 の配列. 0 行目は input_ids (短い場合は
-        パディングの番号で埋め, 長い場合は切る), 1 行目は attention_mask
-        (パディングの位置が 0)
+        (2, length) の int64 の配列. 0 行目は input_ids, 1 行目は
+        attention_mask (パディングの位置が 0)
     """
     # 当てはめたモデルと revision の tokenizer で, 長さをそろえて番号に
     from ml_eda.textunits import pretrained_tokenizer
@@ -947,17 +930,16 @@ def cut_text_note(
     load: Callable[[int], Any], steps: list, positions: dict, arrays: dict
 ) -> str:
     """
-    学習済みのモデルの tokenizer で番号にしたときに, 長すぎて後ろを切った文の件数の
-    注意を作る関数
+    長すぎて後ろを切った文の件数の注意を作る関数
 
     Parameters
     ----------
     load: Callable[[int], Any]
-        元のデータの位置から文を読む関数
+        位置から文を読む関数
     steps: list
         item_steps (当てはめたもの)
     positions: dict
-        分割の名前から元のデータの位置の並び
+        分割の名前から位置の並び
     arrays: dict
         分割の名前から, 書き出す (件数, 2, 長さ) の配列
 
@@ -1027,7 +1009,7 @@ def chosen_points(points: np.ndarray, params: dict) -> np.ndarray:
 
 def sample_points(cloud: Any, params: dict, state: dict) -> dict:
     """
-    点群の点の数をそろえる関数 (多い場合は間引き, 少ない場合は重ねる)
+    点群の点の数をそろえる関数
 
     Parameters
     ----------
@@ -1096,12 +1078,10 @@ def to_array(item: Any, kind: str) -> np.ndarray:
     Returns
     ----------
     array: np.ndarray
-        画像は (チャンネル, 高さ, 幅) の float32 (0 から 1, 正規化した
-        場合と学習済みのモデルの画像の前処理の後はその値), 点群は (点の数, 3)
-        の float32, 文は番号の並び, 音声は (チャンネル, サンプル数) の
-        float32 (学習済みのモデルの特徴の抽出の後は feature extractor の入力の
-        配列のまま), 数値の配列は (チャンネル, 空間...) の float32 (複素数は
-        complex64)
+        画像は (チャンネル, 高さ, 幅) の float32 (0 から 1. 正規化の後はその値), 点群は (点の数, 3)
+        の float32, 文は番号の並び, 音声は (チャンネル, サンプル数) の float32,
+        数値の配列は (チャンネル, 空間...) の float32 (複素数は complex64).
+        学習済みのモデルの前処理の後は, その出力のまま
     """
     # 種類ごとの形にそろえる
     if kind == "pointcloud" and isinstance(item, dict):
@@ -1145,9 +1125,8 @@ def check_item_steps(steps: Any, kind: str) -> None:
     Raises
     ----------
     ValueError
-        並びでない, 知らない手順, 種類に合わない手順, 引数が足りない,
-        文に vocabulary が無い場合, 学習済みのモデルの tokenizer の並びの長さが
-        1 以上の整数でない場合
+        並びでない, 知らない手順, 種類に合わない手順, 引数が足りない, 文に
+        vocabulary が無い, tokenizer の並びの長さが 1 以上の整数でない場合
     """
     # 1 つずつ, 名前と種類と省けない引数を確かめる
     if not isinstance(steps, list):
@@ -1178,9 +1157,8 @@ def check_item_steps(steps: Any, kind: str) -> None:
                         "(pip install tokenizers)。"
                     )
 
-        # 学習済みのモデルの tokenizer, feature extractor, 画像の前処理器
-        # (当てはめにも, 当てはめた後に 1 件へ使うときにも transformers が
-        # 要る)
+        # 学習済みのモデルを読む手順 (当てはめにも 1 件へ使うときにも
+        # transformers が要る)
         if op in PRETRAINED_STEPS:
             from ml_eda.textunits import PRETRAINED_INSTALL, has_pretrained
 
@@ -1217,8 +1195,8 @@ def check_item_steps(steps: Any, kind: str) -> None:
             f"{quoted_step('pretrained_tokenizer')}の手順で番号にしてください。"
         )
 
-    # 学習済みのモデルの tokenizer は文を読む最後の手順で, 自前の語彙とは
-    # 一緒に使わない (番号にしたトークン列は文として読めないため)
+    # 学習済みのモデルの tokenizer は最後の手順で, 自前の語彙とは一緒に使わない
+    # (番号にしたトークン列は文として読めないため)
     if "pretrained_tokenizer" in ops and (
         ops[-1] != "pretrained_tokenizer" or "vocabulary" in ops
         or ops.count("pretrained_tokenizer") > 1
@@ -1229,8 +1207,8 @@ def check_item_steps(steps: Any, kind: str) -> None:
             "ください。"
         )
 
-    # 学習済みのモデルの特徴の抽出の置き方 (最後に 1 つだけ. 推論で渡す音声の
-    # 周波数を学習とそろえるため, 前に周波数をそろえる手順)
+    # 特徴の抽出は最後に 1 つだけ. 推論で渡す音声の周波数を学習とそろえるため,
+    # 前に周波数をそろえる手順を置く
     step = "pretrained_feature_extractor"
     if step in ops and (
         ops[-1] != step or ops.count(step) > 1
@@ -1241,9 +1219,8 @@ def check_item_steps(steps: Any, kind: str) -> None:
             f"その前に{quoted_step('resample')}を置いてください。"
         )
 
-    # 学習済みのモデルの画像の前処理の置き方 (最後に 1 つだけ. 学習用の平均と
-    # 標準偏差の正規化とは一緒に使わない. 前処理器がモデルの学んだ値で
-    # 正規化するため)
+    # 画像の前処理は最後に 1 つだけ. 前処理器がモデルの学んだ値で正規化するので,
+    # 学習用の平均と標準偏差の正規化とは一緒に使わない
     image = "pretrained_image_processor"
     if image in ops and (
         ops[-1] != image or ops.count(image) > 1 or "normalize" in ops
@@ -1274,8 +1251,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
 
     check_number_choices(steps)
 
-    # 配列の標準化は 1 つだけ (推論は平均と標準偏差の 1 組で値を元の単位に
-    # 戻すため)
+    # 配列の標準化は 1 つだけ (推論は 1 組の値で元の単位に戻すため)
     if ops.count("standardize_array") > 1:
         raise ValueError(
             f"{quoted_step('standardize_array')}は 1 件ごとの前処理に 1 つだけ"
@@ -1292,8 +1268,8 @@ def check_item_steps(steps: Any, kind: str) -> None:
         if spec["op"] == COARSE_STEP:
             check_coarse_params(spec)
 
-    # 波形のモデル (seconds を書いたもの) の前の長さの統一の禁止 (0 で
-    # 埋めた所までマスクが 1 になり, 正規化にも入るため)
+    # 波形のモデル (seconds を書いたもの) の前では長さをそろえない (0 で埋めた所
+    # までマスクが 1 になるため)
     if step in ops and steps[-1].get("seconds") is not None and (
         "fix_length" in ops
     ):
@@ -1351,13 +1327,12 @@ def check_audio_params(op: str, spec: dict) -> None:
 
 def item_notes(frame: pd.DataFrame, steps: list, kind: str) -> list[str]:
     """
-    読み込みの表 (大きさ, 色の形式, 点の数, 読めない件) から, 書き出しで
-    失敗しそうなことを中身を読まずに挙げる関数
+    読み込みの表から, 書き出しで失敗しそうなことを中身を読まずに挙げる関数
 
     Parameters
     ----------
     frame: pd.DataFrame
-        書き出す件の, 読み込みの表の行
+        読み込みの表の行
     steps: list
         item_steps
     kind: str
@@ -1416,8 +1391,7 @@ def unaligned_image(ops: set) -> bool:
     Returns
     ----------
     unaligned: bool
-        元の画像の大きさか色の形式が違えば, 書き出しで形がそろわない手順か
-        (学習済みのモデルの画像の前処理器は, どちらもそろえる)
+        大きさか色の形式が違えば, 書き出しで形がそろわない手順か
     """
     unaligned = "pretrained_image_processor" not in ops and (
         "resize" not in ops or not ops & {"rgb", "grayscale"}
@@ -1428,14 +1402,12 @@ def unaligned_image(ops: set) -> bool:
 
 def image_shape_notes(frame: pd.DataFrame, ops: set) -> list[str]:
     """
-    画像の大きさと色の形式がそろわず, そろえる手順も無いことの注意を返す
-    関数
+    画像の大きさと色の形式がそろわないことの注意を返す関数
 
     Parameters
     ----------
     frame: pd.DataFrame
-        読める画像ごとの width, height, channels の行 (channels は無くても
-        よい)
+        読める画像ごとの width, height, channels の行
     ops: set
         item_steps の手順の名前
 
@@ -1470,7 +1442,7 @@ def audio_notes(frame: pd.DataFrame, ops: set) -> list[str]:
     Parameters
     ----------
     frame: pd.DataFrame
-        書き出す件の, 読み込みの表の行
+        読み込みの表の行
     ops: set
         item_steps の手順の名前
 
@@ -1479,9 +1451,8 @@ def audio_notes(frame: pd.DataFrame, ops: set) -> list[str]:
     notes: list[str]
         注意
     """
-    # 周波数, チャンネル, 長さのうち, そろえる手順の無いもの (周波数を
-    # そろえる場合, 長さは秒での比べ. 学習済みのモデルの特徴の抽出も長さを
-    # そろえる)
+    # 周波数, チャンネル, 長さのうち, そろえる手順の無いもの (周波数をそろえる
+    # 場合, 長さは秒で比べる)
     length = "duration" if "resample" in ops else "frames"
     checks = (
         ("sample_rate", "resample", "標本化の周波数"),
@@ -1514,18 +1485,17 @@ def fit_item_steps(
     Parameters
     ----------
     load: Callable[[int], Any]
-        元のデータの位置から中身を読む関数
+        位置から中身を読む関数
     train: list[int]
         学習用の位置
     steps: list
         item_steps (当てはめた値を state に書き込む)
     seed: int = 0
-        当てはめの見本を選ぶ乱数のシード
+        見本を選ぶ乱数のシード
     limit: int = FIT_SAMPLE
         当てはめに使う件数の上限 (無作為に選ぶ)
     limit_all: Optional[int] = None
-        全ての学習用の件で当てはめる手順 (語彙) の件数の上限. None なら
-        全て
+        全ての学習用の件で当てはめる手順の件数の上限 (None なら全て)
 
     Returns
     ----------
@@ -1566,20 +1536,19 @@ def run_item_steps(
     Parameters
     ----------
     load: Callable[[int], Any]
-        元のデータの位置から中身を読む関数
+        位置から中身を読む関数
     train: list[int]
         学習用の位置
     splits: dict
-        分割の名前から元のデータの位置の並び
+        分割の名前から位置の並び
     steps: list
         item_steps (当てはめた値を state に書き込む)
     kind: str
         種類
     out_dir: Optional[Any] = None
-        配列を書くディレクトリ (Path). 指定すると 1 件ずつファイルに
-        書き (全てをメモリに並べない), 読み込み専用の配列を返す
+        配列を書くディレクトリ (Path). 指定すると 1 件ずつファイルに書く
     seed: int = 0
-        当てはめの見本を選ぶ乱数のシード
+        見本を選ぶ乱数のシード
     finish: Callable[[np.ndarray], np.ndarray] = np.asarray
         手順の後の 1 件の配列に, 積む前にかける関数
 
@@ -1703,8 +1672,7 @@ def apply_steps(item: Any, steps: list) -> Any:
 
 def check_entry_steps(steps: Any, kind: str) -> list[dict]:
     """
-    バージョン 2 の書き出しの項目にかける中身の手順を確かめ, 書く形にそろえる
-    関数
+    書き出しの項目にかける中身の手順を確かめ, 書く形にそろえる関数
 
     Parameters
     ----------
@@ -1721,8 +1689,8 @@ def check_entry_steps(steps: Any, kind: str) -> list[dict]:
     Raises
     ----------
     ValueError
-        並びでない, その項目に使えない手順, 知らない引数, 省けない引数が
-        無い, 大きさと点の数が 1 以上の整数でない場合
+        並びでない, 使えない手順, 知らない引数, 省けない引数が無い, 大きさと点
+        の数が 1 以上の整数でない場合
     """
     # 項目の種類ごとに使える手順 (ファイルに残せるもの)
     if kind not in ENTRY_STEPS:
@@ -1741,8 +1709,8 @@ def check_entry_steps(steps: Any, kind: str) -> list[dict]:
             )
         step = ITEM_STEPS[op]
 
-        # 登録簿の引数だけ (知らない引数は黙って無視しない). 元の数の縮め方は元の
-        # 数にする手順と組で使うので, ファイルに残す項目では使えない
+        # 登録簿の引数だけ (知らない引数は黙って無視しない). 元の数の縮め方は
+        # 元の数にする手順と組で使うので, ファイルに残す項目では使えない
         params = [name for name in step.params
                   if op != "resize" or name != "method"]
         unknown = sorted(set(spec) - {"op", *params})

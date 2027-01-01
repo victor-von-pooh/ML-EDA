@@ -34,7 +34,7 @@ LOW_CONFIDENT = 0.3
 WIDE_GAP = 90.0
 
 # 物の周りを回ったとみなす, 中心からカメラまでの水平の距離の下限
-# (深度の中央値に対する割合. 深度が無ければメートル)
+# (深度の中央値に対する割合と, 深度が無いときのメートル)
 ORBIT_RATIO = 0.1
 ORBIT_METERS = 0.05
 
@@ -122,8 +122,7 @@ def read_transforms(
     capture: Path
         撮影のディレクトリ
     base: Optional[Path] = None
-        読み込んだディレクトリ (リンクをたどった後にこの外を指す
-        transforms.json は読まない. None ならリンクの先をたどる)
+        読み込んだディレクトリ (None ならリンクの先をたどる)
     hint: str = OPTION_HINT
         外を指す場合の, 読む案内
 
@@ -135,8 +134,7 @@ def read_transforms(
     Raises
     ----------
     ValueError
-        JSON でない場合, frames の並びが無い場合と, リンクをたどった後に
-        base の外を指す場合
+        JSON でないか, frames が無いか, base の外を指す場合
     """
     # 外を指すリンクでないことを確かめてから読む. frames は辞書の並び
     check_inside(
@@ -158,8 +156,7 @@ def inside(
     capture: Path, name: Any, base: Optional[Path] = None
 ) -> Optional[Path]:
     """
-    transforms.json に書かれた場所を, 撮影のディレクトリの中に限って返す
-    関数
+    transforms.json の場所を, 撮影のディレクトリの中に限って返す関数
 
     Parameters
     ----------
@@ -168,17 +165,14 @@ def inside(
     name: Any
         書かれた場所 (撮影のディレクトリからの相対)
     base: Optional[Path] = None
-        読み込んだディレクトリ (リンクをたどった後にこの外を指すファイルは
-        無いものとする. None ならリンクの先をたどる)
+        読み込んだディレクトリ (None ならリンクの先をたどる)
 
     Returns
     ----------
     path: Optional[Path]
-        ファイルの場所 (文字でない, 撮影のディレクトリの外 (絶対パスや
-        ..), リンクをたどった後に base の外, 無い場合は None)
+        ファイルの場所 (撮影のディレクトリの外か, 無ければ None)
     """
-    # 書かれた場所の文字の上で中にあり, リンクをたどった後も読み込んだ
-    # ディレクトリの中にあるファイルだけ
+    # 文字の上でも, リンクをたどった後も中にあるファイルだけ
     path: Optional[Path] = None
     if not isinstance(name, str) or not name or os.path.isabs(name):
         return path
@@ -286,12 +280,11 @@ def up_of(
     Returns
     ----------
     up: np.ndarray
-        長さ 1 の向き (world_up が無いか形が違えば, 各カメラの右の軸に
-        最も垂直な向き. 符号はカメラの上の軸の平均に合わせる)
+        長さ 1 の向き (world_up が無ければ, 各カメラの右の軸に最も垂直な
+        向き)
     """
     # 書かれた world_up. 無ければ, 傾けずに撮ればカメラの右の軸は水平
-    # なので, 右の軸を並べた行列の最小の特異ベクトル (見下ろして撮っても
-    # 傾かない)
+    # なので, 右の軸を並べた行列の最小の特異ベクトル
     written = (transforms.get("coordinate_convention") or {}).get("world_up")
     try:
         up = np.asarray(written, dtype=np.float64)
@@ -312,10 +305,9 @@ def up_of(
 
 def view_center(poses: list[np.ndarray]) -> Optional[np.ndarray]:
     """
-    各枚の視線 (の直線) に最も近い点 (撮った物の中心) を求める関数
+    各枚の視線に最も近い点 (撮った物の中心) を求める関数
 
-    視線の直線への距離は向きの符号に依らないので, 前か後ろかは使わない
-    (前にあるかは orbit_of で確かめる)
+    視線の直線への距離は符号に依らないので, 前か後ろかは使わない
 
     Parameters
     ----------
@@ -347,8 +339,7 @@ def orbit_of(
     distance: Optional[float]
 ) -> Optional[dict]:
     """
-    物の中心と, 上から見た (上の向きに垂直な面に写した) カメラの位置を
-    求める関数
+    物の中心と, 上から見たカメラの位置を求める関数
 
     Parameters
     ----------
@@ -365,9 +356,7 @@ def orbit_of(
     ----------
     orbit: Optional[dict]
         center (世界の座標), axes (面の 2 つの向き), flat (中心からの面の
-        上の位置 (枚数, 2). メートル). 物の周りを回った撮影でない (中心が
-        決まらない, 中心が半分以上のカメラの後ろ, カメラが中心からほぼ
-        動いていない) 場合は None
+        上の位置 (枚数, 2)). 物の周りを回った撮影でなければ None
     """
     # 中心が決まり, 半分以上のカメラの前にあること
     orbit: Optional[dict] = None
@@ -445,7 +434,7 @@ def view_gap_of(
     Returns
     ----------
     gap: float
-        最も大きい隙間 (0 から 360). 物の周りを回った撮影でない場合は NaN
+        最も大きい隙間 (0 から 360. 回った撮影でなければ NaN)
     """
     # 回った撮影の, 上から見た位置の方位
     orbit = orbit_of(poses, up, sign, distance)
@@ -456,25 +445,21 @@ def view_gap_of(
 
 def capture_layout(item: dict, distance: Optional[float] = None) -> dict:
     """
-    1 回の撮影のカメラを, 物の中心から上から見た配置にする関数 (画面で
-    周回の欠けを描くため)
+    1 回の撮影のカメラを, 上から見た配置にする関数
 
     Parameters
     ----------
     item: dict
         load_item で読んだ撮影の中身
     distance: Optional[float] = None
-        撮影距離 (表の distance_median. 回った撮影かの判定に使う)
+        撮影距離 (表の distance_median)
 
     Returns
     ----------
     layout: dict
-        orbit (回った撮影か), cameras (各枚の frame (番号), x, y (中心
-        からの面の上の位置. メートル. 回った撮影でないか, 姿勢の無い枚は
-        None), tracked), gap (最も大きい隙間 (度) か None), gap_from
-        (隙間の始まりの方位 (度) か None). 方位は上から見て反時計回り
-        (x 軸から y 軸へ. y は上向きの座標で描く), 隙間は gap_from から
-        同じ向きに gap 度
+        orbit (回った撮影か), cameras (各枚の frame, x, y, tracked), gap
+        (最も大きい隙間 (度) か None), gap_from (隙間の始まりの方位 (度) か
+        None). 方位は上から見て反時計回り (x から y へ) で, 隙間は gap_from から gap 度
     """
     # 追跡できた枚で決めた中心と面と, 全ての枚の面の上の位置
     convention = {"coordinate_convention": item.get("convention") or {}}
@@ -542,7 +527,7 @@ def depth_stats(
     base: Optional[Path] = None
 ) -> dict:
     """
-    各枚の深度と信頼度の画像から, 有効率と撮影距離を求める関数
+    深度と信頼度の画像から, 有効率と撮影距離を求める関数
 
     Parameters
     ----------
@@ -560,9 +545,8 @@ def depth_stats(
     Returns
     ----------
     stats: dict
-        depth_source (raw, smoothed, mixed), depth_valid,
-        depth_confident, distance_min, distance_median, distance_max
-        (深度の画像が無ければ空)
+        depth_source, depth_valid, depth_confident, distance_min,
+        distance_median, distance_max (深度の画像が無ければ空)
     """
     # 生の深度 (信頼度と組) を優先. 穴を埋めた深度には欠けがほぼ無い
     from PIL import Image
@@ -667,8 +651,7 @@ def describe_capture(
     Returns
     ----------
     row: dict
-        COLUMNS の値 (path は呼び出し側が入れる). 深度, 距離, 方位は
-        追跡できた枚だけで求める
+        COLUMNS の値 (深度, 距離, 方位は追跡できた枚だけで求める)
     """
     # 枚数, 追跡, 画像の大きさ, 内部パラメータ, 端末, 無い画像
     transforms = read_transforms(capture, base)
@@ -721,7 +704,7 @@ def capture_item(
     Parameters
     ----------
     root: Path
-        読み込んだ場所 (撮影の path はここからの相対)
+        読み込んだ場所 (path はここからの相対)
     base: Optional[Path]
         読み込んだディレクトリ (None ならリンクの先をたどる)
     frame: pd.DataFrame
@@ -732,11 +715,9 @@ def capture_item(
     Returns
     ----------
     item: dict
-        path (撮影のディレクトリ), intrinsics (fl_x, fl_y, cx, cy, w, h),
-        frames (image, raw_depth, depth, confidence の場所 (撮影の
-        ディレクトリの中で, ある場合だけ. 無ければ None), pose (4 x 4 か
-        None), tracking), point_cloud (場所か None), convention (座標の
-        決まり)
+        path (撮影のディレクトリ), intrinsics, frames (image, raw_depth,
+        depth, confidence の場所, pose, tracking), point_cloud (場所か
+        None), convention (座標の決まり)
     """
     # 場所は撮影のディレクトリの中に限った絶対パス
     name = str(frame["path"].iloc[index])
@@ -784,7 +765,7 @@ def load_captures(path: Path, **options: Any) -> Data:
         撮影のディレクトリか, それを並べたディレクトリ
     **options: Any
         min_confidence (信頼できる深度とする信頼度. 既定 128),
-        follow_links (既定 False. True なら外を指すリンクの先も読む)
+        follow_links (True なら外を指すリンクの先も読む. 既定 False)
 
     Returns
     ----------
@@ -794,7 +775,7 @@ def load_captures(path: Path, **options: Any) -> Data:
     Raises
     ----------
     ValueError
-        撮影が無い場合と, min_confidence が 0 から 255 の整数でない場合
+        撮影が無いか, min_confidence が 0 から 255 の整数でない場合
     """
     # 撮影の一覧と, 深度を読めるか (Pillow). ルートは絶対パス
     path = path.absolute()
@@ -813,8 +794,7 @@ def load_captures(path: Path, **options: Any) -> Data:
     except ImportError:
         with_depth = False
 
-    # 撮影ごとの 1 行 (読めない撮影と外を指すリンクは理由を残す). 外かは
-    # 渡したディレクトリ (1 回の撮影ならその撮影) と比べる
+    # 撮影ごとの 1 行 (読めない撮影と外を指すリンクは理由を残す)
     root = path.parent if (path / TRANSFORMS).is_file() else path
     base = None if option_flag(options, "follow_links", False) else path
     rows = []

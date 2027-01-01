@@ -1,9 +1,9 @@
 """
-表の列に書いた分け方 (train, valid, test など) で分けるときの, 列の候補と, 書いて
-ある分け方に検証用が無いときに, 学習用の一部を検証用にする部品
+表の列に書いた分け方 (train, valid, test など) で分けるときの, 列の候補と, 学習用
+の一部を検証用にする部品
 
-学習用とテスト用だけに分けて配るデータは多いが, 検証用が無いと, 学習の途中で最も良
-いモデルを選べない. テスト用は最後の確認に残し, 学習用から取る
+検証用が無いと, 学習の途中で最も良いモデルを選べない. テスト用は最後の確認に残し,
+学習用から取る
 """
 from dataclasses import replace
 from typing import Any, Optional
@@ -24,20 +24,20 @@ from ml_eda.stacked import split_mark
 
 def written_splits(data: Data) -> list[dict]:
     """
-    学習用とテスト用などの分け方を書いた列と, その列で分ける分割の下書きを返す関数
+    分け方を書いた列と, その列で分ける分割の下書きを返す関数
 
     Parameters
     ----------
     data: Data
-        読み込んだデータ (1 行でも分割の名前でない値があると, その列では分けられない
-        ので, 全ての行を見る)
+        読み込んだデータ (1 行でも分割の名前でない値があれば使えないので, 全ての行
+        を見る)
 
     Returns
     ----------
     splits: list[dict]
-        列の名前 column と, 分割の名前 (train, valid, test) から行の数 counts と,
-        レシピの分割の下書き split (検証用が無ければ from_train も). 全ての行に分割
-        の名前が書いてあり, 学習用と, ほかの分割の両方がある列だけ
+        列の名前 column, 分割の名前から行の数 counts, レシピの分割の下書き
+        split. 全ての行に分割の名前が書いてあり, 学習用とほかの分割の両方が
+        ある列だけ
     """
     splits = []
     for column in data.frame.columns:
@@ -70,9 +70,8 @@ def with_lone_split(data: Data, split: dict) -> tuple[Data, list[str]]:
     """
     分割のフォルダが 1 つだけになったデータに, レシピの使う分け方の列を足す関数
 
-    フォルダの名前の列 (media.attach_splits) は, train と test のように 2 つ以上に
-    分けたデータにだけ付く. 評価に使う件を取り分けた残りのように, train だけになっ
-    たデータでも, 同じレシピで書き出せるようにする
+    フォルダの名前の列 (media.attach_splits) は 2 つ以上に分けたデータにだけ
+    付く. train だけのデータでも同じレシピで書き出せるようにする
 
     Parameters
     ----------
@@ -84,8 +83,8 @@ def with_lone_split(data: Data, split: dict) -> tuple[Data, list[str]]:
     Returns
     ----------
     held: tuple[Data, list[str]]
-        列を足したデータと, テスト用が無いことを伝える文 (レシピがこの列を使ってい
-        ないか, 列があるか, 分割のフォルダに置いていなければ, 渡したものと空)
+        列を足したデータと, テスト用が無いことを伝える文 (足さないときは渡した
+        ものと空)
 
     Raises
     ----------
@@ -134,9 +133,8 @@ def part_draft(data: Data, rows: pd.DataFrame) -> dict:
     Returns
     ----------
     part: dict
-        取り方 method と, 割合 valid と, 乱数の種 seed. 似ている行が両方に入らないよ
-        うに, 区間に分けた録音は録音ごと (column. 1 本だけなら後ろの区間), ロボット
-        の実演は 1 回ごと, 時系列は時刻の後ろ (time) から取り, ほかは無作為に取る
+        取り方 method, 割合 valid, 乱数の種 seed. 似ている行が両方に入らない
+        ように, 録音と実演はまとまりごと, 時系列は時刻の後ろから取る
     """
     base: dict[str, Any] = {"valid": PART_RATIO, "seed": 0}
     time = data.roles.get("time") if data.kind == "timeseries" else None
@@ -172,20 +170,19 @@ def take_valid(
     frame: pd.DataFrame
         分割の前の手順をかけた表 (ROW_COLUMN に元の行の位置)
     split: dict
-        レシピの分割 (from_train に取り方. 書いていなければ取らない)
+        レシピの分割 (from_train に取り方)
     assigned: pd.Series
         列に書いてあるとおりの, 行ごとの分割の名前
 
     Returns
     ----------
     taken: pd.Series
-        学習用の一部を valid にした分割の名前 (検証用があるか, 取り方を書いていない
-        か, 割合が 0 なら, 渡したもの)
+        学習用の一部を valid にした分割の名前 (取らないときは渡したもの)
 
     Raises
     ----------
     ValueError
-        取り方の列が無い場合と, 学習用が 1 件か 1 つのまとまりだけで取れない場合
+        取り方の列が無い場合と, 学習用から取れない場合
     """
     part = split.get(TRAIN_PART)
     if split.get("method") != "given" or part is None or (
@@ -235,13 +232,13 @@ def part_record(
     split: dict
         レシピの分割
     result: pd.DataFrame
-        分割の列と元の行の位置の列を持つ, 手順をかけた表
+        分割の列と元の行の位置の列を持つ表
 
     Returns
     ----------
     record: Optional[dict]
-        取った行の数 rows と, 学習用と書いてあった行の数 of と, 取り方 method と, あれ
-        ばその列 (column か time). 取っていなければ None
+        取った行の数 rows, 学習用と書いてあった行の数 of, 取り方 method,
+        あればその列. 取っていなければ None
     """
     part = split.get(TRAIN_PART)
     if split.get("method") != "given" or part is None:

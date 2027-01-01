@@ -19,22 +19,20 @@ from ml_eda.tidy import (
 # 記録の形のバージョン (dataset.yaml の written.version)
 WRITTEN_FORMAT_VERSION = 1
 
-# 値を並べる種類の数の上限 (都道府県の 47 が入る数. 超えたら, 種類の数と範囲
-# だけを書く)
+# 値を並べる種類の数の上限 (超えたら, 種類の数と範囲だけを書く)
 LISTED_KINDS = 50
 
 # この文字数を超える値がある入力の列は, 文とみて値を並べない
 LONG_TEXT = 100
 
-# 値の種類がこれより多い目的の列は値がそのままクラスになる列ではなく量と
-# みる (整数の列をカテゴリとみなす上限と同じ)
+# 値の種類がこれより多い目的の列は, クラスでなく量とみる
 MANY_KINDS = 10
 
 # 範囲 (最小と最大) を書ける型
 RANGED_TYPES = ("integer", "float", "datetime")
 
-# 条件の印としてだけモデルの入力に届くときも, 値を書く型. 文字と日時は外した
-# 列の氏名や生年月日が残らないように書かない
+# 条件の印としてだけ入力に届くときも値を書く型 (文字と日時は, 氏名や生年月日
+# が残らないように書かない)
 MARKED_TYPES = ("integer", "float", "boolean")
 
 # pandas の infer_dtype の名前から, 記録に書く型の名前 (無いものは other)
@@ -45,8 +43,8 @@ TYPE_WORDS = {
     "mixed-integer": "mixed", "mixed": "mixed"
 }
 
-# 目的の列にかけても元の値が分かる手順. 上は値に触らないもの (目的の列が欠損の
-# 行は前処理の前に除かれる), 下は値の書き方をそろえるか行を選ぶだけのもの
+# 目的の列にかけても元の値が分かる手順. 上は値に触らないもの, 下は書き方を
+# そろえるか行を選ぶだけのもの
 UNTOUCHED_STEPS = (
     "datetime_parts", "drop_duplicates", "drop_missing", "impute", "lag",
     "lead", "neighbor_rows"
@@ -61,8 +59,7 @@ ROW_KEYS = {
     "fill_dates": ("by", "time"), "neighbor_rows": ("by", "time")
 }
 
-# 学習用の分割に無い値をまとめたクラスの名前 (-1 が元の値にもあって使えない
-# とき)
+# 学習用の分割に無い値をまとめたクラスの名前
 UNSEEN_NAME = "学習に無い値"
 
 # 行をまとめるときに, 元の行の番号を入れる列 (処理の間だけ使う)
@@ -81,8 +78,7 @@ def plain_value(value: Any) -> Any:
     Returns
     ----------
     plain: Any
-        真偽, 整数, 小数は型を残した Python の値. 他は文字 (日時は説明の
-        classes と同じ 2024-01-31 00:00:00 の形)
+        真偽, 整数, 小数は型を残した Python の値. 他は文字
     """
     if isinstance(value, (bool, np.bool_)):
         return bool(value)
@@ -165,8 +161,8 @@ def describe_kinds(kinds: pd.Series, needed: Collection[str] = ()) -> dict:
     Returns
     ----------
     entry: dict
-        LISTED_KINDS 種類までは values (値の並び). 超えたら kinds (種類の数)
-        と, 数と日時なら min と max, 残す値があれば values
+        LISTED_KINDS 種類までは values (値の並び). 超えたら kinds (種類の数),
+        min, max, values
     """
     # 順序の無いカテゴリの型は大小を比べられないので, 中の値の型に戻す
     if isinstance(kinds.dtype, pd.CategoricalDtype):
@@ -205,8 +201,8 @@ def describe_column(column: pd.Series, listed: bool) -> dict:
     Returns
     ----------
     entry: dict
-        type, kinds (種類の数. 型が other なら無い) と, 値も書くなら missing
-        (欠損があるときだけ), values (値の並び) か min と max
+        type, kinds (種類の数) と, 値も書くなら missing, values (値の並び)
+        か min と max
     """
     entry: dict = {"type": value_type(column)}
     present = column.dropna()
@@ -244,8 +240,7 @@ def made_columns(spec: dict) -> dict[str, str]:
     Returns
     ----------
     made: dict[str, str]
-        作った列の名前から元にした列の名前 (同じ名前の列を変えるだけの手順は
-        空)
+        作った列の名前から元にした列の名前
     """
     op, state = spec["op"], spec.get("state") or {}
     names, made = state.get("columns") or [], {}
@@ -272,7 +267,7 @@ def made_columns(spec: dict) -> dict[str, str]:
 
 def reads_only_gaps(spec: dict) -> bool:
     """
-    前処理の手順が作る列に, 元の値が欠損かどうかだけが残るかを返す関数
+    手順が作る列に, 元の値が欠損かどうかだけが残るかを返す関数
 
     Parameters
     ----------
@@ -295,8 +290,8 @@ def used_columns(
     names: list[str], steps: list[dict], features: list[str]
 ) -> tuple[set[str], set[str], set[str]]:
     """
-    元の表の列から, モデルの入力まで値が届く列, 条件の印か日時の一部だけが
-    届く列, ほかのことにだけ使う列を選ぶ関数
+    元の表の列を, 入力まで値が届く列, 印だけが届く列, ほかに使う列に分ける
+    関数
 
     Parameters
     ----------
@@ -310,17 +305,14 @@ def used_columns(
     Returns
     ----------
     reached: set[str]
-        モデルの入力まで値が届く列 (register_step で足した手順が作った列の
-        元の列は分からないので入れない)
+        モデルの入力まで値が届く列
     marked: set[str]
-        条件で作った印か, 日時から取り出した年や月などだけがモデルの入力に
-        届く列
+        条件で作った印か, 日時の一部だけが入力に届く列
     others: set[str]
-        行を選ぶ, 並べる, まとめるために読む列と, 欠損かどうかだけがモデルの
-        入力に届く列
+        行を選ぶ, 並べる, まとめるために読む列と, 欠損かどうかだけが入力に
+        届く列
     """
-    # 今の列の名前から, 値の元の列, 印か日時の一部の元の列, 欠損かどうかだけを
-    # 使った列へたどる
+    # 今の列の名前から, 値や印の元の列へたどる
     sources = {name: {name} for name in names}
     marks: dict[str, set[str]] = {}
     gaps: dict[str, set[str]] = {}
@@ -358,11 +350,8 @@ def describe_columns(
     """
     モデルが使う元の列の型と, 学習用の行にある値を返す関数
 
-    値を書くのは値がモデルの入力まで届く列だけ. データセットは人に渡すことが
-    あるので, 使わない列 (氏名や会員の番号など) と, 条件の印か日時の一部だけを
-    残して外した文字と日時の列の値は書かない. 数えるのは前処理を終えて学習に
-    残った行だけ (正解の無い行や除いた行にしか無い値を, 学習した値と書かない
-    ため)
+    値を書くのは入力まで値が届く列だけ. データセットは人に渡すので, 使わない
+    列 (氏名や会員の番号など) の値は書かない
 
     Parameters
     ----------
@@ -373,15 +362,12 @@ def describe_columns(
     frame: pd.DataFrame
         元の表
     train: Optional[list[int]]
-        学習に残った行の, 元の表での位置 (分からなければ None か空. 入力の
-        列は型だけを書き, ほかのことにだけ使う列の種類は表の全ての行で
-        数える)
+        学習に残った行の, 元の表での位置
 
     Returns
     ----------
     columns: dict[str, dict]
-        元の表の列の名前から describe_column の結果 (元の表の順). 値を並べきれな
-        い文字の列を数に直して使うなら, spelled_range の結果も足す
+        元の表の列の名前から describe_column の結果 (元の表の順)
     """
     names = [str(name) for name in frame.columns]
     reached, marked, others = used_columns(
@@ -402,8 +388,7 @@ def describe_columns(
         )
         columns[name] = describe_column(rows, listed)
 
-        # 一緒に置いた表の列は, 数でも文字のまま読むので, 値を並べきれなければ,
-        # 前処理で数にした後の範囲を書く
+        # 一緒に置いた表の列は数でも文字のまま読むので, 数にした後の範囲を書く
         if name in reached and not {"values", "min"} & {*columns[name]}:
             columns[name].update(spelled_range(rows, steps))
 
@@ -452,8 +437,8 @@ def number_text(name: str) -> Optional[str]:
     Returns
     ----------
     text: Optional[str]
-        小数の終わりの 0 を除いた, 半角の数字の文字 (1.0 は 1. 01 は番号
-        かもしれないので 01 のまま). 数でなければ None
+        小数の終わりの 0 を除いた, 半角の数字の文字 (01 は番号かもしれないのでそのまま.
+        数でなければ None)
     """
     digits = "".join(str(int(letter)) if letter.isdecimal() else letter
                      for letter in name.strip())
@@ -489,9 +474,8 @@ def matched_name(answer: str, names: list[str]) -> Optional[str]:
     """
     答えと同じ値を, 並びから選ぶ関数
 
-    同じ文字が無ければ, 数として同じもの (1 と 1.0, 全角の数字) を選ぶ.
-    01 と 1 は並びに 0 で始まる番号が無いときだけ同じとみる (CSV の 01 は
-    数の 1 として読まれるため)
+    同じ文字が無ければ, 数として同じもの (1 と 1.0) を選ぶ. 01 と 1 は並びに
+    0 で始まる番号が無いときだけ同じとみる
 
     Parameters
     ----------
@@ -535,8 +519,7 @@ def covers(spec: dict, target: str) -> bool:
     Returns
     ----------
     result: bool
-        かかるか (目的の列と別の列の間で値を写す条件の手順は, 前処理が
-        止める)
+        かかるか
     """
     if spec["op"] in ("condition", "filter_rows"):
         return spec.get("column") == target
@@ -552,8 +535,7 @@ def covers(spec: dict, target: str) -> bool:
 
 def is_gathered(steps: list[dict], target: str) -> bool:
     """
-    行の集計が, 目的の列をまとめた行の合計, 平均, 行の数のどれかに変えたかを
-    返す関数
+    行の集計が, 目的の列を合計, 平均, 行の数に変えたかを返す関数
 
     Parameters
     ----------
@@ -577,7 +559,7 @@ def is_gathered(steps: list[dict], target: str) -> bool:
 
 def applied(values: pd.Series, specs: list[dict]) -> pd.Series:
     """
-    目的の列の値に, 前処理の手順を学習のときに当てはめた値のままかける関数
+    目的の列の値に, 当てはめた値のまま前処理の手順をかける関数
 
     Parameters
     ----------
@@ -612,8 +594,7 @@ def gathered_rows(
     frame: pd.DataFrame, steps: list[dict], target: str
 ) -> tuple[pd.Series, pd.DataFrame, pd.Series]:
     """
-    表を整える手順をかけ, まとまりごとの集計した値と, 中にある元の値の種類を
-    返す関数
+    表を整える手順をかけ, まとまりごとの値と, 元の値の種類を返す関数
 
     Parameters
     ----------
@@ -629,8 +610,7 @@ def gathered_rows(
     values: pd.Series
         まとまりごとの, 集計した後の目的の列の値
     held: pd.DataFrame
-        元の値の種類の番号 (kind) と, その値の行があるまとまりの位置 (row) の
-        組
+        元の値の種類の番号 (kind) と, まとまりの位置 (row) の組
     kinds: pd.Series
         元の値の種類 (並びの位置が番号)
     """
@@ -668,8 +648,8 @@ def gathered_rows(
             )
             held = held.assign(row=place[group[held["row"]]])
         else:
-            # 足した行は, 目的の列を 0 で埋めるなら元の行が無く, 埋めないなら
-            # 前の日の行の値を引き継ぐ
+            # 足した行は, 0 で埋めるなら元の行が無く, 埋めないなら前の日の
+            # 値を引き継ぐ
             table[PLACE_COLUMN] = np.arange(1, len(table) + 1)
             if covers(spec, target):
                 params["columns"] = [
@@ -695,7 +675,7 @@ def made_values(
     steps: list[dict], target: str, classes: list[str]
 ) -> tuple[list[list], list[list]]:
     """
-    条件で列を作る手順が目的の列に付けた値を, クラスごとに返す関数
+    条件の手順が目的の列に付けた値を, クラスごとに返す関数
 
     Parameters
     ----------
@@ -737,7 +717,7 @@ def made_values(
 
 def bare_number(name: str) -> str:
     """
-    値の文字を, 同じ数かもしれないものが同じになる文字にする関数
+    同じ数かもしれないものが同じになる文字にする関数
 
     Parameters
     ----------
@@ -762,8 +742,8 @@ def needed_names(
     """
     クラスの値を並べきれないときも残す値の文字を返す関数
 
-    答えの読み方は条件で付けた値と同じ値がデータにあるかと, 0 で始まる番号が
-    あるかで変わる. この 2 つが分かれば, 残りの値を並べなくても決まる
+    条件で付けた値と同じ値があるかと, 0 で始まる番号があるかが分かれば, 残り
+    の値を並べなくてよい
 
     Parameters
     ----------
@@ -772,7 +752,7 @@ def needed_names(
     made: Collection[str]
         条件で付けた値の文字
     shared: Collection[str] = ()
-        ほかに残す値の文字 (行の集計の, まとまりの全てにある値)
+        ほかに残す値の文字
 
     Returns
     ----------
@@ -817,7 +797,7 @@ def changing_steps(steps: list[dict], target: str) -> list[dict]:
 
 def spelling_count(steps: list[dict]) -> int:
     """
-    目的の列の書き方をそろえる手順が, 先頭にいくつ続くかを返す関数
+    書き方をそろえる手順が, 先頭にいくつ続くかを返す関数
 
     Parameters
     ----------
@@ -839,8 +819,7 @@ def class_values(
     values: pd.Series, steps: list[dict], classes: list[str]
 ) -> Optional[tuple[pd.Series, pd.Series]]:
     """
-    目的の列の値が, 書き方をそろえた後にどの値になり, どのクラスになるかを
-    返す関数
+    目的の列の値が, どの値とクラスになるかを返す関数
 
     Parameters
     ----------
@@ -854,10 +833,8 @@ def class_values(
     Returns
     ----------
     found: Optional[tuple[pd.Series, pd.Series]]
-        書き方をそろえた後の値と, クラスの文字 (行の名前は values と同じ. 行を
-        絞る手順で落ちた値は無い). 手順をかけられないか, 説明のクラスがそろわ
-        なければ, 別の時点のデータなので None (学習用の分割に無い値のクラス
-        -1 は当てはめた値に残っている値からは作れない)
+        書き方をそろえた後の値と, クラスの文字 (手順をかけられないか, 説明の
+        クラスがそろわなければ None)
     """
     head = spelling_count(steps)
     try:
@@ -893,8 +870,8 @@ def split_classes(
     Returns
     ----------
     entries: Optional[list[dict]]
-        クラスごとの describe_kinds の結果と, 元の値と違えば spelled (同じ形).
-        クラスの対応が分からなければ None
+        クラスごとの describe_kinds の結果と, 元の値と違えば spelled
+        (対応が分からなければ None)
     """
     found = class_values(kinds, steps, classes)
     if found is None:
@@ -941,10 +918,8 @@ def gathered_classes(
     Returns
     ----------
     found: Optional[tuple[list[dict], int]]
-        クラスごとの describe_kinds の結果 (0 は, 0 だけのまとまりがあるとき
-        だけ) と, 集計した後の値の種類の数. 元の値の種類が多ければ common
-        (クラスのまとまりの全てに行のある値) を, 値が全て欠損のまとまりが
-        あれば missing を足す. クラスの対応が分からなければ None
+        クラスごとの describe_kinds の結果と, 集計した後の値の種類の数
+        (common と missing も足す. 対応が分からなければ None)
     """
     # まとまりごとのクラス (条件などで落ちたまとまりは欠損)
     try:
@@ -958,8 +933,7 @@ def gathered_classes(
         return None
     labels = values.map(dict(zip(unique.loc[found[1].index], found[1])))
 
-    # 0 でない値の行が無いまとまり (0 だけか, 全て欠損). 0 が 1 つも無ければ,
-    # 全て欠損したまとまり
+    # 0 でない値の行が無いまとまり (0 だけか, 全て欠損)
     zero = np.array([bool(kind == 0) for kind in kinds], dtype=bool)
     held = held[~zero[held["kind"]]]
     rest = np.ones(len(values), dtype=bool)
@@ -1039,8 +1013,7 @@ def kept_names(
     steps: list[dict], target: str, classes: list[str]
 ) -> Optional[list[str]]:
     """
-    書き方をそろえた後の目的の列の値のうち, データセットに残っているものを
-    返す関数
+    書き方をそろえた後の値のうち, 残っているものを返す関数
 
     Parameters
     ----------
@@ -1074,8 +1047,8 @@ def exported_kinds(
     """
     目的の列の元の値から, データセットに無い値を除く関数
 
-    番号に変える手順は学習用の分割に無い値を -1 にする. 検証用かテスト用に
-    ある値だけを残し, 除いた行にしか無い値は残さない
+    番号に変える手順は学習用の分割に無い値を -1 にする. 除いた行にしか無い値
+    は残さない
 
     Parameters
     ----------
@@ -1088,8 +1061,7 @@ def exported_kinds(
     names: list[str]
         kept_names の結果
     left: Optional[Iterable]
-        分割に残った行の元の値 (分からなければ None. -1 のクラスがあれば, 番号の
-        付かない値を全て残す)
+        分割に残った行の元の値
 
     Returns
     ----------
@@ -1135,9 +1107,8 @@ def describe_target(
     Returns
     ----------
     record: Optional[dict]
-        type (元の値の型. 元の表が無ければ other), kinds (元の値の種類の
-        数), gathered_kinds (合計などで集計した後の値の種類の数. 集計した
-        ときだけ), classes (クラスごとの値). 対応が分からなければ None
+        type (元の値の型), kinds (元の値の種類の数), gathered_kinds (集計した
+        後の種類の数), classes (クラスごとの値). 分からなければ None
     """
     target, classes = info["target"], list(info.get("classes") or [])
     specs = changing_steps(steps, target)
@@ -1160,8 +1131,7 @@ def describe_target(
         entries, count = found
         record.update(kinds=len(kinds), gathered_kinds=count)
     else:
-        # 元の表の値. 値を変えないか, 初めに番号に変えたなら, データセットに
-        # ある値だけを数える. 元の表で作れなければ, データセットに残っている値
+        # 元の表の値 (作れなければ, データセットに残っている値)
         names = kept_names(specs, target, classes)
         head = spelling_count(specs)
         if kinds is not None:
@@ -1203,20 +1173,16 @@ def describe_written(
     recipe: dict
         当てはめた値を含むレシピ
     frame: Optional[pd.DataFrame]
-        読み込みが返した, 前処理の前の表 (無ければ, 目的の列だけを, データ
-        セットに残っている値で作る)
+        読み込みが返した, 前処理の前の表
     train: Optional[list[int]] = None
-        学習に残った行の, 表での位置 (渡さなければ, 入力の列は型だけを書く)
+        学習に残った行の, 表での位置
     left: Optional[Iterable] = None
-        どれかの分割に残った行の, 目的の列の元の値 (重なりがあってもよい.
-        渡さなければ, 学習用の分割に無い値のクラス -1 に, 除いた行にしか無い
-        値も入ることがある)
+        どれかの分割に残った行の, 目的の列の元の値
 
     Returns
     ----------
     record: Optional[dict]
-        version, target (分類のときだけ. 元の値が分からなければ無い),
-        columns (表と時系列だけ). 書くことが無ければ None
+        version, target, columns (書くことが無ければ None)
     """
     # 列の名前は前処理と同じく文字にそろえる
     if frame is not None:
@@ -1294,8 +1260,7 @@ def day_value(name: str) -> Optional[pd.Timestamp]:
     Returns
     ----------
     day: Optional[pd.Timestamp]
-        日時 (数か, 年から書いた日時でなければ None. now や 12:30 は今日の
-        日時と読まれるので除く)
+        日時 (数か, 年から書いた日時でなければ None)
     """
     if not name[:4].isdecimal() or number_text(name) is not None:
         return None
@@ -1309,7 +1274,7 @@ def day_value(name: str) -> Optional[pd.Timestamp]:
 
 def may_hide(name: str, entry: dict) -> bool:
     """
-    値の文字が, 種類が多くて並べていない値かもしれないかを返す関数
+    種類が多くて並べていない値かもしれないかを返す関数
 
     Parameters
     ----------
@@ -1321,8 +1286,7 @@ def may_hide(name: str, entry: dict) -> bool:
     Returns
     ----------
     result: bool
-        並べていない値があり, 数か日時なら範囲に入るか (文字は見分けられない
-        ので True)
+        並べていない値があり, 数か日時なら範囲に入るか (文字は True)
     """
     low, high = entry.get("min"), entry.get("max")
     if low is None:
@@ -1345,7 +1309,7 @@ def made_labels(
     answer: str, steps: list[list[tuple[str, int]]]
 ) -> set[int]:
     """
-    答えを, 条件の手順が付けた値として読んだときのクラスを返す関数
+    答えを, 条件が付けた値として読んだときのクラスを返す関数
 
     Parameters
     ----------
@@ -1371,8 +1335,7 @@ def made_labels(
 class Written:
     # 説明の classes
     classes: list[str]
-    # 目的の列の型と, クラスごとの元の値 (分類でないか, 元の値が分からな
-    # ければ None. 形は docs/FORMAT.md の written)
+    # 目的の列の型と, クラスごとの元の値 (形は docs/FORMAT.md の written)
     target: Optional[dict] = None
     # 入力の列の名前から, 型と値 (形は docs/FORMAT.md の written)
     columns: dict[str, dict] = field(default_factory=dict)
@@ -1389,11 +1352,8 @@ class Written:
         Returns
         ----------
         names: list[str]
-            条件で付けた言葉 (要る, など), 元の値の 1 種類ずつがクラスに
-            なったなら元の値, 条件で付けた数, 説明の classes の順に選び,
-            全てのクラスに違う名前が付く初めのもの. find に渡すと別のクラスに
-            なる名前は使わない. 学習用の分割に無い値のクラスの名前は -1 (元の
-            値の -1 が別のクラスにあれば, 1 つだけの元の値か UNSEEN_NAME)
+            条件で付けた言葉, 元の値, 条件で付けた数, 説明の classes の順に
+            選び, 全てのクラスに違う名前が付く初めのもの
         """
         if self.target is None:
             return list(self.classes)
@@ -1418,8 +1378,7 @@ class Written:
                     owners.setdefault(bare_number(name), set()).add(number)
 
         def is_usable(name: str, number: int) -> bool:
-            # 条件で付けた値が無く, 同じ値と読めるものがほかのクラスに無ければ
-            # find を呼ばなくても決まる (クラスが多いと find は遅い)
+            # ほかのクラスに同じ値と読めるものが無ければ find を呼ばずに決まる
             if not any(made) and owners.get(bare_number(name)) == {number}:
                 return True
             return self.find(name)[0] in (None, number)
@@ -1450,8 +1409,7 @@ class Written:
         number: int
             クラスの番号
         value: Optional[str] = None
-            このクラスにある元の値の文字 (渡すと, 行の集計で, クラスの
-            まとまりの全てに行のある値かも見る)
+            このクラスにある元の値の文字
 
         Returns
         ----------
@@ -1474,7 +1432,7 @@ class Written:
         self, name: str
     ) -> tuple[Optional[str], set[int]]:
         """
-        値の文字を, データに書いてある値として読んだときのクラスを返す関数
+        値の文字を, 書いてある値として読んだときのクラスを返す関数
 
         Parameters
         ----------
@@ -1484,8 +1442,7 @@ class Written:
         Returns
         ----------
         value: Optional[str]
-            記録に並べた値の文字 (書き方をそろえた後の値でもよい. 無ければ
-            None)
+            記録に並べた値の文字
         labels: set[int]
             クラスの番号 (無ければ空)
         """
@@ -1547,8 +1504,7 @@ class Written:
             return [[pair] for pairs in matched + unmatched
                     for pair in pairs]
 
-        # 1 つの手順が付けた 2 つの値は別のクラスになるので, 手順の順に並ぶ
-        # 値を, もう片方のクラスの値と組にできる
+        # 1 つの手順が付けた 2 つの値は別のクラスになるので, 組にできる
         steps = [list(pair) for number in (0, 1)
                  for pair in zip(matched[number], unmatched[1 - number])]
 
@@ -1558,9 +1514,8 @@ class Written:
         """
         陽性クラスの答えが, どのクラスかを決める関数
 
-        データに書いてある値として読む. 条件で付けた値として読むのはその値が
-        データに無いときと, 種類の多い値を条件で分けたとき. どちらとも読めて
-        違うクラスになるなら, 決めない
+        条件で付けた値として読むのは, その値がデータに無いときと, 種類の多い
+        値を条件で分けたとき
 
         Parameters
         ----------
@@ -1572,14 +1527,12 @@ class Written:
         number: Optional[int]
             クラスの番号 (決められなければ None)
         value: Optional[str]
-            データに書いてある値 (条件で付けた値として読んだなら答えの文字.
-            決められなければ None)
+            データに書いてある値 (決められなければ None)
         cause: str
             決められない理由. lost (元の値が分からない), absent (値に無い),
-            unlisted (種類が多くて並べていない値か, 無い値), both (データの
-            値とも条件で付けた値とも読める), merged (ほかの値と同じクラスに
-            なった), split (行の集計で, 同じ値がいくつかのクラスに分かれた)
-            のどれか. 決まれば空の文字
+            unlisted (並べていない値か, 無い値), both (どちらとも読める),
+            merged (ほかの値と同じクラス), split (いくつかのクラスに分かれ
+            た) のどれか. 決まれば空の文字
         """
         if self.target is None:
             return None, None, "lost"
@@ -1590,14 +1543,12 @@ class Written:
         steps, listed = self.made_pairs(), bool(labels)
         named = made_labels(answer, steps)
 
-        # 条件で付けた値と同じ値は必ず並べてあるので, 並びに無いのに範囲に
-        # 入る値は条件で付けた値に無いときだけ, ある値とみる
+        # 並びに無いのに範囲に入る値は, 条件で付けた値に無いときだけある値とみる
         if value is None and not named:
             labels = self.ranged_labels(answer)
             value = number_text(answer) if labels else None
 
-        # 答えの文字のままの値がデータにあり, 条件で付けた値とは書き方が違う
-        # (01 と 1 など) なら, 条件で付けた値としては読まない
+        # 答えの文字がデータにあり, 条件で付けた値と書き方が違うなら, 条件で付けた値としては読まない
         if value == answer and all(
             text != answer for pairs in steps for text, _ in pairs
         ):
@@ -1617,10 +1568,7 @@ class Written:
             return labels.pop(), value, ""
 
         # 条件で付けた値に決めるのは, 書いてある値に無いとき, 答えの値の行の
-        # あるまとまりだけがそのクラスになったとき (行の集計), 種類の多い値を
-        # 分けたとき. ただし 1 種類だけを分け, その値と, 条件に合わない行に
-        # 付けた値が同じなら, どちらのことか分からない (0 なら 1, ほかは 0 と
-        # 分けて, 0 と答えたとき)
+        # あるまとまりだけがそのクラスになったとき, 種類の多い値を分けたとき
         held = any(self.is_single(number, value)
                    for number in named & labels)
         if len(named) == 1 and (not labels or held or (many and (
@@ -1650,8 +1598,7 @@ class Written:
 
     def side(self, values: Iterable) -> str:
         """
-        正解の列の値が, データに書いてある値か, 前処理 (条件, 番号, 行の
-        集計) の後の値かを返す関数
+        正解の列の値が, 書いてある値か, 前処理の後の値かを返す関数
 
         Parameters
         ----------
@@ -1661,12 +1608,9 @@ class Written:
         Returns
         ----------
         side: str
-            written (書いてある値か, どちらで読んでも同じクラス. 学習に無い値が
-            混ざっていてもよい), made (全てが前処理の後の値), both (全ての値が
-            どちらとも読めて, クラスが変わる. 書いてある値として読み, 知ら
-            せる), unlisted (種類が多くて並べていない値か, 無い値. 書いてある
-            値として読んでよいかを確かめてもらう), none (どちらでもないか,
-            元の値が分からない)
+            written (書いてある値), made (前処理の後の値), both (どちらとも
+            読めてクラスが変わる), unlisted (並べていない値か, 無い値),
+            none (どちらでもない) のどれか
         """
         if self.target is None:
             return "none"
