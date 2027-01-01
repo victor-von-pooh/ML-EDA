@@ -433,7 +433,7 @@ def test_told_choices(tmp_path: Path) -> None:
 
     # 学習用とテスト用に分けた配列は使っていないことを伝える
     np.savez(path, x_train=x, y_train=arrays["drag"], x_test=x[:5])
-    assert "x_test は使っていません。検証用とテスト用の件はx_train と " in (
+    assert "x_test は使っていません。検証用とテスト用の件は、x_train と " in (
         found_messages(load_data(path))["held_arrays"]
     )
 

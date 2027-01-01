@@ -517,5 +517,5 @@ def test_folder_reason(
     folder.mkdir()
     (folder / name).write_bytes(content)
     reason = check_place(folder)["reason"]
-    assert reason.startswith(f"many の中のファイルは{words} ")
+    assert reason.startswith(f"many の中のファイルは、{words} ")
     assert "、 " not in reason

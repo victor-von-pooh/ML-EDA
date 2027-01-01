@@ -108,7 +108,7 @@ def split_numbers(
     numbers: dict[str, list[int]]
         分割の名前から, 小さい順の番号 (write_items が書いた 1 からの数)
     """
-    # (画像の画素は255 で割った値で届く)
+    # (画像の画素は 255 で割った値で届く)
     scale = 255 if data.kind == "image" else 100
     export_dataset(data, recipe, folder)
     dataset = load_dataset(folder)

@@ -373,7 +373,7 @@ def read_settings(options: dict) -> Settings:
         listed = "、".join(f"{key} ({name})" for key, name in
                           END_MODES.items())
         raise ValueError(
-            f"読み込みの設定の「{OPTION_NAMES['episode_end']}」は{listed} の"
+            f"読み込みの設定の「{OPTION_NAMES['episode_end']}」は、{listed} の"
             f"どちらかにしてください: {end}"
         )
 
@@ -669,7 +669,7 @@ def pick_cameras(
         listed = "、".join(key.split(".")[-1] for key in found.values())
         raise ValueError(
             f"カメラ {'、'.join(missing)} がありません。読み込みの設定の"
-            f"「{OPTION_NAMES['cameras']}」は"
+            f"「{OPTION_NAMES['cameras']}」は、"
             f"{listed or '(カメラの記録が無い)'} から選んでください。"
         )
     cameras = {known[name]: found[known[name]] for name in wanted}
@@ -725,7 +725,7 @@ def pick_goal(cameras: dict[str, str], wanted: str) -> str:
         listed = "、".join(key.split(".")[-1] for key in cameras.values())
         raise ValueError(
             f"カメラ {wanted} は使うカメラの中にありません。読み込みの設定の"
-            f"「{OPTION_NAMES['goal']}」は"
+            f"「{OPTION_NAMES['goal']}」は、"
             f"{listed or '(使うカメラが無い)'} から選んでください。"
         )
     column = words[wanted]
@@ -2185,7 +2185,7 @@ register_loader(Loader(
      "cameras": "使うカメラの名前 (コンマ区切り。既定は全て。none は使わない)",
      "goal": "1 回の実演の最後の写真を、目標の写真として、その実演の全ての行に"
              "付けるカメラの名前 (既定は none で付けない。今の写真だけでは目標が"
-             "分からない作業で使う。学習した後はロボットが目標の動作を終えた姿"
+             "分からない作業で使う。学習した後は, ロボットが目標の動作を終えた姿"
              "の写真を渡す)"},
     "ロボットの実演の記録 (meta/info.json のある LeRobot のフォルダ。pyarrow と"
     " Pillow が必要。カメラが動画のときは PyAV も必要)"

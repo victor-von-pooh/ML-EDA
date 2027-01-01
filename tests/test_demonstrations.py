@@ -834,7 +834,7 @@ def test_outside_file_is_refused(tmp_path: Path) -> None:
     ({"every": "x"}, "何行おきに使うか"),
     ({"episode_end": "zero"}, "repeat"),
     ({"cameras": "side"}, "top、wrist"),
-    ({"goal": "side"}, "「目標の写真にするカメラ」はtop、wrist から"),
+    ({"goal": "side"}, "「目標の写真にするカメラ」は、top、wrist から"),
     ({"goal": "top", "cameras": "wrist"}, "top は使うカメラの中にありません"),
     ({"goal": "top", "cameras": "none"}, "使うカメラが無い"),
     ({"chunk": 11, "episode_end": "drop"}, "11 歩の行動がそろう"),

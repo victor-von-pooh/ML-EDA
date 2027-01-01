@@ -629,7 +629,7 @@ def test_missing_values_in_one_graph(tmp_path: Path) -> None:
     assert "頂点の列「kind」は 1 行 (例: 「中」)" in message
     assert "「riders」は 4 行 (例: 「中」、「南」、「港」 など)" in message
     assert "辺の列「km」は 1 行 (例: 「中」から「南」)" in message
-    assert "学習では、値の無い所を 0 (文字の列はどの種類とも違う番号)" in message
+    assert "学習では、値の無い所を 0 (文字の列は、どの種類とも違う番号)" in message
     assert "memo" not in message
 
     # 全てのグラフが同じ辺を使えば, 1 枚分の辺を名前で伝える

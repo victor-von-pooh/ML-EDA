@@ -195,7 +195,7 @@ def test_header_only_edge(tmp_path: Path) -> None:
 
 def test_unreadable_folders(tmp_path: Path) -> None:
     """
-    読めないフォルダは空, 深い画像, 複数の表, 読めない画像で理由を
+    読めないフォルダは, 空, 深い画像, 複数の表, 読めない画像で理由を
     分けることを確認する
 
     Parameters

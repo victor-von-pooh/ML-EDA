@@ -1846,7 +1846,7 @@ def unread_findings(source: dict, kind: str = "image") -> list[dict]:
     if source.get("unread_metadata"):
         findings.append({
             "severity": "warning", "code": "unread_metadata",
-            "message": (f"{noun}と一緒に置いた表の列は{noun}ごとの行に足して"
+            "message": (f"{noun}と一緒に置いた表の列は、{noun}ごとの行に足して"
                         f"いません。{source['unread_metadata']}"),
             "columns": [],
         })

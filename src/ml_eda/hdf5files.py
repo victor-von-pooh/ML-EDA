@@ -4,7 +4,7 @@ HDF5 (.h5, .hdf5 など) を, 同じ中身の .npz に広げて読む部品
 ロボットの動きの記録や計算の結果は何回分もの記録を 1 つの HDF5 に入れて配ることが多
 い. グループをフォルダと同じにみて, 同じ種類の配列を持つグループが並んでいれば, 1 つを
 1 回の記録とし, .npz を並べたフォルダに広げる. 並んでいなければ, 全体を 1 つの .npz に
-する. 広げた後はどの段階も .npz と同じ所を通る
+する. 広げた後は, どの段階も .npz と同じ所を通る
 """
 import hashlib
 import json
@@ -718,7 +718,7 @@ def file_packs(file: Path, skipped: list) -> tuple[list[Pack], str]:
         ) if isinstance(error, BlockingIOError) else (
             "途中で切れているか、HDF5 の形式ではないので読めません。"
         )
-        raise ValueError(f"{file.name} は{reason}") from error
+        raise ValueError(f"{file.name} は、{reason}") from error
     runs = find_runs(branch)
     way = ("runs" if len(runs) > 1 else "lone") if runs else "whole"
     if not runs:
@@ -873,7 +873,7 @@ def empty_message(target: Path, skipped: list) -> str:
     message: str
         理由と直し方
     """
-    held = f"中にあるのは{skipped_text(skipped)}です。" if skipped else ""
+    held = f"中にあるのは、{skipped_text(skipped)}です。" if skipped else ""
     message = (
         f"{target.name} には、読める数値の配列がありません。{held}数値の配列が"
         "入った HDF5 を選び直してください。"
@@ -1062,7 +1062,7 @@ def plan_notes(
         more = " など" if len(lacking) > SHOWN_NAMES else ""
         notes.append(f"一部の件に無い配列があります ({listed}に無い{more})。")
     if skipped:
-        notes.append(f"使わないものは{skipped_text(skipped)}です。")
+        notes.append(f"使わないものは、{skipped_text(skipped)}です。")
 
     return notes
 

@@ -498,7 +498,7 @@ def choice_of(given: Any, name: str, choices: dict[str, str]) -> str:
             f"{key} ({text.strip()})" for key, text in choices.items()
         )
         raise ValueError(
-            f"読み込みの設定「{OPTION_NAMES[name]}」は{listed} にしてくださ"
+            f"読み込みの設定「{OPTION_NAMES[name]}」は、{listed} にしてくださ"
             f"い (今は {given})。"
         )
 
@@ -1539,7 +1539,7 @@ def filled_text(
             shown_name(key, name, kinds)
         )
     text = "短い件は後ろを" + FILLS[next(iter(held))] if len(held) == 1 else (
-        "短い件の後ろは" + "、".join(
+        "短い件の後ろは、" + "、".join(
             f"{joined(names)}を{FILLS[fill]}" for fill, names in held.items()
         ).replace(" 、", "、")
     )
@@ -1588,7 +1588,7 @@ def fitted_finding(
         "た。"
     ]
     if cut:
-        parts.append(f"{length:,} より長い {cut:,} 件は{CUTS[fitted['cut']]}の "
+        parts.append(f"{length:,} より長い {cut:,} 件は、{CUTS[fitted['cut']]}の "
                      f"{length:,} だけを残しました。")
     if blank:
         share = f"{100 * blank:.0f}%" if blank >= 0.01 else "1% 未満"

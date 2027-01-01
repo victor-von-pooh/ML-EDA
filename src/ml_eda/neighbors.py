@@ -226,7 +226,7 @@ def apply_neighbor_rows(
     edge = params.get("edge") or EDGES[0]
     if edge not in EDGES:
         raise ValueError(
-            f"足りない行の扱い (edge) は{' か '.join(EDGES)} にしてください: "
+            f"足りない行の扱い (edge) は、{' か '.join(EDGES)} にしてください: "
             f"{edge}"
         )
 
@@ -336,7 +336,7 @@ def edge_notes(steps: list) -> list[str]:
         ] if counts.get("prev") else []
         if spec["op"] == NEIGHBOR_STEP and parts:
             notes.append(
-                f"手順 {number} の{quoted_step(NEIGHBOR_STEP)}は"
+                f"手順 {number} の{quoted_step(NEIGHBOR_STEP)}は、"
                 f"{'を、'.join(parts)}を繰り返して入れました。"
             )
 

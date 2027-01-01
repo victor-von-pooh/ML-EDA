@@ -622,7 +622,7 @@ def test_told(tmp_path: Path) -> None:
     assert notes[1:] == [
         "番号の順に並ぶように、名前の番号の桁をそろえます (demo_0 は demo_00)。",
         "一部の件に無い配列があります (obs/pose は 1 件に無い)。",
-        "使わないものはJPEG に圧縮したままの写真 12 個 (front)、文字の配列 "
+        "使わないものは JPEG に圧縮したままの写真 12 個 (front)、文字の配列 "
         "1 個 (train)、記録のグループの外にある配列 1 個 (grid)です。",
     ]
     with np.load(place / "demo_00.npz") as held:

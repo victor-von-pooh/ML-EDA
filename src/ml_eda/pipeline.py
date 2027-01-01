@@ -648,7 +648,7 @@ def share_groups(
     れる関数
 
     同じ大きさの 6 つのグループは, 割合が 0.15 なら 1 つも収まらず, 全てが学習用に
-    なる. そのようなときは, 小さいグループを 1 つ移す. テスト用は学習用に 2 つ以
+    なる. そのようなときは, 小さいグループを 1 つ移す. テスト用は, 学習用に 2 つ以
     上残るときだけ移す (1 つのグループだけで学習すると, ほかのグループにも通じる
     ことを学べないため)
 
@@ -5326,7 +5326,7 @@ class Dataset:
                         rf"{re.escape(str(self.target))}_(lag|mean)\d+"
                     )
                     hint = (
-                        f"。目的変数 {self.target} の過去の値から作る列は"
+                        f"。目的変数 {self.target} の過去の値から作る列は、"
                         f"{self.target} の過去の値を含めて渡してください。"
                         if self.target and any(
                             lagged.fullmatch(c) for c in absent

@@ -180,7 +180,7 @@ def test_uneven_clouds_are_matched(
     tmp_path: Path, counts: Sequence[int], points: int, texts: list
 ) -> None:
     """
-    点の数のそろわない点群は9 割の件で点を重ねずに済む数にそろえる手順と, 変わる件
+    点の数のそろわない点群は 9 割の件で点を重ねずに済む数にそろえる手順と, 変わる件
     の数を伝え, 下書きのまま書き出せるか
     """
     root = write_shapes(tmp_path / "data", counts=counts)

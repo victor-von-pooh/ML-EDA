@@ -282,7 +282,7 @@ def check_number_choices(steps: list) -> None:
             continue
         if value not in usable:
             raise ValueError(
-                f"{quoted_step(op)}の「{param_name(name, op)}」は"
+                f"{quoted_step(op)}の「{param_name(name, op)}」は、"
                 f"{' か '.join(usable)} にしてください: {value}"
             )
         if value == "mean" and "raw_values" not in ops[:index]:
@@ -1268,7 +1268,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
                  if isinstance(spec, dict) and spec["op"] == "raw_values"]
         if any(value is not None and not check(value) for value in given):
             raise ValueError(
-                f"{quoted_step('raw_values')}の「{PARAM_NAMES[key]}」は{need}に"
+                f"{quoted_step('raw_values')}の「{PARAM_NAMES[key]}」は、{need}に"
                 "してください。"
             )
 

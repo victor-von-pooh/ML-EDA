@@ -230,7 +230,7 @@ def test_repeated_ends_are_exported(tmp_path: Path) -> None:
         "next": 20, "prev": 10
     }
     assert [note for note in dataset.info["notes"] if "繰り返し" in note] == [
-        "手順 1 の「前後の行の値を並べる」は先の行が足りない 20 行に、同じ回の"
+        "手順 1 の「前後の行の値を並べる」は、先の行が足りない 20 行に、同じ回の"
         "最後の行の値を、前の行が足りない 10 行に、同じ回の最初の行の値を繰り返"
         "して入れました。"
     ]

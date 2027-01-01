@@ -1240,7 +1240,7 @@ def find_issues(result: dict, target: Optional[str]) -> list[dict]:
         findings.append(finding(
             "warning", "panel_series",
             f"{by} ごとの {series['series_count']} 本の系列が同じ時刻に"
-            f"並んでいます。ラグや移動平均は{quoted_step('lag')}の「系列を分ける"
+            f"並んでいます。ラグや移動平均は、{quoted_step('lag')}の「系列を分ける"
             f"列」に {by} を書いて系列ごとに計算してください (書かないと、別の"
             "系列の値をラグとして使います)。間隔と自己相関は最も長い系列で"
             "求めました。",

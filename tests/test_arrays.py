@@ -1567,7 +1567,7 @@ def test_told_axes(tmp_path: Path) -> None:
         "先頭の軸を件として、入力 x を 64 件の (64, 300) の配列、正解 y を "
         "64 件の (64, 300) の配列と読みました。"
     ) in found["item_axis"]
-    assert "入力の 1 件の形 (64, 300) はチャンネルの軸の無い" in (
+    assert "入力の 1 件の形 (64, 300) は、チャンネルの軸の無い" in (
         found["channel_axis"]
     )
 

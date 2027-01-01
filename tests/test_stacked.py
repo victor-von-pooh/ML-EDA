@@ -378,7 +378,7 @@ def test_values(tmp_path: Path, wide: bool) -> None:
 @pytest.mark.parametrize("kind", ["U", "S", "wide"])
 def test_words(tmp_path: Path, kind: str, options: dict) -> None:
     """
-    1 件に 1 つの文字の配列は1 つの .npz に入れたときと同じく表の列になり, 正解に
+    1 件に 1 つの文字の配列は 1 つの .npz に入れたときと同じく表の列になり, 正解に
     も使えることを確認する関数
 
     Parameters

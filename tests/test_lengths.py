@@ -668,7 +668,7 @@ def test_whole_numbers_are_filled_with_zero(
     message = told(data)["fitted_lengths"]["message"]
     assert (
         "後ろを 0 で埋めました" if options else
-        "短い件の後ろは入力をその件の平均、正解を 0 で埋めました"
+        "短い件の後ろは、入力をその件の平均、正解を 0 で埋めました"
     ) in message
     assert ("zero と書くと" in message) == (not options)
     assert "edge" not in message
@@ -734,7 +734,7 @@ def test_whole_measurements_are_told(
     )
     assert (
         "短い件は後ろを端の値で埋めました" if options else
-        "短い件の後ろは入力を 0、正解をその件の平均で埋めました"
+        "短い件の後ろは、入力を 0、正解をその件の平均で埋めました"
     ) in message
 
 

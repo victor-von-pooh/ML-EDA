@@ -98,7 +98,7 @@ def check_align_step(kind: str, item_steps: list) -> None:
     conflicts = [op for op in ALIGN_CONFLICTS if op in ops]
     if conflicts:
         raise ValueError(
-            f"{quoted_step(ALIGN_STEP)}は{quoted_step(conflicts[0])}と一緒に"
+            f"{quoted_step(ALIGN_STEP)}は、{quoted_step(conflicts[0])}と一緒に"
             "使えません (入力が波形でなくなり、正解の音声と同じ形にならない"
             f"ため)。1 件ごとの前処理から{quoted_step(conflicts[0])}を除いて"
             "ください。"

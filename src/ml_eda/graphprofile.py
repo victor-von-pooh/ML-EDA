@@ -318,7 +318,7 @@ def missing_findings(data: Data) -> list[dict]:
                for part, name, _ in found}
     code = "どの種類とも違う番号"
     filled = " 0 " if numeric == {True} else code if numeric == {False} else (
-        f" 0 (文字の列は{code}) "
+        f" 0 (文字の列は、{code}) "
     )
     kept = "" if len(graphs) == 1 else "グラフは 1 枚も除かずに、"
     findings = [finding(

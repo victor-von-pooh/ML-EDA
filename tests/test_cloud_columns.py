@@ -160,7 +160,7 @@ def test_unreadable_table_never_stops(
         )
     else:
         message = found_codes(data)["unread_metadata"]
-        assert "点群と一緒に置いた表の列は点群ごとの行に足していません。" in (
+        assert "点群と一緒に置いた表の列は、点群ごとの行に足していません。" in (
             message
         )
         assert reason in message

@@ -371,7 +371,7 @@ def unreadable_reason(
                       if name_suffix(file.path) == common)
         known = form_reason("", sample)
     if not known.startswith("の形式"):
-        reason = f"{name} の中のファイルは{known.lstrip('は').lstrip()}"
+        reason = f"{name} の中のファイルは、{known.lstrip('は').lstrip()}"
         return reason
     reason = f"{name} は読める形のデータではありません。{READABLE_FORMS}"
 

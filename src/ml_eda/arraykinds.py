@@ -1468,7 +1468,7 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
             record["way"] == STACKED_WAY
         ) else "組の置き方に合わない"
         findings.append(array_finding("warning", "unpaired_files", (
-            f"配列 {record['outside']:,} 個は{why}ので使っていません (例: "
+            f"配列 {record['outside']:,} 個は、{why}ので使っていません (例: "
             f"{'、'.join(record['outside_examples'])})。"
         )))
 

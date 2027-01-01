@@ -1484,7 +1484,7 @@ def written_places(columns: list, options: dict) -> dict[int, str]:
         )
         raise ValueError(
             f"文字のまま読む列 {'、'.join(missing)} が、表にありません。使える"
-            f"列は{'、'.join(names[:LISTED_COLUMNS])} {more}です。"
+            f"列は、{'、'.join(names[:LISTED_COLUMNS])} {more}です。"
         )
     places = {
         place: name for place, name in enumerate(names) if name in written

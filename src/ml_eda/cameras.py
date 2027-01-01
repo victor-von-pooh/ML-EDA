@@ -1964,7 +1964,7 @@ def camera_warnings(
             f"{keep.format(column=POSE)}"
         )),
         "extra": ("camera_extra", (
-            f"カメラの位置のうち {record['extra']:,} 件分は{noun}が無いか、"
+            f"カメラの位置のうち {record['extra']:,} 件分は、{noun}が無いか、"
             f"位置の値を読めないので使いません (例: {examples['extra']})。"
         )),
         "no_lens": ("camera_no_lens", (
@@ -2002,7 +2002,7 @@ def camera_warnings(
     )
     if curved:
         warnings.append(("camera_distortion", (
-            f"カメラモデル {'、'.join(curved)} は{LENS} だけでは画素ごとの光線"
+            f"カメラモデル {'、'.join(curved)} は、{LENS} だけでは画素ごとの光線"
             f"の向きを表せません。{undistort}"
         )))
     elif record["distortion"]:
@@ -2106,6 +2106,6 @@ def check_camera_frame(frame: pd.DataFrame, recipe: dict) -> None:
         f"この手順を外し、{quoted_step('resize')}で大きさをそろえてください。"
     )
     raise ValueError(
-        f"{quoted_step(last)}は{width} x {height} の写真の端を切り抜くか、余白"
+        f"{quoted_step(last)}は、{width} x {height} の写真の端を切り抜くか、余白"
         f"を足すので、焦点距離と主点 ({LENS}) が合わなくなります。{way}"
     )

@@ -251,7 +251,7 @@ def test_choose_kinds(tmp_path: Path) -> None:
     assert names["candidates"] == ["force", "heat", "moved", "shape"]
     assert names["value_columns"] == [] and names["groups"] == []
 
-    # 組の列は1 つの値の目的変数にできない
+    # 組の列は 1 つの値の目的変数にできない
     with pytest.raises(ValueError, match="「正解の配列」で選んで"):
         exported(data, tmp_path / "bad", task="classification", target="moved")
 
@@ -438,7 +438,7 @@ def test_missing(tmp_path: Path) -> None:
         "force/000.npy、force/004.npy)",
         "配列 heat のうち 1 個は組になる force の配列が無い",
         "正解にした配列 moved のうち 1 個は",
-        "配列 1 個は組の置き方に合わない"
+        "配列 1 個は、組の置き方に合わない"
     ):
         assert any(words in text for text in messages), words
 

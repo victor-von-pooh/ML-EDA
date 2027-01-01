@@ -3661,7 +3661,7 @@ def check_array_recipe(data: Data, recipe: dict) -> None:
         check_kept_target(data, recipe)
         return
 
-    # 1 件に 1 つの値 (クラスか数) の正解は, 表の列をそのまま書く
+    # 1 件に 1 つの値 (クラスか数) の正解は表の列をそのまま書く
     steps = recipe.get("target_steps") or []
     columns = value_columns(data)
     asked = recipe.get("targets") or [recipe.get("target")]
@@ -4318,7 +4318,7 @@ def reading_findings(
                  "true にしてください。" if timed else "")
         findings.append(array_finding(
             "info", "channel_axis",
-            f"{label}の 1 件の形 {raw_shape(side)} は{how}として読みました。"
+            f"{label}の 1 件の形 {raw_shape(side)} は、{how}として読みました。"
             "違う場合は、読み込みの設定の"
             f"「{OPTION_NAMES[f'{key}_axis']}」で選び直してください。{again}"
         ))
@@ -4400,7 +4400,7 @@ def choice_findings(
         findings.append(array_finding(
             "info", "held_arrays",
             f"検証用やテスト用に分けた配列 {'、'.join(choice['held'])} は使って"
-            f"いません。検証用とテスト用の件は{names[0]} と "
+            f"いません。検証用とテスト用の件は、{names[0]} と "
             f"{names[1]} から分割の設定で取り分けます。分けた配列の"
             "件も使う場合は、先頭の軸でつないで 1 つの配列にし、保存し直して"
             "ください。"
@@ -4604,7 +4604,7 @@ def register_arrays() -> None:
         "array_folder", "array", ARRAY_EXTENSIONS, sniff_array_folder,
         load_array_folder,
         {"folders": "フォルダの分け方 (既定 class。class は .npy を 1 つずつ別の"
-                    "件とし、フォルダの名前をクラスにする。pair は"
+                    "件とし、フォルダの名前をクラスにする。pair は、"
                     "force/0001.npy と heat/0001.npy のように名前の 1 か所だけが"
                     "違う .npy を 1 件にまとめる。pair_folder はフォルダの名前、"
                     "pair_file はファイルの名前だけを、違う所とみなす。stacked "
