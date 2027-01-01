@@ -5856,7 +5856,8 @@ def material_inputs(place: "DatasetPlace", info: dict) -> list[dict]:
     Returns
     ----------
     inputs: list[dict]
-        入力データの順の {name, shape, dtype, material}. 1 つの入力データが 2 つの入力に
+        入力データの順の {name, shape, dtype, material}. 1 つの入力データが 2 つの
+        モデルの入力に
         なるとき (学習済みのモデルの tokenizer) は row も. 文の番号の入力は
         vocabulary か tokenizer も
     """
@@ -5894,7 +5895,8 @@ def material_inputs(place: "DatasetPlace", info: dict) -> list[dict]:
             found = extractor_inputs(single, last)
         inputs += [{**item, "material": name} for item in found]
 
-    # 2 つの入力データが同じ入力の名前になれば, 入力データの名前を前に付けて分ける
+    # 2 つの入力データが同じモデルの入力の名前になれば, 入力データの名前を
+    # 前に付けて分ける
     names = [item["name"] for item in inputs]
     for item in inputs:
         if names.count(item["name"]) > 1:

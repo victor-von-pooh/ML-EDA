@@ -92,7 +92,7 @@ def exported(data: Data, folder: Path) -> dict[str, np.ndarray]:
     Returns
     ----------
     held: dict[str, np.ndarray]
-        入力 (x), 正解 (y), 残りの入力データの配列の, 1 件ごとの先頭の値
+        モデルの入力 (x), 正解 (y), 残りの入力データの配列の, 1 件ごとの先頭の値
     """
     export_dataset(data, {
         **profile(data)["items"]["recommended"], "item_steps": [],
