@@ -302,13 +302,13 @@ def fit_text(item: dict) -> str:
     text: str
         手順, 変わる件の数, 理由
     """
-    # ML-Quest は, この文の「材料 … の 1 件ごとの前処理に」から後ろを, 自分の下書きの文
+    # ML-Quest は, この文の「入力データ … の 1 件ごとの前処理に」から後ろを, 自分の下書きの文
     # に替える. 書き出しを変えるときは, ML-Quest も一緒に変える
     fit, makers = item["fit"], {"audio": sound_text, "pointcloud": cloud_text}
     steps = [step for step in [*item["steps"], *fit["steps"]]
              if step["op"] in STEP_TEXTS]
     text = (
-        f"材料 {item['name']} の 1 件ごとの前処理に、{steps_text(steps)}そろえる"
+        f"入力データ {item['name']} の 1 件ごとの前処理に、{steps_text(steps)}そろえる"
         f"手順を下書きに入れてあります。{reason_text(item)}"
     ) + makers.get(item["kind"], picture_text)(item)
 

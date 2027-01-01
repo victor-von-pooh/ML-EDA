@@ -399,7 +399,7 @@ def test_model_inputs_pretrained(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    既製のモデルの tokenizer で書き出した文で, input_ids と attention_mask
+    学習済みのモデルの tokenizer で書き出した文で, input_ids と attention_mask
     の 2 つの入力と, 使った tokenizer を返すことを確認する関数 (tokenizer
     は偽のものでネットワークを使わない)
 

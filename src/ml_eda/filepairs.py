@@ -5,7 +5,7 @@
 組の相手は, 名前の 1 か所だけが違うファイル (blur/001.png と sharp/001.png,
 001_blur.png と 001_sharp.png, 001/mix.wav と 001/voice.wav) か, 正解の表
 metadata.csv の列か transforms.json の 1 枚の項目 (depth_file_path など) に場所
-を書いたファイル. 片方を件とし, 相手の場所を表の列に入れて, 書き出しでは材料
+を書いたファイル. 片方を件とし, 相手の場所を表の列に入れて, 書き出しでは入力データ
 (materials) の種類 image か audio として読む.
 同じ名前のファイルがそろうフォルダは, クラスごとのフォルダのこともあるので,
 読み込みの設定 folders で組を選んだときだけ組にし, ほかでは気付きで伝える.
@@ -81,7 +81,7 @@ ANSWER_WORDS = (
 ALIKE_LIMIT = 24
 ALIKE_LEAST = 6
 
-# 場所を書いた項目の名前から, 材料の名前にするときに除く終わり
+# 場所を書いた項目の名前から, 入力データの名前にするときに除く終わり
 FILE_KEY = f"_file{PLACE_KEY}"
 
 # ミリメートルをメートルにする倍率
@@ -124,7 +124,7 @@ THUMB_SIDE = 16
 WAVE_POINTS = 4096
 WAVE_SECONDS = 10.0
 
-# 名前が使えないときの材料の名前と, 気付きの例
+# 名前が使えないときの入力データの名前と, 気付きの例
 KIND_WORDS = {
     "image": {"base": "picture", "example": "ぼけた画像ときれいな画像"},
     "audio": {"base": "sound", "example": "混ざった音と元の音"},
@@ -515,7 +515,7 @@ def guess_pairs(
     ----------
     guess: Optional[dict]
         main (件にする側の名前), others (相手の名前), names (組として読んだと
-        きの相手の材料の名前. ほかの列と重なれば変わる), way (名前の違う所),
+        きの相手の入力データの名前. ほかの列と重なれば変わる), way (名前の違う所),
         count (相手のそろった組の数), alike (組とみなすか. 写真と深度の組は, 明
         るさの分かれ方が似ないことも多いので, 名前で分かれば True. ほかは, 同じ
         組どうしの中身が, ほかの組より似ているかで, 組が少なくて分からなければ
@@ -1460,7 +1460,7 @@ def split_frames(
 
 def files_recipe(source: dict) -> list[dict]:
     """
-    組にした画像と音声を書き出す, 材料の下書きを返す関数
+    組にした画像と音声を書き出す, 入力データの下書きを返す関数
 
     Parameters
     ----------
@@ -1470,8 +1470,8 @@ def files_recipe(source: dict) -> list[dict]:
     Returns
     ----------
     materials: list[dict]
-        レシピの materials の要素. 先頭の材料と同じ種類なら, 大きさをそろえる
-        align を付ける. 種類が違えば, その材料だけをそろえる手順を入れる. 正解の表
+        レシピの materials の要素. 先頭の入力データと同じ種類なら, 大きさをそろえる
+        align を付ける. 種類が違えば, その入力データだけをそろえる手順を入れる. 正解の表
         が指す音声は, 目的変数にもできるので入れない
     """
     materials = [
@@ -1551,7 +1551,7 @@ def pair_message(item: dict) -> str:
         "main_kind" in item
     ) else item["layout"]
     message = (
-        f"{ways[way]} (1 件の形は {shape})。書き出しの材料に足す"
+        f"{ways[way]} (1 件の形は {shape})。書き出しの入力データに足す"
         f"と、学習のコードに {item['name']} という名前で届きます。"
         f"{rival_text(item)}"
     )
@@ -1756,7 +1756,7 @@ def number_messages(item: dict) -> list[tuple[str, str, str]]:
     name, numbers = item["name"], item["numbers"]
     scale, most = numbers["scale"], numbers["most"]
     zeros, marks, mark = numbers["zeros"], numbers["marks"], numbers["mark"]
-    step = f"「書き出す材料」の {name} にある{quoted_step('raw_values')}"
+    step = f"「書き出す入力データ」の {name} にある{quoted_step('raw_values')}"
     told = "" if mark is None else mark_text(mark)
     apart = bool(marks) and not numbers["least"] <= mark <= most
     reason = ("16 ビットの最大の値" if mark == MARK else
@@ -2019,14 +2019,14 @@ def check_files_recipe(data: Data, recipe: dict) -> None:
             raise ValueError(
                 f"列「{item['column']}」は組にした{noun}の場所なので、目的変数に"
                 "選べません。目的変数を空にし、タスクを「決めない」にしてから、"
-                f"材料に {item['name']} を足して書き出してください。学習の式で、"
+                f"入力データに {item['name']} を足して書き出してください。学習の式で、"
                 f"正解としても入力としても {item['name']} を使えます。"
             )
 
 
 def unused_files_notes(data: Data, recipe: dict) -> list[str]:
     """
-    組にしたのに, 材料にも目的変数にも選んでいない画像か音声の注意を返す関数
+    組にしたのに, 入力データにも目的変数にも選んでいない画像か音声の注意を返す関数
 
     Parameters
     ----------
@@ -2047,7 +2047,7 @@ def unused_files_notes(data: Data, recipe: dict) -> list[str]:
     ]
     notes = [
         f"組にした{METADATA_KINDS[unused[0]['kind']]['noun']} "
-        f"{'、'.join(item['name'] for item in unused)} は、材料に選んでいないの"
+        f"{'、'.join(item['name'] for item in unused)} は、入力データに選んでいないの"
         "で書き出しません。"
     ] if unused else []
 

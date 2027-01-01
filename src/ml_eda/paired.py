@@ -5,7 +5,7 @@
 
 置き方は 4 つ. 件と同じ名前か同じ番号の .npy (隣か, 別のフォルダ), 1 件ずつのフォルダ
 に同じ名前で置いた .npy, 全ての件をまとめた 1 つの .npy, 正解の表 metadata.csv の列に
-書いた .npy の場所. どれも, 件ごとの配列の場所を表の 1 列に入れ, 書き出しでは材料
+書いた .npy の場所. どれも, 件ごとの配列の場所を表の 1 列に入れ, 書き出しでは入力データ
 (materials) の種類 array として読む.
 値と軸の並びは, 元のファイルのまま. transforms.json などに書いた写真ごとのカメラの
 位置 (cameras) は, 数の並びそのものを列に入れる
@@ -816,7 +816,7 @@ def material_name(
     column: str, used: set[str], base: str = BESIDE
 ) -> str:
     """
-    列の名前から, 学習のコードで使う材料の名前を決める関数
+    列の名前から, 学習のコードで使う入力データの名前を決める関数
 
     Parameters
     ----------
@@ -936,7 +936,7 @@ def describe_group(
     group: Group
         組にした配列
     name: str
-        材料の名前
+        入力データの名前
     base: Optional[Path]
         外を指すリンクを確かめるときのルート (None なら確かめない)
     form: Callable[..., tuple] = array_form
@@ -949,7 +949,7 @@ def describe_group(
     Returns
     ----------
     described: tuple[list[Optional[str]], dict]
-        件ごとの配列の場所 (無いか読めない件は None) と, 記録. name (材料の
+        件ごとの配列の場所 (無いか読めない件は None) と, 記録. name (入力データの
         名前), column (表の列), layout, place (置き場所), shape (最も多い 1 件の
         形), dtype (書き出す型), count (組にした件), missing, extra, unreadable,
         odd (配列の無い件, 件の無い配列, 読めない配列, 形か型の違う配列の数) と,
@@ -1055,7 +1055,7 @@ def camera_record(
     cameras: dict
         attach_cameras の記録
     name: str
-        材料の名前
+        入力データの名前
     column: str
         表の列の名前
     values: list[Optional[str]]
@@ -1434,7 +1434,7 @@ def optional_recipe(source: dict) -> Optional[dict]:
 
 def array_materials(records: list[dict]) -> list[dict]:
     """
-    組にした配列を書き出す材料の並びを返す関数
+    組にした配列を書き出す入力データの並びを返す関数
 
     Parameters
     ----------
@@ -1479,7 +1479,7 @@ def missing_steps(records: list[dict]) -> list[dict]:
 
 def is_optional(item: dict) -> bool:
     """
-    使う人が選ぶまで, 書き出しの材料に足さない配列かを返す関数
+    使う人が選ぶまで, 書き出しの入力データに足さない配列かを返す関数
 
     Parameters
     ----------
@@ -1506,8 +1506,8 @@ def is_sparse(item: dict) -> bool:
     1 件に 2 種類以上の配列を使うデータと, 点群のファイルの中の値で, 半分より少ない
     件にしか無い種類かを返す関数
 
-    混ざった 1 つの配列のために, 残りの件を全て除かないように, 使う人が選ぶまで材
-    料に入れない. カメラの位置は, 位置の分かる写真だけを使うので当てはめない
+    混ざった 1 つの配列のために, 残りの件を全て除かないように, 使う人が選ぶまで入力データに入れない. カメラの位置は,
+    位置の分かる写真だけを使うので当てはめない
 
     Parameters
     ----------
@@ -1529,7 +1529,7 @@ def is_sparse(item: dict) -> bool:
 
 def aside_text(item: dict) -> str:
     """
-    点群のファイルの中の値を, 使う人が選ぶまで書き出しの材料に足さない理由を返す関
+    点群のファイルの中の値を, 使う人が選ぶまで書き出しの入力データに足さない理由を返す関
     数
 
     強度や印の列を持つファイルは多い. クラスのフォルダや正解の表のあるデータに足す
@@ -1584,14 +1584,14 @@ def check_paired_recipe(data: Data, recipe: dict) -> None:
             raise ValueError(
                 f"列「{item['column']}」は 1 件ごとの数値の配列なので、目的変数に"
                 "選べません。目的変数を空にし、タスクを「決めない」にしてから、"
-                f"材料に {item['name']} を足して書き出してください。学習の式で、"
+                f"入力データに {item['name']} を足して書き出してください。学習の式で、"
                 f"正解としても入力としても {item['name']} を使えます。{chosen}"
             )
 
 
 def unused_paired_notes(data: Data, recipe: dict) -> list[str]:
     """
-    組にしたのに, 書き出しの材料に選んでいない配列の注意を返す関数
+    組にしたのに, 書き出しの入力データに選んでいない配列の注意を返す関数
 
     Parameters
     ----------
@@ -1609,7 +1609,7 @@ def unused_paired_notes(data: Data, recipe: dict) -> list[str]:
     unused = [item["name"] for item in data.source.get("paired_arrays") or []
               if item["column"] not in chosen]
     notes = [
-        f"1 件ごとの配列 {'、'.join(unused)} は、材料に選んでいないので書き出し"
+        f"1 件ごとの配列 {'、'.join(unused)} は、入力データに選んでいないので書き出し"
         "ません。"
     ] if unused else []
 
@@ -1677,7 +1677,7 @@ def group_message(item: dict, kind: str) -> str:
             f"べて、{item['shape'][1]} 個の値にします。"
         )
     message += (
-        f"書き出しの材料に足すと、学習のコードに {item['name']} という名前で"
+        f"書き出しの入力データに足すと、学習のコードに {item['name']} という名前で"
         "届きます。"
     )
 
@@ -1715,9 +1715,9 @@ def inside_message(item: dict) -> str:
     )
     aside = aside_text(item)
     if aside:
-        message += f"{aside}ので、書き出しの材料には、選ぶまで入れません。"
+        message += f"{aside}ので、書き出しの入力データには、選ぶまで入れません。"
     message += (
-        f"書き出しの材料に足すと、学習のコードに {item['name']} という名前で"
+        f"書き出しの入力データに足すと、学習のコードに {item['name']} という名前で"
         "届きます。"
     )
 
@@ -1753,7 +1753,7 @@ def group_warnings(
         total = item["count"] + item["missing"] + item["unreadable"]
         keep = (
             f"{name} を使えるのは {total:,} 件のうち {item['count']:,} 件なの"
-            "で、書き出しの材料には、選ぶまで入れません。使うなら、材料に選んで"
+            "で、書き出しの入力データには、選ぶまで入れません。使うなら、入力データに選んで"
             f"から、{quoted_step('filter_rows')}で列「{item['column']}」に値の"
             "ある行だけを残してください。"
         )
@@ -1909,7 +1909,7 @@ def paired_findings(source: dict, kind: str) -> list[dict]:
         found.append(("info", "paired_values", (
             f"{noun}と同じ数の値が入った .npy を、ファイルの名前の順に並んでいる"
             f"とみなして、列「{names}」に入れました (先頭は {values['first']} の"
-            "分)。目的変数や、表の列の材料に選べます。"
+            "分)。目的変数や、表の列の入力データに選べます。"
         ), values["columns"]))
     if values and values["unsorted"]:
         found.append(("warning", "paired_order", order_message(

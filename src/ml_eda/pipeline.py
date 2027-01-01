@@ -156,7 +156,7 @@ SPLITS = ("train", "valid", "test")
 # モデルの入力の名前 (バージョン 1 の入力は tensors の特徴量 1 つ)
 MODEL_INPUT = "x"
 
-# 種類ごとの, 既製のモデルを読む 1 件ごとの前処理 (最後に置く手順で,
+# 種類ごとの, 学習済みのモデルを読む 1 件ごとの前処理 (最後に置く手順で,
 # モデルの入力の名前と使ったモデルを決める)
 PRETRAINED_LAST = {
     "text": "pretrained_tokenizer", "audio": "pretrained_feature_extractor",
@@ -234,7 +234,7 @@ class Prepared:
     # 分割に残った行の, 目的の列の元の値の種類 (書き出しが, 学習したときの値の
     # 記録に使うため. 分類でないか, 元の値が分からなければ None)
     target_kinds: Optional[list] = None
-    # 足した材料の名前から, 分割ごとの配列 (材料が 1 つなら空)
+    # 足した入力データの名前から, 分割ごとの配列 (入力データが 1 つなら空)
     material_arrays: dict = field(default_factory=dict)
     # 書いてある分け方に検証用が無く, 学習用から取った行の記録 (writtensplit の
     # part_record. 取っていなければ None)
@@ -2817,7 +2817,7 @@ def partner_overlaps(
     splits: pd.Series
 ) -> list[dict]:
     """
-    材料に足した組の相手の画像か音声が, 複数の分割にまたがることを伝える関数
+    入力データに足した組の相手の画像か音声が, 複数の分割にまたがることを伝える関数
 
     Parameters
     ----------
@@ -3508,7 +3508,7 @@ def material_features(
     answers: set
 ) -> list[str]:
     """
-    材料を足したレシピの, 学習に使う列を返す関数
+    入力データを足したレシピの, 学習に使う列を返す関数
 
     Parameters
     ----------
@@ -3519,21 +3519,21 @@ def material_features(
     names: list[str]
         前処理の後の列のうち, 役割 (目的の列など) の無い列
     features: list[str]
-        材料が 1 つのときの学習に使う列
+        入力データが 1 つのときの学習に使う列
     answers: set
         正解の列の名前
 
     Returns
     ----------
     features: list[str]
-        先頭の材料が表なら, 足した材料の中身の列を除いた列. 他は表の材料に
+        先頭の入力データが表なら, 足した入力データの中身の列を除いた列. 他は表の入力データに
         選んだ列と, その列から作った列
 
     Raises
     ----------
     ValueError
-        先頭が表なのに表の材料を足した場合, 文や画像の材料に正解の列を
-        選んだ場合と, 表の材料に選んだ列が学習に使う列に届かない場合
+        先頭が表なのに表の入力データを足した場合, 文や画像の入力データに正解の列を
+        選んだ場合と, 表の入力データに選んだ列が学習に使う列に届かない場合
     """
     added = recipe["materials"]
     check_answers(added, answers)
@@ -3541,7 +3541,7 @@ def material_features(
     if data.item_loader is None:
         if columns:
             raise ValueError(
-                "表のデータの列は先頭の材料に入るので、表の材料は足せません。"
+                "表のデータの列は先頭の入力データに入るので、表の入力データは足せません。"
             )
         held = {item["column"] for item in added}
         return [name for name in features if name not in held]
@@ -3834,7 +3834,7 @@ def prepare(
             data, recipe, item_reader(data), positions["train"]
         ))
 
-        # 正解の文は既製のモデルの tokenizer で番号の並びに, 区間は刻み
+        # 正解の文は学習済みのモデルの tokenizer で番号の並びに, 区間は刻み
         # ごとのクラスに, 正解の音声は入力と同じ形に, 正解の配列は元の単位の
         # まま (正解の無い unlabeled にはかけない. 長さを超える文や知らない
         # 種類で止まるとき, 重い中身の手順の前に止めるため先に)
@@ -4980,7 +4980,7 @@ class Dataset:
 
     def materials(self, split: str) -> dict[str, np.ndarray]:
         """
-        分割の材料ごとの配列を返す関数
+        分割の入力データごとの配列を返す関数
 
         Parameters
         ----------
@@ -4990,11 +4990,11 @@ class Dataset:
         Returns
         ----------
         arrays: dict[str, np.ndarray]
-            材料の名前から (件数, ...) の配列 (説明の materials の順. 材料が
+            入力データの名前から (件数, ...) の配列 (説明の materials の順. 入力データが
             1 つなら x だけ)
         """
-        # 先頭の材料は, 中身の配列があればその配列, 無ければ学習に使う列.
-        # 足した表の材料は学習に使う列, 他は材料ごとの中身の配列
+        # 先頭の入力データは, 中身の配列があればその配列, 無ければ学習に使う列.
+        # 足した表の入力データは学習に使う列, 他は入力データごとの中身の配列
         described = self.info["splits"][split]
         listed = self.info.get("materials") or [{"name": MAIN_MATERIAL}]
         arrays = {}
@@ -5024,11 +5024,11 @@ class Dataset:
         Returns
         ----------
         x: Any
-            材料が 2 つ以上なら, 材料の順の配列の組. 1 つなら次の配列 1 つ.
+            入力データが 2 つ以上なら, 入力データの順の配列の組. 1 つなら次の配列 1 つ.
             表は (件数, 列の数) の float32 の配列. 画像, 文, 点群, 音声,
             数値の配列は 1 件ごとの前処理で作った配列で, 形は次の通り. 画像は
             (件数, チャンネル, 高さ, 幅). 文は (件数, 並びの長さ) の番号
-            で, 既製のモデルの tokenizer では (件数, 2, 並びの長さ). 点群は
+            で, 学習済みのモデルの tokenizer では (件数, 2, 並びの長さ). 点群は
             (件数, 点の数, 3). 音声は (件数, チャンネル, サンプル数). 数値の
             配列は (件数, チャンネル, 空間...) の float32 (複素数は complex64).
             pretrained_feature_extractor か pretrained_image_processor
@@ -5044,8 +5044,8 @@ class Dataset:
             (複素数は complex64. 値は元の単位)). 目的の列が無い場合と, 目的の
             値が全て欠けた分割 (unlabeled) は None
         """
-        # 特徴量 (画像などは中身の配列) と目的の値を取り出す. 材料が 2 つ以上
-        # なら, 材料の順の組
+        # 特徴量 (画像などは中身の配列) と目的の値を取り出す. 入力データが 2 つ以上
+        # なら, 入力データの順の組
         frame = self.frames[split]
         found = tuple(self.materials(split).values())
         x = found if len(found) > 1 else found[0]
@@ -5504,18 +5504,18 @@ class Dataset:
         cloud: Any = None
     ) -> np.ndarray:
         """
-        新しい 1 件の足した材料の値に, 当てはめた中身の手順をかける関数
+        新しい 1 件の足した入力データの値に, 当てはめた中身の手順をかける関数
 
         Parameters
         ----------
         name: str
-            材料の名前 (先頭の材料と表の材料は transform_item と transform)
+            入力データの名前 (先頭の入力データと表の入力データは transform_item と transform)
         value: Any
-            材料の列の値 (文は中身, 画像はファイルの場所)
+            入力データの列の値 (文は中身, 画像はファイルの場所)
         source: Optional[dict] = None
             読み込みの記録 (Data.source. ファイルの場所の起点を決める)
         cloud: Any = None
-            点ごとの値の材料の, 組の点群 (手順をかける前の, points を持つ辞書) か,
+            点ごとの値の入力データの, 組の点群 (手順をかける前の, points を持つ辞書) か,
             その場所
 
         Returns
@@ -5549,8 +5549,8 @@ class Dataset:
         import torch
 
         x, y = self.arrays(split)
-        # ファイルから読んだ配列は書き込めないので写してから渡す (材料が
-        # 2 つ以上なら, 材料の順のテンソルの組)
+        # ファイルから読んだ配列は書き込めないので写してから渡す (入力データが
+        # 2 つ以上なら, 入力データの順のテンソルの組)
         inputs = (tuple(torch.from_numpy(np.array(part)) for part in x)
                   if isinstance(x, tuple) else torch.from_numpy(np.array(x)))
         tensors = (inputs,) if y is None else (inputs, torch.from_numpy(y))
@@ -5832,7 +5832,7 @@ def readable_version(version: Any) -> bool:
     Returns
     ----------
     readable: bool
-        バージョン 1 か, 材料を 2 つ以上持つバージョン 4 か
+        バージョン 1 か, 入力データを 2 つ以上持つバージョン 4 か
     """
     readable = isinstance(version, int) and (
         version <= DATASET_FORMAT_VERSION
@@ -5844,7 +5844,7 @@ def readable_version(version: Any) -> bool:
 
 def material_inputs(place: "DatasetPlace", info: dict) -> list[dict]:
     """
-    材料を 2 つ以上持つデータセットの, モデルの入力の並びを求める関数
+    入力データを 2 つ以上持つデータセットの, モデルの入力の並びを求める関数
 
     Parameters
     ----------
@@ -5856,8 +5856,9 @@ def material_inputs(place: "DatasetPlace", info: dict) -> list[dict]:
     Returns
     ----------
     inputs: list[dict]
-        材料の順の {name, shape, dtype, material}. 1 つの材料が 2 つの入力に
-        なるとき (既製のモデルの tokenizer) は row も. 文の番号の入力は
+        入力データの順の {name, shape, dtype, material}. 1 つの入力データが 2 つの
+        モデルの入力に
+        なるとき (学習済みのモデルの tokenizer) は row も. 文の番号の入力は
         vocabulary か tokenizer も
     """
     recipe = yaml.safe_load(
@@ -5868,7 +5869,7 @@ def material_inputs(place: "DatasetPlace", info: dict) -> list[dict]:
         steps[item["name"]] = item.get("item_steps") or []
     inputs = []
     for index, material in enumerate(info["materials"]):
-        # 足した材料の配列も, 先頭の材料と同じ読み方で形と型を求める
+        # 足した入力データの配列も, 先頭の入力データと同じ読み方で形と型を求める
         name = material["name"]
         splits = info["splits"] if index == 0 else {
             split: (item.get("materials") or {}).get(name) or {}
@@ -5894,7 +5895,8 @@ def material_inputs(place: "DatasetPlace", info: dict) -> list[dict]:
             found = extractor_inputs(single, last)
         inputs += [{**item, "material": name} for item in found]
 
-    # 2 つの材料が同じ入力の名前になれば, 材料の名前を前に付けて分ける
+    # 2 つの入力データが同じモデルの入力の名前になれば, 入力データの名前を
+    # 前に付けて分ける
     names = [item["name"] for item in inputs]
     for item in inputs:
         if names.count(item["name"]) > 1:
@@ -5959,7 +5961,7 @@ def load_dataset(
         )
     if version == MATERIALS_FORMAT_VERSION and not described_well(info):
         raise ValueError(
-            f"format_version {version} のデータセットの説明に材料 (materials) の"
+            f"format_version {version} のデータセットの説明に入力データ (materials) の"
             "並びが無いので読めません。"
         )
 
@@ -6127,7 +6129,7 @@ def text_vocabulary(place: "DatasetPlace", info: dict) -> Optional[int]:
 
 def pretrained_step(place: "DatasetPlace", info: dict) -> Optional[dict]:
     """
-    文, 音声, 画像のデータセットが既製のモデルの手順で書き出したものなら,
+    文, 音声, 画像のデータセットが学習済みのモデルの手順で書き出したものなら,
     その手順を返す関数
 
     Parameters
@@ -6277,7 +6279,7 @@ def target_segments(step: dict) -> dict:
 
 def pretrained_source(step: dict) -> dict:
     """
-    既製のモデルの手順から, 当てはめたモデルの名前と revision を返す関数
+    学習済みのモデルの手順から, 当てはめたモデルの名前と revision を返す関数
 
     Parameters
     ----------
@@ -6301,7 +6303,7 @@ def pretrained_source(step: dict) -> dict:
 
 def pretrained_inputs(single: dict, tokenizer: dict) -> list[dict]:
     """
-    既製のモデルの tokenizer で書き出した配列 (1 つの入力) を, input_ids と
+    学習済みのモデルの tokenizer で書き出した配列 (1 つの入力) を, input_ids と
     attention_mask の 2 つの入力に分ける関数
 
     Parameters
@@ -6331,7 +6333,7 @@ def pretrained_inputs(single: dict, tokenizer: dict) -> list[dict]:
 
 def extractor_inputs(single: dict, step: dict) -> list[dict]:
     """
-    既製のモデルの feature extractor で書き出した配列 (1 つの入力) を,
+    学習済みのモデルの feature extractor で書き出した配列 (1 つの入力) を,
     モデルの入力の並びにする関数
 
     Parameters
@@ -6373,7 +6375,7 @@ def extractor_inputs(single: dict, step: dict) -> list[dict]:
 
 def processor_inputs(single: dict, step: dict) -> list[dict]:
     """
-    既製のモデルの画像の前処理器で書き出した配列を, モデルの入力の並びに
+    学習済みのモデルの画像の前処理器で書き出した配列を, モデルの入力の並びに
     する関数
 
     Parameters
@@ -6776,11 +6778,11 @@ def model_inputs(
     ----------
     result: dict
         inputs ({name, shape, dtype} の並び. 文の語の番号の入力は語彙の
-        大きさ vocabulary も. 既製のモデルの tokenizer の文は input_ids と
+        大きさ vocabulary も. 学習済みのモデルの tokenizer の文は input_ids と
         attention_mask の 2 つで, 中身の配列の行 row と, input_ids は
-        tokenizer も. 既製のモデルの特徴の抽出の音声は feature extractor の
+        tokenizer も. 学習済みのモデルの特徴の抽出の音声は feature extractor の
         入力の名前で, 最初の入力は feature_extractor も. マスクを書いた音声は
-        input_values と attention_mask の 2 つで row も. 既製のモデルの画像
+        input_values と attention_mask の 2 つで row も. 学習済みのモデルの画像
         の前処理の画像は pixel_values で, image_processor も), task, target,
         classes (区間の正解の手順で書き出したものは区間のクラス),
         target_kind (正解の文の手順で書き出したものは text, 区間の正解の
@@ -6846,9 +6848,9 @@ def model_inputs(
     single = item_input(place, info.get("splits") or {})
     inputs = None
     if single is not None:
-        # 既製のモデルの tokenizer の文は input_ids と attention_mask の 2 つ.
-        # 既製のモデルの特徴の抽出の音声は feature extractor の入力の名前.
-        # 既製のモデルの画像の前処理の画像は pixel_values.
+        # 学習済みのモデルの tokenizer の文は input_ids と attention_mask の 2 つ.
+        # 学習済みのモデルの特徴の抽出の音声は feature extractor の入力の名前.
+        # 学習済みのモデルの画像の前処理の画像は pixel_values.
         # 自前の語彙の文は, 埋め込みに要る語彙の大きさも (書き出したレシピ
         # から)
         step = pretrained_step(place, info)

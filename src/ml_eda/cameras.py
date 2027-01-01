@@ -1893,7 +1893,7 @@ def camera_message(record: dict, noun: str) -> str:
                  f"({'、'.join(scenes['examples'])}{more})")
     message = (
         f"{where} に書いたカメラの位置を、{noun} {record['count']:,} 件と組に"
-        "しました。書き出しの材料に足すと、学習のコードに次の名前で届きます: "
+        "しました。書き出しの入力データに足すと、学習のコードに次の名前で届きます: "
         f"{'、'.join(forms[name] for name in record['columns'])}。"
     )
     if scenes:

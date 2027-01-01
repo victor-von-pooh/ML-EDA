@@ -1,6 +1,6 @@
 """
 正解の手順 (レシピの target_steps). 目的変数の列を学習の正解の配列にする.
-正解の文の手順 (pretrained_tokenizer) は, 列の文を既製のモデルの tokenizer
+正解の文の手順 (pretrained_tokenizer) は, 列の文を学習済みのモデルの tokenizer
 で番号の並びにする (文を出すモデルの学習の正解にするため). 区間の正解の手順
 (segment_frames) は ml_eda.segments に, 正解の音声を入力にそろえる手順
 (align_audio) は ml_eda.audiotarget に, 正解の配列をそろえる手順
@@ -69,7 +69,7 @@ TARGET_FILE = "{split}_target"
 
 def fit_target_tokenizer(texts: list, params: dict) -> dict:
     """
-    既製のモデルの tokenizer を読み込み, 正解の文を番号にするのに要る値を
+    学習済みのモデルの tokenizer を読み込み, 正解の文を番号にするのに要る値を
     学習用の文から求める関数
 
     Parameters
@@ -119,9 +119,9 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
     pad = tokenizer.pad_token_id
     if ctc and pad is None:
         raise ValueError(
-            f"既製のモデル {model} は CTC で文を出しますが、tokenizer が"
+            f"学習済みのモデル {model} は CTC で文を出しますが、tokenizer が"
             "パディングトークン (pad_token) を持たないので、CTC の空白の"
-            "番号が分かりません。パディングトークンを持つ既製のモデルを"
+            "番号が分かりません。パディングトークンを持つ学習済みのモデルを"
             "選んでください。"
         )
     pad = eos if pad is None else int(pad)
@@ -129,7 +129,7 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
         raise ValueError(
             "この tokenizer はパディングトークン (pad_token) も終わりの番号も"
             "持たないので、正解の文の長さをそろえられません。パディング"
-            "トークンを持つ既製のモデルを選んでください。"
+            "トークンを持つ学習済みのモデルを選んでください。"
         )
     message = too_unknown(tokenizer, texts, model)
     if message is not None:
@@ -138,7 +138,7 @@ def fit_target_tokenizer(texts: list, params: dict) -> dict:
     limit = target_limit(tokenizer, model, revision)
     if limit is not None and length > limit:
         raise ValueError(
-            f"正解の文のトークン列の長さ {length} が、既製のモデルの上限 "
+            f"正解の文のトークン列の長さ {length} が、学習済みのモデルの上限 "
             f"{limit} を超えています。正解の文の"
             f"{quoted_step('pretrained_tokenizer')}の「並びの長さ」を {limit} "
             "以下にしてください。"
@@ -203,11 +203,11 @@ def too_unknown(tokenizer: Any, texts: list, model: str) -> Optional[str]:
     shown = local.name if local.is_absolute() or local.is_dir() else model
     message = (
         f"学習用の正解の文のトークンのうち {count / total:.0%} ({count} / "
-        f"{total}) が、既製のモデル {shown} の語彙に無い文字 (未知の"
+        f"{total}) が、学習済みのモデル {shown} の語彙に無い文字 (未知の"
         "トークン) になりました。このまま学習すると、その文字を出せない"
         "モデルになります。英語の wav2vec2 のように語彙が大文字だけの"
         "モデルなら、正解の表の文を大文字にそろえてください。そうでなければ、"
-        "正解の文と同じ言語と文字で学習した既製のモデルを選んでください。"
+        "正解の文と同じ言語と文字で学習した学習済みのモデルを選んでください。"
     )
 
     return message
@@ -553,7 +553,7 @@ def target_tokenizer(
     )
     if not hasattr(base, "set_prefix_tokens"):
         raise ValueError(
-            f"既製のモデルの tokenizer は、言語と課題の番号を付けられません "
+            f"学習済みのモデルの tokenizer は、言語と課題の番号を付けられません "
             f"({asked})。正解の文の{quoted_step('pretrained_tokenizer')}の"
             "言語と課題を消すか、Whisper のように言語と課題を受け付けるモデルを"
             "選んでください。"
@@ -565,7 +565,7 @@ def target_tokenizer(
     except Exception as error:
         LOGGER.warning("言語と課題を付けられません: %s", error)
         raise ValueError(
-            f"既製のモデルの tokenizer が、{asked} を受け付けませんでした。"
+            f"学習済みのモデルの tokenizer が、{asked} を受け付けませんでした。"
             "言語は japanese や english のような英語の名前、課題は "
             "transcribe (書き起こし) か translate (英語への翻訳) にして"
             "ください。"
@@ -579,7 +579,7 @@ def target_tokenizer(
 
 def target_decoding(model: str, revision: Optional[str]) -> str:
     """
-    既製のモデルの設定から, 番号の並びを文に戻すしかたを返す関数
+    学習済みのモデルの設定から, 番号の並びを文に戻すしかたを返す関数
 
     Parameters
     ----------
@@ -1021,7 +1021,7 @@ def over_length(
     )
     if limit is not None and longest > limit:
         message = head + (
-            f"既製のモデルの上限 {limit} を超える文の件を、正解の表から除いて"
+            f"学習済みのモデルの上限 {limit} を超える文の件を、正解の表から除いて"
             "ください。"
         )
         return message
@@ -1278,14 +1278,14 @@ TARGET_STEPS: dict[str, ItemStep] = {
     "pretrained_tokenizer": ItemStep(
         "pretrained_tokenizer", "text", fit_target_tokenizer,
         encode_target,
-        {"model": "既製のモデルの名前 (Hugging Face の名前)",
+        {"model": "学習済みのモデルの名前 (Hugging Face の名前)",
          "revision": "リビジョン (ブランチ、タグ、コミットのハッシュ。既定は main)",
          "length": "トークン列の長さ (既定 128)",
          "language": "先頭に付ける言語 (Whisper の japanese など。既定は"
                      "付けない)",
          "task": "先頭に付ける課題 (Whisper の transcribe か translate。"
                  "既定は付けない)"},
-        "既製のモデルの tokenizer で、正解の文を番号の並びと注意のマスクの 2 行"
+        "学習済みのモデルの tokenizer で、正解の文を番号の並びと注意のマスクの 2 行"
         "の配列にする (特別な番号を含め、長い文は切らない)",
         fit_all=True, required=("model",)
     ),
@@ -1342,7 +1342,7 @@ def describe_target_steps() -> list[dict]:
 
 def suggest_target_length(texts: list, params: dict) -> dict:
     """
-    正解の文を既製のモデルの tokenizer で番号にした長さから, 正解の文の
+    正解の文を学習済みのモデルの tokenizer で番号にした長さから, 正解の文の
     手順の並びの長さを勧める関数
 
     長さを超える文は書き出しで止まるので, 最も長い文が収まる長さを勧める.
@@ -1362,7 +1362,7 @@ def suggest_target_length(texts: list, params: dict) -> dict:
     ----------
     suggested: dict
         count (数えた文の数), longest (最も長い文のトークンの数. 文が無け
-        れば 0), limit (既製のモデルの上限. 分からなければ None), over
+        れば 0), limit (学習済みのモデルの上限. 分からなければ None), over
         (上限を超える文の数), length (勧める長さ. 最も長い文を 8 の倍数に
         切り上げ, 上限までに収めたもの. 1 以上)
 
@@ -1382,7 +1382,7 @@ def suggest_target_length(texts: list, params: dict) -> dict:
         )
     if not params.get("model"):
         raise ValueError(
-            f"正解の文の{quoted_step('pretrained_tokenizer')}の「既製のモデル"
+            f"正解の文の{quoted_step('pretrained_tokenizer')}の「学習済みのモデル"
             "の名前」を入れてください。"
         )
     model = str(params["model"])

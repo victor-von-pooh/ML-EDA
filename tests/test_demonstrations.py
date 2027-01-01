@@ -454,7 +454,7 @@ def test_draft_is_exported(tmp_path: Path) -> None:
     assert [len(episodes) for episodes in kept] == [4, 1, 1]
     assert len(set.union(*kept)) == EPISODES
 
-    # 足した材料の新しい 1 件も, 同じ場所の書き方で読める
+    # 足した入力データの新しい 1 件も, 同じ場所の書き方で読める
     place = data.frame["camera_wrist"].iloc[0]
     assert dataset.transform_material(
         "camera_wrist", place, data.source

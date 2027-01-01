@@ -302,7 +302,7 @@ def test_counts_follow_the_real_resampling(source: int, rate: int) -> None:
 @pytest.mark.parametrize("kind", LOADERS)
 def test_advice_can_be_replaced(tmp_path: Path, kind: str) -> None:
     """
-    手順の文は「材料 … の 1 件ごとの前処理に」で始まるか (ML-Quest が, そこから後ろを
+    手順の文は「入力データ … の 1 件ごとの前処理に」で始まるか (ML-Quest が, そこから後ろを
     自分の下書きの文に替える)
     """
     data = load_data(write_takes(
@@ -310,5 +310,5 @@ def test_advice_can_be_replaced(tmp_path: Path, kind: str) -> None:
         ((8, 8, 3), (8, 8, 3), (12, 8, 3))
     ), loader=LOADERS[kind], folders="pair")
     message = found_codes(data)["paired_shapes"]["message"]
-    left = re.sub(r"材料 \S+ の 1 件ごとの前処理に.*$", "", message)
+    left = re.sub(r"入力データ \S+ の 1 件ごとの前処理に.*$", "", message)
     assert left.endswith("。") and "手順" not in left

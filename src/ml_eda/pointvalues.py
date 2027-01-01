@@ -107,7 +107,7 @@ def different_text(
 
 def mark_point_values(source: dict, kind: str, recipe: dict) -> None:
     """
-    点ごとの値の材料に, 点群と同じ点を選ぶ印を付ける関数
+    点ごとの値の入力データに, 点群と同じ点を選ぶ印を付ける関数
 
     レシピに書いていなくても付ける. 付けないと, 点を選んだ点群と値の組が崩れたまま書
     き出すため
@@ -117,7 +117,7 @@ def mark_point_values(source: dict, kind: str, recipe: dict) -> None:
     source: dict
         読み込みの記録 (Data.source)
     kind: str
-        先頭の材料の種類
+        先頭の入力データの種類
     recipe: dict
         レシピ (materials を書き換える)
 
@@ -137,12 +137,12 @@ def mark_point_values(source: dict, kind: str, recipe: dict) -> None:
 
 def is_point_values(material: dict) -> bool:
     """
-    点ごとの値の材料かを返す関数
+    点ごとの値の入力データかを返す関数
 
     Parameters
     ----------
     material: dict
-        mark_point_values を通したレシピの材料
+        mark_point_values を通したレシピの入力データ
 
     Returns
     ----------

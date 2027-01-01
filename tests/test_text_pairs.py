@@ -53,13 +53,13 @@ def write_sentences(root: Path, count: int = 8) -> None:
 
 def pair_recipe(model: str, length: int = 8) -> dict:
     """
-    文を既製のモデルの tokenizer で番号にし, 正解の文も同じモデルの
+    文を学習済みのモデルの tokenizer で番号にし, 正解の文も同じモデルの
     tokenizer で番号にするレシピを返す関数
 
     Parameters
     ----------
     model: str
-        既製のモデルの名前 (手元のディレクトリ)
+        学習済みのモデルの名前 (手元のディレクトリ)
     length: int = 8
         入力と正解の並びの長さ
 

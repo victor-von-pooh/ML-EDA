@@ -145,7 +145,7 @@ def test_uneven_items_are_fitted(
     for value in item[30:]:
         np.testing.assert_allclose(value, raw.mean(axis=0), rtol=1e-6)
 
-    # 長さだけで正解が当たるデータに気付けるように, 自動では正解にも材料にもしない
+    # 長さだけで正解が当たるデータに気付けるように, 自動では正解にも入力データにもしない
     assert "length" not in value_columns(data)
     found = told(data)["fitted_lengths"]
     assert found["severity"] == "info"

@@ -246,7 +246,7 @@ def test_items_after_stacks(tmp_path: Path) -> None:
 def test_three_kinds(tmp_path: Path) -> None:
     """
     3 種類の配列は, 今までどおりに読めるなら設定を選ぶまで読み方を変えず, 選べば残
-    りも材料になることを確認する関数
+    りも入力データになることを確認する関数
 
     Parameters
     ----------

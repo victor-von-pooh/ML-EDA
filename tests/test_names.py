@@ -296,7 +296,7 @@ def test_dataset_form_names() -> None:
 
 def test_revision_is_named_in_japanese() -> None:
     """
-    既製のモデルを使う手順で, revision の名前と説明が他の段階の画面と
+    学習済みのモデルを使う手順で, revision の名前と説明が他の段階の画面と
     同じ「リビジョン」になっているかを確かめる関数
 
     Parameters

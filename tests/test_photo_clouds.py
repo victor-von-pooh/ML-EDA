@@ -92,9 +92,9 @@ def check_numbers(arrays: dict[str, np.ndarray], name: str) -> None:
     Parameters
     ----------
     arrays: dict[str, np.ndarray]
-        材料の名前から配列
+        入力データの名前から配列
     name: str
-        点群の材料の名前
+        点群の入力データの名前
 
     Returns
     ----------
@@ -186,7 +186,7 @@ def test_uneven_clouds_are_matched(
     root = write_shapes(tmp_path / "data", counts=counts)
     data = load_data(root, loader="image_folder", folders="pair")
     message = found_codes(data)["paired_shapes"]["message"]
-    assert "材料 cloud の 1 件ごとの前処理に" in message
+    assert "入力データ cloud の 1 件ごとの前処理に" in message
     assert [text for text in texts if text not in message] == []
     recipe = draft(data)
     assert recipe["materials"][0]["item_steps"] == [
@@ -299,7 +299,7 @@ def test_uneven_clouds_are_noted(
     tmp_path: Path, counts: tuple, lost: tuple, text: str
 ) -> None:
     """
-    手順の無い点群の材料で, 書き出しが失敗するか, 数でない値が残るときに, 足す手順を
+    手順の無い点群の入力データで, 書き出しが失敗するか, 数でない値が残るときに, 足す手順を
     伝えるか
     """
     root = write_shapes(tmp_path / "data", counts=counts, lost=lost)

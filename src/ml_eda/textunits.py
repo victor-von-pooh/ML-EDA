@@ -24,10 +24,10 @@ SHORTER = 0.2
 # 当てはめた部分語の区切り (同じ語彙は 1 度だけ作る)
 SUBWORD_CACHE: dict[str, Any] = {}
 
-# 読み込んだ既製のモデルの tokenizer (モデルの名前と revision ごとに 1 度だけ)
+# 読み込んだ学習済みのモデルの tokenizer (モデルの名前と revision ごとに 1 度だけ)
 PRETRAINED_CACHE: dict[tuple[str, Optional[str]], Any] = {}
 
-# 既製のモデルの tokenizer を入れる入れ方. extra の名前ではなくパッケージを
+# 学習済みのモデルの tokenizer を入れる入れ方. extra の名前ではなくパッケージを
 # 挙げる. ML-EDA を git や path から入れたアプリの環境では, extra の形で入れ
 # 直しても何も入らないため. 中身は extra huggingface と同じ
 PRETRAINED_INSTALL = 'pip install "transformers>=4.40" "sentencepiece>=0.2"'
@@ -380,7 +380,7 @@ def compare_tokenizers(
 
 def has_pretrained() -> bool:
     """
-    既製のモデルの tokenizer と feature extractor に使うライブラリ
+    学習済みのモデルの tokenizer と feature extractor に使うライブラリ
     (transformers) があるかを返す関数
 
     Parameters
@@ -402,7 +402,7 @@ def has_pretrained() -> bool:
 
 def pretrained_tokenizer(model: str, revision: Optional[str]) -> Any:
     """
-    既製のモデルの tokenizer を読み込む関数 (配布元のコードは動かさない)
+    学習済みのモデルの tokenizer を読み込む関数 (配布元のコードは動かさない)
 
     Parameters
     ----------
@@ -428,7 +428,7 @@ def pretrained_tokenizer(model: str, revision: Optional[str]) -> Any:
         return tokenizer
     if not has_pretrained():
         raise ValueError(
-            "既製のモデルの tokenizer には transformers が必要です "
+            "学習済みのモデルの tokenizer には transformers が必要です "
             f"({PRETRAINED_INSTALL})。"
         )
     from transformers import AutoTokenizer
@@ -445,7 +445,7 @@ def pretrained_tokenizer(model: str, revision: Optional[str]) -> Any:
         local = Path(model).expanduser()
         shown = local.name if local.is_absolute() or local.is_dir() else model
         raise ValueError(
-            f"既製のモデル {shown} の tokenizer を読めませんでした。"
+            f"学習済みのモデル {shown} の tokenizer を読めませんでした。"
             "モデルの名前とリビジョンが正しいか (Hugging Face の名前の場合は、"
             "ネットワークに接続できるかも) を確認してください。配布元のコードを"
             "動かす必要のある tokenizer は使えません。"

@@ -102,7 +102,7 @@ ENTRY_STEPS = {
     "point_cloud": ("sample_points",),
 }
 
-# 既製のモデルを読む手順 (transformers が要る)
+# 学習済みのモデルを読む手順 (transformers が要る)
 PRETRAINED_STEPS = (
     "pretrained_tokenizer", "pretrained_feature_extractor",
     "pretrained_image_processor"
@@ -847,12 +847,12 @@ def encode_tokens(text: str, params: dict, state: dict) -> list[int]:
 
 def fit_pretrained(items: list, params: dict) -> dict:
     """
-    既製のモデルの tokenizer を読み込み, 使ったモデルと revision を返す関数
+    学習済みのモデルの tokenizer を読み込み, 使ったモデルと revision を返す関数
 
     Parameters
     ----------
     items: list
-        学習用の文 (使わない. 語彙は既製のモデルのもの)
+        学習用の文 (使わない. 語彙は学習済みのモデルのもの)
     params: dict
         model (モデルの名前), revision (省けば既定), length (トークン列の
         長さ, 既定 128)
@@ -879,14 +879,14 @@ def fit_pretrained(items: list, params: dict) -> dict:
     if tokenizer.pad_token is None:
         raise ValueError(
             "この tokenizer はパディングトークン (pad_token) を持たないので、"
-            "トークン列の長さをそろえられません。文の分類に向く既製のモデル"
+            "トークン列の長さをそろえられません。文の分類に向く学習済みのモデル"
             " (BERT など) を選んでください。"
         )
     length = int(params.get("length", 128))
     limit = getattr(tokenizer, "model_max_length", None)
     if isinstance(limit, int) and 0 < limit < 10 ** 6 and length > limit:
         raise ValueError(
-            f"トークン列の長さ {length} が、既製のモデルの上限 {limit} を"
+            f"トークン列の長さ {length} が、学習済みのモデルの上限 {limit} を"
             "超えています。"
             f"{quoted_step('pretrained_tokenizer')}の「並びの長さ」を {limit} 以下"
             "にしてください。"
@@ -901,7 +901,7 @@ def fit_pretrained(items: list, params: dict) -> dict:
 
 def encode_pretrained(text: str, params: dict, state: dict) -> np.ndarray:
     """
-    文を既製のモデルの tokenizer で, input_ids と attention_mask の決まった
+    文を学習済みのモデルの tokenizer で, input_ids と attention_mask の決まった
     長さの 2 行の配列にする関数
 
     Parameters
@@ -947,7 +947,7 @@ def cut_text_note(
     load: Callable[[int], Any], steps: list, positions: dict, arrays: dict
 ) -> str:
     """
-    既製のモデルの tokenizer で番号にしたときに, 長すぎて後ろを切った文の件数の
+    学習済みのモデルの tokenizer で番号にしたときに, 長すぎて後ろを切った文の件数の
     注意を作る関数
 
     Parameters
@@ -1097,9 +1097,9 @@ def to_array(item: Any, kind: str) -> np.ndarray:
     ----------
     array: np.ndarray
         画像は (チャンネル, 高さ, 幅) の float32 (0 から 1, 正規化した
-        場合と既製のモデルの画像の前処理の後はその値), 点群は (点の数, 3)
+        場合と学習済みのモデルの画像の前処理の後はその値), 点群は (点の数, 3)
         の float32, 文は番号の並び, 音声は (チャンネル, サンプル数) の
-        float32 (既製のモデルの特徴の抽出の後は feature extractor の入力の
+        float32 (学習済みのモデルの特徴の抽出の後は feature extractor の入力の
         配列のまま), 数値の配列は (チャンネル, 空間...) の float32 (複素数は
         complex64)
     """
@@ -1107,7 +1107,7 @@ def to_array(item: Any, kind: str) -> np.ndarray:
     if kind == "pointcloud" and isinstance(item, dict):
         return np.asarray(item["points"], dtype=np.float32)
     if kind == "audio":
-        # 既製のモデルの特徴の抽出の後は, 既に学習に渡す配列
+        # 学習済みのモデルの特徴の抽出の後は, 既に学習に渡す配列
         if isinstance(item, np.ndarray):
             return item
         return audio_array(item)
@@ -1146,7 +1146,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
     ----------
     ValueError
         並びでない, 知らない手順, 種類に合わない手順, 引数が足りない,
-        文に vocabulary が無い場合, 既製のモデルの tokenizer の並びの長さが
+        文に vocabulary が無い場合, 学習済みのモデルの tokenizer の並びの長さが
         1 以上の整数でない場合
     """
     # 1 つずつ, 名前と種類と省けない引数を確かめる
@@ -1178,7 +1178,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
                         "(pip install tokenizers)。"
                     )
 
-        # 既製のモデルの tokenizer, feature extractor, 画像の前処理器
+        # 学習済みのモデルの tokenizer, feature extractor, 画像の前処理器
         # (当てはめにも, 当てはめた後に 1 件へ使うときにも transformers が
         # 要る)
         if op in PRETRAINED_STEPS:
@@ -1190,7 +1190,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
                     f"({PRETRAINED_INSTALL})。"
                 )
 
-        # 既製のモデルの tokenizer の並びの長さ (1 以上の整数)
+        # 学習済みのモデルの tokenizer の並びの長さ (1 以上の整数)
         if op == "pretrained_tokenizer" and isinstance(spec, dict) and (
             "length" in spec
         ):
@@ -1207,7 +1207,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
         if kind == "audio":
             check_audio_params(op, spec)
 
-    # 文は語彙か既製のモデルの tokenizer で番号にしないと学習に渡せない
+    # 文は語彙か学習済みのモデルの tokenizer で番号にしないと学習に渡せない
     ops = [s["op"] for s in steps]
     if kind == "text" and not {"vocabulary", "pretrained_tokenizer"} & set(
         ops
@@ -1217,7 +1217,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
             f"{quoted_step('pretrained_tokenizer')}の手順で番号にしてください。"
         )
 
-    # 既製のモデルの tokenizer は文を読む最後の手順で, 自前の語彙とは
+    # 学習済みのモデルの tokenizer は文を読む最後の手順で, 自前の語彙とは
     # 一緒に使わない (番号にしたトークン列は文として読めないため)
     if "pretrained_tokenizer" in ops and (
         ops[-1] != "pretrained_tokenizer" or "vocabulary" in ops
@@ -1229,7 +1229,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
             "ください。"
         )
 
-    # 既製のモデルの特徴の抽出の置き方 (最後に 1 つだけ. 推論で渡す音声の
+    # 学習済みのモデルの特徴の抽出の置き方 (最後に 1 つだけ. 推論で渡す音声の
     # 周波数を学習とそろえるため, 前に周波数をそろえる手順)
     step = "pretrained_feature_extractor"
     if step in ops and (
@@ -1241,7 +1241,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
             f"その前に{quoted_step('resample')}を置いてください。"
         )
 
-    # 既製のモデルの画像の前処理の置き方 (最後に 1 つだけ. 学習用の平均と
+    # 学習済みのモデルの画像の前処理の置き方 (最後に 1 つだけ. 学習用の平均と
     # 標準偏差の正規化とは一緒に使わない. 前処理器がモデルの学んだ値で
     # 正規化するため)
     image = "pretrained_image_processor"
@@ -1251,7 +1251,7 @@ def check_item_steps(steps: Any, kind: str) -> None:
         raise ValueError(
             f"{quoted_step(image)}は 1 件ごとの前処理の最後に 1 つだけ置き、"
             f"{quoted_step('normalize')}とは一緒に使わないでください。"
-            "既製のモデルが学習したときの値で正規化するためです。"
+            "学習済みのモデルが学習したときの値で正規化するためです。"
         )
 
     # 元の数は 1 色なので, 色を 3 つにする手順とは一緒に使わない
@@ -1417,7 +1417,7 @@ def unaligned_image(ops: set) -> bool:
     ----------
     unaligned: bool
         元の画像の大きさか色の形式が違えば, 書き出しで形がそろわない手順か
-        (既製のモデルの画像の前処理器は, どちらもそろえる)
+        (学習済みのモデルの画像の前処理器は, どちらもそろえる)
     """
     unaligned = "pretrained_image_processor" not in ops and (
         "resize" not in ops or not ops & {"rgb", "grayscale"}
@@ -1480,7 +1480,7 @@ def audio_notes(frame: pd.DataFrame, ops: set) -> list[str]:
         注意
     """
     # 周波数, チャンネル, 長さのうち, そろえる手順の無いもの (周波数を
-    # そろえる場合, 長さは秒での比べ. 既製のモデルの特徴の抽出も長さを
+    # そろえる場合, 長さは秒での比べ. 学習済みのモデルの特徴の抽出も長さを
     # そろえる)
     length = "duration" if "resample" in ops else "frames"
     checks = (
@@ -1859,12 +1859,12 @@ def register_builtin_item_steps() -> None:
     ))
     register_item_step(ItemStep(
         "pretrained_tokenizer", "text", fit_pretrained, encode_pretrained,
-        {"model": "既製のモデルの名前 (Hugging Face の名前)",
+        {"model": "学習済みのモデルの名前 (Hugging Face の名前)",
          "revision": "リビジョン (ブランチ、タグ、コミットのハッシュ。既定は main)",
          "length": "トークン列の長さ (既定 128)",
          "prefix": "文の前に付ける言葉 (「query: 」のような決まった言葉を付け"
                    "て学習したモデルで使う)"},
-        "既製のモデルの tokenizer で、input_ids と attention_mask を決まった"
+        "学習済みのモデルの tokenizer で、input_ids と attention_mask を決まった"
         "長さの 2 行の配列にする",
         required=("model",)
     ))
@@ -1910,21 +1910,21 @@ def register_builtin_item_steps() -> None:
     register_item_step(ItemStep(
         "pretrained_feature_extractor", "audio", fit_extractor,
         apply_extractor,
-        {"model": "既製のモデルの名前 (Hugging Face の名前)",
+        {"model": "学習済みのモデルの名前 (Hugging Face の名前)",
          "revision": "リビジョン (ブランチ、タグ、コミットのハッシュ。既定は main)",
          "seconds": "そろえる長さ (秒)。波形をそのまま受けるモデルだけ"},
-        "既製のモデルの feature extractor で、そのモデルが学習したときと同じ"
+        "学習済みのモデルの feature extractor で、そのモデルが学習したときと同じ"
         "特徴を取り出す (最後に置き、前に周波数をそろえる)",
         required=("model",), fit_count=1
     ))
 
-    # 既製のモデルの画像の前処理 (画像の最後に置く)
+    # 学習済みのモデルの画像の前処理 (画像の最後に置く)
     register_item_step(ItemStep(
         "pretrained_image_processor", "image", fit_image_processor,
         apply_image_processor,
-        {"model": "既製のモデルの名前 (Hugging Face の名前)",
+        {"model": "学習済みのモデルの名前 (Hugging Face の名前)",
          "revision": "リビジョン (ブランチ、タグ、コミットのハッシュ。既定は main)"},
-        "既製のモデルの画像の前処理器で、そのモデルが学習したときと同じ大きさと"
+        "学習済みのモデルの画像の前処理器で、そのモデルが学習したときと同じ大きさと"
         "正規化の pixel_values にする (最後に置く)",
         required=("model",), fit_count=1
     ))

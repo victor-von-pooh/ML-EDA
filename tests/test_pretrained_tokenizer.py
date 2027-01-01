@@ -115,7 +115,7 @@ def fake_hub(monkeypatch: pytest.MonkeyPatch) -> list:
 
 def test_pretrained_export(tmp_path: Path, fake_hub: list) -> None:
     """
-    既製のモデルの tokenizer で, 文が input_ids と attention_mask の配列で
+    学習済みのモデルの tokenizer で, 文が input_ids と attention_mask の配列で
     書き出され, モデルの名前と固定した revision がレシピに残ることを
     確認する関数 (ネットワークを使わない)
 
@@ -216,7 +216,7 @@ def test_prefix_and_cut_texts(tmp_path: Path, fake_hub: list) -> None:
         "materials": [{"name": "about", "kind": "text", "column": "説明",
                        "item_steps": [step]}]
     }).notes if "切った" in text]
-    assert note.startswith("材料 about: 長すぎて後ろを切った文が 12 件あります")
+    assert note.startswith("入力データ about: 長すぎて後ろを切った文が 12 件あります")
 
 
 def test_pretrained_checks(tmp_path: Path, fake_hub: list) -> None:
@@ -244,7 +244,7 @@ def test_pretrained_checks(tmp_path: Path, fake_hub: list) -> None:
     ):
         with pytest.raises(ValueError, match="最後に"):
             check_item_steps(steps, "text")
-    with pytest.raises(ValueError, match="既製のモデルの名前"):
+    with pytest.raises(ValueError, match="学習済みのモデルの名前"):
         check_item_steps([{"op": "pretrained_tokenizer"}], "text")
     check_item_steps([{"op": "normalize_text"}, step], "text")
 

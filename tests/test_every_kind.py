@@ -91,7 +91,7 @@ def partners(data: Data) -> dict[str, str]:
     Returns
     ----------
     found: dict[str, str]
-        相手の材料の名前から種類
+        相手の入力データの名前から種類
     """
     found = {item["name"]: item["kind"]
              for item in data.source.get("paired_files") or []}
@@ -153,7 +153,7 @@ def test_cloud_without_side_name(
     form: str
         場所の形
     name: str
-        相手の材料の名前
+        相手の入力データの名前
 
     Returns
     ----------
@@ -482,7 +482,7 @@ def test_guess_reads_table_like_loading(
     kind: str
         件の種類
     names: Optional[list[str]]
-        相手の材料の名前 (読み込めないなら None)
+        相手の入力データの名前 (読み込めないなら None)
 
     Returns
     ----------
