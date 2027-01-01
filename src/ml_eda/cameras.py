@@ -345,7 +345,7 @@ def read_transforms_file(
         shift = 0.0 if pixel is None else 0.5 - pixel
         opencv = forward_sign({"coordinate_convention": convention}) > 0
 
-        # 分け方は, ファイルの名前か, 分け方ごとの写真の並びに
+        # 分け方はファイルの名前か, 分け方ごとの写真の並びに
         title = SPLIT_TRANSFORMS.fullmatch(file.name)
         given = GIVEN_SPLITS.get(title[1].lower(), "") if title else ""
         listed = {

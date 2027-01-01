@@ -598,7 +598,7 @@ def part_boundary(
     if not data.source.get("sound_split"):
         return assigned
 
-    # 手順で落とした区間は, 比べる相手にも除く行にもしない
+    # 手順で落とした区間は比べる相手にも除く行にもしない
     names = pd.Series(None, index=range(len(data.frame)), dtype=object)
     names.iloc[rows] = assigned.to_numpy()
     before = names.shift()

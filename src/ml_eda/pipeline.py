@@ -3818,7 +3818,7 @@ def prepare(
             notes.append(NO_TASK_NOTE)
         check_target_values(frames, str(target), target_steps)
         if not read_items:
-            # 粗くして消える変化が大きいことは, 書き出す前に手順を直せるように, 数件
+            # 粗くして消える変化が大きいことは書き出す前に手順を直せるように, 数件
             # だけ読んで伝える
             notes.extend(settle_coarse(
                 data, recipe, item_reader(data), positions["train"],

@@ -856,7 +856,7 @@ def read_planned(
         check_inside(base, plan["table"], METADATA_TABLE)
         table = read_metadata(plan["table"], kind)
         if plan["optional"]:
-            # ファイルとの結び付け方は, ラベルの表と同じ (拡張子の無い名前も当てる)
+            # ファイルとの結び付け方はラベルの表と同じ (拡張子の無い名前も当てる)
             keys = file_keys(root, files)
             places = [find_file(keys, value)
                       for value in table[METADATA_FILE].fillna("")]
