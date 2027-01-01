@@ -1,15 +1,12 @@
 """
-数値の配列の格子を粗くする, 1 件ごとの前処理 coarsen_array. 細かい格子のままでは
-学習のメモリが足りない課題のために, 隣り合う点を決めた数ずつ 1 点にまとめる
+数値の配列の格子を粗くする, 1 件ごとの前処理 coarsen_array. 隣り合う点を決めた
+数ずつ 1 点にまとめる
 
-- 正解も同じ格子なら, 正解にも同じ割合でかける (align_array が, まとめる点の数を
-  この手順から読む). 入力だけを粗くすると, 正解の位置と合わなくなるため
-- 小数と複素数は平均する. 測れなかった所の印 (0 や -9999) や種類の番号がある配列は
-  平均しない. 印と測れた値や, 違う種類の番号が混ざるのを防ぐため. 入力と正解の
-  どちらかにあれば, 全てのチャンネルで同じ位置の 1 点を使う
-- 割り切れない軸は終わりの点を使わない. 点の間隔を全ての位置でそろえるため
-- dataset.yaml の arrays の shape は粗くした後の形で, 元の形は coarsened に書く.
-  新しい 1 件は元の形で受け取る
+- 正解も同じ格子なら同じ割合でかける (位置が合わなくなるため)
+- 小数と複素数は平均する. 入力と正解のどちらかに測れなかった所の印や種類の番号
+  があれば, 値が混ざるのを防ぐため, 全てのチャンネルで同じ位置の 1 点を使う
+- 割り切れない軸は終わりの点を使わない (間隔をそろえるため)
+- arrays の shape は粗くした後の形で, 元の形は coarsened に書く
 """
 from itertools import chain
 from math import prod
@@ -31,25 +28,24 @@ METHODS = ("auto", "mean", "point")
 # 明るさは 1 枚に 100 種類ほどある)
 KIND_LIMIT = 64
 
-# 端の値 (最小か最大) を印とみなす, 他の値との隔たりの下限 (他の値の標準偏差の
-# 倍数と, 最大の大きさに占める割合. 割合は同じ値の丸めの差を除くため) と, 他の
-# 値が占める割合の下限 (点の音源のような, ほとんどが 0 で数点だけ値がある場の 0
-# は印ではないため)
+# 端の値 (最小か最大) を印とみなす, 他の値との隔たりの下限 (標準偏差の倍数と,
+# 最大の大きさに占める割合. 割合は丸めの差を除くため) と, 他の値が占める割合の下限 (ほとんどが 0 で数点
+# だけ値がある場の 0 は印ではないため)
 MARK_GAP = 2
 MARK_SHARE = 0.001
 FIELD_SHARE = 0.01
 
-# 印と, 消える変化を調べる学習用の件数の上限. 書き出しの前に画面で伝えるときは, 手順を
-# 変えるたびに読むので少なくする
+# 印と, 消える変化を調べる学習用の件数の上限 (画面で伝えるときは, 手順を
+# 変えるたびに読むので少なくする)
 CHECKED_ITEMS, EARLY_ITEMS = 10, 3
 
-# 粗くして消える変化を伝える, 値のばらつきに占める割合の下限 (波では, 1 つの波長に
-# 残る点が 4 つより少なくなると, この割合を超える)
+# 粗くして消える変化を伝える, 値のばらつきに占める割合の下限 (波では, 1 つの
+# 波長に残る点が 4 つより少なくなると超える)
 LOST_LIMIT = 0.2
 
 
 class Plan(NamedTuple):
-    # 入力と正解の, 軸ごとの 1 つにまとめる点の数 (正解の配列が無ければ None)
+    # 軸ごとの 1 つにまとめる点の数 (正解の配列が無ければ None)
     cells: list[int]
     target_cells: Optional[list[int]]
 
@@ -155,7 +151,7 @@ def axis_cells(value: Any, space: tuple, name: str) -> list[int]:
     Raises
     ----------
     ValueError
-        並びの長さが軸の数と違う場合と, まとめる点の数が軸の長さを超える場合
+        並びの長さが軸の数と違うか, 点の数が軸の長さを超える場合
     """
     cells = [int(value)] * len(space) if is_count(value) else [
         int(size) for size in value
@@ -200,14 +196,14 @@ def coarse_step(steps: Optional[list]) -> Optional[dict]:
 
 def coarse_plan(step: dict, sides: dict, paired: bool) -> Plan:
     """
-    入力と正解の格子から, 軸ごとのまとめる点の数を決める関数
+    入力と正解の格子から, 軸ごとにまとめる点の数を決める関数
 
     Parameters
     ----------
     step: dict
         格子を粗くする手順
     sides: dict
-        読み込みの記録の arrays (input と target の shape を読む)
+        読み込みの記録の arrays
     paired: bool
         正解の配列を書き出すか
 
@@ -219,9 +215,8 @@ def coarse_plan(step: dict, sides: dict, paired: bool) -> Plan:
     Raises
     ----------
     ValueError
-        まとめる点の数が格子と合わない場合, 正解の配列が無いのに正解でまとめる
-        点の数を書いた場合, 同じ格子なのに入力と違う数を書いた場合, 格子が
-        違うのに正解でまとめる点の数を書いていない場合
+        まとめる点の数が格子と合わない場合と, 正解でまとめる点の数を書くか
+        どうかが, 正解の有無や格子と合わない場合
     """
     space = tuple(int(size) for size in sides["input"]["shape"][1:])
     cells = axis_cells(step["cells"], space, "cells")
@@ -234,8 +229,8 @@ def coarse_plan(step: dict, sides: dict, paired: bool) -> Plan:
             )
         return Plan(cells, None)
 
-    # 格子が同じなら同じ割合. 違うときは, 片方だけが粗くなったことに気付けない
-    # ので, 書いてもらう
+    # 格子が同じなら同じ割合. 違うときは, 片方だけ粗くなっても
+    # 気付けないので書いてもらう
     other = tuple(int(size) for size in sides["target"]["shape"][1:])
     if asked is None:
         if other != space:
@@ -350,9 +345,9 @@ def coarsen_array(item: np.ndarray, params: dict, state: dict) -> np.ndarray:
     item: np.ndarray
         (チャンネル, 空間...) の配列
     params: dict
-        使わない (軸ごとの数とまとめ方は state)
+        使わない
     state: dict
-        cells と method (settle_coarse が決めた値)
+        settle_coarse が決めた cells と method
 
     Returns
     ----------
@@ -380,12 +375,12 @@ def coarsen_target(item: np.ndarray, steps: Optional[list]) -> np.ndarray:
     item: np.ndarray
         (チャンネル, 空間...) の配列
     steps: Optional[list]
-        1 件ごとの前処理 (settle_coarse が値を決めたもの)
+        1 件ごとの前処理 (値を決めたもの)
 
     Returns
     ----------
     coarse: np.ndarray
-        粗くした配列 (格子を粗くする手順が無ければ, 元のまま)
+        粗くした配列 (手順が無ければ元のまま)
     """
     step = coarse_step(steps)
     if step is None:
@@ -398,8 +393,7 @@ def coarsen_target(item: np.ndarray, steps: Optional[list]) -> np.ndarray:
 
 def is_marked(values: np.ndarray) -> bool:
     """
-    1 つのチャンネルに, 平均してはいけない値 (測れなかった所の印か種類の番号) が
-    ありそうかを返す関数
+    1 つのチャンネルに, 平均してはいけない値がありそうかを返す関数
 
     Parameters
     ----------
@@ -409,8 +403,8 @@ def is_marked(values: np.ndarray) -> bool:
     Returns
     ----------
     marked: bool
-        種類の少ない整数だけの場合と, 最小か最大の値が 2 か所以上にあり, 他の値
-        から離れている場合に True. 全て同じ値なら False (平均しても変わらない)
+        種類の少ない整数だけか, 最小か最大の値が 2 か所以上にあって他の値から
+        離れていれば True (全て同じ値なら False)
     """
     whole = not np.iscomplexobj(values)
     flat = (values if whole else magnitude(values)).ravel()
@@ -422,7 +416,7 @@ def is_marked(values: np.ndarray) -> bool:
     ):
         return True
 
-    # 測れなかった所を 0 や -9999 で埋めた場. 値がその値まで続いている場 (壁で 0 に
+    # 測れなかった所を 0 や -9999 で埋めた場. 値がその値まで続く場 (壁で 0 に
     # なる流れなど) は離れないので, 印とみなさない. 複素数は大きさが場所ごとに
     # 一定の波もあるので, 0 で埋めた所だけを見る
     marked = False
@@ -446,7 +440,7 @@ def detail_sums(
     item: np.ndarray, cells: list[int]
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    1 件の値のばらつきのうち, まとめる点の中の変化を, チャンネルごとに求める関数
+    まとめる点の中の変化を, チャンネルごとに求める関数
 
     Parameters
     ----------
@@ -458,8 +452,8 @@ def detail_sums(
     Returns
     ----------
     sums: tuple[np.ndarray, np.ndarray]
-        まとめる点の中の変化の二乗和と, 全ての点の二乗和 (どちらもチャンネル
-        ごとの float64 の配列で, 件の平均からの差で求める)
+        まとめる点の中の変化の二乗和と, 全ての点の二乗和 (チャンネルごとの
+        float64 の配列)
     """
     # 使わない終わりの点を除いてから, 件の平均との差を取る
     counts = coarse_space(item.shape[1:], cells)
@@ -480,8 +474,7 @@ def survey(
     items: Iterable[np.ndarray], cells: list[int]
 ) -> tuple[bool, np.ndarray]:
     """
-    学習用の件から, 平均してはいけない値があるかと, 粗くして消える変化の割合を
-    求める関数
+    学習用の件から, 平均してはいけない値と消える変化の割合を求める関数
 
     Parameters
     ----------
@@ -493,8 +486,7 @@ def survey(
     Returns
     ----------
     found: tuple[bool, np.ndarray]
-        平均してはいけない値がありそうかと, チャンネルごとの消える割合 (0 から
-        1. 値の変化が無いチャンネルは 0)
+        平均してはいけない値がありそうかと, チャンネルごとの消える割合
     """
     marked = False
     inside: Any = 0.0
@@ -522,18 +514,18 @@ def settle_coarse(
     data: Data
         読み込んだデータ
     recipe: dict
-        レシピ (格子を粗くする手順の state に, 決めた値を書き込む)
+        レシピ (手順の state に決めた値を書き込む)
     load: Callable[[int], np.ndarray]
         元のデータの位置から入力の 1 件を読む関数
     rows: list[int]
-        学習用の件の, 元のデータの位置 (1 件以上)
+        学習用の件の位置 (1 件以上)
     limit: int = CHECKED_ITEMS
         調べる件数の上限
 
     Returns
     ----------
     notes: list[str]
-        まとめ方と, 粗くして消える変化の注意 (手順が無ければ空)
+        まとめ方と消える変化の注意 (手順が無ければ空)
 
     Raises
     ----------
@@ -630,7 +622,7 @@ def lost_note(sides: dict, lost: dict[str, np.ndarray]) -> str:
     Parameters
     ----------
     sides: dict
-        読み込みの記録の arrays (channels を読む)
+        読み込みの記録の arrays
     lost: dict[str, np.ndarray]
         input か target から, チャンネルごとの消える割合
 
@@ -688,8 +680,8 @@ def shape_notes(data: Data, recipe: dict) -> list[str]:
     Returns
     ----------
     notes: list[str]
-        元の格子, まとめる点の数, 粗くした格子と, 割り切れない軸の点. 正解も
-        粗くするなら, 推論の答えの格子も (手順が無ければ空)
+        元の格子, まとめる点の数, 粗くした格子, 割り切れない軸の点と, 正解も
+        粗くするなら推論の答えの格子 (手順が無ければ空)
 
     Raises
     ----------
@@ -747,8 +739,8 @@ def coarse_side(side: dict, cells: list[int], method: str) -> dict:
     Returns
     ----------
     described: dict
-        shape を粗くした後の形にし, coarsened に元の形 (shape), まとめる点の数
-        (cells), まとめ方 (method) を足した説明. 粗くしない配列は元のまま
+        shape を粗くした後の形にし, coarsened に元の形, cells, method を
+        足した説明 (粗くしない配列は元のまま)
     """
     if all(cell == 1 for cell in cells):
         return side
@@ -771,7 +763,7 @@ def coarse_sides(sides: dict, steps: Optional[list]) -> dict:
     sides: dict
         読み込みの記録の arrays
     steps: Optional[list]
-        1 件ごとの前処理 (settle_coarse が値を決めたもの)
+        1 件ごとの前処理 (値を決めたもの)
 
     Returns
     ----------

@@ -10,16 +10,16 @@ from ml_eda.profile import infer_type, to_json
 # 散布図と 2 次元の図を描けるデータの種類
 POINT_KINDS = ("table", "timeseries")
 
-# 描く点の数の既定の上限 (多い場合は無作為に抜き出す)
+# 描く点の数の既定の上限
 POINT_LIMIT = 2000
 
-# 主成分の軸を求める行の数の既定の上限 (多い場合は無作為に選んだ行で求める)
+# 主成分の軸を求める行の数の既定の上限
 FIT_ROWS = 100_000
 
 # 色分けするクラスの数の上限 (超える分は 1 つにまとめる)
 COLOR_CLASSES = 8
 
-# 数の色にする, 数の列の異なる値の数の下限 (これより多ければ濃さで表す)
+# 数の列の異なる値の数がこれより多ければ, 濃さで表す
 NUMBER_COLOR = 10
 
 # 欠損したクラスの値と, まとめたクラスの値
@@ -76,7 +76,7 @@ def is_number(column: pd.Series) -> bool:
     Returns
     ----------
     number: bool
-        数の列 (真偽値を除く) か
+        数の列か
     """
     number = bool(
         pd.api.types.is_numeric_dtype(column)
@@ -88,7 +88,7 @@ def is_number(column: pd.Series) -> bool:
 
 def finite_values(column: pd.Series) -> np.ndarray:
     """
-    数の列を, 欠損と無限大を nan にした浮動小数の配列にする関数
+    数の列を, 欠損と無限大を nan にした配列にする関数
 
     Parameters
     ----------
@@ -142,13 +142,13 @@ def color_scheme(values: pd.Series) -> dict:
     Parameters
     ----------
     values: pd.Series
-        色分けに使う列の, 使う行の値
+        色分けに使う列の値
 
     Returns
     ----------
     scheme: dict
-        column, kind (category か number), category では classes
-        ({value, count} の並び), number では min と max
+        column, kind (category か number). category では classes ({value,
+        count} の並び), number では min と max
     """
     # 値の多い数の列は濃さ, 他はクラスの色
     name = str(values.name)
@@ -185,12 +185,12 @@ def class_counts(values: pd.Series) -> pd.Series:
     Parameters
     ----------
     values: pd.Series
-        色分けに使う列の, 使う行の値
+        色分けに使う列の値
 
     Returns
     ----------
     counts: pd.Series
-        値の文字 (欠損は (欠損)) ごとの行の数 (多い順. 同じ数は先に出た順)
+        値の文字ごとの行の数 (多い順)
     """
     # 元の値で数えてから文字にまとめる (全ての行を文字にすると遅いため)
     raw = values.value_counts(dropna=False, sort=False)
@@ -227,16 +227,16 @@ def place_points(
     limit: int = POINT_LIMIT, seed: int = 0
 ) -> dict:
     """
-    横と縦の座標 (と色分けの値) を, 描く点の並びにする関数
+    座標と色分けの値を, 描く点の並びにする関数
 
     Parameters
     ----------
     x: np.ndarray
-        横の座標 (有限の数)
+        横の座標
     y: np.ndarray
-        縦の座標 (有限の数)
+        縦の座標
     color: Optional[pd.Series] = None
-        色分けの値 (座標と同じ長さ), None の場合は色分けしない
+        色分けの値 (座標と同じ長さ)
     limit: int = 2000
         描く点の上限
     seed: int = 0
@@ -263,7 +263,7 @@ def place_points(
     # 描く行を先に決める
     positions = sample_positions(len(x), limit, seed)
 
-    # 色の決め方 (全ての行で数える) と, 描く行だけの色の値
+    # 色の決め方と, 描く行だけの色の値
     scheme = None
     shades: list[Any] = [None] * len(positions)
     if color is not None:
@@ -310,7 +310,7 @@ def describe_scatter(
     y: str
         縦軸の数の列
     color: Optional[str] = None
-        色分けに使う列, None の場合は色分けしない
+        色分けに使う列
     limit: int = 2000
         描く点の上限
     seed: int = 0
@@ -364,23 +364,22 @@ def reduce_2d(
     Parameters
     ----------
     vectors: np.ndarray
-        1 行が 1 件の数の行列 (列が 2 つ以上. 欠損と無限大は無いこと)
+        1 行が 1 件の数の行列 (欠損と無限大は無いこと)
     fit_rows: int = 100000
-        軸を求める行の上限 (超える場合は無作為に選んだ行で求める)
+        軸を求める行の上限
     seed: int = 0
         軸を求める行を選ぶ乱数のシード
 
     Returns
     ----------
     reduced: dict
-        coords (行ごとの 2 次元の座標), explained (2 つの軸が説明する
-        分散の割合), components (2 つの軸の重み. 行が軸)
+        coords (2 次元の座標), explained (軸が説明する分散の割合),
+        components (軸の重み)
 
     Raises
     ----------
     ValueError
-        行列が 2 次元でないか, 列が 2 つ未満か, 行が 2 行未満の場合,
-        欠損か無限大がある場合
+        行列が 2 行 2 列未満の場合と, 欠損か無限大がある場合
     """
     # 行列の確認
     matrix = np.asarray(vectors, dtype=float)
@@ -404,7 +403,7 @@ def reduce_2d(
     ]
     components = axes[:2]
 
-    # 軸の向きを, 重みの絶対値が最も大きい列が正になる向きにそろえる
+    # 軸の向きは重みの絶対値が最大の列が正になるようにそろえる
     for i, axis in enumerate(components):
         if axis[np.argmax(np.abs(axis))] < 0:
             components[i] = -axis
@@ -434,13 +433,12 @@ def projection_columns(
     target: Optional[str]
         目的変数 (縮める列から除く)
     columns: Optional[Sequence[str]]
-        縮める列, None の場合は型が numeric の列
+        縮める列 (None なら型が numeric の列)
 
     Returns
     ----------
     chosen: tuple[list[str], list[dict], np.ndarray]
         使う列, 使わない列の {column, reason} の並び, 使う列の値の行列
-        (欠損と無限大は nan)
 
     Raises
     ----------
@@ -463,8 +461,7 @@ def projection_columns(
                     f"列 {name} は数の列ではないので、2 次元に縮められません。"
                 )
 
-    # 列ごとの値は 1 回だけ求める. 欠損の多い列を外し, 残りの列で欠けた
-    # 行を除いてから値が 1 つの列を外す
+    # 欠損の多い列を外し, 欠けた行を除いてから値が 1 つの列を外す
     values = {name: finite_values(frame[name]) for name in names}
     dropped = [
         {"column": name, "reason": "missing"} for name in names
@@ -566,17 +563,16 @@ def describe_projection(
     seed: int = 0
 ) -> dict:
     """
-    表の 1 行を, 数の列の主成分分析で 2 次元の点にして返す関数
+    表の 1 行を, 主成分分析で 2 次元の点にして返す関数
 
     Parameters
     ----------
     data: Data
         読み込んだ表か時系列のデータ
     target: Optional[str] = None
-        色分けに使う目的変数, None の場合は data.roles の target (無ければ
-        色分けしない)
+        色分けに使う目的変数 (None なら data.roles の target)
     columns: Optional[Sequence[str]] = None
-        縮める数の列, None の場合は目的変数を除く型が numeric の列
+        縮める数の列 (None なら目的変数を除く型が numeric の列)
     limit: int = 2000
         描く点の上限
     seed: int = 0
@@ -591,8 +587,8 @@ def describe_projection(
     Raises
     ----------
     ValueError
-        表と時系列でないデータの場合, 目的変数か列が無い場合,
-        使える数の列が 2 つ未満か, 使える行が 3 行未満の場合
+        表と時系列でないデータの場合, 目的変数か列が無い場合, 使える列か行が
+        足りない場合
     """
     # 表と目的変数の確認
     frame = table_frame(data)
@@ -658,7 +654,7 @@ def numeric_names(result: dict, target: Optional[str]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        型が numeric の列の名前 (目的変数を除く)
+        型が numeric の列の名前
     """
     names = [
         name for name, info in result.get("columns", {}).items()
@@ -715,7 +711,7 @@ def suggest_pair(result: dict) -> dict:
     Returns
     ----------
     pair: dict
-        x, y, color (列の名前か None), reason (選んだ理由の文)
+        x, y, color, reason (選んだ理由の文)
     """
     # 目的変数と, 目的変数と関係の強い順の数の列
     target = result.get("target") or None
@@ -726,8 +722,7 @@ def suggest_pair(result: dict) -> dict:
         if item["column"] in names
     ]
 
-    # 回帰は目的変数を縦軸に, 最も関係の強い列を横軸に (関係を求められた
-    # 列が無ければ, 下の相関の最も強い組で補う)
+    # 回帰は目的変数を縦軸に, 最も関係の強い列を横軸に
     regression = bool(target and target.get("task") == "regression")
     if regression and ranked:
         return {
@@ -738,7 +733,7 @@ def suggest_pair(result: dict) -> dict:
             ),
         }
 
-    # 分類は関係の強い 2 つの列を目的変数で色分け (足りなければ相関で補う)
+    # 分類は関係の強い 2 つの列を目的変数で色分け
     classification = bool(target) and not regression
     if classification:
         if len(ranked) >= 2:
@@ -765,7 +760,7 @@ def suggest_pair(result: dict) -> dict:
                 ),
             }
 
-    # 目的変数が無いか足りない場合は, 相関の最も強い組 (分類だけ色分け)
+    # 目的変数が無いか列が足りなければ, 相関の最も強い組
     pairs = correlated_pairs(result, names)
     if not pairs:
         return no_pair(

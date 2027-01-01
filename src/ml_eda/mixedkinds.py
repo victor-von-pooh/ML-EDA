@@ -1,11 +1,9 @@
 """
-画像と音声や, 画像と点群のように, 種類の違うファイルの組 (写真と, 同じ所で録った音
-や, 写した物の 3D の形など)
+画像と音声や, 画像と点群のように, 種類の違うファイルの組
 
-組の決め方は同じ種類のファイルの組 (filepairs) と同じで, 名前の 1 か所だけが違
-うファイルか, 正解の表 metadata.csv の列に場所を書いたファイル. 同じ名前で拡張子だ
-けが違うファイルも組にする. 件にするのは読み込みで選んだ種類の側. 読み込みの設定
-folders で組を選んだときだけ組にし, ほかでは気付きで伝える
+組の決め方は同じ種類のファイルの組 (filepairs) と同じで, 名前の 1 か所だけが違うファ
+イルか, 正解の表 metadata.csv の列に場所を書いたファイル. 読み込みの設定 folders で組
+を選んだときだけ組にし, ほかでは気付きで伝える
 """
 from pathlib import Path
 from types import MappingProxyType
@@ -32,12 +30,11 @@ from ml_eda.media import (
 from ml_eda.names import LOADER_NAMES, OPTION_NAMES
 from ml_eda.paired import Group, free_column, material_name, stem_key
 
-# 件の種類ごとの, 組の相手にできる種類. 点群は写真の相手にだけできる (写真から形を作
-# る課題では写真を渡すので, 点群の側から読む組は作らない)
+# 件の種類ごとの, 組の相手にできる種類. 点群は写真の相手にだけできる (写真から形を
+# 作る課題では写真を渡すため)
 PARTNER_KINDS = {"image": ("audio", "pointcloud"), "audio": ("image",)}
 
-# 読み込みの設定 folders の値のうち, 同じ種類のファイルの組に, 種類の違う相手も全て足
-# す読み方と, 画面に出す名前 (左右の写真と 3D の形など)
+# 同じ種類の組に, 種類の違う相手も全て足す読み方と, 画面に出す名前
 EVERY_WAY = "pair_all"
 EVERY_NAME = "組 (種類の違うファイルも全て)"
 
@@ -92,13 +89,13 @@ def beside_parts(
     others: list[str]
         種類の違うファイルの場所
     keys: Mapping[str, tuple[str, ...]] = MappingProxyType({})
-        件の場所から, 相手と比べる場所 (bare_keys. 無い件は件の場所のまま比べる)
+        件の場所から, 相手と比べる場所 (bare_keys)
 
     Returns
     ----------
     parts: Optional[Parts]
-        分け方 (半分より少ない件にしか相手が無ければ None). 名前に違う所が無いの
-        で, 件の側の名前は空, 相手の名前は種類の名前
+        分け方 (半分より少ない件にしか相手が無ければ None). 件の側の名前は空, 相手の
+        名前は種類の名前
     """
     owners: dict[tuple[str, ...], str] = {}
     for place in places:
@@ -136,13 +133,12 @@ def find_mixed(
     kind: str
         件の種類
     depths: Mapping[str, int] = MappingProxyType({})
-        場面の写真なら, 場面のフォルダの深さ (filepairs.divisions)
+        場面の写真なら, 場面のフォルダの深さ
 
     Returns
     ----------
     parts: Optional[Parts]
-        分け方 (無ければ None). 1 つの名前に種類の違うファイルが並ぶ分け方は, 名前が
-        種類ではないので選ばない
+        分け方 (無ければ None). 1 つの名前に種類の違うファイルが並ぶ分け方は選ばない
     """
     best, found = 0, None
     for way, groups in divisions([*places, *others], depths):
@@ -190,8 +186,7 @@ def pointed_columns(
     Returns
     ----------
     pointed: dict[str, dict[str, str]]
-        列の名前から, 書いた場所 (metadata_key) ごとの, 相手の場所. 値のある行が全
-        て同じ種類の拡張子で, 1 つ以上のファイルがある列だけ
+        列の名前から, 書いた場所 (metadata_key) ごとの, 相手の場所
     """
     known: dict[str, str] = {}
     pointed = {}
@@ -214,8 +209,8 @@ def is_named_pair(root: Path, kind: str, parts: Parts) -> bool:
     """
     同じ種類のファイルの組が, 名前か中身から, 本当の組と分かるかを返す関数
 
-    場面や動画のフォルダごとに 001 から番号を付けたデータでは, 違う場面の写真どうし
-    も名前だけでは組に見える
+    場面ごとに 001 から番号を付けたデータでは, 違う場面の写真も名前だけでは組に見える
+    ため
 
     Parameters
     ----------
@@ -267,11 +262,10 @@ def mixed_ways(
     Returns
     ----------
     mixed: Optional[Mixed]
-        読み方 (種類の違う組にしなければ None. 1 つのファイルを何件もの相手にした表
-        は件の側からは組にできない). 同じ種類のファイルどうしも組にできる
-        ときは, 全ての件に種類の違う相手があり, 同じ種類の組が is_named_pair でな
-        いときだけ. ただし, 同じ種類の組が全てのファイルをまとめた 1 組だけなら,
-        相手の無い件があってもよい
+        読み方 (種類の違う組にしなければ None). 同じ種類の組にもできるときは, 全ての
+        件に種類の違う相手があり, 同じ種類の組が is_named_pair でないときだけ種
+        類の違う組にする. 同じ種類の組が全体で 1 組だけなら, 相手の無い件があっ
+        てもよい
     """
     others = other_places(root, kind)
     if not others or not places or shared_text(table, kind):
@@ -326,8 +320,7 @@ def joined_count(
     Returns
     ----------
     count: int
-        件の数. 同じ種類の相手も入る組 (写真と深度と音) は, 同じ種類の組のままにする
-        ので 0
+        件の数 (同じ種類の相手も入る組は, 同じ種類の組のままにするので 0)
     """
     if parts is None and table is not None:
         held = {
@@ -358,19 +351,19 @@ def item_files(
     root: Path
         読むディレクトリ
     files: list[Path]
-        読むディレクトリの, 件の種類のファイル
+        件の種類のファイル
     kind: str
         image か audio
     joined: bool
-        正解の表が, 同じ種類の組の相手をもう指しているか
+        正解の表が同じ種類の相手を指しているか
     base: Optional[Path] = None
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        リンクを確かめるときのルート (None なら確かめない)
     chosen: str = "pair"
         読み込みの設定 folders の値 (WAY_SPOTS のキーか EVERY_WAY)
     table: Optional[pd.DataFrame] = None
         正解の表 (無ければ None)
     partner: Optional[str] = None
-        組の相手の種類 (None なら, ファイルの名前と中身から決める)
+        組の相手の種類 (None ならファイルから決める)
 
     Returns
     ----------
@@ -447,21 +440,20 @@ def every_files(
     """
     同じ種類の組の相手と, 種類の違う相手の両方を, 1 件に足す読み方を決める関数
 
-    左右の写真から 3D の形を求める課題のように, 写真どうしの組と, 種類の違う組の両方に
-    なるデータのため. 種類の違うファイルが無ければ, 同じ種類の組だけにする
+    左右の写真から 3D の形を求める課題のように, 両方の組になるデータのため
 
     Parameters
     ----------
     root: Path
         読むディレクトリ
     files: list[Path]
-        読むディレクトリの, 件の種類のファイル
+        件の種類のファイル
     kind: str
         image か audio
     joined: bool
-        正解の表が, 同じ種類の組の相手をもう指しているか
+        正解の表が同じ種類の相手を指しているか
     base: Optional[Path] = None
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        リンクを確かめるときのルート (None なら確かめない)
     table: Optional[pd.DataFrame] = None
         正解の表 (無ければ None)
 
@@ -512,13 +504,13 @@ def added_parts(
     """
     同じ種類の組の件に, 種類の違う相手だけを足す分け方を決める関数
 
-    件ごとのフォルダが少ないデータでは, フォルダどうしの組と読んだときに, 名前の分け方
-    が件の一部だけを拾うか, 件と同じ種類のファイルも相手に数えることがある
+    件ごとのフォルダが少ないデータでは, 名前の分け方が件の一部だけを拾うことがある
+    ため
 
     Parameters
     ----------
     mains: list[str]
-        同じ種類の組の, 件にする側の場所
+        件にする側の場所
     others: list[str]
         種類の違うファイルの場所
     kind: str
@@ -531,7 +523,7 @@ def added_parts(
     Returns
     ----------
     more: Optional[Parts]
-        分け方 (全ての件があり, 相手が全て件と違う種類のものだけ. 無ければ None)
+        分け方 (無ければ None)
     """
     found = find_mixed(mains, others, kind, depths)
     fits = found is not None and {*mains} == {*found.places} and all(
@@ -547,8 +539,8 @@ def bare_keys(parts: Optional[Parts]) -> dict[str, tuple[str, ...]]:
     """
     件の場所から, 種類の名前を除いた場所を求める関数
 
-    000_left.png, 000_right.png, 000.ply のように, 種類の違うファイルには種類の名前を付
-    けないデータのため
+    000_left.png と 000.ply のように, 種類の違うファイルに種類の名前を付けないデータ
+    のため
 
     Parameters
     ----------
@@ -574,7 +566,7 @@ def bare_keys(parts: Optional[Parts]) -> dict[str, tuple[str, ...]]:
 
 def mixed_hint(places: list[str], others: list[str]) -> str:
     """
-    種類の違うファイルもあるのに組にできなかったときの, 置き方を伝える文を作る関数
+    組にできなかったときに, 置き方を伝える文を作る関数
 
     Parameters
     ----------
@@ -618,8 +610,7 @@ def turned_column(
     Returns
     ----------
     found: Optional[tuple[str, str]]
-        件の場所の列の名前と, 相手の種類 (そういう表でないか, 件の場所の列が 1 つに
-        決まらなければ None)
+        件の場所の列の名前と, 相手の種類 (そういう表でなければ None)
     """
     if table is None:
         return None
@@ -640,8 +631,7 @@ def turned_column(
 
 def shared_text(table: Optional[pd.DataFrame], kind: str) -> str:
     """
-    1 つのファイルを何件もの相手にした正解の表を, そのファイルの側から読もうとしたと
-    きの文を作る関数
+    1 つのファイルを何件もの相手にした正解の表を, そのファイルの側から読むときの文を作る関数
 
     Parameters
     ----------
@@ -687,11 +677,9 @@ def turned_table(
     table: Optional[pd.DataFrame], kind: str
 ) -> Optional[pd.DataFrame]:
     """
-    相手の種類のファイルを file_name に書いた正解の表を, 件の側から見た表にする関
-    数
+    相手の種類のファイルを file_name に書いた正解の表を, 件の側から見た表にする関数
 
-    写真の場所を file_name, 音の場所を別の列に書いた表は音声のフォルダとして読むと
-    きも同じ組になる
+    写真を file_name, 音を別の列に書いた表は, 音声として読むときも同じ組になるため
 
     Parameters
     ----------
@@ -704,8 +692,7 @@ def turned_table(
     ----------
     turned: Optional[pd.DataFrame]
         件の場所を file_name に, 相手の場所を種類の名前の列に置いた表 (そういう表で
-        ないか, 件の場所の列が 1 つに決まらないか, 1 つの件を何行にも書いた表なら
-        None)
+        なければ None)
     """
     found = turned_column(table, kind)
     if table is None or found is None or shared_text(table, kind):
@@ -727,13 +714,13 @@ def read_partner(
     Parameters
     ----------
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        リンクを確かめるときのルート (None なら確かめない)
     root: Path
         読むディレクトリ
     place: str
         ファイルの場所
     kind: str
-        件の種類 (拡張子から種類の分からないファイルは, この種類とみなす)
+        件の種類 (拡張子で分からないファイルはこの種類)
 
     Returns
     ----------
@@ -753,8 +740,7 @@ def read_partner(
 
 def mixed_guess(root: Path, kind: str) -> Optional[dict]:
     """
-    フォルダの中のファイルが, 種類の違うファイルの組に見えるかを, 読み込む前に調べる
-    関数
+    フォルダのファイルが, 種類の違うファイルの組に見えるかを読み込む前に調べる関数
 
     Parameters
     ----------
@@ -766,11 +752,9 @@ def mixed_guess(root: Path, kind: str) -> Optional[dict]:
     Returns
     ----------
     guess: Optional[dict]
-        main (件にする側の名前. 名前で組にしていなければ空), others (相手のフォルダか
-        ファイルか列の名前), names (相手の入力データの名前), kinds (相手の種類), way (名前の
-        違う所. 正解の表の列なら table), count (相手のある件の数), alike (組にしても,
-        件になるファイルが組にしないときと同じなら True). 種類の違う組にできなければ
-        None
+        main (件にする側の名前), others (相手の名前), names (相手の入力データの名
+        前), kinds (相手の種類), way (名前の違う所), count (相手のある件の数),
+        alike (件になるファイルが変わらないか). 組にできなければ None
     """
     if not other_places(root, kind):
         return None
@@ -827,8 +811,8 @@ def guess_files(
     found: tuple[
         list[Path], Optional[pd.DataFrame], list[Path], dict[str, str]
     ]
-        ファイル, 正解の表 (無いか, 使えなければ None), 表が同じ種類の組の相手として
-        指すものを除いたファイル, 指されたファイルの場所 (split_pointed)
+        ファイル, 正解の表 (無いか使えなければ None), 表が相手として指すものを除い
+        たファイル, 指されたファイルの場所
     """
     files = list_files(root, extensions_of(kind), IMAGE_LEVELS)
     try:
@@ -860,10 +844,8 @@ def guess_every(path: Union[str, Path], kind: str) -> Optional[dict]:
     Returns
     ----------
     guess: Optional[dict]
-        EVERY_WAY で読んだときの main (件にする側の名前. 名前で組にしていなければ
-        空), others (相手のフォルダかファイルか列の名前), names (相手の入力データの名前),
-        kinds (相手の種類), count (種類の違う相手のある件の数). 「組」で読むときと相手
-        が変わらなければ None
+        EVERY_WAY で読んだときの main, others, names, kinds, count (mixed_guess と
+        同じ項目). 「組」で読むときと相手が変わらなければ None
     """
     root = Path(path)
     if not root.is_dir() or not other_places(root, kind):
@@ -913,7 +895,7 @@ def planned_files(
     root: Path, kind: str
 ) -> tuple[list[Path], Optional[pd.DataFrame], dict[str, str]]:
     """
-    組を決める前の件にするファイルと正解の表を, 読み込みと同じ手順で決める関数
+    件にするファイルと正解の表を, 読み込みと同じ手順で決める関数
 
     Parameters
     ----------
@@ -925,9 +907,8 @@ def planned_files(
     Returns
     ----------
     planned: tuple[list[Path], Optional[pd.DataFrame], dict[str, str]]
-        件にするファイル (読み込みが理由を伝えて止まる, 全ての音声が正解の音声のフォル
-        ダでは空), 正解の表 (無いか使わなければ None), 表が指す同じ種類のファイルの
-        場所
+        件にするファイル, 正解の表 (無いか使わなければ None), 表が指す同じ種類のファ
+        イルの場所
 
     Raises
     ----------
@@ -961,7 +942,7 @@ def labeled_files(
     root: Path, files: list[Path], parts: Optional[Parts]
 ) -> list[Path]:
     """
-    件にする画像のうち, ラベルの表に無くて読み込みが除くものを, 件から外す関数
+    件にする画像のうち, ラベルの表に無いものを外す関数
 
     Parameters
     ----------
@@ -975,7 +956,7 @@ def labeled_files(
     Returns
     ----------
     kept: list[Path]
-        残る画像 (クラスのフォルダがあるか, ラベルの表が 1 つでなければ全て)
+        残る画像 (ラベルの表が 1 つでなければ全て)
 
     Raises
     ----------
@@ -997,7 +978,7 @@ def every_groups(
     pointed: dict[str, str], mixed: Mixed
 ) -> list[Group]:
     """
-    EVERY_WAY で読むときの組を, 読み込む前に, 読み込みと同じ順で並べる関数
+    EVERY_WAY で読むときの組を, 読み込む前に同じ順で並べる関数
 
     Parameters
     ----------
@@ -1010,15 +991,14 @@ def every_groups(
     table: Optional[pd.DataFrame]
         正解の表 (無ければ None)
     pointed: dict[str, str]
-        正解の表が指す同じ種類のファイルの場所 (split_pointed)
+        正解の表が指す同じ種類のファイルの場所
     mixed: Mixed
         組の決め方 (every_files)
 
     Returns
     ----------
     groups: list[Group]
-        表の列が指す同じ種類のファイル, 表の列が指す種類の違うファイル, 名前で決め
-        た同じ種類の組と種類の違う組の順
+        表の列で決めた組, 名前で決めた組の順 (どちらも, 同じ種類の組, 種類の違う組の順)
 
     Raises
     ----------
@@ -1058,8 +1038,7 @@ def every_findings(data: Data) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        全ての種類を足す読み方の気付き (足せるものが無いか, 分け方を「組」のほかに決め
-        ていれば空)
+        全ての種類を足す読み方の気付き (足せるものが無ければ空)
     """
     chosen = (data.source.get("options") or {}).get("folders")
     root = data.source.get("root")
@@ -1091,8 +1070,7 @@ def every_findings(data: Data) -> list[dict]:
 
 def mixed_findings(data: Data) -> list[dict]:
     """
-    件の種類のファイルだけを読んだフォルダに, 種類の違う組の相手があるときの気付きを
-    返す関数
+    件の種類だけを読んだフォルダに, 種類の違う組の相手があるときの気付きを返す関数
 
     Parameters
     ----------

@@ -1,35 +1,20 @@
 """
-数値の配列の読み込みと分析. 1 件が決まった形の数値の配列のデータ (計算の
-結果や, 温度や流れの場の観測など) を, 入力と正解の組として読む. 正解は,
-入力と組の配列か, 1 件に 1 つの値 (クラスか数) の列
+数値の配列の読み込みと分析. 1 件が決まった形の数値の配列のデータを, 入力と
+正解の組として読む. 正解は, 入力と組の配列か, 1 件に 1 つの値の列
 
 画面 (ML-Fathom) が使う入り口は次の通り.
 
-- 読み込み: load_data(場所, "array_file" か "array_folder"). 設定は input,
-  target (入力と正解に使う配列の名前), input_axis, target_axis (チャンネルの
-  軸. none, first, last のどれか). 省いた設定は推定する. フォルダで folders に
-  pair を選ぶと, 名前の 1 か所だけが違う配列 (力, 形, 温度など) を 1 件にまと
-  める. 入力と正解のほかの配列は組の配列 (paired_arrays) になる
-- 選べる配列と推定の結果: profile(data)["items"]. candidates が設定 input と
-  target の選択肢, input と target が読んだ配列の説明 (name, shape,
-  channel_axis, channels と, チャンネルごとの stats), groups がグループの
-  分割に使える列, value_columns が 1 件に 1 つの値の正解に選べる列,
-  recommended が既定の前処理 (レシピにそのまま足せる)
+- 読み込み: load_data(場所, "array_file" か "array_folder")
+- 選べる配列と推定の結果: profile(data)["items"]. candidates, input, target,
+  groups, value_columns, recommended が入る
 - 1 件の中身: 入力は data.load_item(i), 正解は
   data.file_loader(data.frame["target"].iloc[i]). どちらも (チャンネル,
-  空間...) で, 値は元の単位. 型は float32 (元のファイルが float32 で表せない
-  桁を持つ型なら float64). 空間の軸の数は len(shape) - 1
-- 複素数の配列: 入力と正解の説明に dtype: complex64 が付き, 1 件の中身は
-  complex64 か complex128. stats の mean, std, min, max と, 件ごとの列は
-  大きさ (絶対値) の値で, stats に位相の phase_mean と phase_alignment
-  が加わる. 実数しか描けない画面では, polar_channels で大きさと位相の
-  チャンネルに分ける
-- 前処理の前と後: preview_items. after は標準化した入力
-- 書き出し: 正解が配列なら, 目的変数を列 target, タスクを regression にし,
-  正解の手順に align_array を置く. 正解が 1 件に 1 つの値なら, 目的変数を
-  その列, タスクを classification か regression にし, 正解の手順は置かない.
-  正解を使わない (圧縮, 生成, 式から学ぶ課題など) なら, タスクを none にし,
-  目的変数と正解の手順は置かない. 入力の配列だけを書く
+  空間...) の形で, 値は元の単位
+- 複素数の配列: 説明に dtype: complex64 が付き, stats は大きさの値になる
+- 前処理の前と後: preview_items
+- 書き出し: 正解が配列なら目的変数を列 target, タスクを regression にし,
+  正解の手順に align_array を置く. 1 件に 1 つの値ならその列を目的変数に,
+  正解を使わないならタスクを none にする
 """
 import math
 import os
@@ -84,24 +69,21 @@ ARRAY_EXTENSIONS = (".npy",)
 INPUT_FOLDER = "inputs"
 TARGET_FOLDER = "targets"
 
-# 組にするフォルダとみなす, ほかの名前 (小文字にして比べる. 先にあるものを
-# 使う). low と high, first と second などは, クラスの名前のこともあるので
-# 入れない
+# 組にするフォルダとみなす, ほかの名前 (小文字にして比べる). low と high,
+# first と second は, クラスの名前のこともあるので入れない
 INPUT_FOLDERS = (INPUT_FOLDER, "input", "x", "source", "src", "before",
                  "images", "image", "noisy", "lr", "入力")
 TARGET_FOLDERS = (TARGET_FOLDER, "target", "y", "outputs", "output", "after",
                   "gt", "ground_truth", "truth", "labels", "label", "masks",
                   "mask", "clean", "hr", "正解", "出力")
 
-# 組かもしれないフォルダの数の上限 (これより多ければ, 計算やクラスごとの
-# フォルダとみる)
+# 組かもしれないフォルダの数の上限
 PAIR_LIMIT = 3
 
 # フォルダの名前を入れる列
 FOLDER_COLUMN = "label"
 
-# 1 つのファイルを時刻ごとに分ける設定と, 分けたときにファイル (1 回の計算) の
-# 名前を入れる列
+# 時刻ごとに分ける設定と, ファイル (1 回の計算) の名前を入れる列
 FRAMES_OPTION = "split_frames"
 FILE_COLUMN = "file"
 
@@ -112,7 +94,6 @@ INPUT_LABEL = "input"
 CHANNEL_AXES = {"none": None, "first": 0, "last": -1}
 
 # チャンネルの軸とみなす長さの上限と, 他の軸がその何倍以上かの下限
-# (3x32x32 の 3 はチャンネル, 32x32 と 16x16x16 はどの軸も空間とみなす)
 CHANNEL_LIMIT = 8
 CHANNEL_RATIO = 2
 
@@ -127,8 +108,8 @@ TARGET_NAMES = ("y", "target", "targets", "output", "outputs", "y_train",
 # 検証用とテスト用に分けた配列の名前の言葉 (x_test, val_y など)
 HELD_WORDS = ("val", "valid", "validation", "dev", "eval", "test")
 
-# 全ての件を 1 つずつのファイルにまとめた置き方かもしれない, .npy の数の
-# 上限 (入力と正解, 学習用とテスト用で 4 つ)
+# 全ての件をまとめた置き方かもしれない .npy の数の上限 (入力と正解,
+# 学習用とテスト用で 4 つ)
 STACKED_FILES = 4
 
 # 1 件に 1 つの値 (クラスか数) の正解とみなす配列の名前
@@ -148,16 +129,15 @@ MEMORY_SHARE = 0.5
 # チャンネルごとの統計を求めるときに読む件の数の上限
 STATS_ITEMS = 200
 
-# 位相のそろい方 (phase_alignment) がこれ以上なら, 全ての位置で同じ位相と
-# みなす (丸めの分だけ 1 より小さくなるため)
+# 位相のそろい方 (phase_alignment) がこれ以上なら同じ位相とみなす (丸めの
+# 分だけ 1 より小さくなるため)
 SAME_PHASE = 1 - 1e-9
 
-# .npz の 1 次元の配列のうち, 件ごとの列にする numpy の型の種類 (真偽値,
-# 整数, 小数, 文字, 日時)
+# 件ごとの列にする numpy の型の種類 (真偽値, 整数, 小数, 文字, 日時)
 COLUMN_KINDS = "biufUSM"
 
-# 表の CSV を読むときに pandas が欠損とみなす書き方 (read_csv の na_values の
-# 既定). 文字で読んだ列を, 同じ決まりで数にするため
+# pandas が欠損とみなす書き方 (read_csv の na_values の既定). 文字で読んだ
+# 列を, 同じ決まりで数にするため
 MISSING_TEXTS = (
     "", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan",
     "1.#IND", "1.#QNAN", "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a",
@@ -173,8 +153,7 @@ CHOOSE_TARGET = (
     "ください。"
 )
 
-# 座標を正解に選ばずに書き出したことを, 記録の設定に残すときの値 (同じ名前の配列は無
-# いので, 読むときは, 正解の配列が無いデータになる)
+# 座標を正解に選ばずに書き出したことを, 記録の設定に残すときの値
 NO_TARGET = "(正解なし)"
 
 # 配列を予測する課題の説明 (正解の配列が無いとき)
@@ -213,8 +192,7 @@ def file_headers(path: Path) -> dict[str, tuple[tuple, np.dtype]]:
     Returns
     ----------
     headers: dict[str, tuple[tuple, np.dtype]]
-        配列の名前から形と型 (ファイルの中の順. .npy はファイルの名前から
-        拡張子を除いたもの 1 つ)
+        配列の名前から形と型 (ファイルの中の順)
     """
     headers = {path.stem: array_header(path)} if (
         path.suffix.lower() == ".npy"
@@ -235,8 +213,8 @@ def array_names(headers: dict) -> list[str]:
     Returns
     ----------
     names: list[str]
-        2 次元以上 (先頭の軸が件) で, 1 件が 2 つ以上の値を持つ数値の配列と,
-        1 件に 1 つの複素数の配列
+        2 次元以上で 1 件が 2 つ以上の値を持つ数値の配列と, 1 件に 1 つの
+        複素数の配列
     """
     # 1 件に 1 つの値の配列は, 件ごとの列 (グループなど) として読む
     names = [
@@ -250,21 +228,19 @@ def array_names(headers: dict) -> list[str]:
 
 def coordinate_names(shapes: dict[str, tuple]) -> set[str]:
     """
-    先頭の軸に件ではなく場所を並べた, 座標の配列 (x と y など) の名前を返す関数
+    先頭の軸に場所を並べた, 座標の配列の名前を返す関数
 
     計算の結果と一緒に置いた座標を, 名前だけで入力や正解とみなさないため
 
     Parameters
     ----------
     shapes: dict[str, tuple]
-        一緒に置いた配列の, 名前から形
+        一緒に置いた配列の名前から形
 
     Returns
     ----------
     names: set[str]
-        ほかの配列の 1 件の後ろの軸と同じ形か, 1 次元でその軸のどれかと同じ長さの配
-        列. 先頭の軸の長さが同じで, もっと軸の多い配列があれば, 件を並べたものとみ
-        て入れない
+        座標とみなした配列の名前
     """
     names = set()
     for name, shape in shapes.items():
@@ -316,8 +292,7 @@ def is_column(shape: tuple, dtype: np.dtype) -> bool:
     column: bool
         1 件に 1 つの値なら True (複素数は False)
     """
-    # 表のファイル (parquet と csv) の列には複素数を書けないので, 1 件に
-    # 1 つの複素数は長さ 1 の配列として読む
+    # 表の列に複素数を書けないので, 1 件に 1 つの複素数は配列として読む
     column = is_single(shape) and dtype.kind != "c"
 
     return column
@@ -327,8 +302,7 @@ def value_inputs(
     headers: dict, usable: list[str], target: Optional[str]
 ) -> list[str]:
     """
-    1 件に 1 つの値で, 入力にできる配列の名前を返す関数 (条件の数 1 つから
-    場を予測する課題のため)
+    1 件に 1 つの値で, 入力にできる配列の名前を返す関数
 
     Parameters
     ----------
@@ -342,8 +316,7 @@ def value_inputs(
     Returns
     ----------
     names: list[str]
-        件数の同じ相手の配列がある, 1 件に 1 つの値の数値の配列 (相手に
-        なる配列が 1 つも無いファイルでは全て)
+        1 件に 1 つの値の数値の配列
     """
     named = target == pick_named(usable, TARGET_NAMES)
     names = []
@@ -351,9 +324,9 @@ def value_inputs(
         if not is_column(shape, dtype) or dtype_reason(dtype) is not None:
             continue
         partners = [key for key in usable if headers[key][0][0] == shape[0]]
-        # 1 次元の配列は格子の座標 (場の配列の軸の位置) のことが多いので,
-        # 正解が決まるときだけ. 正解を設定で選んだときは, 他に入力になる
-        # 配列があればそちらを入力にする
+        # 1 次元の配列は格子の座標のことが多いので, 正解が決まるときだけ.
+        # 正解を設定で選んだときは, 他に入力になる配列があれば, そちらを
+        # 入力にする
         if len(shape) == 1:
             found = target in partners and (named or len(partners) == 1)
         else:
@@ -376,8 +349,7 @@ def is_held(name: str) -> bool:
     Returns
     ----------
     held: bool
-        x_test や val_y のように, 2 つ以上の言葉のどれかが分割の名前なら
-        True
+        x_test や val_y のような名前なら True
     """
     # val だけの名前は値 (value) のことがある
     words = re.split(r"[^a-z0-9]+", name.lower())
@@ -388,8 +360,7 @@ def is_held(name: str) -> bool:
 
 def field_counts(headers: dict, usable: list[str]) -> set[int]:
     """
-    場や断面のような 3 次元以上の配列か, 波のような複素数の配列に, 件数の同じ相手
-    の配列があるときの件数を返す関数
+    3 次元以上か複素数の配列に, 件数の同じ相手があるときの件数を返す関数
 
     Parameters
     ----------
@@ -401,9 +372,7 @@ def field_counts(headers: dict, usable: list[str]) -> set[int]:
     Returns
     ----------
     counts: set[int]
-        件数 (どちらの配列も無いか, 相手が無ければ空). 1 件の値の数が実数の 3 次元
-        以上の配列と同じ 2 次元の配列は, 同じ画像の画素を 1 列に並べた特徴の表 (手
-        書きの数字のデータなど) とみなし, 相手に数えない
+        件数 (相手が無ければ空)
     """
     # 複素数は表の列にできないので, 2 次元以下でも場と同じに扱う
     forms = [headers[name] for name in usable]
@@ -433,11 +402,9 @@ def sniff_array_file(path: Path) -> float:
     score: float
         確率
     """
-    # 表としての読み込み (0.8) より先にするのは, 入力か, 名前で決まった
-    # 正解が 3 次元以上か, 表の列にできない複素数のときと, 寸法や条件の
-    # 2 次元の配列を, 件数の同じ場や断面や複素数の波より先に保存したときだけ.
-    # 特徴の 2 次元の配列の後に, 同じ画像の 3 次元の配列を持つものは, 表のまま
-    # 読む
+    # 表としての読み込み (0.8) より先にするのは, 入力か名前で決まった正解が
+    # 3 次元以上か複素数のときと, 寸法や条件の 2 次元の配列を, 件数の同じ
+    # 場や波より先に保存したときだけ
     if not path.is_file() or path.suffix.lower() not in (".npz", ".npy"):
         return 0.0
     headers = file_headers(path)
@@ -498,8 +465,7 @@ def answer_names(names: list[str]) -> tuple[str, ...]:
     Returns
     ----------
     answers: tuple[str, ...]
-        TARGET_NAMES の並び. z もあれば, y は正解でなく, 向きごとの成分 (x, y, z)
-        の 1 つなので除く
+        TARGET_NAMES の並び (z もあれば, y は向きの成分なので除く)
     """
     held = {name.lower() for name in names}
     answers = tuple(name for name in TARGET_NAMES
@@ -517,34 +483,28 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
     headers: dict
         file_headers の結果
     given: dict
-        設定で選んだ名前 (input と target. 無ければ推定) と, 残りの配列も読むか
-        (extra)
+        設定で選んだ名前 (input, target) と, 残りも読むか (extra)
     name: str
         エラーの文に書くファイルの名前
 
     Returns
     ----------
     chosen: dict
-        input, target (決まらなければ None), candidates (選べる配列. 1 件に
-        1 つの値の配列は入力に選んだときと, 組になる配列が他に無いときに
-        入る), guessed (名前でも設定でもなく, 並びの順と件数で決めたもの.
-        input と target の並び), missed (設定にあるがファイルに無い入力の
-        名前. 1 つだけの配列を使ったとき), absent (設定にあるがファイルに無い
-        正解の名前), others (正解に選べる, 入力と件数の同じ配列), single (設定か
-        名前で決めた, 1 件に 1 つの値の正解. 配列でなく表の列になる), left
-        (設定で選んでいない入力と正解のどちらより軸の多い, 使っていない配列), unused
-        (入力と件数の同じ, 使っていない配列), held (検証用かテスト用に
-        分けた, 使っていない配列), values (入力と件数の同じ, 1 件に 1 つの
-        値の数値の列). left と unused は held を除き, values は single を除く
+        - input, target: 入力と正解の配列の名前
+        - candidates: 選べる配列
+        - guessed: 並びの順で決めたもの
+        - missed, absent: 設定にあるが無い入力と正解の名前
+        - others: 正解に選べる配列
+        - single: 1 件に 1 つの値の正解 (表の列になる)
+        - left, unused, held, grids: 使っていない配列
+        - values: 1 件に 1 つの値の数値の列
 
     Raises
     ----------
     ValueError
-        入力にできる配列が無い場合, 入力の配列を決められない場合, 入力と
-        正解が同じ配列の場合
+        入力の配列が決まらない場合と, 入力と正解が同じ配列の場合
     """
-    # 名前で探すときだけ, 読めない型の配列も選ぶ (黙って別の配列を使わずに,
-    # 型の直し方を伝えて止めるため)
+    # 名前で探すときだけ読めない型の配列も選ぶ (型の直し方を伝えて止めるため)
     usable = array_names(headers)
     candidates = [*usable]
     grids = coordinate_names({key: shape for key, (shape, _) in
@@ -561,8 +521,8 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
     asked = given.get("input") or None
     missed = asked if asked != source else None
 
-    # 正解にできるのは入力と件数の同じ残りの配列. 1 件に 1 つの値の正解
-    # (クラスなど) は別の配列を正解と取り違えないように名前だけを残す
+    # 正解にできるのは入力と件数の同じ残りの配列. 1 件に 1 つの値の正解は
+    # 取り違えないように名前だけを残す
     count = headers[source][0][:1]
     rest = [key for key in usable if key != source]
     others = [key for key in rest if headers[key][0][:1] == count]
@@ -600,8 +560,7 @@ def choose_arrays(headers: dict, given: dict, name: str) -> dict:
             "選んでください。"
         )
 
-    # 座標 (x と y) などを名前で選んだときに気付けるように, 使っていない
-    # 残りの配列. 軸の多いものは件数が違っても取り違えの疑いが強い
+    # 座標などを名前で選んだときに気付けるように, 使っていない残りの配列
     picked = [key for key, option in ((source, "input"), (target, "target"))
               if key is not None and given.get(option) != key]
     axes = max((len(headers[key][0]) for key in (source, target)
@@ -642,7 +601,7 @@ def choose_input(
     headers: dict
         file_headers の結果
     given: dict
-        設定で選んだ名前 (input と target. 無ければ推定)
+        設定で選んだ名前 (input, target)
     name: str
         エラーの文に書くファイルの名前
     usable: list[str]
@@ -653,12 +612,12 @@ def choose_input(
     Returns
     ----------
     found: tuple[str, bool]
-        入力の配列の名前と, 設定でも名前でもなく決めたか
+        入力の配列の名前と, 並びの順で決めたか
 
     Raises
     ----------
     ValueError
-        入力にできる配列が無い場合と, 決められない場合
+        入力の配列が決まらない場合
     """
     option = OPTION_NAMES["input"]
     source = given.get("input") or None
@@ -678,8 +637,8 @@ def choose_input(
             "件を並べた 2 次元以上の配列を入れて、保存し直してください。"
         )
 
-    # 設定の名前が無くても, 使える配列が 1 つだけなら取り違えない (推論に
-    # 渡すファイルは学習のときと違う名前で保存することがある)
+    # 使える配列が 1 つだけなら取り違えない (推論のファイルは学習と違う名前の
+    # ことがある)
     if source is not None and source not in headers:
         if len(pool) != 1:
             raise ValueError(
@@ -696,8 +655,7 @@ def choose_input(
         found = (pool[0], True)
         return found
 
-    # 名前で決まらなければ, 正解でない最初の配列 (検証用とテスト用に分けた
-    # ものは後)
+    # 名前で決まらなければ, 正解でない最初の配列
     ordered = source is None
     if source is None:
         others = [key for key in pool if key != target] or pool or broken
@@ -711,8 +669,7 @@ def choose_input(
             )
         source = min(others, key=is_held)
 
-        # 座標の格子のように件数の違う 2 次元の配列を先に保存していても, 場や
-        # 断面や波と件数の同じ配列を入力にする
+        # 件数の違う 2 次元の配列が先にあっても, 件数の同じ配列を入力にする
         counts = field_counts(headers, usable)
         paired = [key for key in others if {*headers[key][0][:1]} & counts]
         if paired and source not in paired and (
@@ -738,8 +695,7 @@ def guess_channel_axis(shape: tuple) -> Optional[int]:
     axis: Optional[int]
         チャンネルの軸 (None は無い, 0 は先頭, -1 は最後)
     """
-    # 端の軸が短く, 他のどの軸もその 2 倍以上ならチャンネル (先頭を先に).
-    # 1 次元の件はその軸が空間
+    # 端の軸が短く, 他の軸がその 2 倍以上ならチャンネル (先頭を先に)
     axis: Optional[int] = None
     if len(shape) < 2:
         return axis
@@ -767,18 +723,16 @@ def match_channel_axis(shape: tuple, space: tuple) -> Optional[int]:
     shape: tuple
         元の軸の並びの 1 件の形
     space: tuple
-        組にする配列 (入力なら正解, 正解なら入力) の空間の形
+        組にする配列の空間の形
 
     Returns
     ----------
     axis: Optional[int]
-        端の軸を除いた形が space と同じになる軸 (無い場合と, 1 軸の space
-        で形だけから決まる場合は guess_channel_axis の結果)
+        端の軸を除いた形が space と同じになる軸
     """
-    # 12 誘導の心電図 (12, 500) から (500,) の波形を予測する場合など, 数の
-    # 多いチャンネルも, 組にする配列と同じ空間を持つことから分かる. ただし
-    # 1 軸の相手は空間でなく条件の数の並びのこと ((3,) から (3, 64) の場を
-    # 予測する場合など) があるので, 形だけで決まる軸を変えない
+    # チャンネルの多い配列も, 組にする配列と同じ空間を持つことから分かる.
+    # ただし 1 軸の相手は条件の数の並びのことがあるので, 形だけで決まる軸は
+    # 変えない
     guessed = guess_channel_axis(shape)
     if guessed is not None and len(space) < 2:
         return guessed
@@ -800,11 +754,11 @@ def describe_sides(
     Parameters
     ----------
     names: list[str]
-        入力の配列の名前と, あれば正解の配列の名前
+        入力と, あれば正解の配列の名前
     shapes: list[tuple]
-        names の順の, 元の軸の並びの 1 件の形
+        names の順の 1 件の形
     given: dict
-        読み込みの設定の名前 (input_axis と target_axis) から値
+        設定 input_axis と target_axis の値
 
     Returns
     ----------
@@ -846,24 +800,22 @@ def describe_side(
     shape: tuple
         元の軸の並びの 1 件の形
     given: Optional[str]
-        チャンネルの軸の設定の値 (none, first, last. 空なら推定)
+        チャンネルの軸の設定の値 (none, first, last)
     option: str
-        その設定の名前 (input_axis か target_axis. エラーの文に使う)
+        その設定の名前 (input_axis か target_axis)
     space: Optional[tuple] = None
-        組にする配列の空間の形 (推定に使う. None なら 1 件の形だけで推定)
+        組にする配列の空間の形
 
     Returns
     ----------
     side: dict
-        dataset.yaml の arrays の input か target. name, shape ((チャンネル,
-        空間...) の形), channel_axis (元の並びのチャンネルの軸. None, 0,
-        -1 のどれか), channels (チャンネルの名前)
+        dataset.yaml の arrays の input か target. name, shape,
+        channel_axis, channels が入る
 
     Raises
     ----------
     ValueError
-        設定の値を知らない場合, 空間の軸の数が 1 から 3 でない場合, 長さが
-        0 の軸がある場合
+        設定の値を知らない場合と, 軸の数か長さが合わない場合
     """
     # 設定があればその軸, 無ければ形からの推定
     given = given or None
@@ -922,8 +874,7 @@ def mark_complex(sides: list[dict], marks: list[bool]) -> list[dict]:
     Returns
     ----------
     marked: list[dict]
-        複素数の配列だけに dtype を足した説明 (実数の配列の説明は, 読む側が
-        dtype の無いものを実数とみなすので変えない)
+        複素数の配列だけに dtype を足した説明
     """
     marked = [
         {**side, "dtype": COMPLEX_DTYPE} if mark else side
@@ -956,14 +907,14 @@ def total_memory() -> Optional[int]:
 
 def check_memory(count: int, sides: list[dict]) -> None:
     """
-    学習でメモリに載らない量の配列を, 中身を読む前に止める関数
+    メモリに載らない量の配列を, 中身を読む前に止める関数
 
     Parameters
     ----------
     count: int
         件数
     sides: list[dict]
-        入力と正解の説明 (describe_side)
+        入力と正解の説明
 
     Returns
     ----------
@@ -972,10 +923,9 @@ def check_memory(count: int, sides: list[dict]) -> None:
     Raises
     ----------
     ValueError
-        学習に要るメモリの見込みが, 搭載メモリの半分を超える場合
+        学習に要るメモリが搭載メモリの半分を超える場合
     """
-    # float32 での大きさ (1 つの値が 4 バイト. complex64 は 8 バイト) の
-    # 3 倍を見込む
+    # float32 での大きさの 3 倍を見込む (complex64 は 8 バイト)
     size = sum(
         int(np.prod(side["shape"])) * (8 if is_complex(side) else 4)
         for side in sides
@@ -1030,8 +980,7 @@ def item_ranges(
     ranges: tuple[np.ndarray, np.ndarray, np.ndarray]
         最小, 最大, 平均 (複素数は大きさの値)
     """
-    # 複素数は 1 件ずつ (大きさを全ての件で一度に求めると, 元の配列と同じ
-    # 量のメモリが要るため). NaN と無限大は後の確認で止める
+    # 複素数は 1 件ずつ (一度に求めると元の配列と同じ量のメモリが要るため)
     if np.iscomplexobj(flat):
         sizes = (magnitude(item) for item in flat)
         low, high, mean = np.array([
@@ -1049,16 +998,16 @@ def check_finite(
     names: list[str], low: np.ndarray, high: np.ndarray
 ) -> None:
     """
-    NaN か無限大のある件と, float32 で表せない件を, 名前を挙げて止める関数
+    NaN か無限大のある件と, float32 で表せない件を止める関数
 
     Parameters
     ----------
     names: list[str]
         件の名前
     low: np.ndarray
-        件ごとの最小値 (複素数は大きさの値)
+        件ごとの最小値
     high: np.ndarray
-        件ごとの最大値 (複素数は大きさの値)
+        件ごとの最大値
 
     Returns
     ----------
@@ -1067,10 +1016,9 @@ def check_finite(
     Raises
     ----------
     ValueError
-        NaN か無限大のある件がある場合と, 値の大きすぎる件がある場合
+        NaN か無限大のある件と, 値の大きすぎる件がある場合
     """
-    # NaN があれば最小値が NaN に, 無限大があれば最小値か最大値が無限大に
-    # なるので, 全ての位置の真偽値の配列を作らずに見つけられる
+    # 最小と最大だけで見つけられるので, 全ての位置の真偽値の配列を作らない
     wrong = np.flatnonzero(~(np.isfinite(low) & np.isfinite(high)))
     if len(wrong):
         raise ValueError(
@@ -1113,7 +1061,7 @@ def stats_columns(
     columns: dict[str, np.ndarray]
         列の名前から値
     """
-    # 外れた件を画面の分布から見つけられるように, 数の列で持つ
+    # 外れた件を画面の分布から見つけられるように数の列で持つ
     columns = {
         f"{prefix}min": low.astype(np.float64),
         f"{prefix}max": high.astype(np.float64),
@@ -1140,13 +1088,12 @@ def column_arrays(
     used: list
         入力と正解に使った配列の名前
     single: Optional[str]
-        1 件に 1 つの値の正解の名前 (正解の配列もあり, 読み込みが作る列と
-        名前が重なれば, 止めずに列にしない)
+        1 件に 1 つの値の正解の名前
 
     Returns
     ----------
     found: tuple[dict, list[str]]
-        列の名前から値と, オブジェクトの型なので読まなかった配列の名前
+        列の名前から値と, 型のため読まなかった配列の名前
 
     Raises
     ----------
@@ -1180,9 +1127,8 @@ def column_arrays(
                 if values.dtype.kind == "S" else values
             )
 
-    # 空か空白だけの文字はフォルダの正解の表と同じく欠損 (空の名前の
-    # クラスを作らない). 正解の配列があれば, 書き出す表を変えないように
-    # 元のまま (値の列を正解に選んだら with_missing_values が欠損にする)
+    # 空か空白だけの文字は欠損 (空の名前のクラスを作らない). 正解の配列が
+    # あれば, 書き出す表を変えないように元のまま
     for name, values in columns.items():
         if not paired and values.dtype.kind == "U":
             columns[name] = pd.Series(values)
@@ -1233,43 +1179,33 @@ def load_array_file(path: Path, **options: Any) -> Data:
     Parameters
     ----------
     path: Path
-        .npz (先頭の軸が件. 入力と正解の配列を持つ) か, 入力だけの .npy
+        .npz か, 入力だけの .npy (どちらも先頭の軸が件)
     **options: Any
-        input, target (入力と正解の配列の名前. 正解は 1 件に 1 つの値の
-        配列でもよい. 配列が 1 つだけの .npy では使わず, .npz に使える
-        配列が 1 つだけなら名前が違っても入力にする),
-        input_axis, target_axis (チャンネルの軸. none, first, last). 省くと
-        推定する. extra_arrays (既定 False. True なら, 入力と件数の同じ残りの配
-        列も, 1 件ごとの配列として読む. .npy では使わない)
+        input, target, input_axis, target_axis, extra_arrays
+        (register_arrays の説明の通り)
 
     Returns
     ----------
     data: Data
-        1 行が 1 件の数値の配列のデータ. 列は path (件の名前. x[0] など),
-        target (正解の件の名前. 正解があるときだけ), 件ごとの最小, 最大,
-        平均と, .npz の 1 件に 1 つの値の配列 (グループなど) と, 残りの配列も読
-        んだときの, その 1 件の場所. 入力は load_item, 正解は file_loader に
-        target の値を渡して読む. 正解の配列が決まらなければ入力だけを読む (推論
-        の入力と, 画面で正解を選ぶ前のため)
+        1 行が 1 件の数値の配列のデータ. 列は path, target (件の名前), 件ごと
+        の最小, 最大, 平均, 1 件に 1 つの値の配列. 入力は load_item, 正解は
+        file_loader で読む
 
     Raises
     ----------
     ValueError
-        読めない配列 (オブジェクト, NaN か無限大, 大きすぎる値), 入力と
-        正解の件数の違い, 件の無い配列, メモリに載らない量, 設定の
-        エラーの場合と, フォルダを渡した場合
+        読めない配列, 件数の違い, メモリに載らない量, 設定のエラーの場合と,
+        フォルダを渡した場合
     """
-    # フォルダは開いて失敗する前に断る (推論は学習のときの読み方で試して
-    # から判定し直すので, 読めるフォルダでもエラーのログが残るのを防ぐ)
+    # フォルダは開いて失敗する前に断る (エラーのログが残るのを防ぐため)
     if path.is_dir():
         raise ValueError(
             f"{path.name} はフォルダです。1 件 1 ファイルのフォルダは読み方を"
             f"「{LOADER_NAMES['array_folder']}」にして、選び直してください。"
         )
 
-    # 形と型だけを先に読み, 使う配列, 件数, 軸, 量の順の確認. .npy の配列は
-    # 1 つだけなので, 設定の名前は見ない (.npz で学習して, 推論に .npy を
-    # 渡すと, 学習のときの名前が届くため)
+    # 形と型だけを先に読み, 使う配列, 件数, 軸, 量の順に確認. .npy は配列が
+    # 1 つだけなので, 設定の名前を見ない
     extra = option_flag(options, "extra_arrays", False)
     given = {"input": options.get("input"), "target": options.get("target"),
              "extra": extra}
@@ -1368,9 +1304,9 @@ def check_counts(
     headers: dict
         file_headers の結果
     names: list[str]
-        入力の配列の名前と, あれば正解の配列の名前
+        入力と, あれば正解の配列の名前
     candidates: list[str]
-        選べる配列の名前 (他にもあれば, 選び直し方を文に足す)
+        選べる配列の名前
 
     Returns
     ----------
@@ -1419,12 +1355,12 @@ def read_block(path: Path, name: str) -> np.ndarray:
     Returns
     ----------
     block: np.ndarray
-        (件数, 元の軸の並び) の配列 (型は to_float と同じ)
+        (件数, 元の軸の並び) の配列
 
     Raises
     ----------
     ValueError
-        中身を読めない場合 (途中で切れたファイルなど)
+        中身を読めない場合
     """
     # pickle は読まない
     try:
@@ -1463,7 +1399,7 @@ def place_index(place: str, count: int) -> int:
     Raises
     ----------
     ValueError
-        件の名前でない場合と, 件数の外の場合
+        件の名前でないか, 件数の外の場合
     """
     # 名前は読み込みが作った形だけ
     found = re.search(r"\[(\d+)\]$", str(place))
@@ -1488,7 +1424,7 @@ def made_columns(paired: bool, framed: bool = False) -> tuple:
     Returns
     ----------
     made: tuple
-        列の名前 (正解の配列が無ければ, 正解の件の名前と統計の列を除く)
+        列の名前
     """
     made = tuple(
         name for name in METADATA_KINDS["array"]["made"]
@@ -1510,9 +1446,7 @@ def value_columns(data: Data) -> list[str]:
     Returns
     ----------
     names: list[str]
-        読み込みが作った列 (件の名前, 統計, 元の長さ, 学習用やテスト用のフォルダ
-        の名前, 数えた回の番号) と, 配列のファイルの場所を書いた列 (組の配列の列
-        も) を除く列
+        読み込みが作った列と, 配列の場所の列を除く列
     """
     # 長さの部品はこの部品を使う側なので使うときに読む
     from ml_eda.lengths import length_columns
@@ -1560,7 +1494,7 @@ def array_roles(
     names: list
         入力と, あれば正解の配列の名前
     single: Optional[str] = None
-        設定か名前で決まった, 1 件に 1 つの値の正解の名前
+        1 件に 1 つの値の正解の名前
     columns: tuple = ()
         表の列の名前
 
@@ -1588,21 +1522,15 @@ def array_source(sides: list[dict], chosen: dict) -> dict:
     sides: list[dict]
         入力と, あれば正解の説明 (describe_side)
     chosen: dict
-        選び方の記録. candidates (選べる配列), absent (設定にあるが無い
-        正解の名前), form (.npz, .npy, folder のどれか) と, フォルダなら
-        files (入力のファイルの数), places (正解の表のうち, 配列のファイル
-        の場所を書いた列), folders (組にした, 決まった名前でないフォルダ),
-        labeled (フォルダの名前を列に入れたか), frames (時刻ごとに分けたとき
-        の, ファイルの数と時刻の数の幅. 分けなければ None), 1 つのファイルなら
-        choose_arrays の残りの項目. 1 つのファイルとまとめた配列なら, skipped
-        (型のため読まなかった配列)
+        選び方の記録. candidates, absent, form と, フォルダなら files,
+        places, folders, labeled, frames. 1 つのファイルなら choose_arrays
+        の残りの項目と skipped
 
     Returns
     ----------
     source: dict
-        arrays (dataset.yaml にそのまま書く input と target. 正解が
-        無ければ target は None) と, array_choice (画面の気付きと, 直し方の
-        文に使う選び方の記録)
+        arrays (dataset.yaml に書く input と target) と, array_choice
+        (選び方の記録)
     """
     source = {
         "arrays": {
@@ -1620,11 +1548,10 @@ def array_source(sides: list[dict], chosen: dict) -> dict:
 
 def named_options(source: dict, value: Optional[str] = None) -> dict:
     """
-    書き出しの記録に残す読み込みの設定を, 決まった配列の名前を足して返す
-    関数
+    書き出しの記録に残す読み込みの設定を, 決まった配列の名前を足して返す関数
 
-    推論は記録の設定で新しいファイルを読む. 推定した名前を残さないと,
-    配列の並びの違うファイルで入力と正解が黙って入れ替わる
+    推定した名前を残さないと, 推論で配列の並びの違うファイルを読んだときに,
+    入力と正解が黙って入れ替わる
 
     Parameters
     ----------
@@ -1636,11 +1563,8 @@ def named_options(source: dict, value: Optional[str] = None) -> dict:
     Returns
     ----------
     options: dict
-        選んだ設定に, input と target (フォルダは target だけ. 組として読んだ
-        フォルダは両方) を足したもの. 推定したチャンネルの軸は足さない (チャンネ
-        ルの位置が学習と違うファイルも読めるように. 正解の形から決めた軸は入力
-        だけのファイルからは推定できないので, 推論では arrays の channel_axis で
-        そろえる). 長さをそろえて読んだら, その長さと軸も足す
+        選んだ設定に input と target を足したもの (推定したチャンネルの軸は
+        足さない)
     """
     from ml_eda.lengths import kept_lengths
     from ml_eda.stacked import STACKED_WAY
@@ -1652,21 +1576,20 @@ def named_options(source: dict, value: Optional[str] = None) -> dict:
     arrays = source.get("arrays") or {}
     choice = source.get("array_choice") or {}
     options = {
-        # 全ての件で同じ値の座標を正解に選ばなかったことも残す (値を比べられない, 1
-        # 件だけの新しいデータで, 座標を正解と推定しないように)
+        # 同じ値の座標を正解に選ばなかったことも残す (新しいデータで座標を
+        # 正解と推定しないように)
         **({"target": NO_TARGET} if (
             (source.get("array_kinds") or {}).get("same")
             and not arrays.get("target") and not choice.get("single")
         ) else {}),
         **(source.get("options") or {}),
         **{key: arrays[key]["name"] for key in keys if arrays.get(key)},
-        # 値の正解の名前も残す (正解の無い新しいファイルで, 使っていない
-        # 配列を正解と推定しないように)
+        # 値の正解の名前も残す (使っていない配列を正解と推定しないように)
         **({} if value is None else {"target": value}),
         # 時刻ごとに分けて学んだら, 新しいファイルも形によらず分ける
         **({FRAMES_OPTION: True} if choice.get("frames") else {}),
-        # 設定を選ばずにまとめた配列と分かったときも, 同じ読み方を残す (正解の無い
-        # 新しいデータのファイルは 1 つだけで, 形からは見分けられない)
+        # まとめた配列と分かったときも同じ読み方を残す (新しいデータの
+        # ファイルは形からは見分けられないため)
         **({"folders": STACKED_WAY} if choice.get("stacked") else {}),
         # 新しいデータも同じ長さにそろえる
         **kept_lengths(source),
@@ -1687,8 +1610,7 @@ def place_columns(table: pd.DataFrame) -> list[str]:
     Returns
     ----------
     columns: list[str]
-        file_name の他で, 自分を指さない値が 1 つ以上あり, 空でない値が
-        全て .npy で終わる列 (表の列の順)
+        配列のファイルの場所を書いた列 (表の列の順)
     """
     # 正解の音声の列と同じ見分け方
     columns = []
@@ -1707,7 +1629,7 @@ def place_columns(table: pd.DataFrame) -> list[str]:
 
 def folder_files(root: Path, name: str) -> dict[str, Path]:
     """
-    入力か正解のフォルダの配列のファイルを, 組にする名前で並べる関数
+    フォルダの配列のファイルを, 組にする名前で並べる関数
 
     Parameters
     ----------
@@ -1719,7 +1641,7 @@ def folder_files(root: Path, name: str) -> dict[str, Path]:
     Returns
     ----------
     files: dict[str, Path]
-        フォルダからの場所 (拡張子を含む) からファイル (無ければ空)
+        フォルダからの場所からファイル
     """
     # 下のフォルダ (計算の条件ごとなど) も同じ場所どうしを組にする
     folder = root / name
@@ -1745,8 +1667,7 @@ def array_files(root: Path) -> list[Path]:
     Returns
     ----------
     files: list[Path]
-        2 階層までの .npy. 無ければ, 学習用とテスト用のフォルダの下をさらに分けた
-        もの (train/run_001/force.npy) なども読めるように, 画像と同じ深さまで
+        2 階層までの .npy (無ければ画像と同じ深さまで)
     """
     files = array_paths(root) or array_paths(root, IMAGE_LEVELS)
 
@@ -1757,21 +1678,17 @@ def split_sides(
     root: Path
 ) -> Optional[tuple[dict[str, Path], dict[str, Path], tuple[str, str]]]:
     """
-    学習用とテスト用のフォルダの下にある, 入力と正解のフォルダの中身を返す関数
+    分けたフォルダの下の, 入力と正解のフォルダの中身を返す関数
 
     Parameters
     ----------
     root: Path
-        読むディレクトリ (train/inputs/0001.npy と train/targets/0001.npy などを
-        持つ)
+        読むディレクトリ
 
     Returns
     ----------
     sides: Optional[tuple[dict[str, Path], dict[str, Path], tuple[str, str]]]
-        入力と正解の, 組にする名前 (学習用やテスト用のフォルダの名前から始まる)
-        からファイルへの辞書と, フォルダの名前. 名前の決まりは side_folders と同
-        じ. 学習用とテスト用のほかのフォルダに配列があるか, 入力と正解のフォルダ
-        が決まらなければ None
+        入力と正解の, 名前からファイルへの辞書と, フォルダの名前
     """
     held: dict[str, dict[str, Path]] = {}
     for file in array_paths(root, IMAGE_LEVELS):
@@ -1805,9 +1722,7 @@ def side_folders(root: Path) -> tuple[str, str]:
     Returns
     ----------
     names: tuple[str, str]
-        入力と正解のフォルダの名前. inputs と targets の他の名前 (input と
-        output など) は, 配列がその 2 つのフォルダにだけあり, 同じ名前の
-        ファイルが 1 つでもあるときに使う
+        入力と正解のフォルダの名前
     """
     usual = (INPUT_FOLDER, TARGET_FOLDER)
     folders = [entry.name for entry in scan_dir(str(root))
@@ -1817,8 +1732,7 @@ def side_folders(root: Path) -> tuple[str, str]:
     if first is None or second is None or (first, second) == usual:
         return usual
 
-    # 他にも配列のフォルダがあれば, 座標ごと (x, y, z) などかもしれない.
-    # folder_files と同じ深さまで探す
+    # 他にも配列のフォルダがあれば, 座標ごとかもしれない
     held = {file.relative_to(root).parts[0]
             for file in array_paths(root, 3)}
     if held != {first, second} or not (
@@ -1841,8 +1755,7 @@ def split_names(places: list[str]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        フォルダの名前 (名前の順. ほかのフォルダか, フォルダに入っていないファイル
-        があれば空)
+        フォルダの名前 (名前の順. 無ければ空)
     """
     names = sorted({place.partition("/")[0] for place in places})
     names = names if all("/" in place for place in places) and all(
@@ -1864,12 +1777,9 @@ def shared_folders(places: list[str]) -> tuple[list[str], int]:
     Returns
     ----------
     shared: tuple[list[str], int]
-        フォルダの名前 (名前の順) と, 同じ名前のファイルの数 (フォルダに
-        入っていないファイルがあるか, フォルダが 1 つか多すぎるか, 同じ
-        名前のファイルが無ければ空と 0)
+        フォルダの名前 (名前の順) と, 同じ名前のファイルの数 (無ければ空と 0)
     """
-    # 直下のフォルダごとの, その下の場所. 学習用とテスト用に分けてあれば, その下の
-    # フォルダごと
+    # 直下のフォルダごとの, その下の場所
     held: dict[str, set] = {}
     divided = len(split_names(places)) > 0
     for place in places:
@@ -1921,11 +1831,9 @@ def table_places(table: Path) -> tuple[set[str], set[str]]:
     Returns
     ----------
     places: tuple[set[str], set[str]]
-        列 file_name の値と, 正解の配列の場所の列の値 (表が無いか, 読め
-        なければどちらも空)
+        列 file_name の値と, 正解の配列の場所の列の値
     """
-    # 読めない表でも判定は続け, 読み込みで理由 (file_name の列が無いなど) を
-    # 伝える
+    # 読めない表でも判定は続け, 読み込みで理由を伝える
     if not table.is_file():
         return set(), set()
     try:
@@ -1944,8 +1852,7 @@ def table_places(table: Path) -> tuple[set[str], set[str]]:
 
 def sniff_array_folder(path: Path) -> float:
     """
-    1 件 1 ファイルの配列を集めたディレクトリとして読めるかの確率を返す
-    関数
+    1 件 1 ファイルの配列のディレクトリとして読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -1957,9 +1864,8 @@ def sniff_array_folder(path: Path) -> float:
     score: float
         確率
     """
-    # 決めた置き方 (配列が半分以上の inputs のフォルダか, 正解の配列の場所を
-    # 書いた正解の表) なら高く. 他は配列が半分以上のフォルダだけを低く
-    # (点群や画像の読み込みがあればそちらを使うため)
+    # 決めた置き方なら高く, 他は配列が半分以上のフォルダだけを低く (点群や
+    # 画像の読み込みがあればそちらを使うため)
     if not path.is_dir():
         return 0.0
     folder = side_folders(path)[0]
@@ -1971,8 +1877,7 @@ def sniff_array_folder(path: Path) -> float:
     if not inside and not files:
         return 0.0
 
-    # 1 つだけの .npz は, 先頭の軸に件を並べた 1 つのファイルとして読むものなので,
-    # フォルダでは読まない. 関係の無い .npz の集まりも, 件の並びではない
+    # 1 つだけの .npz は 1 つのファイルとして読むので, フォルダでは読まない
     packs = [key for key in files if key.lower().endswith(NPZ_SUFFIX)]
     if packs and (len(packs) < LEAST_ITEMS or packs_problem(path)):
         return 0.0
@@ -2017,21 +1922,20 @@ def pair_folders(
     folders: tuple[str, str]
         入力と正解のフォルダの名前
     splits: bool = False
-        学習用とテスト用のフォルダに分けてあるか (split_sides)
+        学習用とテスト用のフォルダに分けてあるか
 
     Returns
     ----------
     paired: list[Optional[Path]]
-        入力の順の正解のファイル. 分けてあれば, 正解のフォルダの無い側 (答えを配
-        らないテスト用など) の件では None
+        入力の順の正解のファイル (正解が無ければ None)
 
     Raises
     ----------
     ValueError
         片方にしか無いファイルがある場合
     """
-    # 片方だけの件は除かずに名前を挙げて止める (件数の違いは, 保存の
-    # 失敗か名前の付け間違いのことが多いため)
+    # 片方だけの件は除かずに名前を挙げて止める (保存の失敗か名前の付け間違い
+    # のことが多いため)
     given = {name.partition("/")[0] for name in targets} if splits else None
     alone = [
         (f"{folders[1]} に組の無い入力",
@@ -2083,7 +1987,7 @@ def pair_table(
     Raises
     ----------
     ValueError
-        入力の行か正解の場所が表に無いか, 正解のファイルが無い場合
+        正解の配列が見つからない入力がある場合
     """
     # 表の行から, 入力の場所ごとの正解の場所を引く
     pointed = dict(zip(
@@ -2109,9 +2013,9 @@ def pair_table(
 
 def with_items(root: Path, options: dict) -> dict:
     """
-    1 件を 1 つの .npz に入れて並べたフォルダなら, 組として読む設定にして返す関数
+    1 件を 1 つの .npz に入れたフォルダなら, 組として読む設定にして返す関数
 
-    1 つの .npz の配列を別々の件にする読み方は無いので, 選んでいなくても組にする
+    1 つの .npz の配列を別々の件にする読み方は無いので, 選ばなくても組にする
 
     Parameters
     ----------
@@ -2123,9 +2027,7 @@ def with_items(root: Path, options: dict) -> dict:
     Returns
     ----------
     chosen: dict
-        読み込みの設定 (.npz の中に 2 つ以上の配列があれば folders を組にしたもの.
-        inputs と targets のフォルダに .npy があるか, 組かまとめた配列を選んでいれ
-        ば変えない)
+        読み込みの設定 (組にするなら folders を pair にしたもの)
     """
     if options.get("folders") not in (None, "", "class"):
         return options
@@ -2147,7 +2049,7 @@ def kinds_pairs(
     file: Optional[Path] = None
 ) -> dict:
     """
-    ディレクトリの配列のファイルを, 1 件に 2 種類以上の配列がそろう組にする関数
+    配列のファイルを, 1 件に 2 種類以上の配列がそろう組にする関数
 
     Parameters
     ----------
@@ -2158,15 +2060,12 @@ def kinds_pairs(
     options: dict
         読み込みの設定 (folders, input, target)
     file: Optional[Path] = None
-        1 件だけを読むときの .npz のファイル (None ならディレクトリの全て)
+        1 件だけを読むときの .npz のファイル
 
     Returns
     ----------
     pairs: dict
-        folder_pairs と同じ項目に, kinds (choose_kinds の結果) を足したもの.
-        files の正解は無い件では None. candidates は種類の名前. single は正解に
-        した 1 件に 1 つの値の種類か, 設定で選んだ, 正解の表の 1 件に 1 つの値の列
-        か, フォルダの名前の列
+        folder_pairs と同じ項目に, kinds (choose_kinds の結果) を足したもの
 
     Raises
     ----------
@@ -2212,9 +2111,8 @@ def kinds_pairs(
         given in values or labels and given == FOLDER_COLUMN
     ) else None)
 
-    # 1 件に 1 つの値は表の列なので, 選べる配列に入れるのは入力のほかに配列が無い
-    # か, 全ての件で同じ値の座標しか無いときだけ (.npz と同じ. 条件の数を入力に選べ
-    # るように)
+    # 1 件に 1 つの値は表の列なので, 選べる配列に入れるのは他に配列が無い
+    # ときだけ (条件の数を入力に選べるように)
     usable = [name for name in kinds.names if name not in kinds.values]
     if len({*usable} - {*kinds.same}) < 2:
         usable = kinds.names
@@ -2240,7 +2138,7 @@ def folder_pairs(
     root: Path, table: Optional[pd.DataFrame], options: dict
 ) -> dict:
     """
-    ディレクトリの配列のファイルを, 入力と正解の組にする関数
+    配列のファイルを, 入力と正解の組にする関数
 
     Parameters
     ----------
@@ -2249,27 +2147,22 @@ def folder_pairs(
     table: Optional[pd.DataFrame]
         正解の表 (無ければ None)
     options: dict
-        読み込みの設定 (target. folders で組を選んでいれば, kinds_pairs で読む)
+        読み込みの設定 (folders, target)
 
     Returns
     ----------
     pairs: dict
-        files (入力と, あれば正解のファイルの並び), names (入力と, あれば
-        正解の名前), column (正解に使った表の列. 使わなければ None),
-        candidates (正解に選べる表の列と, あれば targets のフォルダ),
-        absent (設定にあるが選べない名前), single (設定か名前で決めた,
-        1 件に 1 つの値の正解の列), places (配列のファイルの場所を書いた
-        表の列), capped (読むファイルの数の上限に達したか), folders (組に
-        した, inputs と targets の他の名前のフォルダ. 無ければ None),
-        labels (入力ごとのフォルダの名前. 計算やクラスごとのフォルダでない
-        か, 表に同じ名前の列があれば None), inside (入力のフォルダの名前. 無
-        ければ None)
+        files, names (入力と, あれば正解のファイルと名前), column (正解の
+        表の列), candidates (正解に選べる列とフォルダ), absent (選べない
+        名前), single (1 件に 1 つの値の正解の列), places (配列の場所の列),
+        capped (上限に達したか), folders, labels, inside (組にしたフォルダ,
+        フォルダの名前, 入力のフォルダ)
 
     Raises
     ----------
     ValueError
-        入力のファイルが無い場合, 組にできない場合, 全ての件をまとめた配列を置
-        いた場合 (x.npy と y.npy など)
+        入力のファイルが無い場合, 組にできない場合, 全ての件をまとめた配列を
+        置いた場合
     """
     # 組の部品はこの部品を使う側なので使うときに読む
     from ml_eda.filepairs import folder_way
@@ -2279,8 +2172,8 @@ def folder_pairs(
     options = with_items(root, options)
     way = options.get("folders") or way
     if way == STACKED_WAY or with_stacked(root, options) != options:
-        # まとめた配列は stacked_pairs が読む. 1 つのファイルを 1 件とする組にする
-        # と, 学習用とテスト用の件の数の違いを, 時刻の数の違う計算と取り違える
+        # まとめた配列は stacked_pairs が読む (1 件とすると, 件の数の違いを
+        # 時刻の数の違いと取り違えるため)
         raise ValueError(
             f"{root.name} は全ての件をまとめた配列を置いたフォルダに見えま"
             f"す。{USE_STACKED}"
@@ -2318,9 +2211,7 @@ def folder_pairs(
             "から、選び直してください。"
         )
 
-    # 正解は設定の列, 名前の合う列, 1 つだけの列, targets のフォルダの順.
-    # フォルダは設定でその名前を選んだか, 表に正解の列が無いときだけ. 1 件に 1 つ
-    # の値の正解では, 書き出したデータセットの設定にフォルダの名前 (y など) が残る
+    # 正解は設定の列, 名前の合う列, 1 つだけの列, targets のフォルダの順
     given = options.get("target") or None
     foldered = bool(inside and targets) and (
         given == TARGET_FOLDER or (given is None and not columns)
@@ -2332,9 +2223,8 @@ def folder_pairs(
             columns[0] if len(columns) == 1 else None
         )
 
-    # 正解の配列を使わなければ, 値の列から. 名前の決まりは .npz と同じ.
-    # 場所の列が 2 つ以上あって決められないときは, 配列を予測する課題かも
-    # しれないので, 名前では選ばない
+    # 正解の配列を使わなければ値の列から. 場所の列が 2 つ以上あるときは,
+    # 配列を予測する課題かもしれないので名前では選ばない
     values = [] if table is None or foldered or column is not None else [
         str(name) for name in table.columns
         if name != METADATA_FILE and name not in columns
@@ -2343,9 +2233,8 @@ def folder_pairs(
     if given is None and not columns:
         single = pick_named(values, SINGLE_NAMES)
 
-    # 計算やクラスごとのフォルダの名前. 表に同じ名前の列があれば, 書いた値を
-    # 使う. 正解にするのは選んだときと, ほかに選べるものが無いときだけ
-    # (1 つのフォルダに 1 件ずつなら, 件の番号とみて選ばない)
+    # 計算やクラスごとのフォルダの名前. 正解にするのは選んだときと, ほかに
+    # 選べるものが無いときだけ
     labels = None if (
         table is not None and FOLDER_COLUMN in table.columns
     ) else labels_of(root, list(inputs.values()), splits=True)
@@ -2388,8 +2277,7 @@ def folder_pairs(
 
 def check_stacked(root: Path, files: list[Path]) -> None:
     """
-    全ての件を入れた x.npy と y.npy を置いたフォルダを, 直し方を添えて
-    止める関数
+    全ての件を入れた x.npy と y.npy を置いたフォルダを止める関数
 
     Parameters
     ----------
@@ -2434,16 +2322,16 @@ def placed_header(
     file: Path, place: str, base: Optional[Path]
 ) -> tuple[tuple, np.dtype]:
     """
-    フォルダの中の配列のファイルの形と型を, 中身を読まずに返す関数
+    配列のファイルの形と型を, 中身を読まずに返す関数
 
     Parameters
     ----------
     file: Path
         .npy のファイル
     place: str
-        読むディレクトリからの場所 (エラーの文に書く名前)
+        読むディレクトリからの場所
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
@@ -2477,19 +2365,19 @@ def file_forms(
     files: list[Path]
         .npy のファイル
     places: list[str]
-        読むディレクトリからの場所 (エラーの文に書く件の名前)
+        読むディレクトリからの場所
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
     forms: list[tuple[tuple, str]]
-        元の軸の並びの形 (1 つの数だけのファイルは (1,)) と, 複素数か実数
+        元の軸の並びの形と, 複素数か実数
 
     Raises
     ----------
     ValueError
-        外を指すリンク, 読めないファイル, 数値でない配列がある場合
+        外を指すリンクか, 読めない配列がある場合
     """
     # 頭だけを読み, 型と形の確認
     forms = []
@@ -2508,31 +2396,28 @@ def frame_counts(
     forms: list[list[tuple]], places: list[list[str]], options: dict
 ) -> Optional[list[int]]:
     """
-    1 つのファイルに時刻の順に並べた配列を, 時刻ごとの件に分けるかを決める関数
+    時刻の順に並べた配列を, 時刻ごとの件に分けるかを決める関数
 
     Parameters
     ----------
     forms: list[list[tuple]]
         入力と, あれば正解の file_forms
     places: list[list[str]]
-        入力と, あれば正解の, ファイルの場所
+        入力と, あれば正解のファイルの場所
     options: dict
         読み込みの設定 (split_frames)
 
     Returns
     ----------
     counts: Optional[list[int]]
-        ファイルごとの時刻の数 (先頭の軸の長さ. 分けなければ None). 設定が
-        無ければ, 軸が多くて 1 件としては読めないファイルだけを分ける
+        ファイルごとの時刻の数 (分けなければ None)
 
     Raises
     ----------
     ValueError
-        設定の値が読めない場合, 分けるのに, 入力と正解の時刻の数が違う組か,
-        時刻が 1 つも無いファイルがある場合
+        設定の値が読めない場合と, 時刻の数が合わない場合
     """
-    # 今まで読めた形は設定で選んだときだけ分ける (立体なのか, 時刻ごとの
-    # 平面なのかは形だけでは決まらない)
+    # 今まで読めた形は設定で選んだときだけ分ける (形だけでは決まらないため)
     given = options.get("split_frames")
     sides = [[shape for shape, _ in side] for side in forms]
     counts = [[shape[0] for shape in side] for side in sides]
@@ -2574,7 +2459,7 @@ def beside_inputs(
     places: list[str], kept: list[int]
 ) -> tuple[list[tuple[tuple, str]], list[str]]:
     """
-    正解の無い件を埋めて, 正解の形と場所を入力と同じ並びにする関数
+    正解の形と場所を, 入力と同じ並びにする関数
 
     Parameters
     ----------
@@ -2590,7 +2475,7 @@ def beside_inputs(
     Returns
     ----------
     side: tuple[list[tuple[tuple, str]], list[str]]
-        件ごとの形と場所 (無い件の時刻の数は入力と同じとみなし, 場所は空)
+        件ごとの形と場所 (正解の無い件の場所は空)
     """
     held = dict(zip(kept, zip(forms, places)))
     rest, kind = forms[0]
@@ -2606,26 +2491,25 @@ def common_file_form(
     root: Optional[Path] = None, name: Optional[str] = None
 ) -> tuple[tuple, bool]:
     """
-    1 件の配列の形と, 複素数かを, 全ての件で同じことを確かめて返す関数
+    1 件の形と複素数かを, 全ての件で同じことを確かめて返す関数
 
     Parameters
     ----------
     forms: list[tuple[tuple, str]]
         file_forms の結果
     places: list[str]
-        読むディレクトリからの場所 (エラーの文に書く件の名前)
+        読むディレクトリからの場所
     framed: bool = False
-        時刻ごとに分けるか (先頭の軸を除いた形を比べる)
+        時刻ごとに分けるか
     root: Optional[Path] = None
-        1 つのファイルを 1 件として読むディレクトリ (エラーの文に, 1 件に 2 種類以
-        上の配列を使う読み方を書く. 組として読むときは None)
+        1 つのファイルを 1 件として読むディレクトリ
     name: Optional[str] = None
-        長さをそろえる設定に書く配列の名前 (配列が 1 種類だけなら None)
+        長さをそろえる設定に書く配列の名前
 
     Returns
     ----------
     form: tuple[tuple, bool]
-        元の軸の並びの 1 件の形と, 複素数の配列か
+        元の軸の並びの 1 件の形と, 複素数か
 
     Raises
     ----------
@@ -2635,8 +2519,7 @@ def common_file_form(
     kinds = [kind for _, kind in forms]
     shapes = [(shape[1:] or (1,)) if framed else shape for shape, _ in forms]
 
-    # 最も多い形と違う件を挙げる (先頭の件だけが違うときも, その件を
-    # 挙げるため)
+    # 最も多い形と違う件を挙げる
     common = Counter(shapes).most_common(1)[0][0]
     odd = [f"{place} {shape}" for place, shape in zip(places, shapes)
            if shape != common]
@@ -2709,7 +2592,7 @@ def file_stats(
     places: list[str]
         読むディレクトリからの場所
     counts: Optional[list[int]] = None
-        時刻ごとに分けるときの, ファイルごとの時刻の数
+        ファイルごとの時刻の数
 
     Returns
     ----------
@@ -2719,7 +2602,7 @@ def file_stats(
     Raises
     ----------
     ValueError
-        中身を読めない場合 (途中で切れたファイルなど)
+        中身を読めない場合
     """
     # 長い計算もメモリに載るように, 時刻ごとに読む
     items = [
@@ -2752,43 +2635,30 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     """
     1 件 1 ファイルの配列 (.npy) を集めたディレクトリを読む関数
 
-    入力と正解の組は inputs と targets (input と output などの名前でもよい.
-    side_folders) のフォルダの同じファイル名か, 直下の正解の表
-    (metadata.csv) の file_name と正解の場所の列で決める. 設定 folders で組を選ぶ
-    と, 名前の 1 か所だけが違うファイルを 1 件にまとめる (kinds_pairs)
+    入力と正解の組は, inputs と targets のフォルダの同じファイル名か, 直下の
+    正解の表 (metadata.csv) で決める. 設定 folders で組を選べば kinds_pairs
 
     Parameters
     ----------
     path: Path
-        ディレクトリか, 1 件だけの .npy か .npz のファイル (フォルダで学習した
-        後の推論の入力)
+        ディレクトリか, 1 件だけの .npy か .npz のファイル
     **options: Any
-        folders (フォルダの分け方. filepairs の FOLDER_WAYS), input (組として読む
-        ときの, 入力にする種類の名前), target (正解の場所か値を書いた正解の表の
-        列. 組として読むときは, 正解にする種類の名前), input_axis, target_axis
-        (チャンネルの軸. none, first, last), split_frames (先頭の軸を時刻として
-        分けるか. frame_counts), item_length, length_fill, length_cut (件ごとに
-        長さの違う配列のそろえ方. lengths の部品), follow_links (既定 False.
-        True なら外を指すリンクの先も読む)
+        folders, input, target, input_axis, target_axis, split_frames,
+        item_length, length_fill, length_cut, follow_links
+        (register_arrays の説明の通り)
 
     Returns
     ----------
     data: Data
-        1 行が 1 件の数値の配列のデータ. 列は path (入力の場所), target
-        (正解の場所. 正解があるときだけ. 表の列の名前によらず target に
-        そろえる), label (計算やクラスごとのフォルダの名前. 分けて置いた
-        ときだけ), file と frame (時刻ごとに分けたときの, 計算の名前と時刻の
-        番号), 件ごとの最小, 最大, 平均と, 正解の表の残りの列
-        (グループや, 1 件に 1 つの値の正解など), 組の配列の場所の列. 組として読
-        んだときに正解の配列が無い件では, target は欠損. 長さをそろえたときは, 元の
-        長さの列 length なども. 中身の読み方は load_array_file と同じ
+        1 行が 1 件の数値の配列のデータ. 列は path, target, label, file,
+        frame, 件ごとの最小, 最大, 平均, 正解の表の残りの列, 組の配列の
+        場所の列. 中身の読み方は load_array_file と同じ
 
     Raises
     ----------
     ValueError
-        組にできないファイル, 形の違う件, 複素数と実数の混ざった件, 読めない
-        配列 (オブジェクト, NaN か無限大, 大きすぎる値), 正解のファイルが
-        1 つの実数だけの場合, メモリに載らない量, 設定と正解の表のエラーの場合
+        組にできないファイル, 形の違う件, 読めない配列, 量や設定のエラーの
+        場合
     """
     # 種類の部品はこの部品を使う側なので使うときに読む
     from ml_eda.arraykinds import attach_kinds, item_names, time_form
@@ -2897,7 +2767,6 @@ def load_array_folder(path: Path, **options: Any) -> Data:
         (len(places[1]), *shapes[1])
     ):
         # 値の正解は配列でなく表の列なので, 件ごとのファイルでは読まない
-        # (複素数は表の列にできないので, 長さ 1 の配列として読む)
         raise ValueError(single_value_message(
             pairs["names"][1],
             [name for name in pairs["candidates"]
@@ -2914,8 +2783,7 @@ def load_array_folder(path: Path, **options: Any) -> Data:
     ]
     check_memory(len(items[0]), sides)
 
-    # 時刻ごとに分けるなら, どのファイルの何番目かの列も足す (まとめた配列の件は,
-    # 場所で分かる)
+    # 時刻ごとに分けるなら, どのファイルの何番目かの列も足す
     owners = np.repeat(np.arange(len(places[0])), counts or 1)
     frame = pd.DataFrame(dict(zip(("path", TARGET_COLUMN), items)))
     if pairs["labels"]:
@@ -2949,8 +2817,7 @@ def load_array_folder(path: Path, **options: Any) -> Data:
             frame, rest, places, owners,
             made_columns(len(sides) > 1, framed)
         )
-        # 正解の配列があれば, 書き出す表の型とグループの分割を変えない
-        # ように文字のまま
+        # 正解の配列があれば, 書き出す表を変えないように文字のまま
         if len(sides) < 2:
             frame = numbered(frame, record["columns"])
 
@@ -3049,9 +2916,9 @@ def load_array_folder(path: Path, **options: Any) -> Data:
 
 def numbered(frame: pd.DataFrame, columns: list) -> pd.DataFrame:
     """
-    正解の表の列のうち, 空でない値が全て数の列を, 数の型にする関数
+    正解の表の列のうち, 値が全て数の列を, 数の型にする関数
 
-    正解の表は全ての列を文字で読むので, そのままでは値の正解にできない
+    正解の表は全ての列を文字で読むので, そのままでは正解にできない
 
     Parameters
     ----------
@@ -3077,9 +2944,8 @@ def analyzed_frame(data: Data) -> pd.DataFrame:
     """
     数値の配列のデータの行を, 分析に使う型にして返す関数
 
-    正解の配列があるデータは書き出す表を変えないように, 正解の表の列を文字
-    のまま読んでいる. 分析では, 正解の配列が無いデータと同じく数の列を数にし,
-    測った値を 1 つずつクラスとして数えないようにする
+    正解の配列があるデータは, 正解の表の列を文字のまま読んでいる. 分析では
+    数の列を数にする
 
     Parameters
     ----------
@@ -3110,8 +2976,8 @@ def as_numbers(column: pd.Series) -> Optional[pd.Series]:
     Returns
     ----------
     values: Optional[pd.Series]
-        数の列. 空の値と, 表の CSV なら欠損として読む書き方 (N/A など) は
-        欠損. 数でない値があるか, 数にすると違う番号が同じ値になる列は None
+        数の列 (数でない値があるか, 数にすると違う番号が同じ値になる列は
+        None)
     """
     from ml_eda.profile import CATEGORY_LIMIT
 
@@ -3125,11 +2991,8 @@ def as_numbers(column: pd.Series) -> Optional[pd.Series]:
     if given.str.match(r"[+-]?(0[0-9]|[0-9]{16})").any():
         return None
 
-    # 1.1 と 1.10 のように, 末尾の 0 だけが違う番号. 測定値の桁の書き方が
-    # そろっていない (0.5 と 0.50) だけのこともあり, 書き方からは見分け
-    # られないので, 少ない種類の値を繰り返す列だけを番号とみなす. 測定値は
-    # 件ごとに違う値になることが多い. 0.50 と 0.25 のように桁のそろった
-    # 小数は同じ数になる別の書き方が無いので数のまま
+    # 1.1 と 1.10 のように, 末尾の 0 だけが違う番号. 書き方からは見分け
+    # られないので, 少ない種類の値を繰り返す列だけを番号とみなす
     decimals = given[given.str.fullmatch(r"[+-]?[0-9]+[.][0-9]*[1-9]0*")]
     kinds = numbers.nunique()
     if decimals.nunique() > numbers[decimals.index].nunique() and (
@@ -3170,9 +3033,8 @@ def with_missing_values(data: Data, recipe: dict) -> Data:
     """
     1 件に 1 つの値の正解の列のうち, 値が無いことを表す文字を欠損にする関数
 
-    正解の配列があるデータは書き出す表を変えないように, 空の値や N/A も
-    文字のまま読んでいる. 値の列を正解に選んだときだけ, 正解の配列が無い
-    データと同じ読み方にし, 値の無い件を除けるようにする
+    正解の配列があるデータは空の値や N/A も文字のまま読むので, 値の列を正解
+    に選んだときだけ読み直す
 
     Parameters
     ----------
@@ -3184,14 +3046,12 @@ def with_missing_values(data: Data, recipe: dict) -> Data:
     Returns
     ----------
     read: Data
-        正解の列を読み直したデータ (数値の配列でないか, 正解も配列なら data
-        のまま)
+        正解の列を読み直したデータ
     """
     if data.kind != "array" or recipe.get("target_steps"):
         return data
 
-    # 数の列は N/A なども, 文字の列は空の値だけ (N/A はクラスの名前かも
-    # しれないため)
+    # 数の列は N/A なども, 文字の列は空の値だけ (N/A はクラスのことがある)
     frame = data.frame
     for name in recipe.get("targets") or [recipe.get("target")]:
         if name not in frame.columns or (
@@ -3214,9 +3074,9 @@ def run_names(places: list[str], folder: Optional[str]) -> list[str]:
     Parameters
     ----------
     places: list[str]
-        読むディレクトリからの, 入力のファイルの場所
+        読むディレクトリからの入力のファイルの場所
     folder: Optional[str]
-        入力のフォルダの名前 (無ければ None)
+        入力のフォルダの名前
 
     Returns
     ----------
@@ -3246,26 +3106,25 @@ def attach_file_columns(
     frame: pd.DataFrame
         件の行
     table: pd.DataFrame
-        正解の表 (file_name を持つ. 1 行が 1 つのファイル)
+        正解の表 (1 行が 1 つのファイル)
     places: list[list[str]]
-        入力と, あれば正解の, ファイルの場所
+        入力と, あれば正解のファイルの場所
     owners: np.ndarray
-        件ごとの, 入力のファイルの位置
+        件ごとの入力のファイルの位置
     made: tuple
         読み込みが作る列の名前
 
     Returns
     ----------
     attached: tuple[pd.DataFrame, dict]
-        列を足した行と, 表の記録 (attach_metadata の結果)
+        列を足した行と, 表の記録
 
     Raises
     ----------
     ValueError
         attach_metadata が止める場合
     """
-    # 1 つのファイルから分けた件は, 全て同じ値になる. 1 件を 1 つの .npz に入れた
-    # フォルダの表には, その .npz の名前を書く
+    # 1 つのファイルから分けた件は, 全て同じ値になる
     places = [[item_place(place) for place in listed] for listed in places]
     files = pd.DataFrame({"path": places[0]})
     if FOLDER_COLUMN in frame:
@@ -3285,7 +3144,7 @@ def read_place(
     framed: bool = False
 ) -> np.ndarray:
     """
-    読むディレクトリからの場所の 1 件を, (チャンネル, 空間...) で読む関数
+    場所で指した 1 件を, (チャンネル, 空間...) で読む関数
 
     Parameters
     ----------
@@ -3294,16 +3153,16 @@ def read_place(
     place: str
         読むディレクトリからの場所
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
     side: dict
-        入力か正解の説明 (describe_side. fitted があれば, その長さにそろえる)
+        入力か正解の説明 (describe_side)
     framed: bool = False
-        時刻ごとに分けた件か (場所が「ファイル[時刻の番号]」の形)
+        時刻ごとに分けた件か
 
     Returns
     ----------
     item: np.ndarray
-        (チャンネル, 空間...) の配列 (型は to_float と同じ)
+        (チャンネル, 空間...) の配列
     """
     index = None
     if framed:
@@ -3319,7 +3178,7 @@ def read_place(
 
 def single_value_message(name: str, others: list) -> str:
     """
-    正解が 1 件に 1 つの値のときの, 起きたことと次にすることの文を返す関数
+    正解が 1 件に 1 つの値のときの文を返す関数
 
     Parameters
     ----------
@@ -3352,7 +3211,7 @@ def single_value_message(name: str, others: list) -> str:
 
 def value_input_message(values: list, name: str) -> str:
     """
-    条件の数 1 つから場を予測する課題で, 入力の選び方の文を返す関数
+    条件の数から場を予測する課題での, 入力の選び方の文を返す関数
 
     Parameters
     ----------
@@ -3384,7 +3243,7 @@ def missing_target_message(source: dict, columns: list) -> str:
     source: dict
         読み込みの記録 (Data.source. array_choice を持つ)
     columns: list
-        1 件に 1 つの値の正解に選べる列 (value_columns)
+        1 件に 1 つの値の正解に選べる列
 
     Returns
     ----------
@@ -3472,8 +3331,7 @@ def missing_target_message(source: dict, columns: list) -> str:
         if choice.get("values"):
             fix += value_input_message(choice["values"], side["name"])
 
-    # 正解の要らない人が保存し直さないように, 入力だけの書き出し方を先に.
-    # 選べる正解が値の列だけなら, その選び方を次に
+    # 正解の要らない人が保存し直さないように, 入力だけの書き出し方を先に
     ordered = (fix, by_column) if others or absent else (by_column, fix)
     message = head + INPUT_ONLY + "".join(ordered)
 
@@ -3505,11 +3363,10 @@ def is_input_only(data: Data, recipe: dict) -> bool:
 
 def without_answer(data: Data, recipe: dict) -> tuple[Data, dict]:
     """
-    正解を使わないレシピなら, 数値の配列のデータとレシピから目的変数を外す
-    関数
+    正解を使わないレシピから, 目的変数を外す関数
 
-    読み込みは組の配列や名前から正解を推定して目的変数の役割を付ける.
-    そのままだと, 使わない正解が書き出しの目的変数になる
+    読み込みは正解を推定して役割を付けるので, そのままだと, 使わない正解が
+    書き出しの目的変数になる
 
     Parameters
     ----------
@@ -3522,9 +3379,7 @@ def without_answer(data: Data, recipe: dict) -> tuple[Data, dict]:
     ----------
     used: tuple[Data, dict]
         目的変数の役割を外したデータと, 正解の配列を指す目的変数を外した
-        レシピ (正解を使うレシピなら, どちらも渡したもの). 1 件に 1 つの値の
-        列をレシピの目的変数に書いたときは, 他の種類と同じく値を残すので
-        外さない
+        レシピ
     """
     if not is_input_only(data, recipe):
         return data, recipe
@@ -3554,14 +3409,12 @@ def unused_array_notes(data: Data, recipe: dict) -> list[str]:
     Returns
     ----------
     notes: list[str]
-        注意 (ほかの配列が無いか, 正解を使うレシピか, 1 件に 1 つの値の列を
-        目的変数に残すレシピなら空)
+        注意 (無ければ空)
     """
     if recipe.get("target") or not is_input_only(data, recipe):
         return []
 
-    # 1 件に 1 つの値の配列は, 列として表に残るので除く. 組の配列は入力データに選ばな
-    # かったものを別の注意 (unused_paired_notes) が伝える
+    # 1 件に 1 つの値の配列は, 列として表に残るので除く
     arrays, choice = data.source["arrays"], data.source["array_choice"]
     kept = {arrays["input"]["name"], *(choice.get("values") or []),
             *(item["place"] for item in data.source.get("paired_arrays")
@@ -3581,10 +3434,9 @@ def unused_array_notes(data: Data, recipe: dict) -> list[str]:
 
 def check_kept_target(data: Data, recipe: dict) -> None:
     """
-    入力だけのレシピの目的変数が, 外すか, 値を残せる列かを確かめる関数
+    入力だけのレシピの目的変数が, 値を残せる列かを確かめる関数
 
-    文字の列や件の名前を残すと, 書き出しは成功しても, 学習のコードが数として
-    読む所で落ちる
+    文字の列や件の名前を残すと, 学習のコードが数として読む所で落ちる
 
     Parameters
     ----------
@@ -3600,7 +3452,7 @@ def check_kept_target(data: Data, recipe: dict) -> None:
     Raises
     ----------
     ValueError
-        目的変数が, 正解の配列を指す列でも, 1 件に 1 つの数の列でもない場合
+        目的変数が数として読めない列の場合
     """
     # 無い列は前処理が列の名前と一緒に伝える
     target = recipe.get("target")
@@ -3650,9 +3502,7 @@ def check_array_recipe(data: Data, recipe: dict) -> None:
     Raises
     ----------
     ValueError
-        予測するタスクで, 正解に選べるものが無い場合と, 正解の配列も 1 件に
-        1 つの値の列も目的変数にしていない場合. タスクを決めないレシピで,
-        数として読めない列を目的変数にした場合
+        正解に選べるものが無い場合と, 目的変数がデータに合わない場合
     """
     # 他の種類には決まりが無い
     if data.kind != "array":
@@ -3700,18 +3550,15 @@ def describe_arrays(
     seed: int = 0
         統計を求める件を選ぶ乱数のシード
     target: Optional[str] = None
-        分析で選んだ目的の列 (None は読み込みで決まった列)
+        分析で選んだ目的の列
 
     Returns
     ----------
     result: dict
-        kind, count (件数), input と target (名前, 形, チャンネルの軸と
-        名前に, stats (side_stats) を足したもの. 正解が無ければ target は
-        None), stat_items (統計を求めた件数), candidates (設定 input と
-        target で選べる配列), groups (グループの分割に使える列),
-        value_columns (1 件に 1 つの値の正解に選べる列), recommended (既定の
-        前処理. レシピにそのまま足せる. recommended_recipe), findings
-        (気付き)
+        kind, count (件数), input と target (side_stats を足した説明),
+        stat_items (統計を求めた件数), candidates (選べる配列), groups
+        (分割に使える列), value_columns (値の正解に選べる列), recommended
+        (既定の前処理), findings (気付き)
     """
     from ml_eda.lengths import length_columns
 
@@ -3766,29 +3613,24 @@ def recommended_recipe(data: Data, target: Optional[str] = None) -> dict:
     data: Data
         数値の配列のデータ
     target: Optional[str] = None
-        分析で選んだ目的の列 (None は読み込みで決まった列)
+        分析で選んだ目的の列
 
     Returns
     ----------
     recipe: dict
-        レシピの item_steps と, 目的の列が決まっていれば task と target,
-        正解が配列なら target_steps, 正解が文字で読んだ数の列なら steps
-        (小数への型の変換), 時刻ごとに分けたデータなら split (frames_split).
-        組として読んだデータなら, 組の配列の materials と, 配列の足りない行を除
-        く steps
+        item_steps, task, target, target_steps, steps, split, materials の
+        うち, データに合うもの
     """
     from ml_eda.paired import paired_recipe
     from ml_eda.profile import guess_task, infer_type
 
-    # 入力の標準化は正解の種類によらない. 目的の列が決まるまで, task と
-    # target は入れない
+    # 目的の列が決まるまで, task と target は入れない
     steps = [{"op": "standardize_array"}]
     recipe: dict[str, Any] = {"item_steps": steps}
     columns = value_columns(data)
     named = target or data.roles.get("target")
     if named in columns:
-        # 正解の配列があるフォルダでは, 数の列も文字で読んでいる. 種類の
-        # 少ない整数 (クラスの番号) は, 数として読んだときと同じく分類
+        # 正解の配列があるフォルダでは, 数の列も文字で読んでいる
         column = data.frame[named]
         values = None if pd.api.types.is_numeric_dtype(column) else (
             as_numbers(column)
@@ -3824,8 +3666,8 @@ def frames_split(frame: pd.DataFrame) -> dict:
     """
     時刻ごとに分けたデータの, 分割の下書きを返す関数
 
-    隣の時刻どうしはよく似ているので, 件ごとに無作為に分けると, 新しい計算での
-    誤差が実際より小さく出る
+    隣の時刻どうしはよく似ているので, 無作為に分けると, 新しい計算での誤差が
+    実際より小さく出る
 
     Parameters
     ----------
@@ -3835,8 +3677,7 @@ def frames_split(frame: pd.DataFrame) -> dict:
     Returns
     ----------
     split: dict
-        ファイル (1 回の計算) ごとの分割. ファイルが 1 つなら, 時刻の後ろを検証用
-        とテスト用にする分割
+        ファイル (1 回の計算) ごとの分割 (ファイルが 1 つなら時刻での分割)
     """
     if frame[FILE_COLUMN].nunique() > 1:
         split = {"method": "group", "column": FILE_COLUMN,
@@ -3859,12 +3700,12 @@ def split_files(data: Data, rows: Any, splits: pd.Series) -> int:
     rows: Any
         元の行の位置
     splits: pd.Series
-        行ごとの分割の名前 (rows と同じ並び)
+        行ごとの分割の名前
 
     Returns
     ----------
     count: int
-        ファイルの数 (時刻ごとに分けていないか, ファイルが 1 つなら 0)
+        ファイルの数 (時刻ごとに分けていなければ 0)
     """
     frames = (data.source.get("array_choice") or {}).get("frames") or {}
     if frames.get("files", 0) < 2:
@@ -3910,8 +3751,7 @@ def side_stats(side: dict, items: Iterator[np.ndarray]) -> dict:
     ----------
     described: dict
         stats (チャンネルごとの name, mean, std, min, max) を足した説明.
-        複素数の配列では大きさの値で, phase_mean と phase_alignment
-        (polar_stats. 値が全て 0 のチャンネルでは None) も足す
+        複素数なら phase_mean と phase_alignment も足す
     """
     # 値は元の単位のまま
     found = polar_stats(items) if is_complex(side) else channel_stats(items)
@@ -3975,12 +3815,10 @@ def array_findings(data: Data, result: dict) -> list[dict]:
     findings: list[dict]
         no_target_array, too_many_files, constant_channels, constant_phase,
         unlisted_arrays, missing_arrays, paired_folders, pairable_files,
-        組として読んだときの気付き (arraykinds の kinds_findings), 長さをそろえ
-        たときの気付き (lengths の length_findings),
         item_axis, complex_values, held_arrays, guessed_arrays, named_target,
         skipped_arrays, channel_axis, space_3d, grouped_items, neighbor_axes
-        の気付き
-        (直した方がよいものを先に)
+        と, kinds_findings と length_findings の気付き (直した方がよいものを
+        先に)
     """
     # 種類の部品はこの部品を使う側なので使うときに読む
     from ml_eda.arraykinds import kinds_findings
@@ -3991,8 +3829,7 @@ def array_findings(data: Data, result: dict) -> list[dict]:
     choice = source.get("array_choice") or {}
     findings = []
     if result["target"] is None and value_target(result) is None:
-        # 入力だけのデータは, 正解を使わない課題ならそのままでよい. 正解の
-        # 配列を選び直すときだけ警告にする
+        # 正解の配列を選び直すときだけ警告にする
         columns = result["value_columns"]
         unsure = choice.get("absent") or (
             choice.get("others") and source.get("array_kinds") is None
@@ -4085,8 +3922,7 @@ def is_constant(stat: dict) -> bool:
     constant: bool
         最小と最大が同じで, 複素数なら位相も同じなら True
     """
-    # 複素数は大きさが同じでも位相だけが違うことがある (光の位相だけを
-    # 変える板など). 位相の値が無いのは実数か, 全ての値が 0 のとき
+    # 複素数は大きさが同じでも位相だけが違うことがある
     constant = stat["min"] == stat["max"] and (
         stat.get("phase_alignment") is None or has_one_phase(stat)
     )
@@ -4096,7 +3932,7 @@ def is_constant(stat: dict) -> bool:
 
 def split_findings(data: Data, choice: dict) -> list[dict]:
     """
-    学習用とテスト用に分けたフォルダを, まとめて読んだことの気付きを返す関数
+    分けたフォルダをまとめて読んだことの気付きを返す関数
 
     Parameters
     ----------
@@ -4108,8 +3944,7 @@ def split_findings(data: Data, choice: dict) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        merged_splits (まとめて読んだ) と, missing_targets (正解のフォルダが無い側
-        の件がある) の気付き
+        merged_splits と missing_targets の気付き
     """
     if choice.get("form") != "folder" or not len(data.frame):
         return []
@@ -4129,8 +3964,7 @@ def split_findings(data: Data, choice: dict) -> list[dict]:
             f"{split_advice('分けた名前', record['column'])}",
             [record["column"]]
         ))
-    # 1 件に 1 つの値の正解は, フォルダの名前の列. 表に書いた列は正解のフォルダ
-    # が無くても値があるので見ない
+    # 表に書いた列は正解のフォルダが無くても値があるので見ない
     listed = (data.source.get("metadata") or {}).get("columns") or []
     column = TARGET_COLUMN if TARGET_COLUMN in data.frame else (
         choice.get("single")
@@ -4163,9 +3997,7 @@ def folder_findings(data: Data, choice: dict) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        paired_folders (inputs と targets の他の名前のフォルダを組にした),
-        split_findings の気付きと, pairable_files (別々の件として読んだフォルダ
-        が, 組にも見える) の気付き
+        paired_folders, split_findings の気付きと, pairable_files の気付き
     """
     # 組の部品はこの部品を使う側なので使うときに読む
     from ml_eda.arraykinds import (
@@ -4335,12 +4167,12 @@ def reading_findings(
 
 def frames_finding(frames: dict, read: str) -> dict:
     """
-    1 つのファイルを時刻ごとの件に分けたことを伝える気付きを返す関数
+    時刻ごとの件に分けたことを伝える気付きを返す関数
 
     Parameters
     ----------
     frames: dict
-        ファイルの数と時刻の数の幅 (array_choice の frames)
+        ファイルの数と時刻の数の幅
     read: str
         読んだ配列の名前と件数と形の文
 
@@ -4378,15 +4210,14 @@ def choice_findings(
     sides: list[tuple]
         入力と, あれば正解の, 鍵, 画面の呼び方, 説明の組
     value: Optional[str] = None
-        1 件に 1 つの値の正解の列 (正解が配列か, 決まっていなければ None)
+        1 件に 1 つの値の正解の列
     named: Optional[str] = None
-        value のうち, 設定や分析で選ばずに, 名前から決めた列
+        value のうち, 名前から決めた列
 
     Returns
     ----------
     findings: list[dict]
-        guessed_arrays (設定か名前で決まり, 使っていない配列も無ければ
-        出さない) と, held_arrays (検証用とテスト用に分けた配列) の気付き
+        guessed_arrays と held_arrays の気付き
     """
     names = [side["name"] for _, _, side in sides]
     names += [] if value is None else [value]
@@ -4444,8 +4275,7 @@ def choice_findings(
 
 def unread_finding(data: Data) -> Optional[dict]:
     """
-    .npz の 1 つの配列だけを表として読んだときに, 使っていないほかの配列を伝える気
-    付きを返す関数
+    .npz の 1 つの配列だけを表として読んだときの気付きを返す関数
 
     Parameters
     ----------
@@ -4455,9 +4285,7 @@ def unread_finding(data: Data) -> Optional[dict]:
     Returns
     ----------
     found: Optional[dict]
-        unread_arrays の気付き (使っていない配列が無ければ None). 表の行と件数の同
-        じ配列か, 場のような 3 次元以上の配列があれば, 使うつもりのことが多いので
-        警告にし, 名前も先に並べる
+        unread_arrays の気付き (使っていない配列が無ければ None)
     """
     record = data.source.get("unread_arrays")
     if not record:
@@ -4494,8 +4322,7 @@ def group_finding(
     data: Data, groups: list[str], classified: bool = False
 ) -> dict:
     """
-    同じ計算や対象から取った件を, 同じ分割に入れるかを問う気付きを返す
-    関数
+    同じ計算の件を, 同じ分割に入れるかを問う気付きを返す関数
 
     Parameters
     ----------
@@ -4504,7 +4331,7 @@ def group_finding(
     groups: list[str]
         グループの分割に使える列
     classified: bool = False
-        クラスを予測する課題か (例に挙げる指標が変わる)
+        クラスを予測する課題か
 
     Returns
     ----------

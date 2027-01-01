@@ -1,9 +1,9 @@
 """
 入力データを 2 つ以上持つデータセット (1 件に画像と文, 画像と表の列など)
 
-先頭の入力データは読み込みの種類 (Data.kind) の中身で, 今までと同じ場所
-(<分割>_items.npy か features) に書く. 足す入力データはレシピの materials に書き,
-中身は <分割>_<名前>_items.npy, 表の列は features に書く
+先頭の入力データは今までと同じ <分割>_items.npy か features に書く. 足す入力
+データはレシピの materials に書き, 中身は <分割>_<名前>_items.npy か features に
+書く
 """
 import re
 import struct
@@ -26,15 +26,15 @@ from ml_eda.pointvalues import is_point_values, last_axis, picked_values
 from ml_eda.profile import SAMPLE_ROWS, association, leak_findings
 from ml_eda.written import made_columns
 
-# 入力データを 2 つ以上持つデータセットの形のバージョン (バージョン 1 に materials を
-# 足した形. 入力データを知らない読む側が, 足した入力データを見落とさずに止まるように)
+# 入力データを 2 つ以上持つデータセットの形のバージョン (materials を知らない
+# 読む側が, 足した入力データを見落とさずに止まるように上げる)
 MATERIALS_FORMAT_VERSION = 4
 
 # 先頭の入力データの名前 (入力データが 1 つなら, モデルの入力の名前と同じ)
 MAIN_MATERIAL = "x"
 
-# 入力データの名前に使えない名前と, その理由 (推論パッケージの入力の出どころ source の
-# 値と, 正解の配列のファイル <分割>_target_items.npy に使う名前)
+# 入力データの名前に使えない名前と, その理由 (推論パッケージの source の値と,
+# 正解の配列のファイル名に使う名前)
 RESERVED_NAMES = {
     **dict.fromkeys(
         ("features", "items", "state", "time"), "推論で別の意味に使う名前"
@@ -42,19 +42,17 @@ RESERVED_NAMES = {
     "target": "正解のファイルに使う名前",
 }
 
-# 中身を表の列の値から読む入力データの種類 (文は値がそのまま中身, 画像, 音声, 数値の
-# 配列, 点群は値がファイルの場所)
+# 中身を表の列の値から読む入力データの種類 (文は値そのもの, ほかは場所)
 CONTENT_KINDS = ("text", "image", "audio", "array", "pointcloud")
 
-# align を書いた入力データに, 先頭の入力データと同じ値でかける, 大きさをそろえる手順 (色の
-# 形式は白黒の画像からカラーの画像を出す課題があるのでそろえない)
+# align を書いた入力データに, 先頭と同じ値でかける手順 (色の形式は, 白黒から
+# カラーを出す課題があるのでそろえない)
 ALIGNED_STEPS = {
     "image": ("resize",),
     "audio": ("resample", "mix_channels", "fix_length"),
 }
 
-# 書き出しの前に点の数を確かめる, 点群の入力データのファイルの数の上限 (点の数は, ファイル
-# を全て読まないと分からないため)
+# 書き出しの前に点の数を確かめるファイルの数の上限 (全て読まないと分からないため)
 NOTED_CLOUDS = 200
 
 # 足す入力データを持てるタスク
@@ -80,8 +78,7 @@ def check_materials(recipe: dict) -> None:
     Raises
     ----------
     ValueError
-        並びでない, 名前が使えないか重なる, 種類に要る項目が無い場合と,
-        タスクが足す入力データを持てない場合
+        並び, 名前, 種類, タスクのどれかが合わない場合
     """
     materials = recipe.get("materials")
     if materials is None:
@@ -102,8 +99,7 @@ def check_materials(recipe: dict) -> None:
             raise ValueError(
                 f"入力データの名前は英字で始まる英数字と _ にしてください: {name}"
             )
-        # 大文字と小文字を区別しない PC では, 小文字にして同じ名前は同じ
-        # ファイルになる
+        # 大文字と小文字を区別しない PC では同じファイルになる
         lower = name.lower()
         if lower in RESERVED_NAMES:
             raise ValueError(
@@ -152,18 +148,16 @@ def check_materials(recipe: dict) -> None:
 
 def align_materials(kind: str, recipe: dict) -> None:
     """
-    align を書いた入力データに, 先頭の入力データの大きさをそろえる手順を足す関数
+    align を書いた入力データに, 先頭と大きさをそろえる手順を足す関数
 
-    ぼけた画像ときれいな画像のような組で, 片方の大きさだけを変えたまま書き
-    出さないため
+    ぼけた画像ときれいな画像のような組で, 片方だけ大きさを変えないため
 
     Parameters
     ----------
     kind: str
         先頭の入力データの種類
     recipe: dict
-        レシピ (materials の item_steps を書き換える. 書き出したレシピをもう一度
-        渡しても, 手順は重ならない)
+        レシピ (materials の item_steps を書き換える)
 
     Returns
     ----------
@@ -240,12 +234,12 @@ def column_origins(steps: list) -> dict[str, str]:
     Parameters
     ----------
     steps: list
-        当てはめた値を含む表の手順
+        当てはめた表の手順
 
     Returns
     ----------
     origins: dict[str, str]
-        作った列 (ワンホットの列など) の名前から元の表の列の名前
+        作った列の名前から, 元の表の列の名前
     """
     # 作った列からさらに作った列も, 元の表の列までたどる
     origins: dict[str, str] = {}
@@ -266,11 +260,11 @@ def chosen_features(
     Parameters
     ----------
     names: list[str]
-        前処理の後の列のうち, 役割 (目的の列など) の無い列
+        前処理の後の, 役割の無い列
     steps: list
-        当てはめた値を含む表の手順
+        当てはめた表の手順
     columns: list[str]
-        表の入力データに選んだ元の列
+        選んだ元の列
     known: set
         元の表の列の名前
     answers: set
@@ -279,12 +273,12 @@ def chosen_features(
     Returns
     ----------
     features: list[str]
-        選んだ列と, その列から手順が作った列 (ワンホットの列など)
+        選んだ列と, そこから手順が作った列
 
     Raises
     ----------
     ValueError
-        選んだ列のうち, 返す列に 1 つも届かない列がある場合
+        返す列に 1 つも届かない列がある場合
     """
     origins = column_origins(steps)
     features = [name for name in names if origins.get(name, name) in columns]
@@ -303,7 +297,7 @@ def lost_reason(
     name: str, origins: dict[str, str], known: set, answers: set
 ) -> str:
     """
-    表の入力データに選んだ列が, 学習に使う列に届かない理由を返す関数
+    選んだ列が, 学習に使う列に届かない理由を返す関数
 
     Parameters
     ----------
@@ -319,7 +313,7 @@ def lost_reason(
     Returns
     ----------
     reason: str
-        理由と, 分かるときは直し方の文
+        理由と直し方の文
     """
     source = origins.get(name, name)
     if name in answers:
@@ -344,10 +338,9 @@ def leaking_columns(
     task: str
 ) -> list[dict]:
     """
-    表の入力データに選んだ列のうち, 正解とほぼ同じ情報を持つ列の気付きを返す関数
+    選んだ列のうち, 正解とほぼ同じ情報を持つ列の気付きを返す関数
 
-    画像などのデータの分析は表の列を学習に使わないものとして調べないので,
-    足した列を選んだ後に, 表のデータの分析と同じ決まりで調べる
+    画像などの分析は表の列を調べないので, 列を選んだ後に同じ決まりで調べる
 
     Parameters
     ----------
@@ -356,7 +349,7 @@ def leaking_columns(
     features: list[str]
         学習に使う列
     steps: list
-        当てはめた値を含む表の手順
+        当てはめた表の手順
     answers: list[str]
         正解の列
     task: str
@@ -365,7 +358,7 @@ def leaking_columns(
     Returns
     ----------
     findings: list[dict]
-        元の列と正解の列の組ごとの, target_leak の気付き
+        列の組ごとの target_leak の気付き
     """
     if task == "none":
         return []
@@ -375,8 +368,8 @@ def leaking_columns(
     origins = column_origins(steps)
     findings = []
     for target in answers:
-        # 1 つの列から作った列は, 最も強いものだけを見る. 正解の過去の値は
-        # 予測のときに手に入るので調べない
+        # 1 つの列から作った列は最も強いものだけ. 正解の過去の値は予測のとき
+        # に手に入るので調べない
         strengths: dict[str, float] = {}
         for name in features:
             source = origins.get(name, name)
@@ -401,11 +394,9 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
     Parameters
     ----------
     material: dict
-        入力データ (kind を読む. 数値の配列では, fitted (lengths の fit_materials) があ
-        れば, その長さにそろえる)
+        入力データ (kind を読む. 数値の配列は fitted の長さにそろえる)
     value: Any
-        入力データの列 (column) の値. 文は中身そのもの, 画像, 音声, 数値の配列, 点群は
-        ファイルの場所
+        入力データの列 (column) の値 (文は中身そのもの, ほかは場所)
     root: Any = None
         ファイルの場所の起点 (外を指す場所は読まない)
 
@@ -417,8 +408,7 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
     Raises
     ----------
     ValueError
-        ファイルの場所が欠損の場合, 起点が分からない場合, 起点の外を指す場合と,
-        数値の配列に使えない値がある場合
+        場所が無いか起点の外を指す場合と, 配列に使えない値がある場合
     """
     if material["kind"] == "text":
         return "" if pd.isna(value) else str(value)
@@ -464,8 +454,7 @@ def material_root(source: dict) -> Optional[Path]:
     Returns
     ----------
     root: Optional[Path]
-        読み込んだフォルダ. 表のファイルなら, そのファイルのあるフォルダ
-        (場所の記録が無ければ None)
+        読み込んだフォルダ (表のファイルならその親. 記録が無ければ None)
     """
     place = source.get("root") or source.get("path")
     root = None if place is None else Path(place)
@@ -502,17 +491,16 @@ def material_reader(
     data: Data, material: dict, steps: Optional[list] = None
 ) -> Callable[[int], Any]:
     """
-    足す入力データの中身を, 元のデータの位置で読む関数を返す関数
+    足す入力データの中身を, 位置で読む関数を返す関数
 
     Parameters
     ----------
     data: Data
-        読み込んだデータ (入力データの列を持つ)
+        読み込んだデータ
     material: dict
         レシピの materials の 1 つ
     steps: Optional[list] = None
-        先頭の入力データの手順 (item_steps). 点ごとの値は点群の手順が選ぶ点の分だけを読
-        む
+        先頭の入力データの item_steps (点ごとの値は選ぶ点の分だけ読む)
 
     Returns
     ----------
@@ -542,8 +530,7 @@ def material_reader(
 
 def read_row(material: dict, value: Any, root: Any, item: Any = None) -> Any:
     """
-    書き出しで入力データの 1 件の中身を読み, 読めなければ, どの値かを添えて
-    止まる関数
+    書き出しで 1 件の中身を読み, 読めなければどの値かを添えて止まる関数
 
     Parameters
     ----------
@@ -554,7 +541,7 @@ def read_row(material: dict, value: Any, root: Any, item: Any = None) -> Any:
     root: Any
         ファイルの場所の起点
     item: Any = None
-        その行の件の場所 (数値の配列のエラーの文に書く. 表のデータなら None)
+        その行の件の場所 (エラーの文に書く. 表のデータなら None)
 
     Returns
     ----------
@@ -564,7 +551,7 @@ def read_row(material: dict, value: Any, root: Any, item: Any = None) -> Any:
     Raises
     ----------
     ValueError
-        読めない場合 (外部のライブラリが出す英語の文と手元の場所は入れない)
+        読めない場合 (外部のライブラリの英語の文と手元の場所は入れない)
     """
     from ml_eda.loaders import error_reason
 
@@ -637,9 +624,9 @@ def read_values(
 
 def material_notes(data: Data, recipe: dict, rows: list[int]) -> list[str]:
     """
-    足した文が空の件と, 足した画像の大きさと色の形式や, 足した音声の長さや, 足した
-    点群の点の数などがそろわず書き出しで失敗しそうなことを挙げる関数 (先頭の入力データの
-    注意と同じ決まり)
+    足した入力データの中身がそろわず書き出しで失敗しそうなことを挙げる関数
+
+    先頭の入力データの注意と同じ決まり
 
     Parameters
     ----------
@@ -648,7 +635,7 @@ def material_notes(data: Data, recipe: dict, rows: list[int]) -> list[str]:
     recipe: dict
         レシピ
     rows: list[int]
-        書き出す件の, 元のデータの位置
+        書き出す件の位置
 
     Returns
     ----------
@@ -710,7 +697,7 @@ def photo_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
     Parameters
     ----------
     values: pd.Series
-        画像の場所の列の, 書き出す件の値
+        書き出す件の画像の場所
     steps: list
         画像の手順
     root: Path
@@ -719,7 +706,7 @@ def photo_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
     Returns
     ----------
     notes: list[str]
-        注意 (そろえる手順があれば, 画像を調べずに空)
+        注意 (そろえる手順があれば空)
     """
     # 読み込みの部品はこの部品を使う側なので使うときに読む
     from ml_eda.loaders import points_outside
@@ -729,8 +716,7 @@ def photo_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
     if not unaligned_image(ops):
         return []
 
-    # 画素は読まずにヘッダーだけ. 外を指す場所と, 読めない画像は書き出しが
-    # 理由を付けて止まるので数えない
+    # 画素は読まずにヘッダーだけ. 読めない画像は書き出しが止まるので数えない
     frame = pd.DataFrame([
         image_header(root / value) for value in values.unique()
         if isinstance(value, str)
@@ -743,12 +729,12 @@ def photo_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
 
 def sound_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
     """
-    音声の周波数, チャンネルの数, 長さがそろっていない注意を返す関数
+    音声の周波数, チャンネル, 長さがそろわない注意を返す関数
 
     Parameters
     ----------
     values: pd.Series
-        音声の場所の列の, 書き出す件の値
+        書き出す件の音声の場所
     steps: list
         音声の手順
     root: Path
@@ -763,8 +749,7 @@ def sound_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
     from ml_eda.audio import audio_chunks
     from ml_eda.loaders import points_outside
 
-    # 音は読まずにヘッダーだけ. 外を指す場所と, 読めない音声は書き出しが
-    # 理由を付けて止まるので数えない
+    # 音は読まずにヘッダーだけ. 読めない音声は書き出しが止まるので数えない
     ops = {spec["op"] for spec in steps}
     rows = []
     for value in values.unique():
@@ -788,12 +773,12 @@ def sound_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
 
 def cloud_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
     """
-    点群の点の数がそろっていないか, 位置が数でない点がある注意を返す関数
+    点の数がそろわないか, 位置が数でない点がある注意を返す関数
 
     Parameters
     ----------
     values: pd.Series
-        点群の場所の列の, 書き出す件の値
+        書き出す件の点群の場所
     steps: list
         点群の手順
     root: Path
@@ -836,28 +821,28 @@ def material_arrays(
     data: Data, recipe: dict, positions: dict, item_dir: Any
 ) -> dict:
     """
-    足す入力データの中身の手順を学習用の件で当てはめ, 分割ごとの配列を作る関数
+    中身の手順を学習用の件で当てはめ, 分割ごとの配列を作る関数
 
     Parameters
     ----------
     data: Data
         読み込んだデータ
     recipe: dict
-        レシピ (materials の手順に, 当てはめた値を書き込む)
+        レシピ (materials の手順に当てはめた値を書き込む)
     positions: dict
-        分割の名前から元のデータの位置
+        分割の名前から件の位置
     item_dir: Any
         配列を書くディレクトリ (None ならメモリに置く)
 
     Returns
     ----------
     arrays: dict
-        入力データの名前から, 分割の名前ごとの (件数, ...) の配列
+        入力データの名前から分割ごとの (件数, ...) の配列
 
     Raises
     ----------
     ValueError
-        入力データの中身を読めないか, 形がそろわない場合 (入力データの名前を付ける)
+        中身を読めないか, 形がそろわない場合
     """
     arrays = {}
     for material in recipe.get("materials") or []:
@@ -888,16 +873,16 @@ def cut_material_notes(
     data: Data, recipe: dict, positions: dict, arrays: dict
 ) -> list[str]:
     """
-    足した文のうち, 長すぎて後ろを切ったものの件数の注意を返す関数
+    長すぎて後ろを切った文の件数の注意を返す関数
 
     Parameters
     ----------
     data: Data
         読み込んだデータ
     recipe: dict
-        レシピ (手順を当てはめたもの)
+        当てはめたレシピ
     positions: dict
-        分割の名前から元のデータの位置
+        分割の名前から件の位置
     arrays: dict
         material_arrays の結果
 
@@ -931,7 +916,7 @@ def described_materials(kind: str, recipe: dict) -> list[dict]:
     Returns
     ----------
     materials: list[dict]
-        先頭の入力データ, 足した入力データの順の名前, 種類, 列 (入力データを足していなければ空)
+        先頭, 足した分の順の名前, 種類, 列 (足していなければ空)
     """
     added = recipe.get("materials") or []
     if not added:
@@ -948,10 +933,9 @@ def described_materials(kind: str, recipe: dict) -> list[dict]:
 
 def match_channels(image: np.ndarray, channels: Optional[int]) -> np.ndarray:
     """
-    画像の色の形式を, 学習の入力のチャンネル数にそろえる関数
+    画像の色の形式を, 学習のチャンネル数にそろえる関数
 
-    推論で, 先頭の入力データの画像に ML-Inference がかける扱いと同じ (透明度は
-    背景に合成せずに落とす. 灰色は 3 つ重ね, カラーは灰色にする)
+    推論で ML-Inference が先頭の画像にかける扱いと同じ
 
     Parameters
     ----------
@@ -963,8 +947,7 @@ def match_channels(image: np.ndarray, channels: Optional[int]) -> np.ndarray:
     Returns
     ----------
     matched: np.ndarray
-        1 なら (高さ, 幅), 3 なら (高さ, 幅, 3) の画像. 他のチャンネル数
-        では元のまま
+        1 なら (高さ, 幅), 3 なら (高さ, 幅, 3). ほかは元のまま
     """
     # 書き出しの手順と同じ求め方
     matched = image
@@ -978,7 +961,7 @@ def match_channels(image: np.ndarray, channels: Optional[int]) -> np.ndarray:
 
 def material_channels(info: dict, name: str) -> Optional[int]:
     """
-    足した画像の, 学習の入力のチャンネル数を返す関数
+    足した画像の学習のチャンネル数を返す関数
 
     Parameters
     ----------
@@ -990,8 +973,7 @@ def material_channels(info: dict, name: str) -> Optional[int]:
     Returns
     ----------
     channels: Optional[int]
-        書き出した配列の形 (件数, チャンネル, 高さ, 幅) のチャンネル数
-        (画像でないか, 形が分からなければ None)
+        配列の形 (件数, チャンネル, 高さ, 幅) のチャンネル数 (無ければ None)
     """
     # 分割のどれかの, 配列の形から
     kinds = {item["name"]: item["kind"] for item in info["materials"]}
@@ -1015,7 +997,7 @@ def transform_material(
     Parameters
     ----------
     recipe: dict
-        当てはめた値を含むレシピ
+        当てはめたレシピ
     name: str
         入力データの名前
     value: Any
@@ -1023,10 +1005,9 @@ def transform_material(
     root: Any = None
         ファイルの場所の起点
     channels: Optional[int] = None
-        画像の入力データの, 学習の入力のチャンネル数 (material_channels)
+        画像の入力データの学習のチャンネル数 (material_channels)
     cloud: Any = None
-        点ごとの値の入力データの, 組の点群 (手順をかける前の, points を持つ辞書) か, その
-        場所
+        組の点群 (points を持つ辞書) か, その場所
 
     Returns
     ----------
@@ -1036,10 +1017,10 @@ def transform_material(
     Raises
     ----------
     ValueError
-        点ごとの値の入力データで, 組の点群を渡していないか, 点の数が違う場合
+        組の点群を渡していないか, 点の数が違う場合
     """
-    # 画像は手順の前に, 学習のチャンネル数にそろえる (透明度付きの PNG や
-    # 白黒の写真を, 先頭の入力データの画像と同じく受け取るため)
+    # 画像は手順の前に, 学習のチャンネル数にそろえる (透明度付きや白黒の
+    # 写真も受け取るため)
     material = next(item for item in recipe.get("materials") or []
                     if item["name"] == name)
     item = read_material(material, value, root)

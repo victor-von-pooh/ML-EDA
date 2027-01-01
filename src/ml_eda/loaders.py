@@ -20,7 +20,7 @@ from ml_eda.data import Data
 from ml_eda.names import LOADER_NAMES
 from ml_eda.recipe import COMPARES, apply_condition, as_text
 
-# 開発者向けのログ (読めなかった元の例外を残す)
+# 開発者向けのログ
 LOGGER = logging.getLogger(__name__)
 
 # 日本語の文か (仮名か漢字を含むか)
@@ -32,8 +32,7 @@ SNIFF_BYTES = 64 * 1024
 # 表の上の題や空の行を探す, Excel のシートの先頭の行の数
 TITLE_ROWS = 20
 
-# 数の前に付けてよい通貨の記号と, 後に付けてよい単位 (これ以外の文字が
-# 付いた値は型番や ID かもしれないので数にしない)
+# 数に付けてよい通貨の記号と単位 (ほかの文字が付いた値は数にしない)
 CURRENCIES = "¥$€£"
 UNITS = (
     "万円", "千円", "円", "ドル", "%", "個", "件", "人", "本", "回", "点", "歳",
@@ -52,11 +51,11 @@ FOLLOW_LINKS_HELP = (
 TRUE_WORDS = ("true", "1", "yes", "on")
 FALSE_WORDS = ("false", "0", "no", "off", "")
 
-# 外を指すリンクを読む案内 (読み込みの設定と, 関数の引数)
+# 外を指すリンクを読む案内
 OPTION_HINT = "読み込みの設定「外を指すリンクの先も読む」を true"
 ARGUMENT_HINT = "引数 follow_links=True"
 
-# 試す文字コード (日本語の csv によくあるものを含む)
+# 試す文字コード
 ENCODINGS = ("utf-8-sig", "utf-8", "cp932", "euc-jp", "latin-1")
 
 
@@ -144,8 +143,8 @@ def option_flag(options: dict, name: str, default: bool) -> bool:
     Returns
     ----------
     flag: bool
-        設定の値 (文字の true, 1, yes, on は True, false, 0, no, off と
-        空は False. 大文字と小文字と前後の空白は区別しない)
+        設定の値 (文字の true, 1, yes, on は True. 大文字と小文字は区別
+        しない)
 
     Raises
     ----------
@@ -169,7 +168,7 @@ def option_flag(options: dict, name: str, default: bool) -> bool:
 
 def points_outside(base: Path, path: Path) -> bool:
     """
-    リンクをたどった後の場所が, 読み込んだディレクトリの外かを返す関数
+    場所が, 読み込んだディレクトリの外かを返す関数
 
     Parameters
     ----------
@@ -181,8 +180,7 @@ def points_outside(base: Path, path: Path) -> bool:
     Returns
     ----------
     outside: bool
-        たどった後の path が, たどった後の base の下に無いか (リンクが
-        輪になってたどれない場合も True)
+        たどった後の path が base の下に無いか (たどれない場合も True)
     """
     # 両方のリンクをたどってから比べる
     try:
@@ -232,8 +230,7 @@ def place_name(target: Path) -> str:
     Returns
     ----------
     name: str
-        場所の名前 (. と .. は畳んだ先の名前. ルートなど名前の無い場所は
-        「選んだ場所」)
+        場所の名前 (名前の無い場所は「選んだ場所」)
     """
     # . と .. だけを畳み, シンボリックリンクはたどらない
     name = Path(os.path.abspath(target)).name or "選んだ場所"
@@ -253,8 +250,7 @@ def raised_here(error: Exception) -> bool:
     Returns
     ----------
     here: bool
-        一番深いフレームが ml_eda のモジュールか (文の中身では決めない.
-        外部のライブラリの文も, 場所や中身の日本語を含むことがあるため)
+        一番深いフレームが ml_eda のモジュールか (文の中身では決めない)
     """
     # 投げた所まで traceback をたどる
     trace = error.__traceback__
@@ -273,8 +269,8 @@ def error_reason(error: Exception) -> str:
     """
     1 件を読めない理由を, 画面に出せる日本語の文で返す関数
 
-    このライブラリが書いた文はそのまま返す. OS と外部のライブラリが英語で
-    出す文 (手元の場所を含むことがある) はログに残し, 日本語の文に替える
+    このライブラリが書いた文はそのまま返す. OS と外部のライブラリの英語の文
+    は, ログに残して日本語の文に替える
 
     Parameters
     ----------
@@ -286,8 +282,7 @@ def error_reason(error: Exception) -> str:
     reason: str
         読めない理由
     """
-    # このライブラリが投げた日本語の文だけを残す. OS の例外は errno を持つ
-    # (このライブラリが投げる FileNotFoundError は持たない)
+    # OS の例外は errno を持つ (このライブラリが投げるものは持たない)
     from_os = isinstance(error, OSError) and error.errno is not None
     reason = str(error)
     if not from_os and raised_here(error) and JAPANESE.search(reason):
@@ -350,8 +345,7 @@ def detect(path: Union[str, Path], **options: Any) -> list[dict]:
     path: Union[str, Path]
         ファイルかディレクトリ
     **options: Any
-        読み込みの設定 (各読み込みの sniff_options にある名前だけを渡す.
-        撮影の follow_links など)
+        読み込みの設定 (sniff_options にある名前だけを渡す)
 
     Returns
     ----------
@@ -409,8 +403,7 @@ def load_data(
     loader: Optional[str] = None
         読み込みの名前, None の場合は最も確からしいものを選ぶ
     **options: Any
-        読み込みの設定 (区切り文字, 日時の列など. 読み方ごとの設定の一覧は
-        describe_loaders)
+        読み込みの設定 (一覧は describe_loaders)
 
     Returns
     ----------
@@ -462,15 +455,13 @@ def load_data(
     return data
 
 
-# 表をつなぐときに, ファイルごとの読み込みから外す設定 (つないだ後の表で
-# 1 回だけ推定するため)
+# ファイルごとの読み込みから外す設定 (つないだ後に 1 回だけ推定するため)
 WHOLE_OPTIONS = ("time_column", "text_column")
 
 # 無い列を指定したときに, 使える列として並べる名前の数
 LISTED_COLUMNS = 20
 
-# 小数点を付けずに書く, 小数で保存された整数の大きさの上限 (これより大きい
-# と, 小数では 1 の位まで正しく表せない)
+# 小数で保存された整数に, 小数点を付けずに書ける大きさの上限
 WHOLE_LIMIT = 2 ** 53
 
 # 表をつなぐときに, 列の型を比べる区分と画面に出す名前
@@ -478,8 +469,7 @@ TYPE_LABELS = {
     "number": "数", "bool": "真偽値", "datetime": "日時", "text": "文字"
 }
 
-# source の欄のうち, load_data が入れるもの (つないだ表では先頭の
-# ファイルの値を入れ直す)
+# source の欄のうち, load_data が入れるもの
 LOADED_KEYS = ("path", "loader", "options", "size", "modified")
 
 
@@ -528,7 +518,7 @@ def columns_message(name: str, first: str, missing: list[str],
     first: str
         先頭のファイルの名前
     missing: list[str]
-        先頭のファイルにあって, 違うファイルに無い列
+        違うファイルに無い列
     extra: list[str]
         違うファイルにだけある列
 
@@ -565,8 +555,7 @@ def type_message(name: str, owner: str, column: str, kind: str,
     name: str
         型の違うファイルの名前
     owner: str
-        その列の型を決めたファイルの名前 (先頭のファイルで全てが欠損の
-        列は値のある最初のファイル)
+        その列の型を決めたファイルの名前
     column: str
         型の違う列
     kind: str
@@ -601,7 +590,7 @@ def type_message(name: str, owner: str, column: str, kind: str,
 
 def check_same_columns(frames: list[pd.DataFrame], names: list[str]) -> None:
     """
-    つなぐ表の列の名前と型が, 先頭の表とそろっているかを確認する関数
+    つなぐ表の列の名前と型がそろっているかを確認する関数
 
     Parameters
     ----------
@@ -617,11 +606,9 @@ def check_same_columns(frames: list[pd.DataFrame], names: list[str]) -> None:
     Raises
     ----------
     ValueError
-        列の名前の集まりが先頭の表と違う場合と, 列の型の区分が前の表と
-        違う場合
+        列の名前か型の区分が違う場合
     """
-    # 名前の集まりの比較と, 列ごとの型の区分の比較 (型を決めたファイルの
-    # 名前も列ごとに記録)
+    # 名前の集まりと, 列ごとの型の区分を比べる
     first = frames[0]
     order = [str(column) for column in first.columns]
     kinds: dict[str, Optional[str]] = {
@@ -651,7 +638,7 @@ def check_same_columns(frames: list[pd.DataFrame], names: list[str]) -> None:
 def drop_overlaps(frames: list[pd.DataFrame]) -> tuple[pd.DataFrame,
                                                        list[int]]:
     """
-    表を縦につなぎ, 先に読んだ表と全ての列が同じ行を後の表から外す関数
+    表を縦につなぎ, 重なる行を後の表から外す関数
 
     Parameters
     ----------
@@ -665,15 +652,13 @@ def drop_overlaps(frames: list[pd.DataFrame]) -> tuple[pd.DataFrame,
     dropped: list[int]
         表ごとの, 外した行の数
     """
-    # つないで型をそろえた値での行のハッシュと, ハッシュが先に出た表より
-    # 後の表の行の除外 (int と float の違いで同じ行を見逃さないため)
+    # 型をそろえた値のハッシュで比べる (int と float の違いで見逃さないため)
     joined = pd.concat(frames, ignore_index=True)
     parts = np.repeat(np.arange(len(frames)), [len(f) for f in frames])
     try:
         hashed = pd.util.hash_pandas_object(joined, index=False)
     except TypeError:
-        # リストなどハッシュを作れない値の列 (JSON の入れ子) の, 文字に
-        # しての比較
+        # ハッシュを作れない値の列は文字にして比べる
         hashed = pd.util.hash_pandas_object(
             joined.apply(as_text), index=False
         )
@@ -696,9 +681,9 @@ def load_tables(
     Parameters
     ----------
     paths: list[Union[str, Path]]
-        表のファイルの並び (期間を分けて落とした CSV など. つなぐ順)
+        表のファイルの並び (つなぐ順)
     loader: Optional[str] = None
-        読み込みの名前, None の場合は先頭のファイルで推定し全てに使う
+        読み込みの名前 (None なら先頭のファイルで推定)
     **options: Any
         読み込みの設定 (全てのファイルに同じものを使う)
 
@@ -706,15 +691,13 @@ def load_tables(
     ----------
     data: Data
         つないだ表か時系列か文のデータ. 先に読んだファイルと全ての列が同じ行
-        (期間の端の重なり) は後のファイルから除く. source の parts は
-        つないだファイルごとの path, size, modified, rows (読んだ行の数),
-        dropped (除いた行の数) の並び
+        は後のファイルから除く. source の parts に, ファイルごとの path,
+        size, modified, rows, dropped を残す
 
     Raises
     ----------
     ValueError
-        並びが空の場合, 同じファイルを 2 回渡した場合, 表の読み込みで
-        ない場合, 列の名前か型が先頭のファイルと違う場合
+        並びが空, 同じファイルを 2 回渡した, 表でない, 列が先頭と違う場合
     TypeError
         並びでなく 1 つの場所を渡した場合
     FileNotFoundError
@@ -742,7 +725,7 @@ def load_tables(
     if loader is None:
         candidates = detect(targets[0], **options)
         if not candidates:
-            # 循環の import を避けるための, ここでの読み込み
+            # 循環の import を避けるため, ここで読む
             from ml_eda.place import unreadable_reason
             raise ValueError(unreadable_reason(targets[0]))
         loader = str(candidates[0]["loader"])
@@ -754,7 +737,7 @@ def load_tables(
             "ません。CSV や Excel など、表のファイルだけを選んでください。"
         )
 
-    # ファイルごとの表の読み込み (推定はつないだ後に 1 回) と, 列のそろえ
+    # ファイルごとの表を読み, 列をそろえる (推定はつないだ後に 1 回)
     given = {
         key: value for key, value in options.items()
         if key not in WHOLE_OPTIONS
@@ -770,8 +753,7 @@ def load_tables(
     frames = [frame[order] for frame in frames]
     joined, dropped = drop_overlaps(frames)
 
-    # つないだ表で種類と役割を推定し, 先頭のファイルの値と全てのファイル
-    # を記録
+    # つないだ表で種類と役割を推定し, ファイルごとの記録も残す
     data = finish_table(joined, dict(options))
     head = loaded[0].source
     extras = {
@@ -822,8 +804,7 @@ def within(
     missing: type = ValueError
 ) -> Path:
     """
-    説明と表に書かれた場所を, データセットのディレクトリの中に限って返す
-    関数
+    書かれた場所を, データセットのディレクトリの中に限って返す関数
 
     Parameters
     ----------
@@ -846,11 +827,9 @@ def within(
     Raises
     ----------
     ValueError
-        文字でない, 外を指す (絶対パスや .., follow_links が False で
-        リンクの先が外) 場合と, 無い場合 (missing の型)
+        文字でない場合と, 外を指す場合 (無い場合は missing の型)
     """
-    # 書かれた場所の文字の上で中にあり, リンクをたどった後も中にあるもの
-    # だけ (root 自体のリンクはたどって比べる)
+    # 文字の上でも, リンクをたどった後も中にあるものだけ
     text = name if isinstance(name, str) else ""
     normal = os.path.normpath(text) if text else ""
     outside = not text or os.path.isabs(text) or normal == ".." or (
@@ -882,7 +861,7 @@ def decodes(head: bytes, encoding: str) -> Optional[str]:
     Returns
     ----------
     text: Optional[str]
-        読めた文字 (末尾で文字が途中で切れていても読む), 読めなければ None
+        読めた文字 (末尾の字が切れていても読む. 読めなければ None)
     """
     # 末尾の最大 3 バイトを除いて試す
     for cut in range(0, 4):
@@ -908,8 +887,7 @@ def guess_encoding(head: bytes) -> str:
     encoding: str
         推定した文字コード
     """
-    # UTF-8 で読めればそれ. 日本語の 2 つ (cp932 と euc-jp) は両方で
-    # 読める場合があるので, 半角カナ (文字化けの目印) の少ない方を選ぶ
+    # cp932 と euc-jp は両方で読めるので, 半角カナの少ない方を選ぶ
     for encoding in ("utf-8-sig", "utf-8"):
         if decodes(head, encoding) is not None:
             return encoding
@@ -931,9 +909,8 @@ def encoding_of(raw: bytes) -> str:
     """
     ファイルの中身の全体から文字コードを推定する関数
 
-    英数字だけの所はどの文字コードでも同じなので, 先頭だけでは決められないこと
-    がある. 英数字でない字が初めて出る所から推定する. 壊れた字が少し混ざった
-    UTF-8 は違う文字コードと取り違えずに UTF-8 とする
+    英数字だけの所はどの文字コードでも同じなので, 英数字でない字が初めて出る
+    所から推定する. 壊れた字が少し混ざった UTF-8 は UTF-8 とする
 
     Parameters
     ----------
@@ -953,16 +930,14 @@ def encoding_of(raw: bytes) -> str:
         start = error.start
     head = raw[start:start + SNIFF_BYTES]
 
-    # UTF-8 で 3 バイト以上の字 (日本語など) は, ほかの文字コードの文を UTF-8 で
-    # 読んでもほとんど出ない. 読めない字より多ければ, 壊れた字の混ざった UTF-8
+    # UTF-8 で 3 バイト以上の字は, ほかの文字コードの文ではほとんど出ない
     text = head.decode("utf-8", errors="replace")
     broken = text.count("\ufffd")
     kept = sum(letter >= "\u0800" for letter in text) - broken
     if kept > broken:
         return "utf-8-sig"
 
-    # guess_encoding は, 途中で切れた字に備えて末尾の 3 バイトまでを除いて試す. ファ
-    # イルの終わりまで入っていれば切れていないので, 終わりにだけある字も見せる
+    # 終わりまで入っていれば字は切れていないので, 終わりの字も見せる
     encoding = guess_encoding(head)
     if encoding == "utf-8-sig" and broken and head == raw[start:]:
         encoding = guess_encoding(head + b"\n" * 3)
@@ -1012,7 +987,7 @@ MAX_SERIES = 10000
 
 def panel_of(frame: pd.DataFrame, time: str) -> Optional[str]:
     """
-    日時の列と組にすると行が重ならない, 系列を分ける列を探す関数
+    系列を分ける列を探す関数
 
     Parameters
     ----------
@@ -1024,13 +999,9 @@ def panel_of(frame: pd.DataFrame, time: str) -> Optional[str]:
     Returns
     ----------
     name: Optional[str]
-        文字の列で, 値が 2 から 10000 種類, 1 つの値あたり平均 10 行以上,
-        日時の列との組の重なりが 5 % 未満, 1 割以上の時刻に 2 つ以上の値が
-        並ぶ最初の列. 無ければ None
+        系列を分けられる最初の列 (無ければ None)
     """
-    # 系列ごとに十分な長さがあり, 同じ系列の中で時刻が重ならず, 時刻と系列
-    # の組の半分以上が埋まっている列 (注文の表の顧客は, ほとんどの日に注文
-    # が無いので系列にしない). 整数の店の番号なども候補
+    # 系列ごとに長さがあり, 時刻が重ならず, 組の半分以上が埋まっている列
     times = frame[time].nunique()
     if times < 10:
         return None
@@ -1049,9 +1020,7 @@ def panel_of(frame: pd.DataFrame, time: str) -> Optional[str]:
             pairs < 0.5 * times * count
         ):
             continue
-        # 系列は同じ時刻に並ぶもの (時刻が行ごとに違うレビューのラベルは,
-        # 2 つの値で埋まり方が 5 割になっても系列にしない). 開始日のずれや
-        # 週末だけの営業も系列にするよう, 並ぶ時刻は 1 割以上
+        # 系列は同じ時刻に並ぶもの (並ぶ時刻が 1 割以上)
         shared = (frame.groupby(time)[name].nunique() >= 2).mean()
         if shared >= 0.1:
             return str(name)
@@ -1095,9 +1064,7 @@ def table_kind(
             frame[name] = converted
         else:
             continue
-        # 異なる時刻が多い最初の列を日時の列とする (他の日時の列も変換).
-        # 店ごとの売上のように, 系列を分ける列と組にすると時刻が重ならない
-        # 場合も日時の列とする
+        # 異なる時刻が多い列か, 系列と組にすると重ならない列を日時の列に
         valid = converted.dropna()
         if "time" not in roles and len(valid) >= 3:
             # 時刻が重なる場合は, まず系列を分ける列を探す
@@ -1159,8 +1126,7 @@ def to_datetime(column: pd.Series) -> Optional[pd.Series]:
     converted: Optional[pd.Series]
         8 割以上が日時として読めた場合は変換した列, そうでなければ None
     """
-    # 日付の区切り (- / : 年) を含まない値 (数やカンマ付きの数) は日時に
-    # しない. 時差の違う値が混ざる場合は UTC にそろえる
+    # 日付の区切りを含まない値は日時にしない. 時差が混ざれば UTC にそろえる
     values = column.dropna().astype(str)
     if values.empty:
         return None
@@ -1194,7 +1160,7 @@ def to_datetime(column: pd.Series) -> Optional[pd.Series]:
 
 def date_form(column: pd.Series) -> Optional[str]:
     """
-    読み込みが日時にするかを調べるときの, 列の型の分け方を返す関数
+    日時にするかを調べるときの, 列の型の分け方を返す関数
 
     Parameters
     ----------
@@ -1204,8 +1170,7 @@ def date_form(column: pd.Series) -> Optional[str]:
     Returns
     ----------
     form: Optional[str]
-        日時の型なら datetime, object か文字の型なら text (to_datetime を
-        試す). それ以外 (数, 真偽値, period など) は None (日時にしない)
+        日時の型なら datetime, object か文字の型なら text. それ以外は None
     """
     if pd.api.types.is_datetime64_any_dtype(column):
         return "datetime"
@@ -1223,12 +1188,9 @@ def readable_as_datetime(
     """
     読み込みがその列を日時にするかを返す関数
 
-    読み込みが文字の列を日時に変えるとき (to_datetime) と同じ決まりで
-    判定する. 設定 (time_column, kind) を渡さずに読み込んだときに日時に
-    するかを返す. 大きな列は欠損でない値から無作為に選んだ sample 個で
-    判定する (区切りを含むのに日時でない値の多い列は, 全ての値を読むと
-    遅いため). 割合が 8 割の境目に近い列では, 全ての値で判定したときと
-    答えが変わりうる
+    読み込みが文字の列を日時に変えるとき (to_datetime) と同じ決まりで判定
+    する. 大きな列は, 欠損でない値から無作為に選んだ sample 個で判定する
+    (全ての値を読むと遅いため)
 
     Parameters
     ----------
@@ -1240,8 +1202,7 @@ def readable_as_datetime(
     Returns
     ----------
     readable: bool
-        日時の型の列か, object か文字の型の列で to_datetime が日時に
-        変えるなら True. 他の型の列 (数, 真偽値, period など) は False
+        日時の型の列か, to_datetime が日時に変える列なら True
     """
     # 列の型の分け方は読み込みと同じ
     form = date_form(column)
@@ -1271,8 +1232,7 @@ def to_numbers(column: pd.Series) -> Optional[pd.Series]:
     converted: Optional[pd.Series]
         8 割以上が 1,234 の形の数なら変換した列, そうでなければ None
     """
-    # 1,234 や -12,345.6 の形と, 前後に同じ単位の付いた形 (¥1,200, 1,200円,
-    # 12%, 3.5kg) を数にする. 全角の数字は半角に
+    # 1,234 の形と, 同じ単位の付いた形 (¥1,200, 3.5kg) を数にする
     values = column.dropna().astype(str).map(
         lambda v: unicodedata.normalize("NFKC", v).strip()
     )
@@ -1294,9 +1254,7 @@ def to_numbers(column: pd.Series) -> Optional[pd.Series]:
         return None
     if unit == "|" and not values.str.contains(",").any():
         return None
-    # 単位の付いた形は読めた値が全て同じ単位の場合だけ (1kg と 500g の
-    # ように単位の違う値を欠損にしない). 0 で始まる値 (001件) は ID とみて
-    # 数にしない
+    # 単位は全て同じ場合だけ. 0 で始まる値 (001件) は ID とみて数にしない
     if unit != "|" and (
         len(common) > 1
         or parts["num"][matched].str.match(r"[+-]?0\d").any()
@@ -1351,17 +1309,14 @@ def finish_table(frame: pd.DataFrame, options: dict) -> Data:
     frame: pd.DataFrame
         読み込んだ表
     options: dict
-        読み込みの設定 (time_column で日時の列, text_column で文の列,
-        kind: table で表として読むこと, as_written で文字のまま読む列を指定
-        できる)
+        読み込みの設定 (time_column, text_column, kind, as_written)
 
     Returns
     ----------
     data: Data
         表, 時系列, 文のデータ
     """
-    # 列の名前を重ならない文字にし, カンマ付きの数を数にする (文字のまま読む
-    # 列は数にも日時にもしない)
+    # 列の名前を重ならない文字にし, カンマ付きの数を数にする
     kept = frozenset(
         written_places(list(frame.columns), options).values()
     )
@@ -1419,8 +1374,7 @@ def written_names(value: Any, names: list[str]) -> list[str]:
     Parameters
     ----------
     value: Any
-        設定の値 (名前のリスト. 画面の欄に書いた文字は 1 つの列の名前か,
-        カンマで区切った名前として読む. None と空は指定なし)
+        設定の値 (名前のリストか, カンマで区切った文字)
     names: list[str]
         表の列の名前
 
@@ -1466,7 +1420,7 @@ def written_places(columns: list, options: dict) -> dict[int, str]:
     Returns
     ----------
     places: dict[int, str]
-        列の位置から, 列の名前 (表の列の順. 指定が無ければ空)
+        列の位置から, 列の名前 (指定が無ければ空)
 
     Raises
     ----------
@@ -1499,8 +1453,8 @@ def cell_text(
     """
     文字でない形で保存されたセルの値を, 文字にする関数
 
-    数で保存されたセルに元の文字は無いので, 値を書く. 欠損のある整数の列は小
-    数として保存されることがあるため, 整数の値に小数点は付けない
+    数で保存されたセルに元の文字は無いので, 値を書く. 整数の値に小数点は
+    付けない
 
     Parameters
     ----------
@@ -1512,7 +1466,7 @@ def cell_text(
     Returns
     ----------
     text: Union[str, float]
-        文字 (空のセルなら, 普通に読んだ表と同じ欠損の値 NaN)
+        文字 (空のセルは NaN)
     """
     if value is None or pd.isna(value) or value == "":
         return np.nan
@@ -1563,9 +1517,7 @@ def put_texts(
     for order, place in enumerate(places):
         column = cells.iloc[:, order]
         if any(isinstance(value, nested) for value in column):
-            # 会話の中の数は, 型を変えて読み直す前の値を使う. 会話でない並び
-            # の列まで文字にすると, かっこや引用符を文として学んでしまう. 会
-            # 話の列に混ざった読めない行は, read_conversation が理由を返す
+            # 会話でない並びを文字にすると, かっこや引用符を文として学ぶ
             column = frame.iloc[:, place]
             if not any(is_conversation(value) for value in column
                        if isinstance(value, nested)):
@@ -1601,8 +1553,7 @@ def csv_cells(path: Path, places: list[int], settings: dict) -> pd.DataFrame:
     cells: pd.DataFrame
         文字の列 (places の順. 空のセルだけが欠損)
     """
-    # None や NA と書いた答えを残すため, 欠損とみなす文字を空だけにする.
-    # pandas は usecols の順でなくファイルの順に返すので, 並べ直す
+    # 欠損は空だけ (NA の答えを残すため). pandas はファイルの順に返す
     order = sorted(places)
     cells = pd.read_csv(
         path, usecols=order, dtype=str, keep_default_na=False,
@@ -1699,12 +1650,12 @@ def field_counts(text: str, sep: str) -> list[tuple[str, int]]:
     text: str
         ファイルの先頭の文
     sep: str
-        区切り文字 (空白は連続した空白を 1 つとして数える)
+        区切り文字
 
     Returns
     ----------
     counts: list[tuple[str, int]]
-        空でない行と, その列の数の組 (最後の行は途中で切れているので除く)
+        空でない行と, その列の数の組 (最後の行は除く)
     """
     lines = [line for line in split_lines(text)[:-1] if line.strip()]
     if sep == " ":
@@ -1737,8 +1688,7 @@ def short_header_message(name: str, text: str, sep: str) -> str:
     Returns
     ----------
     message: str
-        列の名前の行とデータの行の列の数と, 読み方を決めて読めることの
-        案内
+        列の名前の行とデータの行の列の数と, 読み方を決める案内
     """
     # 列の名前の行 (先頭の空でない行) と, データの行に多い列の数を比べる
     counts = field_counts(text, sep)
@@ -1758,8 +1708,7 @@ def short_header_message(name: str, text: str, sep: str) -> str:
         f"{name} を表として読めません。列の名前の行 (「{shown}」) は "
         f"{width} 列ですが、データの行は {most} 列あります。"
     )
-    # 列の名前の行が 1 列か, データの行と同じ列の数で空の欄の無い行が後ろに
-    # あれば, 先頭に説明の行がある CSV (気象庁の CSV など)
+    # 列の名前の行が 1 列か, 空の欄の無い行が後ろにあれば, 説明の行がある CSV
     named = any(
         count == most and all(cell.strip() for cell in split_line(row, sep))
         for row, count in counts[1:]
@@ -1818,7 +1767,7 @@ def uneven_message(name: str, error: str) -> str:
 
 def to_position(value: Any, label: str) -> Optional[int]:
     """
-    行か列の位置の設定 (0 以上の整数) を読む関数 (画面からの文字列も読む)
+    行か列の位置の設定を読む関数 (画面からの文字列も読む)
 
     Parameters
     ----------
@@ -1852,14 +1801,12 @@ def to_position(value: Any, label: str) -> Optional[int]:
 
 def to_positions(value: Any) -> Optional[list[int]]:
     """
-    使う列の位置のリストの設定 (columns) を読む関数 (画面からの「0,1,4」
-    の文字列も読む)
+    使う列の位置のリストの設定 (columns) を読む関数
 
     Parameters
     ----------
     value: Any
-        設定の値 (整数のリストか, カンマ区切りの文字列. None と空は指定
-        なし)
+        設定の値 (整数のリストか, カンマ区切りの文字列)
 
     Returns
     ----------
@@ -1927,7 +1874,7 @@ def to_names(value: Any) -> Optional[list[str]]:
 
 def check_names(names: list[str]) -> None:
     """
-    使う列に付ける名前に, 空の名前と重なる名前が無いことを確かめる関数
+    使う列に付ける名前を確かめる関数
 
     Parameters
     ----------
@@ -1990,10 +1937,9 @@ def read_row(path: Path, encoding: str, sep: str, index: int) -> list[str]:
     encoding: str
         文字コード
     sep: str
-        区切り文字 (空白は連続した空白を 1 つとして分ける)
+        区切り文字
     index: int
-        行の位置 (先頭の行を 0 とし, 空行も数える. 引用符の中の改行は
-        行の区切りとしない)
+        行の位置 (先頭の行を 0 とし, 空行も数える)
 
     Returns
     ----------
@@ -2003,8 +1949,7 @@ def read_row(path: Path, encoding: str, sep: str, index: int) -> list[str]:
     Raises
     ----------
     ValueError
-        ファイルにその行が無い場合と, その行までに閉じない引用符で大きく
-        なりすぎた欄がある場合
+        その行が無い場合と, 閉じない引用符の欄がある場合
     """
     # 先頭から index 行目まで読む (大きなファイルでも後ろは読まない)
     with open(path, encoding=encoding, newline="") as file:
@@ -2030,11 +1975,10 @@ def read_row(path: Path, encoding: str, sep: str, index: int) -> list[str]:
 
 def unclosed_before(path: Path, encoding: str, sep: str, end: int) -> bool:
     """
-    行の位置が end より前で始まる欄に, 閉じない引用符があるかを返す関数
+    end より前の欄に, 閉じない引用符があるかを返す関数
 
-    pandas と csv.reader (strict でない) は, 閉じない引用符の後を
-    ファイルの終わりまで 1 つの欄として読み, エラーにしない. 読めないと
-    決まった後に, エラーの文を選ぶためだけに使う
+    pandas と csv.reader は, 閉じない引用符の後を 1 つの欄として読み,
+    エラーにしない. 読めないと決まった後に, 文を選ぶためだけに使う
 
     Parameters
     ----------
@@ -2096,22 +2040,20 @@ def split_rows(text: str, sep: str) -> list[list[str]]:
     """
     文字列を行に分け, 行ごとにセルのリストにする関数
 
-    行の数え方は pandas の skiprows と同じで, 引用符の中の改行は行の
-    区切りとしない (列の名前に改行がある CSV でも, 行の位置を読み込みと
-    そろえるため). 空白の区切り文字は引用符を見ないので, 改行で分ける
+    行の数え方は pandas の skiprows と同じで, 引用符の中の改行は行の区切り
+    としない. 空白の区切り文字は引用符を見ないので, 改行で分ける
 
     Parameters
     ----------
     text: str
         文字列
     sep: str
-        区切り文字 (空白は連続した空白を 1 つとして分ける)
+        区切り文字
 
     Returns
     ----------
     rows: list[list[str]]
-        行ごとのセルのリスト (空行は空のリスト. 末尾の改行の後の空の行は
-        除く)
+        行ごとのセルのリスト (空行は空のリスト)
     """
     # csv で読めない文字 (古い Python の NUL など) があれば改行で分ける
     if sep != " ":
@@ -2131,9 +2073,8 @@ def blank_as_empty(cells: list[str]) -> list[str]:
     """
     空白だけの行を空のリストにする関数
 
-    1 つのセルが空白だけの行は split_line と同じく空行とする. 区切り
-    文字だけの行 (タブ区切りの「\\t\\t」など) は, 空のセルのリストの
-    ままにする
+    1 つのセルが空白だけの行は split_line と同じく空行とする. 区切り文字
+    だけの行はそのままにする
 
     Parameters
     ----------
@@ -2143,7 +2084,7 @@ def blank_as_empty(cells: list[str]) -> list[str]:
     Returns
     ----------
     cells: list[str]
-        1 つのセルが空白だけなら空のリスト, それ以外はそのまま
+        空白だけの行なら空のリスト, それ以外はそのまま
     """
     # 空白だけの行は空行
     if len(cells) == 1 and not cells[0].strip():
@@ -2161,13 +2102,12 @@ def split_line(line: str, sep: str) -> list[str]:
     line: str
         1 行の文字列 (改行を除く)
     sep: str
-        区切り文字 (空白は連続した空白を 1 つとして分ける)
+        区切り文字
 
     Returns
     ----------
     cells: list[str]
-        セルのリスト (空行は空のリスト. 引用符で囲んだ区切り文字は
-        分けない)
+        セルのリスト (空行は空のリスト. 引用符の中の区切り文字は分けない)
     """
     # 空行は空のリスト
     if not line.strip():
@@ -2220,8 +2160,7 @@ def check_headers(
     positions: list[int]
         使う列の位置
     expected: list[str]
-        読み方を決めたときに, 使う列の位置で列の名前の行に書かれていた
-        文字列 (位置の順)
+        読み方を決めたときの, 列の名前の行の文字列 (位置の順)
 
     Returns
     ----------
@@ -2270,8 +2209,8 @@ def same_text(first: str, second: str) -> bool:
     Returns
     ----------
     same: bool
-        NFKC で正規化し, 前後の空白を除いた文字列が同じか (大文字と
-        小文字は区別する)
+        NFKC にそろえ, 前後の空白を除いた文字列が同じか (大文字と小文字は
+        区別する)
     """
     # 全角の英数字と記号を半角にそろえて比べる
     same = unicodedata.normalize("NFKC", first).strip() == (
@@ -2285,8 +2224,7 @@ def read_shaped(
     path: Path, sep: str, encoding: str, options: dict[str, Any]
 ) -> tuple[pd.DataFrame, dict, list[int]]:
     """
-    説明の行がある CSV を, 列の名前の行, データの始まる行, 使う列の
-    設定どおりに読む関数
+    説明の行がある CSV を, 設定どおりに読む関数
 
     Parameters
     ----------
@@ -2313,8 +2251,7 @@ def read_shaped(
     ValueError
         設定が読めない場合と, ファイルと合わない場合
     """
-    # 行の位置は先頭の行を 0 とし, 空行も数える (pandas の skiprows と同じ).
-    # header の infer は指定なしと同じ
+    # 行の位置は先頭の行を 0 とし, 空行も数える (pandas の skiprows と同じ)
     if options.get("header", "infer") not in (None, "infer"):
         raise ValueError(
             "見出しの行の指定と、読み方を決める設定は一緒に使えません。"
@@ -2337,8 +2274,7 @@ def read_shaped(
     try:
         frame = pd.read_csv(path, **settings)
     except pd.errors.EmptyDataError as error:
-        # 閉じない引用符の欄があると, pandas はその後を全て 1 つの欄として
-        # 読み, 行が無いという的外れなエラーになる
+        # 閉じない引用符の欄があると, pandas は行が無いというエラーになる
         if sep != " " and unclosed_before(path, encoding, sep, data_start):
             raise ValueError(
                 unclosed_message(path.name, data_start)
@@ -2362,8 +2298,7 @@ def read_shaped(
             "ください。"
         )
 
-    # 列の名前の行が読み方を決めたときと同じかを確かめ, 名前を付ける
-    # (無ければ列の名前の行の文字列, それも無ければ位置の番号)
+    # 列の名前の行を確かめ, 名前を付ける (無ければ位置の番号)
     header = (
         [] if header_row is None
         else read_row(path, encoding, sep, header_row)
@@ -2497,21 +2432,19 @@ def derive_columns(frame: pd.DataFrame, specs: Any) -> pd.DataFrame:
     frame: pd.DataFrame
         読み込んだ表
     specs: Any
-        作る列の辞書のリスト (1 つなら辞書でもよい). 辞書のキーは前処理の
-        手順 condition と同じ (name, column, compare, value, positive,
-        negative). name は必ず書く
+        作る列の辞書のリスト (キーは前処理の手順 condition と同じ. name は
+        必ず書く)
 
     Returns
     ----------
     result: pd.DataFrame
-        作った列を後ろに足した表. 合う値と合わない値が両方とも数なら,
-        作る列は欠損の有無に依らず float にする (学習と推論で型を
+        作った列を後ろに足した表. 値が数なら float にする (学習と推論で型を
         そろえるため)
 
     Raises
     ----------
     ValueError
-        設定が読めない場合と, 元の列が無い場合, 作る列の名前が重なる場合
+        設定が読めない, 元の列が無い, 名前が重なる場合
     """
     # 比べ方は前処理の手順 condition と同じものを使う
     if specs is None or specs == [] or specs == "":
@@ -2584,11 +2517,9 @@ def only_text_column(text: str, options: dict) -> bool:
     Returns
     ----------
     only: bool
-        列の名前の行 (先頭の空でない行) が, 設定の文の列か文字のまま読む列の
-        名前だけか
+        列の名前の行が, 設定の文の列か文字のまま読む列の名前だけか
     """
-    # 名前は引用符で囲んで書かれることもある. 前後の空白とタブは列の名前の
-    # 一部か, 値の無い列の区切りなので取り除かない
+    # 名前は引用符で囲まれることもある. 前後の空白とタブは取り除かない
     first = next((line for line in split_lines(text) if line.strip()), "")
     names = [options.get("text_column"), *written_names(
         options.get("as_written"), [first]
@@ -2607,12 +2538,9 @@ def load_csv(path: Path, **options: Any) -> Data:
     path: Path
         ファイル
     **options: Any
-        sep (区切り文字), encoding (文字コード), header (ヘッダーの行,
-        無い場合は None), header_row (列の名前の行), data_start (データの
-        始まる行), columns (使う列の位置), names (使う列の名前), headers
-        (読み方を決めたときに列の名前の行に書かれていた文字列), derive
-        (条件から作る列), time_column (日時の列), kind (table で時系列の
-        推定を止める), text_column (文の列), as_written (文字のまま読む列)
+        sep, encoding, header, header_row, data_start, columns, names,
+        headers, derive, time_column, kind, text_column, as_written
+        (説明は register_builtin を見る)
 
     Returns
     ----------
@@ -2625,14 +2553,12 @@ def load_csv(path: Path, **options: Any) -> Data:
     text = head.decode(encoding, errors="replace")
     sep = options.get("sep")
     if not sep:
-        # 文の列だけの表には区切り文字が無い. 推定すると, 英語の文の語の
-        # 間の空白を区切りと取り違える
+        # 文の列だけの表は, 推定すると語の間の空白を区切りと取り違える
         sep = ("," if only_text_column(text, options)
                else guess_delimiter(text))
     header = options.get("header", "infer")
     shaped = shape_given(options)
 
-    # 読み込み (空白区切りは連続した空白を 1 つとして扱う). 先頭より後で
     # 読めない文字があれば, 次の文字コードで読み直す
     order = [encoding] + [e for e in ENCODINGS if e != encoding]
     if options.get("encoding"):
@@ -2667,9 +2593,7 @@ def load_csv(path: Path, **options: Any) -> Data:
             "読み込みの設定で文字コードを選び直してください。"
         )
 
-    # 見出しの行より列の多い行があると, pandas は多い分を行の名前 (index)
-    # にして読む. 列を取り違えた表になるので, 読めないとして止める (気付き
-    # を読み違えた表に出さないため)
+    # 見出しより列の多い行は, 列を取り違えた表になるので止める
     if not frame.index.equals(pd.RangeIndex(len(frame))):
         raise ValueError(short_header_message(
             path.name, head.decode(encoding, errors="replace"), sep
@@ -2726,9 +2650,8 @@ def load_json(path: Path, **options: Any) -> Data:
     path: Path
         ファイル
     **options: Any
-        records (レコードの配列がある鍵の名前, 入れ子の場合), encoding
-        (文字コード), time_column, kind, text_column, as_written (文字のまま
-        読む列. 数と真偽値も, ファイルに書いてあるとおりの文字にする)
+        records (レコードの配列がある鍵の名前), encoding, time_column,
+        kind, text_column, as_written
 
     Returns
     ----------
@@ -2865,8 +2788,7 @@ def load_parquet(path: Path, **options: Any) -> Data:
     path: Path
         ファイル
     **options: Any
-        time_column, kind, text_column, as_written (文字のまま読む列. 数で保
-        存された列は値を書いた文字にする)
+        time_column, kind, text_column, as_written (文字のまま読む列)
 
     Returns
     ----------
@@ -2882,8 +2804,7 @@ def load_parquet(path: Path, **options: Any) -> Data:
         ) from error
     places = list(written_places(list(frame.columns), options))
     if places:
-        # 欠損のある整数の列を小数にしない型で読み直す (大きな番号の桁を失わ
-        # ないため)
+        # 整数の列を小数にしない型で読み直す (桁を失わないため)
         put_texts(frame, places, pd.read_parquet(
             path, columns=[frame.columns[place] for place in places],
             dtype_backend="numpy_nullable"
@@ -2924,18 +2845,15 @@ def load_excel(path: Path, **options: Any) -> Data:
     path: Path
         ファイル
     **options: Any
-        sheet (シートの名前か番号, 既定は最初のシート), time_column, kind,
-        text_column, as_written (文字のまま読む列. 文字で保存されたセルはその
-        まま, 数で保存されたセルは値を書いた文字にする. 書式で 001 と見せて
-        いる 1 は「1」, 12% は「0.12」になる)
+        sheet (シートの名前か番号, 既定は最初), time_column, kind,
+        text_column, as_written (文字のまま読む列)
 
     Returns
     ----------
     data: Data
         表か時系列のデータ
     """
-    # openpyxl で 1 つのシートを読み込み, 全てのシートの名前も記録 (他の
-    # シートがあることを気付きにするため)
+    # 1 つのシートを読み, 全てのシートの名前も記録 (気付きにするため)
     sheet = options.get("sheet", 0)
     try:
         with pd.ExcelFile(path) as book:
@@ -3012,12 +2930,9 @@ def title_above(rows: list[list[Any]]) -> bool:
     Returns
     ----------
     title: bool
-        先頭の行が空か, 左端のセルだけに値があり (題), その後に 2 つ以上の
-        セルに値のある行があって, その最初の行が数でないセルだけ (列の
-        名前の行) なら True
+        先頭の行が空か左端だけに値があり, その後に列の名前の行があれば True
     """
-    # 名前の無い列の見出しを題と取り違えないよう, 後の行が列の名前の行に
-    # 見えるときだけにする
+    # 名前の無い列の見出しと取り違えないよう, 後の行も見る
     if not rows:
         return False
     filled = [k for k, value in enumerate(rows[0]) if not blank_cell(value)]
@@ -3048,8 +2963,7 @@ def title_message(name: str, sheet: str) -> str:
     message: str
         理由と直し方
     """
-    # 何が起きたかと, Excel での直し方 (1 行目が列の名前の行で, 右の列の
-    # 名前が空の表も同じ判定に当たるので, その直し方も添える)
+    # 何が起きたかと, Excel での直し方
     message = (
         f"{name} のシート「{sheet}」は表の上に題か空の行があるので、列の"
         "名前の行が分かりません。Excel で表より上の行を消し、1 行目を列の"
@@ -3073,8 +2987,7 @@ def excel_title_reason(path: Path) -> Optional[str]:
     Returns
     ----------
     reason: Optional[str]
-        題か空の行があれば理由と直し方. 無いか, openpyxl が無いか,
-        読めなければ None (読み込みのエラーに任せる)
+        題か空の行があれば理由と直し方 (無ければ None)
     """
     # 先頭の行だけを読み出し専用で読む
     try:
@@ -3139,13 +3052,12 @@ def load_npy(path: Path, **options: Any) -> Data:
     Returns
     ----------
     data: Data
-        表のデータ. .npz にほかの配列もあれば, 読み込みの記録の unread_arrays に
-        その名前と形を残す
+        表のデータ. ほかの配列もあれば, unread_arrays に名前と形を残す
 
     Raises
     ----------
     ValueError
-        3 次元以上の配列の場合と, Python のオブジェクトか複素数の配列の場合
+        3 次元以上の配列と, オブジェクトか複素数の配列の場合
     """
     # pickle を許さずに読み込み
     key, unread = path.stem, None
@@ -3193,7 +3105,7 @@ def load_npy(path: Path, **options: Any) -> Data:
 
 def unread_arrays(path: Path, key: str) -> Optional[dict]:
     """
-    .npz の 1 つの配列だけを表として読むときの, 使わないほかの配列の記録を返す関数
+    .npz の, 表として読まない配列の記録を返す関数
 
     Parameters
     ----------
@@ -3205,9 +3117,8 @@ def unread_arrays(path: Path, key: str) -> Optional[dict]:
     Returns
     ----------
     record: Optional[dict]
-        read (読む配列の名前), arrays (使わない配列の name と shape の辞書の並び.
-        ファイルの中の順), as_arrays (数値の配列のファイルとしても読めるか). ほか
-        の配列が無いか, 形の書き方を知らない配列があれば None
+        read (読む配列の名前), arrays (使わない配列の name と shape),
+        as_arrays (数値の配列のファイルとしても読めるか). 無ければ None
     """
     # 循環の import を避けるため, ここで読む
     from ml_eda.arrays import sniff_array_file

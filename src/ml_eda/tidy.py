@@ -5,14 +5,13 @@ import pandas as pd
 
 from ml_eda.names import quoted_step
 
-# 表を整える手順 (手順の先頭にだけ置け, 読み込んだ表の行の形を変える)
+# 表を整える手順 (手順の先頭にだけ置ける)
 SHAPE_STEPS = ("aggregate_rows", "fill_dates")
 
 # 行の集計の集計の仕方
 AGGREGATE_HOWS = ("sum", "mean", "max", "min", "count")
 
-# 記録の無い日の 0 埋めの埋める範囲の終わり (系列ごとの最後の日と, 全ての
-# 系列の最後の日)
+# 記録の無い日の 0 埋めの範囲の終わり (系列ごとか, 全ての系列)
 FILL_UNTILS = ("series", "all")
 
 # 埋めた日数を文に挙げる系列の数の上限
@@ -28,7 +27,7 @@ SERIES_COLUMN = "__series__"
 
 def date_values(values: pd.Series) -> tuple[pd.Series, np.ndarray]:
     """
-    日付の列を日ごとの日時に読み, 読めない行と時刻のある行を見分ける関数
+    日付の列を日ごとの日時に読む関数
 
     Parameters
     ----------
@@ -40,12 +39,12 @@ def date_values(values: pd.Series) -> tuple[pd.Series, np.ndarray]:
     days: pd.Series
         日ごとの日時 (読めない行と時刻のある行は NaT)
     timed: np.ndarray
-        時刻 (0 時の他) のある行の目印
+        時刻のある行の目印
 
     Raises
     ----------
     ValueError
-        数か真偽値の列の場合 (日付として読まない)
+        数か真偽値の列の場合
     """
     # 時刻のある行は日にせず NaT
     days, timed = read_days(values)
@@ -56,7 +55,7 @@ def date_values(values: pd.Series) -> tuple[pd.Series, np.ndarray]:
 
 def read_days(values: pd.Series) -> tuple[pd.Series, np.ndarray]:
     """
-    日付の列を読み, 時刻を切り捨てた日と, 時刻のある行の目印を返す関数
+    日付の列を読み, 日と時刻のある行の目印を返す関数
 
     Parameters
     ----------
@@ -68,12 +67,12 @@ def read_days(values: pd.Series) -> tuple[pd.Series, np.ndarray]:
     days: pd.Series
         時刻を切り捨てた日ごとの日時 (読めない行は NaT)
     timed: np.ndarray
-        時刻 (0 時の他) のある行の目印
+        時刻のある行の目印
 
     Raises
     ----------
     ValueError
-        数か真偽値の列の場合 (日付として読まない)
+        数か真偽値の列の場合
     """
     # 数は日付として読まない (整数を日時に読むと 1970 年からの数になる)
     if pd.api.types.is_bool_dtype(values) or (
@@ -100,16 +99,16 @@ def read_days(values: pd.Series) -> tuple[pd.Series, np.ndarray]:
 
 def name_list(value: Any, key: str, op: str) -> list[str]:
     """
-    手順の引数の列の名前 (1 つの名前か並び) を名前の並びにする関数
+    手順の引数の列の名前を, 名前の並びにする関数
 
     Parameters
     ----------
     value: Any
         引数の値
     key: str
-        引数の名前 (エラーの文に使う)
+        引数の名前
     op: str
-        手順の名前 (エラーの文に使う)
+        手順の名前
 
     Returns
     ----------
@@ -150,7 +149,7 @@ def check_names(
     names: list[str]
         列の名前の並び
     label: str
-        引数の説明 (エラーの文に使う)
+        引数の説明
 
     Returns
     ----------
@@ -177,7 +176,7 @@ def check_names(
 
 def is_number(values: pd.Series) -> bool:
     """
-    列が数 (真偽値を除く) かを返す関数
+    列が数かを返す関数
 
     Parameters
     ----------
@@ -208,7 +207,7 @@ def day_column(values: pd.Series, name: str, op: str) -> pd.Series:
     name: str
         列の名前
     op: str
-        手順の名前 (エラーの文に使う)
+        手順の名前
 
     Returns
     ----------
@@ -246,10 +245,10 @@ def aggregate_rows(
     frame: pd.DataFrame
         表
     params: dict
-        by (まとめる列), columns (集計する列), how (集計の仕方),
-        time (時刻を切り捨てて日ごとにまとめる列. 任意)
+        by (まとめる列), columns (集計する列), how (集計の仕方), time (日ごと
+        にまとめる列. 任意)
     allow_empty: bool = False
-        集計する列が空でもよいか (推論で, 表に無い目的変数を外した場合)
+        集計する列が空でもよいか
 
     Returns
     ----------
@@ -303,8 +302,8 @@ def aggregate_rows(
     source = frame.copy()
     if time is not None:
         source[time] = day_column(source[time], time, op)
-    # observed は既定が pandas のバージョンで違うので書く (分類の型の列で
-    # まとめると, pandas 2 の既定では表に無い組み合わせの行もできる)
+    # observed は既定が pandas のバージョンで違うので書く (pandas 2 の既定だと,
+    # 表に無い組み合わせの行もできる)
     groups = source.groupby(by, dropna=False, sort=True, observed=True)
     if not columns:
         counted = groups.size().to_frame()[[]]
@@ -350,33 +349,30 @@ def fill_dates(
     """
     系列ごとに記録の無い日の行を足し, 埋める列を 0 にする関数
 
-    足した行の他の列は前の日の値を引き継ぐので, 販売数に連動する列
-    (売上金額など) は 0 で埋める列にも入れる. 入れ忘れると, 販売数 0 の
-    日に前の日の値が入る
+    足した行の他の列は前の日の値を引き継ぐので, 連動する列 (売上金額など) も
+    0 で埋める列に入れる
 
     Parameters
     ----------
     frame: pd.DataFrame
         表
     params: dict
-        time (日付の列), columns (0 で埋める列), by (系列を分ける列.
-        任意), until (series か all. 既定 series)
+        time (日付の列), columns (0 で埋める列), by (系列を分ける列. 任意),
+        until (series か all. 既定 series)
     allow_empty: bool = False
-        0 で埋める列が空でもよいか (推論で, 表に無い目的変数を外した場合)
+        0 で埋める列が空でもよいか
 
     Returns
     ----------
     result: pd.DataFrame
-        日を埋めた表 (系列が最初に現れた順, 日の順. 日付の欠損した行は
-        最後)
+        日を埋めた表 (系列の順, 日の順)
     notes: list[str]
         埋めた日数の合計と系列ごとの日数の文
 
     Raises
     ----------
     ValueError
-        引数が決まりに合わない場合, 時刻のある値か, 同じ系列の同じ日の
-        行がある場合
+        引数が決まりに合わない場合と, 時刻のある値か同じ日の行がある場合
     """
     # 引数の確認
     op = "fill_dates"
@@ -408,7 +404,7 @@ def fill_dates(
             "られるのは数の列だけなので、0 で埋める列から外してください。"
         )
 
-    # 日付 (時刻のある値と, 同じ系列の同じ日の行はエラー)
+    # 日付の確認
     source = frame.reset_index(drop=True)
     days = day_column(source[time], time, op)
     _, timed = read_days(source[time].rename(time))
@@ -462,7 +458,7 @@ def fill_dates(
         source
     )
 
-    # 系列が最初に現れた順と日の順 (日付の欠損した行は最後)
+    # 系列の順と日の順 (日付の欠損した行は最後)
     result = result.sort_values(
         [SERIES_COLUMN, time], kind="stable", na_position="last"
     )
@@ -477,7 +473,7 @@ def fill_dates(
 
 def series_label(row: pd.Series, by: list[str]) -> str:
     """
-    系列を文に挙げる名前 (系列を分ける列の値) を返す関数
+    系列を文に挙げる名前を返す関数
 
     Parameters
     ----------
@@ -608,8 +604,7 @@ def shape_frame(
     steps: list
         レシピの手順 (先頭の表を整える手順だけをかける)
     optional: Collection[str] = ()
-        表に無ければ集計する列と 0 で埋める列から外す列 (推論のときの
-        目的変数)
+        表に無ければ集計する列と 0 で埋める列から外す列
 
     Returns
     ----------
@@ -633,7 +628,7 @@ def shape_frame(
             break
         params = {k: v for k, v in spec.items() if k not in ("op", "state")}
         try:
-            # 表に無い目的変数は, 集計も 0 埋めもしない (他の手順と同じ)
+            # 表に無い目的変数は, 集計も 0 埋めもしない
             absent = [
                 name for name in name_list(
                     params.get("columns"), "columns", spec["op"]

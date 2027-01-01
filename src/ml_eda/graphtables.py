@@ -2,8 +2,7 @@
 頂点の表と辺の表を, 頂点の名前を文字のまま残して読む関数と, どの列が辺の
 両端やグラフの番号かを見つける関数
 
-辺だけの表の配布でよくある, 先頭に # の行があるものと, 列の名前の行が無い
-ものも読む
+先頭に # の行があるものと, 列の名前の行が無いものも読む
 """
 import re
 from pathlib import Path
@@ -19,7 +18,7 @@ from ml_eda.loaders import (
 )
 from ml_eda.recipe import category_key
 
-# 読む表の拡張子 (前の 2 つは中身が辺の表だと名前で分かるもの)
+# 読む表の拡張子 (前の 2 つは名前で辺の表と分かる)
 EDGE_SUFFIXES = (".edges", ".edgelist")
 TEXT_SUFFIXES = EDGE_SUFFIXES + (".csv", ".tsv", ".txt", ".dat", ".data")
 OTHER_SUFFIXES = {
@@ -36,7 +35,7 @@ EMPTY_WORDS = (
     "NULL", "Null", "null", "None"
 )
 
-# 辺の両端の列の名前の組 (小文字にし, 区切りの記号と空白を除いて比べる)
+# 辺の両端の列の名前の組 (小文字にし, 記号と空白を除いて比べる)
 EDGE_PAIRS = (
     ("source", "target"), ("sourceid", "targetid"),
     ("sourcenode", "targetnode"), ("source", "destination"), ("src", "dst"),
@@ -55,13 +54,13 @@ GRAPH_NAMES = (
     "グラフ", "グラフの番号", "グラフid"
 )
 
-# 頂点の番号の列の名前 (比べ方は辺の両端と同じ. 前のものほど先に選ぶ)
+# 頂点の番号の列の名前 (前のものほど先に選ぶ)
 NODE_NAMES = (
     "nodeid", "node", "id", "vertexid", "vertex", "busid", "bus", "name",
     "index", "頂点", "頂点の番号", "番号", "名前"
 )
 
-# 頂点の名前とみなす文字の長さの上限 (これより長いものは文とみなす)
+# 頂点の名前とみなす文字の長さの上限
 NAME_LENGTH = 60
 
 # 日付の形 (期間の始まりと終わりも from と to と書かれる)
@@ -75,9 +74,8 @@ SHARED_COUNT = 3
 SOURCE, TARGET, NODE = "source", "target", "node"
 
 
-# 頂点の名前の列やグラフの番号の列とみなすのに要る, 辺の表と合う割合 (これより
-# 多ければみなす). 全てが合うことを求めると, 指す頂点が 1 つ抜けただけの表を読め
-# ず, 抜けた頂点を伝えられない
+# 頂点の名前の列やグラフの番号の列とみなすのに要る, 辺の表と合う割合 (全てが
+# 合うことを求めると, 頂点が 1 つ抜けただけの表を読めないため)
 MATCHED = 0.5
 
 
@@ -87,7 +85,7 @@ class Peek(NamedTuple):
     # 区切り文字と文字コード
     sep: str
     encoding: str
-    # 列の名前の並びと, それがファイルに行として書いてあるか
+    # 列の名前の並びと, それが行として書いてあるか
     names: list[str]
     named: bool
     # 列の名前を, こちらで付けたか
@@ -103,7 +101,7 @@ class Table(NamedTuple):
     name: str
     # 値の表
     frame: pd.DataFrame
-    # 全ての列を文字のまま読んだ表 (文字のファイルだけ)
+    # 全ての列を文字のまま読んだ表
     texts: Optional[pd.DataFrame]
 
 
@@ -138,8 +136,8 @@ def edge_columns(names: list) -> Optional[tuple[str, str]]:
     Returns
     ----------
     pair: Optional[tuple[str, str]]
-        辺の始まりと終わりの列の名前. 2 つがそろわなければ None (target
-        だけの表は正解の列を持つ普通の表なので辺の表としない)
+        辺の始まりと終わりの列の名前 (2 つそろわなければ None. target だけの
+        表は, 正解の列を持つ普通の表)
     """
     # 先に書いた組を優先
     known = {plain_name(name): str(name) for name in reversed(names)}
@@ -186,7 +184,7 @@ def without_names(rows: list[list[str]]) -> bool:
     values: bool
         値の行か (数が入っているか, 同じ文字が後の行にも出てくる)
     """
-    # 辺の両端の列の名前がそろっていれば, 名前の行
+    # 辺の両端の列の名前がそろえば, 名前の行
     first = [cell.strip() for cell in rows[0]]
     if edge_columns(first) is not None:
         return False
@@ -210,8 +208,8 @@ def edge_names(rows: list[list[str]]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        列の名前. 1 列なら頂点の番号だけの表, 2 列からは辺の両端と辺の値.
-        3 列の文字の表は両端と関係の名前
+        列の名前 (1 列なら頂点の番号, 2 列からは辺の両端と辺の値. 3 列の
+        文字の表は両端と関係の名前)
     """
     width = max(len(row) for row in rows)
     full = [row for row in rows if len(row) == width]
@@ -237,20 +235,20 @@ def noted_names(noted: list[str], rows: list[list[str]]) -> bool:
     """
     注釈の最後の行が, 列の名前かを返す関数
 
-    「# road network」のような説明も, 語の数が列の数と同じになることがある
+    「# road network」のような説明も, 語の数が列の数と同じことがある
 
     Parameters
     ----------
     noted: list[str]
-        注釈の最後の行を, 値と同じ区切り文字で分けたもの
+        注釈の最後の行を, 値と同じ区切りで分けたもの
     rows: list[list[str]]
         先頭の行の値
 
     Returns
     ----------
     titled: bool
-        列の数と同じで, 辺の両端の名前がそろっているか, 頂点の名前の列の値が
-        全て違うか (「# bus network」の下の辺では, 同じ頂点が何度も出る)
+        列の数が同じで, 辺の両端の名前がそろうか, 頂点の名前の列の値が全て
+        違うか
     """
     if not noted or len(noted) != len(rows[0]):
         return False
@@ -301,7 +299,7 @@ def peek_text(path: Path) -> Optional[Peek]:
     sep = guess_delimiter("\n".join(body[:50]))
     rows = [split_line(line, sep) for line in body]
 
-    # 列の名前は注釈の最後の行, 先頭の行の順に探し, 無ければ値から決める
+    # 列の名前は注釈の最後, 先頭の行の順に探し, 無ければ値から決める
     notes = [line.lstrip().lstrip("".join(COMMENTS)) for line in lines[:skip]
              if line.strip()]
     noted = split_line(notes[-1].strip(), sep) if notes else []
@@ -344,7 +342,7 @@ def read_texts(path: Path, peek: Peek) -> pd.DataFrame:
     ValueError
         行ごとに列の数が違う場合
     """
-    # 先頭より後で読めない文字があれば, 次の文字コードで読み直す
+    # 読めない文字があれば, 次の文字コードで読み直す
     order = [peek.encoding] + [e for e in ENCODINGS if e != peek.encoding]
     for encoding in order:
         try:
@@ -359,7 +357,7 @@ def read_texts(path: Path, peek: Peek) -> pd.DataFrame:
             continue
         except (pd.errors.ParserError, ValueError) as error:
             raise ValueError(uneven_message(path.name, str(error))) from error
-    # 列の名前の行より値の行の列が多いと, 多い分が行の名前になる
+    # 値の行の列が多いと, 多い分が行の名前になる
     uneven = not texts.index.equals(pd.RangeIndex(len(texts)))
     if uneven or len(texts.columns) != len(peek.names):
         raise ValueError(uneven_message(path.name, ""))
@@ -415,7 +413,7 @@ def read_graph_table(path: Path) -> Table:
     Raises
     ----------
     ValueError
-        値の行が無い場合と, 表として読めない場合
+        値の行が無いか, 表として読めない場合
     """
     # parquet などは普通の表と同じ読み込み
     loader = OTHER_SUFFIXES.get(path.suffix.lower())
@@ -452,8 +450,8 @@ def names_of(table: Table, column: str) -> pd.Series:
         文字の名前 (空の値は欠損. 整数の 1 と 1.0 は同じ名前にする)
     """
     # 文字のファイルは書いてあるとおり. 整数の後の .0 だけは, 欠けた値のある
-    # 表を書き出したときに付くので除く (列ごとに決めると, 名前の混ざり方の
-    # 違う両端で, 同じ頂点が別の頂点になる)
+    # 表を書き出したときに付くので除く (列ごとに決めると, 両端で同じ頂点が
+    # 別の頂点になることがある)
     if table.texts is not None:
         names = table.texts[column]
         names = names.where(names != "")
@@ -478,7 +476,7 @@ def named_columns(table: Table, wanted: set[str]) -> dict[str, pd.Series]:
     Returns
     ----------
     columns: dict[str, pd.Series]
-        列の名前から, 文字の名前 (表の列の順)
+        列の名前から, 文字の名前
     """
     columns = {}
     for column in table.frame.columns:
@@ -496,9 +494,9 @@ def dividing_columns(
     """
     グラフの番号の列を, 名前でなく値から見つける関数
 
-    頂点の表と辺の表の両方にある列のうち, 分けると頂点の名前が重ならず, 辺の
-    両端も同じグラフに入るものを選ぶ. 分け方がいくつもあれば, 最も少ない枚数
-    にする (町ごとに 0 から番号を付け直している表なら, 町が 1 枚にあたるため)
+    分けると頂点の名前が重ならず, 辺の両端も同じグラフに入る列を選ぶ. 分け方が
+    いくつもあれば, 最も少ない枚数にする (町ごとに番号を付け直した表なら,
+    町が 1 枚にあたるため)
 
     Parameters
     ----------
@@ -509,13 +507,13 @@ def dividing_columns(
     tables: list[Table]
         辺の表を除いた表
     node: Optional[str]
-        設定で選んだ, 頂点の名前の列
+        選んだ頂点の名前の列
 
     Returns
     ----------
     found: Optional[tuple[str, str]]
-        グラフの番号の列と, 頂点の名前の列. 分けなくても頂点の名前が重なら
-        ないときは, 1 枚のグラフかもしれないので None
+        グラフの番号の列と, 頂点の名前の列 (分けなくても重ならなければ,
+        1 枚のグラフかもしれないので None)
     """
     ends = [names_of(edges, name) for name in pair]
     wanted = {name for end in ends for name in end.dropna().unique()}
@@ -534,8 +532,8 @@ def dividing_columns(
                 if group == column:
                     continue
 
-                # グラフと名前の番号の組が, 頂点の表で重ならないか. 空の値
-                # は, 表をつなぐときに行の数を伝えるので, ここでは除く
+                # グラフと名前の番号の組が, 頂点の表で重ならないか (空の値
+                # は, つなぐときに伝えるのでここでは除く)
                 owner = names_of(table, group)
                 given = names_of(edges, group)
                 owners = pd.factorize(pd.concat([owner, given, given]))[0]
@@ -545,8 +543,8 @@ def dividing_columns(
                 if held.has_duplicates:
                     continue
 
-                # 両端とも同じグラフの中にある辺の割合, 分けなくても重なら
-                # ないか, 枚数の少なさの順. 同じなら左の列
+                # 両端が同じグラフにある辺の割合, 重ならないか, 枚数の
+                # 少なさの順 (同じなら左の列)
                 inside = held.get_indexer(keys[size:]).reshape(2, -1) >= 0
                 rank = (float(inside.all(axis=0).mean()), alone,
                         -owner.nunique())
@@ -570,10 +568,10 @@ def repeated_way(table: Table, column: str) -> str:
     Returns
     ----------
     way: str
-        直し方の文. 分けると名前が重ならなくなる列があれば, その列を挙げる
+        直し方の文 (分けると重ならない列があれば挙げる)
     """
-    # 測った値の列でも, 名前と組にすれば重ならないことが多い. 1 枚に平均で 2 つ
-    # 以上の頂点が入る列だけを挙げる
+    # 測った値の列でも名前と組にすれば重ならないことが多いので, 1 枚に平均で
+    # 2 つ以上の頂点が入る列だけを挙げる
     names, counts = names_of(table, column), {}
     for name in table.frame.columns:
         owner = names_of(table, name)
@@ -630,7 +628,7 @@ def peek_table(path: Path) -> Optional[pd.DataFrame]:
     if suffix == ".parquet":
         from pyarrow import parquet
 
-        # 画像などの大きな列を持つ表があるので, 両端の列だけを読む
+        # 大きな列を持つ表があるので, 両端の列だけを読む
         with parquet.ParquetFile(path) as opened:
             names = opened.schema_arrow.names
             frame = pd.DataFrame(columns=names)
@@ -659,7 +657,7 @@ def short_names(column: pd.Series) -> Optional[pd.Series]:
     names: Optional[pd.Series]
         異なる値の文字. 長い文, 小数 (測った値), 日付, 並び, 空の列なら None
     """
-    # 1 つの欄に並びが入った列 (JSON のメールの宛先など) は, 名前ではない
+    # 1 つの欄に並びが入った列は, 名前ではない
     try:
         values = column.dropna().unique()
     except TypeError:
@@ -678,7 +676,7 @@ def short_names(column: pd.Series) -> Optional[pd.Series]:
 
 def share_names(first: pd.Series, second: pd.Series) -> bool:
     """
-    2 つの列に, 同じ名前が十分に出てくるかを返す関数 (異なる値で渡す)
+    2 つの列に, 同じ名前が十分に出てくるかを返す関数
 
     Parameters
     ----------
@@ -690,7 +688,7 @@ def share_names(first: pd.Series, second: pd.Series) -> bool:
     Returns
     ----------
     shared: bool
-        種類の少ない方の名前の 1 割以上で, 3 つ以上が, もう一方にも出てくるか
+        種類の少ない方の名前の 1 割以上で, 3 つ以上がもう一方にも出てくるか
         (0 と 1 の正解の列は, 番号の列とたまたま重なるため)
     """
     left, right = set(first), set(second)
@@ -716,8 +714,8 @@ def holds_names(path: Path, wanted: set[str]) -> bool:
     held: bool
         半分より多くが, 1 つの列に出てくるか
     """
-    # 先頭の行だけで足りなければ, 全ての行を見る (大きな網では, 頂点の番号の順に
-    # 並んだ表の先頭に, 辺の表の先頭の頂点がほとんど無い)
+    # 先頭の行だけで足りなければ, 全ての行を見る (頂点の番号の順に並んだ表の
+    # 先頭には, 辺の表の頂点がほとんど無い)
     head = peek_table(path)
     peek = peek_text(path) if path.suffix.lower() in TEXT_SUFFIXES else None
     tables = [

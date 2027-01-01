@@ -12,16 +12,16 @@ from ml_eda.loaders import load_data
 from ml_eda.profile import to_json
 from ml_eda.trajectory import number_summary
 
-# 列の役割 (要る 3 つと, 任意の反応の強さ, 表示だけのフラグと提示)
+# 列の役割 (要る 3 つと任意の 3 つ)
 REQUIRED_ROLES = ("user", "item", "time")
 STRENGTH_ROLE = "reaction"
 SHOWN_ROLE = "shown"
 PRESENTATION_ROLE = "presentation"
 
-# 表示だけのフラグとして読む文字 (前後の空白と大文字小文字を問わない)
+# 表示だけのフラグとして読む文字
 SHOWN_TEXT = {"true": True, "1": True, "false": False, "0": False}
 
-# 反応の数の分布の区切り (下の端. 最後は上の端が無い)
+# 反応の数の分布の区切り (下の端)
 COUNT_BINS = (1, 2, 3, 6, 11, 21, 51, 101)
 
 # 人気の偏りで上位とみなす品物の割合
@@ -33,35 +33,32 @@ MAX_POPULAR_ITEMS = 10
 
 @dataclass
 class Reactions:
-    # 反応の表 (user, item, time と, 強さがあれば reaction, 提示の列が
-    # あれば presentation. 時刻の順)
+    # 反応の表 (user, item, time, reaction, presentation. 時刻の順)
     frame: pd.DataFrame
-    # 役割から元の列の名前 (user, item, time, reaction, shown,
-    # presentation. 渡さなかった役割は None)
+    # 役割から元の列の名前 (user, item, time, reaction, shown, presentation)
     columns: dict
     # 時刻の型 (number か datetime)
     time_kind: str
     # 読んだ行の数 (除く前)
     rows: int
-    # ユーザー, 品物, 時刻か提示の欠けで除いた行の数 (日時として読めない
-    # 時刻も)
+    # ユーザー, 品物, 時刻か提示の欠けで除いた行の数
+    # (日時として読めない時刻も)
     dropped_missing: int
     # 反応の強さが 0 以下か数でないので除いた行の数
     dropped_not_positive: int
-    # 欠けでない値のうち, 日時として読めなかった時刻の数
+    # 日時として読めなかった時刻の数
     unreadable_time: int = 0
-    # 表示だけの記録の表 (user, item, time と, 提示の列があれば
-    # presentation. 時刻の順. フラグが無ければ None)
+    # 表示だけの記録の表 (時刻の順. フラグが無ければ None)
     shown: Optional[pd.DataFrame] = None
-    # 表示だけのフラグを読めないので除いた行の数
+    # フラグを読めないので除いた行の数
     dropped_shown: int = 0
-    # 選んだ行と重なるので除いた表示だけの行の数
+    # 選んだ行と重なるので除いた行の数
     dropped_conflict: int = 0
-    # 同じ表示だけの行の 2 行目からとして除いた行の数
+    # 同じ表示だけの行の 2 行目以降を除いた数
     dropped_duplicate: int = 0
-    # 読み込んだ場所と読み方 (load_data の Data.source)
+    # 読み込んだ場所と読み方 (Data.source)
     source: dict = field(default_factory=dict)
-    # 読むときに気付いたこと (日本語の文)
+    # 読むときに気付いたこと
     notes: list = field(default_factory=list)
 
 
@@ -71,7 +68,7 @@ def role_columns(
     presentation: Optional[Hashable] = None
 ) -> dict:
     """
-    役割と列の名前の対応を作り, 同じ列が 2 つの役割に無いかを確かめる関数
+    役割と列の名前の対応を作り, 役割の重なりを確かめる関数
 
     Parameters
     ----------
@@ -82,22 +79,22 @@ def role_columns(
     time: Hashable
         時刻の列
     reaction: Optional[Hashable]
-        反応の強さの列 (None は無し)
+        反応の強さの列
     shown: Optional[Hashable] = None
-        表示だけのフラグの列 (None は無し)
+        表示だけのフラグの列
     presentation: Optional[Hashable] = None
-        提示の列 (None は無し. フラグの列が要る)
+        提示の列 (フラグの列が要る)
 
     Returns
     ----------
     columns: dict
-        役割から列の名前 (reaction, shown, presentation は None もある)
+        役割から列の名前
 
     Raises
     ----------
     ValueError
-        列の名前が None の場合, 同じ列を 2 つの役割に渡した場合と, フラグの
-        列無しで提示の列を渡した場合
+        要る列の名前が無い, 同じ列が 2 つの役割にある, フラグ無しで提示の列を
+        渡した場合
     """
     # 要る 3 つの列は名前が要る
     columns = {"user": user, "item": item, "time": time,
@@ -137,7 +134,7 @@ def read_frame(
     source: Union[str, Path, Data]
         反応の表のファイルか, load_data で読んだデータ
     loader: Optional[str]
-        読み込みの名前 (None は推定)
+        読み込みの名前
     options: dict
         読み込みの設定
 
@@ -153,7 +150,7 @@ def read_frame(
     ValueError
         読んだデータに読み込みの名前か設定を渡した場合
     """
-    # 読んだデータはそのまま使う (読み方は読んだときのもの)
+    # 読んだデータはそのまま使う
     if isinstance(source, Data):
         if loader is not None or options:
             raise ValueError(
@@ -175,26 +172,25 @@ def read_time(series: pd.Series, name: Hashable) -> tuple[pd.Series, str]:
     series: pd.Series
         時刻の列
     name: Hashable
-        元の列の名前 (エラーメッセージに使う)
+        元の列の名前
 
     Returns
     ----------
     time: pd.Series
-        数か日時の列 (日時として読めない値は欠け)
+        数か日時の列 (読めない値は欠け)
     kind: str
         number か datetime
 
     Raises
     ----------
     ValueError
-        欠けでない値があり, どれも日時として読めない場合
+        どの値も日時として読めない場合
     """
     # 数の列はそのまま
     if pd.api.types.is_numeric_dtype(series):
         return series, "number"
 
-    # 他は日時として読み, 読めない値は欠け (書き方を推定できない警告は
-    # 出さない)
+    # 他は日時として読み, 読めない値は欠け (書き方の推定の警告は出さない)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         parsed = pd.to_datetime(series, errors="coerce")
@@ -213,14 +209,14 @@ def shown_value(value: Any) -> Optional[bool]:
     Parameters
     ----------
     value: Any
-        フラグの列の欠けでない値
+        フラグの列の値
 
     Returns
     ----------
     mark: Optional[bool]
         真 (表示だけ), 偽 (選んだ反応), 読めなければ None
     """
-    # 真偽, 数の 1 と 0, 文字の true, false, 1, 0 (他は読めない)
+    # 真偽, 数の 1 と 0, 文字の true, false, 1, 0
     mark = None
     if isinstance(value, (bool, np.bool_)):
         mark = bool(value)
@@ -239,21 +235,21 @@ def read_shown(series: pd.Series, name: Hashable) -> pd.Series:
     Parameters
     ----------
     series: pd.Series
-        欠けた行を除いた後のフラグの列
+        フラグの列
     name: Hashable
-        元の列の名前 (エラーメッセージに使う)
+        元の列の名前
 
     Returns
     ----------
     marks: pd.Series
-        真, 偽か, 読めない値は None の列 (object). 欠けたフラグは偽
+        真, 偽, 読めない値は None の列 (欠けたフラグは偽)
 
     Raises
     ----------
     ValueError
-        全てのフラグが欠けている場合と, 欠けでないフラグがどれも読めない場合
+        全てのフラグが欠けているか, どれも読めない場合
     """
-    # 欠けたフラグは偽 (見せた行だけにフラグを付けた表), 他は値ごとに読む
+    # 欠けたフラグは偽 (見せた行だけに付けた表のため), 他は値ごとに読む
     missing = series.isna().to_numpy()
     if len(series) and missing.all():
         raise ValueError(
@@ -285,10 +281,9 @@ def shown_keys(table: pd.DataFrame) -> list:
     Returns
     ----------
     keys: list
-        提示の列があれば user, item, presentation, 無ければ user, item,
-        time
+        user, item と, presentation か time
     """
-    # 提示の列があれば提示で, 無ければ時刻で 1 回の提示を決める
+    # 1 回の提示を決める列 (提示か時刻)
     last = PRESENTATION_ROLE if PRESENTATION_ROLE in table else "time"
     keys = ["user", "item", last]
 
@@ -299,15 +294,14 @@ def tidy_shown(
     shown: pd.DataFrame, chosen: pd.DataFrame, notes: list
 ) -> tuple[pd.DataFrame, int, int]:
     """
-    選んだ行と重なる表示だけの行と, 同じ表示だけの行の 2 行目からを
-    除く関数
+    選んだ行と重なる行と, 同じ表示だけの行の 2 行目からを除く関数
 
     Parameters
     ----------
     shown: pd.DataFrame
         表示だけの行
     chosen: pd.DataFrame
-        フラグが偽の行 (反応の強さで除く前)
+        フラグが偽の行
     notes: list
         気付きの並び (除いた行があれば足す)
 
@@ -318,10 +312,10 @@ def tidy_shown(
     conflict: int
         選んだ行と重なるので除いた行の数
     duplicate: int
-        同じ表示だけの行の 2 行目からとして除いた行の数
+        同じ表示だけの行の 2 行目以降を除いた数
     """
-    # 選んだ行と同じ提示の同じ品物の行の除外 (強さで反応から外れた行も
-    # 選んだ記録なので, 選ばなかった負の例にしない)
+    # 選んだ行と同じ提示の同じ品物の行の除外 (強さで外れた行も選んだ記録
+    # なので負の例にしない)
     keys = shown_keys(shown)
     taken = pd.MultiIndex.from_frame(chosen[keys].drop_duplicates())
     inside = pd.MultiIndex.from_frame(shown[keys]).isin(taken)
@@ -354,7 +348,7 @@ def load_reactions(
     presentation: Optional[Hashable] = None, **options: Any
 ) -> Reactions:
     """
-    1 行が 1 つの反応の表を読み, ランキングの反応の表の約束を確かめる関数
+    反応の表を読み, ランキングの約束を確かめる関数
 
     Parameters
     ----------
@@ -367,30 +361,27 @@ def load_reactions(
     time: Hashable
         時刻の列 (数か日時)
     reaction: Optional[Hashable] = None
-        反応の強さの列, None の場合は全ての行を反応とみなす
+        反応の強さの列 (無ければ全ての行が反応)
     loader: Optional[str] = None
-        読み込みの名前, None の場合は推定 (load_data と同じ)
+        読み込みの名前 (load_data と同じ)
     shown: Optional[Hashable] = None
-        表示だけのフラグの列 (真は表示だけ, 偽と欠けは選んだ反応), None
-        の場合は全ての行を選んだ反応とみなす
+        表示だけのフラグの列 (真は表示だけ, 偽と欠けは選んだ反応)
     presentation: Optional[Hashable] = None
-        提示の列 (フラグの列が要る), None の場合はユーザーと時刻の組で 1 回の
-        提示を決める
+        提示の列 (フラグの列が要る). 無ければ時刻で 1 回の提示を決める
     **options: Any
         読み込みの設定 (load_data と同じ)
 
     Returns
     ----------
     reactions: Reactions
-        残した反応の表 (時刻の順), 表示だけの記録の表 (フラグがあれば),
-        列の名前, 時刻の型, 除いた行の数, 気付き
+        残した反応の表, 表示だけの記録の表, 列の名前, 時刻の型, 除いた行の数,
+        気付き
 
     Raises
     ----------
     ValueError
-        列の名前のエラー, 表に列が無い場合, 時刻が数でも日時でもない場合と,
-        表示だけのフラグが全て欠けているかどれも読めない場合と, フラグがある
-        表で選んだ反応が残らない場合
+        列の名前のエラー, 表に列が無い, 時刻が数でも日時でもない, フラグを
+        読めない, 選んだ反応が残らない場合
     """
     # 列の名前と表
     columns = role_columns(user, item, time, reaction, shown, presentation)
@@ -418,7 +409,7 @@ def load_reactions(
         {role: frame[columns[role]].reset_index(drop=True) for role in roles}
     )
 
-    # 時刻は数か日時 (日時として読めない値は欠け)
+    # 時刻は数か日時 (読めない値は欠け)
     raw_time = table["time"]
     table["time"], time_kind = read_time(raw_time, columns["time"])
     unreadable = int((raw_time.notna() & table["time"].isna()).sum())
@@ -443,7 +434,7 @@ def load_reactions(
             "読めず、欠損とみなしました。"
         )
 
-    # 表示だけのフラグを読めない行の除外と, フラグでの分け方 (欠けたフラグは偽)
+    # フラグを読めない行の除外と, フラグでの分け方
     shown_table, chosen_rows, dropped_shown = None, None, 0
     if SHOWN_ROLE in table:
         marks = read_shown(table[SHOWN_ROLE], columns[SHOWN_ROLE])
@@ -483,7 +474,7 @@ def load_reactions(
     if table.empty:
         notes.append("反応として残る行がありません。")
 
-    # 選んだ行と重なる表示だけの行と, 同じ表示だけの行の除外
+    # 重なる表示だけの行の除外
     dropped_conflict, dropped_duplicate = 0, 0
     if shown_table is not None:
         shown_table, dropped_conflict, dropped_duplicate = tidy_shown(
@@ -513,8 +504,8 @@ def count_distribution(counts: np.ndarray) -> dict:
     Returns
     ----------
     distribution: dict
-        min, max, mean, std, median, once (1 回だけの数) と, bins
-        (区切りごとの from, to (含む. 最後は None), count の並び)
+        min, max, mean, std, median, once (1 回だけの数), bins (区切りごとの
+        from, to, count の並び)
     """
     # 数の要約と 1 回だけの数
     values = counts.astype(float)
@@ -547,7 +538,7 @@ def gini(counts: np.ndarray) -> Optional[float]:
     Returns
     ----------
     value: Optional[float]
-        0 (どの品物も同じ数) から 1 に近いほど偏る. 品物が無ければ None
+        0 (偏り無し) から 1 に近いほど偏る. 品物が無ければ None
     """
     # 小さい順に並べた数の累積から
     if counts.size == 0:
@@ -600,10 +591,10 @@ def describe_popularity(item_counts: pd.Series, total: int) -> dict:
     Returns
     ----------
     popularity: dict
-        top_items (上位の品物の数), top_share (上位の品物の反応の割合),
-        gini, popular (多い順の item と reactions の並び)
+        top_items, top_share (上位の品物の数と反応の割合), gini, popular
+        (多い順の item と reactions)
     """
-    # 上位の割合の品物 (少なくとも 1 つ) の反応の割合
+    # 上位の品物の反応の割合
     top = math.ceil(len(item_counts) * TOP_ITEM_SHARE)
     share = (
         float(item_counts.iloc[:top].sum() / total) if total else None
@@ -653,7 +644,7 @@ def describe_time(time: pd.Series, kind: str) -> dict:
 
 def describe_shown(reactions: Reactions) -> Optional[dict]:
     """
-    表示だけの記録の数と, 反応との結び付きをまとめる関数
+    表示だけの記録の数をまとめる関数
 
     Parameters
     ----------
@@ -664,14 +655,14 @@ def describe_shown(reactions: Reactions) -> Optional[dict]:
     ----------
     summary: Optional[dict]
         negatives, users, items, by (提示の決め方), presentations,
-        chosen_presentations, unseen_items. フラグの列が無ければ None
+        chosen_presentations, unseen_items. 無ければ None
     """
     # フラグの列が無い場合は要約無し
     shown, frame = reactions.shown, reactions.frame
     if shown is None:
         return None
 
-    # 1 回の提示はユーザーと提示の組か, 提示の列が無ければユーザーと時刻の組
+    # 1 回の提示はユーザーと提示の組 (提示の列が無ければ時刻)
     by = PRESENTATION_ROLE if PRESENTATION_ROLE in shown else "time"
     keys = ["user", by]
     chosen = frame[keys].drop_duplicates()
@@ -691,8 +682,7 @@ def describe_shown(reactions: Reactions) -> Optional[dict]:
 
 def describe_reactions(reactions: Reactions) -> dict:
     """
-    反応の表のユーザー, 品物, 反応の数, 偏り, 時刻の範囲, 除いた行を
-    まとめる関数
+    反応の表の数, 偏り, 時刻の範囲, 除いた行をまとめる関数
 
     Parameters
     ----------
@@ -703,14 +693,12 @@ def describe_reactions(reactions: Reactions) -> dict:
     ----------
     summary: dict
         JSON にできる辞書. 主な鍵は次の通り
-        - users, items, reactions: ユーザーの数, 品物の数, 残した反応の数
-        - dropped: 除いた行の数 (欠損, 強さが 0 以下か数でないなどの理由
-          ごとの数と, 合計)
+        - users, items, reactions: ユーザー, 品物, 残した反応の数
+        - dropped: 理由ごとに除いた行の数と, その合計
         - per_user, per_item: ユーザーごと, 品物ごとの反応数の分布
         - popularity: 上位の品物が占める反応の割合, ジニ係数, 人気の品物
         - time: 時刻の型と範囲
-        - shown: 表示だけの行の数, 提示の回数など (フラグの列が無ければ
-          None)
+        - shown: 表示だけの行の数, 提示の回数など
     """
     # ユーザーと品物ごとの反応の数
     frame = reactions.frame

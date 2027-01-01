@@ -14,7 +14,7 @@ PRICE_KINDS = ("table", "timeseries")
 # 書き出しの分割に置く, 手順をかける前の値段の列
 RAW_PRICE = "price_raw"
 
-# 値段の段の数 (分割の層と, 値段と売れた数の関わりの要約)
+# 値段の段の数
 PRICE_LAYERS = 5
 
 # 値段の種類の下限 (これ未満は曲がり方を学べない)
@@ -38,16 +38,16 @@ FINDING_EXAMPLES = 5
 
 def numeric_values(values: pd.Series, name: str, label: str) -> pd.Series:
     """
-    数 (真偽値を除く) の列であることを確かめ, float64 にする関数
+    数の列であることを確かめ, float64 にする関数
 
     Parameters
     ----------
     values: pd.Series
         列の値
     name: str
-        列の名前 (エラーメッセージに使う)
+        列の名前
     label: str
-        列の呼び名 (エラーメッセージに使う)
+        列の呼び名
 
     Returns
     ----------
@@ -81,7 +81,7 @@ def price_values(values: pd.Series, name: str) -> pd.Series:
     Parameters
     ----------
     values: pd.Series
-        値段の列の値 (全ての行)
+        値段の列の値
     name: str
         値段の列の名前
 
@@ -122,7 +122,7 @@ def cost_values(values: pd.Series, name: str) -> pd.Series:
     Parameters
     ----------
     values: pd.Series
-        原価の列の値 (全ての行)
+        原価の列の値
     name: str
         原価の列の名前
 
@@ -158,7 +158,7 @@ def cost_values(values: pd.Series, name: str) -> pd.Series:
 
 def units_values(values: pd.Series, name: str) -> pd.Series:
     """
-    売れた数の列の欠けの無い値を確かめる関数
+    売れた数の列の値を確かめる関数
 
     Parameters
     ----------
@@ -199,7 +199,7 @@ def product_values(values: pd.Series, name: str) -> pd.Series:
     Parameters
     ----------
     values: pd.Series
-        商品の id の列の値 (全ての行)
+        商品の id の列の値
     name: str
         商品の id の列の名前
 
@@ -237,7 +237,7 @@ def price_layers(prices: np.ndarray) -> np.ndarray:
     Returns
     ----------
     layers: np.ndarray
-        行ごとの段 (0 から 4 の int64. 同じ値段は平均の順位で同じ段)
+        行ごとの段 (0 から 4 の int64)
     """
     # 平均の順位 r (1 から) の段は min(4, ⌊(r − 1) × 5 / 行の数⌋)
     count = len(prices)
@@ -292,8 +292,7 @@ def elasticity_of(
     Returns
     ----------
     slope: Optional[float]
-        傾き. 売れた数が 0 より大きい行が 3 つ未満か, 値段が変わらない
-        場合は None
+        傾き (求められなければ None)
     """
     # 売れた数が 0 より大きい行の対数
     keep = units > 0
@@ -320,7 +319,7 @@ def elasticity_of(
 
 def relation_bins(prices: np.ndarray, units: np.ndarray) -> list[dict]:
     """
-    値段の段ごとの行の数, 値段の範囲と平均, 売れた数の平均を求める関数
+    値段の段ごとの行の数, 値段, 売れた数の平均を求める関数
 
     Parameters
     ----------
@@ -333,7 +332,6 @@ def relation_bins(prices: np.ndarray, units: np.ndarray) -> list[dict]:
     ----------
     bins: list[dict]
         段ごとの bin, rows, price_min, price_max, price_mean, units_mean
-        (行の無い段は除く)
     """
     # 段ごとの集計
     layers = price_layers(prices)
@@ -372,8 +370,8 @@ def product_summary(
     Returns
     ----------
     summary: dict
-        count, single_price, width, rows (試した値段の数の少ない順で
-        最大 50 件), singles (試した値段が 1 つの商品の文字の並び)
+        count, single_price, width, rows (試した値段の数の少ない順),
+        singles (試した値段が 1 つの商品)
     """
     # 商品ごとの集計 (商品の id は文字)
     frame = pd.DataFrame({
@@ -418,7 +416,7 @@ def confounding_columns(
     frame: pd.DataFrame
         列の名前を文字にそろえた表
     columns: Any
-        列の名前の並び, None の場合は数, 真偽, カテゴリの型の全ての列
+        列の名前の並び (None なら数, 真偽, カテゴリの型の全ての列)
     reserved: list[str]
         除く列 (値段, 売れた数, 原価, 商品の id, 行の id)
     roles: dict
@@ -434,7 +432,7 @@ def confounding_columns(
     ValueError
         渡した列が無いか, 除く列を渡した場合
     """
-    # 省いた場合の, 除く列の他の数, 真偽, カテゴリの列
+    # 省いた場合は数, 真偽, カテゴリの列
     if columns is None:
         chosen = []
         for name in frame.columns:
@@ -460,14 +458,14 @@ def confounding_columns(
 
 def excluded_columns(frame: pd.DataFrame, exclude: Any) -> set[str]:
     """
-    呼ぶ側が関わりの列から除く列を確かめる関数
+    関わりの列から除く列を確かめる関数
 
     Parameters
     ----------
     frame: pd.DataFrame
         列の名前を文字にそろえた表
     exclude: Any
-        列の名前か並び, None の場合は無し
+        列の名前か並び
 
     Returns
     ----------
@@ -515,7 +513,7 @@ def value_findings(
     missing: dict, invalid: dict, names: dict
 ) -> list[dict]:
     """
-    値段, 売れた数, 原価, 商品の id の欠けと値のエラーを気付きにする関数
+    値段, 売れた数, 原価, 商品の id の欠けとエラーを気付きにする関数
 
     Parameters
     ----------
@@ -554,7 +552,7 @@ def value_findings(
                 [names[key]]
             ))
 
-    # 売れた数の欠け (落とすか残す)
+    # 売れた数の欠け
     if missing["units"]:
         findings.append(finding(
             "info", "units_missing",
@@ -578,9 +576,9 @@ def range_findings(
     distinct: int
         使う行の値段の種類の数
     width: Optional[float]
-        値段の幅 (商品の id の列を渡した場合は商品ごとの幅の中央値)
+        値段の幅 (商品ごとの幅の中央値のこともある)
     products: Optional[dict]
-        商品ごとの要約 (商品の id の列を渡さなければ None)
+        商品ごとの要約
     names: dict
         列の名前 (price, product)
 
@@ -611,7 +609,7 @@ def range_findings(
             [names["product"], price]
         ))
 
-    # 値段の幅 (商品の id の列を渡すと商品ごとの幅の中央値)
+    # 値段の幅
     if width is not None and width < NARROW_WIDTH:
         kind = (
             "商品ごとの値段を変えた幅の中央値" if products is not None
@@ -668,8 +666,7 @@ def cost_summary(
     prices: np.ndarray, costs: np.ndarray, name: str
 ) -> tuple[dict, list[dict]]:
     """
-    原価の分かる使う行の原価の平均, 値段に対する割合と, 値段が原価より
-    低い行を求める関数
+    原価の平均と値段に対する割合, 値段が原価より低い行を求める関数
 
     Parameters
     ----------
@@ -717,8 +714,7 @@ def describe_price(
     exclude: Any = None, loader: Optional[str] = None, **options: Any
 ) -> dict:
     """
-    値段を変えた記録の表の値段の幅と数, 売れた数, 値段と売れた数の
-    関わり, 商品ごとの試した値段, 値段と他の列の関わりと気付きを返す関数
+    値段を変えた記録の表の値段, 売れた数, 関わり, 気付きを返す関数
 
     Parameters
     ----------
@@ -733,14 +729,13 @@ def describe_price(
     product: Optional[str] = None
         商品の id の列
     columns: Any = None
-        値段との関わりを求める列, None の場合は役割の列を除く数, 真偽,
-        カテゴリの列
+        値段との関わりを求める列 (None なら数, 真偽, カテゴリの列)
     id: Optional[str] = None
         行の id の列 (関わりの列から除く)
     exclude: Any = None
         関わりの列から除く列の名前か並び (売れた後に決まる列など)
     loader: Optional[str] = None
-        読み込みの名前, None の場合は推定 (load_data と同じ)
+        読み込みの名前 (load_data と同じ)
     **options: Any
         読み込みの設定 (load_data と同じ)
 
@@ -753,8 +748,7 @@ def describe_price(
     Raises
     ----------
     ValueError
-        表でない場合, 列が無い場合, 役割の列が重なる場合, 値段, 売れた数,
-        原価の列が数でない場合
+        表でない場合, 列が無い場合, 役割の列が重なる場合, 列が数でない場合
     """
     # 表と役割の列
     data = uplift_table(source, loader, options, "値段を変えた記録")
@@ -850,7 +844,7 @@ def describe_price(
         "bins": relation_bins(prices, sold),
     }
 
-    # 値段と他の列の関わり (商品の id を渡すと商品ごとの中央値に対する値段)
+    # 値段と他の列の関わり (商品ごとの中央値に対する値段)
     reference = pd.Series(prices)
     if keys is not None:
         groups = pd.Series(keys).astype(str)

@@ -12,7 +12,7 @@ from ml_eda.items import DEFAULT_AXES, DEFAULT_DEPTH, write_ply
 # 領域の値の名前 (write_image_masks)
 MASK_CLASSES = {0: "background", 1: "circle", 2: "square"}
 
-# 既定の形 (1 つの撮影に 1 つの物. 位置は世界の原点から離しておく)
+# 既定の形 (1 つの撮影に 1 つの物)
 DEFAULT_SHAPES = (
     {"name": "sphere_a", "type": "sphere", "center": [0.4, 0.1, -1.2],
      "radius": 0.15, "color": [220, 80, 60]},
@@ -49,7 +49,7 @@ def png_chunk(kind: bytes, data: bytes) -> bytes:
     Parameters
     ----------
     kind: bytes
-        チャンクの種類 (IHDR, IDAT, IEND)
+        チャンクの種類
     data: bytes
         中身
 
@@ -71,7 +71,7 @@ def write_png(path: Path, array: np.ndarray) -> None:
     """
     配列を PNG で書く関数
 
-    標準ライブラリだけで書く (Pillow が無くても見本を作れるように)
+    Pillow が無くても見本を作れるよう, 標準ライブラリだけで書く
 
     Parameters
     ----------
@@ -131,13 +131,12 @@ def write_image_masks(
     seed: int = 0
         乱数の種
     sizes: Optional[list] = None
-        件ごとの (高さ, 幅) の並び (順に繰り返す. 大きさの混ざった見本.
-        渡すと size は使わない)
+        件ごとの (高さ, 幅) の並び (渡すと size は使わない)
 
     Returns
     ----------
     result: dict
-        images, masks (ディレクトリ), classes (値から名前), names (stem)
+        images, masks, classes (値から名前), names (stem)
     """
     # 雑音の背景に, 円 (値 1) と四角 (値 2) を交互に置く
     root = Path(root).expanduser()
@@ -189,7 +188,7 @@ def sample_surface(
     Parameters
     ----------
     shape: dict
-        type (sphere か box), center, radius (球), size (箱の各辺)
+        type (sphere か box), center, radius, size
     count: int
         点の数
     rng: np.random.Generator
@@ -198,7 +197,7 @@ def sample_surface(
     Returns
     ----------
     points: np.ndarray
-        (count, 3) の世界の座標 (メートル)
+        (count, 3) の世界の座標
 
     Raises
     ----------
@@ -239,14 +238,14 @@ def intersect(
     shape: dict
         type (sphere か box), center, radius, size
     origin: np.ndarray
-        光線の始まり (カメラの位置. 形の外)
+        光線の始まり
     directions: np.ndarray
-        (光線の数, 3) の向き (長さは 1 でなくてよい)
+        (光線の数, 3) の向き
 
     Returns
     ----------
     result: tuple[np.ndarray, np.ndarray]
-        向きの何倍で当たるか (当たらなければ inf) と, 当たった面の法線
+        向きの何倍で当たるか (当たらなければ inf) と, 面の法線
     """
     # 球は 2 次方程式の小さい方の根
     center = np.asarray(shape["center"], dtype=np.float64)
@@ -290,7 +289,7 @@ def look_at(position: np.ndarray, center: np.ndarray) -> np.ndarray:
     """
     位置から中心を向くカメラの姿勢を作る関数
 
-    OpenGL の決まり (カメラの +X が右, +Y が上, -Z が前). 世界の上は +Y
+    OpenGL の決まり (+X が右, +Y が上, -Z が前, 世界の上は +Y)
 
     Parameters
     ----------
@@ -328,7 +327,7 @@ def render_view(
     shape: dict
         形 (color も)
     pose: np.ndarray
-        カメラから世界への 4 x 4 (OpenGL の決まり)
+        カメラから世界への 4 x 4
     intrinsics: dict
         fl_x, fl_y, cx, cy, w, h
 
@@ -336,10 +335,9 @@ def render_view(
     ----------
     result: tuple[np.ndarray, np.ndarray, np.ndarray]
         (高さ, 幅, 3) の uint8 の画像, (高さ, 幅) のミリの uint16 の深度
-        (カメラの前の軸に沿った距離 (z). 光線に沿った距離ではない.
-        当たらない画素は 0), (高さ, 幅) の uint8 の信頼度 (当たれば 255)
+        (カメラの前の軸に沿った距離), (高さ, 幅) の uint8 の信頼度. 当たらない画素は 0
     """
-    # 画素の中心を通る光線 (カメラの前 -Z に 1 進むと深度が 1)
+    # 画素の中心を通る光線 (前 -Z に 1 進むと深度が 1)
     width, height = int(intrinsics["w"]), int(intrinsics["h"])
     rows, columns = np.mgrid[0:height, 0:width]
     camera = np.stack([
@@ -380,10 +378,9 @@ def random_shapes(count: int, rng: np.random.Generator) -> list[dict]:
     Returns
     ----------
     shapes: list[dict]
-        形の並び (名前は shape_000 から. 中心は原点から水平に離し, 高さも
-        乱数)
+        形の並び (名前は shape_000 から)
     """
-    # 種類, 中心 (方位と距離), 大きさ, 色
+    # 種類, 中心, 大きさ, 色
     shapes = []
     for index in range(count):
         angle = rng.uniform(0, 2 * math.pi)
@@ -422,31 +419,30 @@ def write_shape_captures(
     Parameters
     ----------
     root: Union[str, Path]
-        書くディレクトリ (captures/<名前>/ と clouds/<名前>.ply を作る)
+        書くディレクトリ
     shapes: Optional[list[dict]] = None
-        形の並び (name, type (sphere, box), center, radius か size,
-        color). 省略すると球 2 つと箱 2 つ (count を渡すと乱数の形)
+        形の並び (name, type, center, radius か size, color). 省略すると球
+        2 つと箱 2 つ (count を渡すと乱数の形)
     views: int = 8
-        1 つの撮影の枚数 (物の周りに等間隔)
+        1 つの撮影の枚数
     size: tuple[int, int] = (24, 32)
         画像の (高さ, 幅)
     points: int = 2000
         点群の点の数
     seed: int = 0
-        乱数の種 (点群の点と, count の形)
+        乱数の種
     count: Optional[int] = None
-        乱数で作る形の数 (球か箱. 種類, 位置, 大きさ, 色を seed から)
+        乱数で作る形の数
 
     Returns
     ----------
     result: dict
-        captures, clouds (ディレクトリ), shapes (形の並び)
+        captures, clouds, shapes
 
     Raises
     ----------
     ValueError
-        shapes と count を両方渡した場合と, count が 1 以上の整数でない
-        場合
+        shapes と count を両方渡した場合と, count が 1 以上の整数でない場合
     """
     # 形の並び (渡したもの, 乱数, 既定のどれか)
     root = Path(root).expanduser()

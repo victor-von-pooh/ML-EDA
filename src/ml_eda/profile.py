@@ -62,11 +62,11 @@ def profile(
     data: Data
         読み込んだデータ
     target: Optional[str] = None
-        目的の列, None の場合は data.roles の target (無ければ目的無し)
+        目的の列 (None は data.roles の target)
     seed: int = 0
         見本を選ぶ乱数のシード
     task: Optional[str] = None
-        anomaly の場合は目的の列を異常の正解として数える (None は数えない)
+        anomaly なら目的の列を異常の正解として数える
 
     Returns
     ----------
@@ -74,30 +74,21 @@ def profile(
         JSON にできる分析の結果. 鍵は次の通り
         - overview: 行数, 列数, 重複した行などの概要
         - columns: 列ごとの型と統計量
-        - splits: 学習用とテスト用などの分け方を書いた列の並び
-          (writtensplit の written_splits)
-        - correlations: 数値の列どうしの相関
-        - associations: カテゴリの列どうしの関連
-        - target: 目的変数の分布と, 各列との関連の強さの順位 (目的変数が
-          無ければ None)
-        - timeseries: 時刻の間隔, 欠損, 周期の候補 (時系列でなければ
-          None)
-        - anomaly: 正解ラベルのある行の数と, 異常な行の数と割合 (task が
-          anomaly でなければ None)
-        - items: 画像, 文, 点群, 撮影, 音声の中身の分析 (中身を持つ
-          データだけ)
+        - splits: 分け方を書いた列の並び
+        - correlations, associations: 列どうしの相関と関連
+        - target: 目的変数の分布と, 各列との関連の強さの順位
+        - timeseries: 時刻の間隔, 欠損, 周期の候補
+        - anomaly: 正解のある行と, 異常な行の数と割合
+        - items: 画像, 文, 点群, 撮影, 音声の中身の分析
         - demonstrations: 実演の数, 行動の並び, レシピの下書きなど
-          (ロボットの実演だけ)
-        - graphs: グラフの数, 頂点と辺の数, 重複した辺の数など (グラフだけ)
-        - findings: 気付きの並び. 1 つの気付きは severity (warning か
-          info), code, message, columns (関係する列) の辞書
+        - graphs: グラフの数, 頂点と辺の数など
+        - findings: 気付きの並び (severity, code, message, columns)
 
     Raises
     ----------
     ValueError
-        task が None と anomaly のどちらでもない場合,
-        異常の検知を表と時系列でないデータに求めた場合
-        (目的の列が無い場合はエラーにせず, 正解の無い表として返す)
+        task が None と anomaly のどちらでもない場合と, 異常の検知を表と時系列でないデータに
+        求めた場合
     """
     # 書いた分け方の部品はこの部品を使う側なので使うときに読む
     from ml_eda.writtensplit import written_splits
@@ -153,8 +144,7 @@ def profile(
         describe_target(frame, target, columns)
         if target and not named else None
     )
-    # 複数の系列は間引く前の最も長い系列で間隔と自己相関を求める (時刻
-    # で間引いた見本では, 系列が多いと時刻が少なくなりすぎる)
+    # 複数の系列は間引く前の最も長い系列で間隔と自己相関を求める
     timeline = frame
     if data.kind == "timeseries" and data.roles.get("series") and sampled:
         timeline = data.frame.copy(deep=False)
@@ -206,8 +196,7 @@ def profile(
             result["items"] = describe_items(data, seed, DEMO_SAMPLE)
         else:
             result["items"] = describe_items(data, seed)
-        # 読み込みの表の列 (場所, 幅, 点の範囲など) は学習に使わない (中身を
-        # 配列にする) ので, 列の気付きは目的の列についてのものだけを残す
+        # 読み込みの表の列は学習に使わないので, 列の気付きは目的の列だけ
         kept = {"class_imbalance", "target_missing"}
         result["findings"] = result["items"].pop("findings") + [
             item for item in result["findings"]
@@ -218,8 +207,8 @@ def profile(
     if data.source.get("demonstrations"):
         from ml_eda.demonstrations import describe_demonstrations
 
-        # 状態と行動, 隣の歩の行動どうしはほとんど同じ値になるのが普通なので,
-        # カメラの無い表でも, 外れ値や相関など列ごとの気付きは出さない
+        # 状態と行動, 隣の歩の行動どうしはほとんど同じ値が普通なので, 列ごとの
+        # 気付きは出さない
         result["demonstrations"] = describe_demonstrations(data, seed)
         shown = result["findings"] if data.item_loader is not None else []
         result["findings"] = shown + (
@@ -267,7 +256,7 @@ def describe_overview(
     data: Data
         読み込んだデータ
     frame: pd.DataFrame
-        分析に使う表 (見本の場合あり)
+        分析に使う表
     sampled: bool
         見本を使ったか
 
@@ -276,7 +265,7 @@ def describe_overview(
     overview: dict
         概要
     """
-    # 重複は値の比べられる列だけで数える (リストなどを含む列は除く)
+    # 重複は値の比べられる列だけで数える
     hashable = [
         name for name in frame.columns
         if not frame[name].map(lambda v: isinstance(v, NESTED_TYPES)).any()
@@ -310,7 +299,7 @@ def infer_type(column: pd.Series, roles: dict) -> str:
     column: pd.Series
         列
     roles: dict
-        列の役割 (日時の列などの指定)
+        列の役割
 
     Returns
     ----------
@@ -337,8 +326,7 @@ def infer_type(column: pd.Series, roles: dict) -> str:
     if unique == 1:
         return "constant"
 
-    # 数値の列 (整数で値の少ないものはカテゴリ. 全て異なり, 順に並ぶか名前が
-    # 番号の列らしいものは ID)
+    # 数値の列 (整数で値の少ないものはカテゴリ, 番号らしいものは ID)
     if pd.api.types.is_numeric_dtype(column):
         integer = pd.api.types.is_integer_dtype(column) or bool(
             np.all(np.mod(values.to_numpy(dtype=float), 1) == 0)
@@ -437,9 +425,8 @@ def numeric_stats(values: pd.Series) -> dict:
         ((finite < q1 - 1.5 * iqr) | (finite > q3 + 1.5 * iqr)).sum()
     ) if iqr > 0 else 0
 
-    # ヒストグラム. 値の幅が浮動小数の誤差ほどしかなく, BINS 個の幅を
-    # 作れない列 (45 と 45 + 1e-14 など) は, numpy が全て同じ値の列に
-    # するのと同じく, 範囲を ±0.5 に広げて数える
+    # ヒストグラム. BINS 個の幅を作れないほど値の幅が狭い列は, 範囲を
+    # ±0.5 に広げて数える
     low, high = float(finite.min()), float(finite.max())
     grid = np.linspace(low, high, BINS + 1)
     narrow = len(finite) > 0 and high > low and bool(
@@ -507,8 +494,7 @@ def category_stats(values: pd.Series) -> dict:
 
 def normal_form(value: str) -> str:
     """
-    表記のゆれ (全角と半角, 大文字と小文字, 前後の空白) をそろえた文字を
-    返す関数
+    表記のゆれをそろえた文字を返す関数
 
     Parameters
     ----------
@@ -645,8 +631,7 @@ def cramers_v(left: pd.Series, right: pd.Series) -> float:
     value: float
         0 (関連なし) から 1 (一方で他方が決まる)
     """
-    # 分割表から χ² を求め, 値の種類が多いと大きく出る偏りを補正して
-    # 正規化 (Bergsma の補正)
+    # 分割表から χ² を求め, 偏りを補正して正規化 (Bergsma の補正)
     table = pd.crosstab(left, right).to_numpy(dtype=float)
     total = table.sum()
     if total <= 1 or min(table.shape) < 2:
@@ -668,7 +653,7 @@ def cramers_v(left: pd.Series, right: pd.Series) -> float:
 
 def as_datetime(values: pd.Series) -> pd.Series:
     """
-    日時の列に変換する関数 (時差の違う値が混ざる場合だけ UTC にそろえる)
+    日時の列に変換する関数 (時差の違う値が混ざるときだけ UTC にそろえる)
 
     Parameters
     ----------
@@ -854,8 +839,8 @@ def describe_target(
             for value, count in counts.items()
         ]
 
-    # 各列と目的の列の関連の強さを強い順に並べる (クラスが多すぎる場合は
-    # 分割表が大きくなるので求めない)
+    # 各列と目的の列の関連の強さを強い順に並べる (クラスが多すぎる場合は分割表
+    # が大きくなるので求めない)
     ranking = []
     for name, feature in columns.items():
         many = task == "classification" and info["unique"] > 500
@@ -939,20 +924,18 @@ def describe_timeseries(
     columns: dict
         列ごとの分析の結果
     full_time: Optional[pd.Series] = None
-        間引く前の日時の列 (間隔と抜けは全体で求める)
+        間引く前の日時の列
     by: Optional[str] = None
-        系列を分ける列 (読み込みの役割 series. 店ごとの売上など)
+        系列を分ける列 (読み込みの役割 series)
     count: int = 1
         系列の数 (間引く前)
 
     Returns
     ----------
     result: dict
-        間隔 (秒), 抜けと重なりの数, 列ごとの周期の候補と自己相関,
-        間引いた系列
+        間隔 (秒), 抜けと重なりの数, 列ごとの周期と自己相関, 間引いた系列
     """
-    # 店ごとの売上のように, 複数の系列が同じ時刻に並ぶ場合は, 間隔と自己
-    # 相関を最も長い 1 つの系列で求める
+    # 複数の系列が同じ時刻に並ぶ場合は, 最も長い 1 つの系列で求める
     if by is not None and by in frame.columns:
         largest = frame[by].value_counts().index[0]
         frame = frame[frame[by] == largest]
@@ -960,7 +943,7 @@ def describe_timeseries(
     else:
         by = None
 
-    # 間隔と, 抜け (最も多い間隔の 1.5 倍より長い) と重なり
+    # 間隔と, 抜けと重なりの数
     source = full_time if full_time is not None else frame[time]
     times = as_datetime(source).dropna().sort_values()
     diffs = times.diff().dropna().dt.total_seconds()
@@ -1041,8 +1024,7 @@ def finding(
 
 def invalid_anomaly_labels(values: pd.Series) -> pd.Series:
     """
-    異常の検知の正解の値のうち, 0 と 1 (か真偽値) に収まらない行を求める
-    関数
+    異常の正解の値のうち, 0 と 1 に収まらない行を求める関数
 
     Parameters
     ----------
@@ -1054,7 +1036,7 @@ def invalid_anomaly_labels(values: pd.Series) -> pd.Series:
     invalid: pd.Series
         収まらない行が True の目印
     """
-    # 真偽値の列と数の列はまとめて, 他は値ごとに (文字の "1" は収まらない)
+    # 真偽値と数の列はまとめて, 他は値ごとに (文字の "1" は収まらない)
     if pd.api.types.is_bool_dtype(values):
         invalid = pd.Series(False, index=values.index)
     elif pd.api.types.is_numeric_dtype(values):
@@ -1071,15 +1053,14 @@ def invalid_anomaly_labels(values: pd.Series) -> pd.Series:
 
 def describe_anomaly(frame: pd.DataFrame, target: Optional[str]) -> dict:
     """
-    異常の検知の正解の付いた行, 欠けた行, 異常の行の数と割合, 収まらない
-    値を数える関数
+    異常の正解の付いた行と, 異常の行の数と割合を数える関数
 
     Parameters
     ----------
     frame: pd.DataFrame
         全ての行の表
     target: Optional[str]
-        異常の正解の列 (None は正解の無い表で, 全ての行を正常と見なす)
+        異常の正解の列 (None は正解の無い表)
 
     Returns
     ----------
@@ -1108,7 +1089,7 @@ def describe_anomaly(frame: pd.DataFrame, target: Optional[str]) -> dict:
         str(value) for value in values[invalid].drop_duplicates().tolist()
     ]
 
-    # 割合 (正解が正常か異常の行に対してと, 欠けた行も正常と見なして)
+    # 割合 (正解のある行に対してと, 欠けた行も正常と見なして)
     counted = normal + anomaly
     presumed = rows - int(invalid.sum())
     result.update({
@@ -1129,12 +1110,12 @@ def describe_anomaly(frame: pd.DataFrame, target: Optional[str]) -> dict:
 
 def anomaly_issues(anomaly: dict) -> list:
     """
-    異常の正解の気付き (異常の行が少なすぎる, 収まらない値) を集める関数
+    異常の正解の気付きを集める関数
 
     Parameters
     ----------
     anomaly: dict
-        異常の正解の数 (describe_anomaly の値)
+        describe_anomaly の結果
 
     Returns
     ----------
@@ -1147,7 +1128,7 @@ def anomaly_issues(anomaly: dict) -> list:
     if not anomaly["labeled"]:
         return findings
 
-    # 0 と 1 (か真偽値) に収まらない値
+    # 0 と 1 に収まらない値
     if not anomaly["valid"]:
         findings.append(finding(
             "warning", "label_invalid",
@@ -1158,7 +1139,7 @@ def anomaly_issues(anomaly: dict) -> list:
             [target]
         ))
 
-    # 検証用とテスト用の両方に配れない異常の行の数
+    # 両方の分割に配れない異常の行の数
     if anomaly["anomaly"] < MIN_ANOMALIES:
         findings.append(finding(
             "warning", "few_anomalies",
@@ -1174,7 +1155,7 @@ def anomaly_issues(anomaly: dict) -> list:
 
 def find_issues(result: dict, target: Optional[str]) -> list[dict]:
     """
-    分析の結果から, 学習の前に確かめた方がよいことを集める関数
+    分析の結果から, 学習の前に確かめることを集める関数
 
     Parameters
     ----------
@@ -1221,8 +1202,7 @@ def find_issues(result: dict, target: Optional[str]) -> list[dict]:
     # 強く相関する数値の列の組
     findings.extend(correlation_issues(result["correlations"], target))
 
-    # 目的の列 (異常の検知は偏りと欠けが前提なので, 偏りと欠けの代わりに
-    # 異常の正解の気付き)
+    # 目的の列 (異常の検知では, 偏りと欠けの代わりに異常の正解の気付き)
     anomaly = result.get("anomaly")
     if result["target"]:
         skipped = {"class_imbalance", "target_missing"} if anomaly else set()
@@ -1277,7 +1257,7 @@ def column_issues(name: str, info: dict, target: Optional[str]) -> list:
     findings: list
         気付きの並び
     """
-    # 表記のゆれは目的の列でも (クラスが分かれる), 他は目的の列の気付きで
+    # 表記のゆれは目的の列でも見る (クラスが分かれるため)
     findings: list = []
     if info.get("variants"):
         pair = info["variants"][0][:2]
@@ -1359,7 +1339,7 @@ def correlation_issues(correlations: dict, target: Optional[str]) -> list:
     correlations: dict
         数値の列の相関
     target: Optional[str]
-        目的の列 (目的の列との相関はリークの気付きで扱う)
+        目的の列 (これとの相関はリークの気付きで扱う)
 
     Returns
     ----------
@@ -1389,7 +1369,7 @@ def correlation_issues(correlations: dict, target: Optional[str]) -> list:
 
 def target_issues(result: dict, target: str) -> list:
     """
-    目的の列の気付き (欠損, クラスの偏り, リークの疑い) を集める関数
+    目的の列の気付き (欠損, 偏り, リークの疑い) を集める関数
 
     Parameters
     ----------
@@ -1435,12 +1415,12 @@ def target_issues(result: dict, target: str) -> list:
 
 def leak_findings(associations: list[dict], target: str) -> list[dict]:
     """
-    目的の列とほぼ同じ情報を持つ列 (リークの疑い) の気付きを返す関数
+    目的の列とほぼ同じ情報を持つ列の気付きを返す関数
 
     Parameters
     ----------
     associations: list[dict]
-        列 (column) と目的の列との関連の強さ (strength) の並び
+        列 (column) と関連の強さ (strength) の並び
     target: str
         目的の列
 
@@ -1470,7 +1450,7 @@ def to_json(value: Any) -> Any:
     Parameters
     ----------
     value: Any
-        変換する値 (辞書とリストは中も変換)
+        変換する値
 
     Returns
     ----------

@@ -27,7 +27,7 @@ from ml_eda.loaders import (
 from ml_eda.itemprep import picture_of
 from ml_eda.names import SPLIT_METHOD_NAMES, quoted_step
 
-# 開発者向けのログ (読めなかった元の例外を残す)
+# 開発者向けのログ
 LOGGER = logging.getLogger(__name__)
 
 # 画像の拡張子
@@ -35,8 +35,7 @@ IMAGE_EXTENSIONS = (
     ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp"
 )
 
-# 画素の数が明るさとは限らない, 1 色の 16 ビットと浮動小数の画像のモード (Pillow
-# の名前の始まり)
+# 1 色の 16 ビットと浮動小数の画像のモード (Pillow の名前の始まり)
 NUMBER_MODES = ("I", "F")
 
 # 点群の拡張子
@@ -64,12 +63,10 @@ MAX_FILES = 100_000
 # 画像を探す深さ (選んだフォルダの直下が 1)
 IMAGE_LEVELS = 6
 
-# 中に入らないディレクトリ (隠しの名前は別に除く. 道具が作る大きな
-# ディレクトリで, データではないもの)
+# 中に入らないディレクトリ (道具が作る, データではないもの)
 SKIP_DIRS = ("node_modules", "__pycache__")
 
-# 分割の名前 (小文字にして比べる. 画像, 音声, 点群と配列の, クラスの段を決めるとき
-# に飛ばす)
+# 分割の名前 (小文字にして比べる. クラスの段を決めるときに飛ばす)
 SPLIT_NAMES = ("train", "training", "val", "valid", "validation", "test",
                "testing", "dev")
 
@@ -91,17 +88,14 @@ HEADER_BYTES = 1 << 16
 # 通知の文に挙げる例の数
 EXAMPLES = 3
 
-# 正解の表の名前 (読むディレクトリの直下に置く. Hugging Face の
-# audiofolder と同じ置き方)
+# 正解の表の名前 (読むディレクトリの直下に置く)
 METADATA_TABLE = "metadata.csv"
 
 # 正解の表の, 読むディレクトリからのファイルの場所の列
 METADATA_FILE = "file_name"
 
-# 正解の表を読む種類ごとの, 文に書く件の呼び方, 場所の例, 場所の列,
-# 読み込みが作る列 (表の列と重なれば止める. 画像と点群では, 表の列の名前の後
-# ろに _ を付けて読む. label はクラスのフォルダで作ったときだけ重なりとし, 平
-# らなフォルダでは表の label をラベルに使う), 気付きのコード
+# 正解の表を読む種類ごとの, 件の呼び方, 場所の例, 場所の列, 読み込みが作る
+# 列, 気付きのコード
 METADATA_KINDS = {
     "audio": {
         "noun": "音声", "example": "0001.wav", "column": "path",
@@ -153,21 +147,17 @@ SPARSE_CLASS = 2
 # 文として読む 1 ファイルの上限 (バイト)
 MAX_TEXT_BYTES = 1 << 20
 
-# データの説明を書いたファイルの名前 (小文字にして, 拡張子を除いて比べる.
-# README_ja や LICENSE-MIT のように, 後ろに言葉が付いてもよい. 番号の付いた
-# citation_001 はデータとみる)
+# データの説明のファイルの名前 (小文字にし, 拡張子を除いて比べる)
 README_NAME = re.compile(
     r"(readme|licen[sc]e|citation|changelog|requirements)([._ -][a-z]+)*"
     "|説明|はじめに|(最初に)?お読みください"
 )
 
-# 1 件ごとのフォルダに置く, 記録や設定のファイル (log.txt, config.yaml など) の
-# 拡張子
+# 1 件ごとのフォルダに置く, 記録や設定のファイルの拡張子
 NOTE_SUFFIXES = (".txt", ".md", ".log", ".json", ".yaml", ".yml", ".toml",
                  ".ini", ".cfg")
 
-# 文のファイルの方が少ないか, 記録に見えるフォルダを, 文として読む確率. 写真や配列と
-# して読めれば, そちらを先にする
+# 文のファイルが少ないか, 記録に見えるフォルダを, 文として読む確率
 NOTED_SCORE = 0.2
 
 
@@ -192,10 +182,7 @@ def list_files(
     files: list[Path]
         名前の順のファイル (隠しファイルを除く, 上限まで)
     """
-    # 直下と, 下のディレクトリ (クラスごとのフォルダなど) を探す. 隠しの
-    # 判定は root より下の名前だけで行う. 数十万のファイルでも速く並べる
-    # ため, os.scandir の項目の種類 (リンクは指す先) で見分ける
-    # 並びは Path の比べ方 (root からの名前の組の順) と同じにする
+    # 下のディレクトリまで探す (速く並べるため os.scandir を使う)
     found = []
     for entry, parts in scan_levels(root, levels):
         if os.path.splitext(entry.name)[1].lower() in extensions and (
@@ -224,11 +211,9 @@ def scan_levels(
     Returns
     ----------
     entries: Iterator[tuple[os.DirEntry, tuple[str, ...]]]
-        項目と, root からの名前の組 (読めないディレクトリと, 道具の
-        ディレクトリ (node_modules など) の中は飛ばす)
+        項目と, root からの名前の組 (読めないディレクトリなどは飛ばす)
     """
-    # 入ったディレクトリは (st_dev, st_ino) で覚え, 二度入らない (リンクの
-    # 輪で同じ画像を何度も読まないため)
+    # 入ったディレクトリを覚え, 二度入らない (リンクの輪で何度も読まないため)
     seen = {folder_key(str(root))}
     pending: list[tuple[str, tuple[str, ...]]] = [(str(root), ())]
     while pending:
@@ -297,7 +282,7 @@ def scan_dir(path: str) -> list[os.DirEntry]:
 
 def entry_is_file(entry: os.DirEntry) -> bool:
     """
-    項目がファイル (リンクは指す先) かを返す関数 (調べられなければ False)
+    項目がファイルかを返す関数
 
     Parameters
     ----------
@@ -307,7 +292,7 @@ def entry_is_file(entry: os.DirEntry) -> bool:
     Returns
     ----------
     is_file: bool
-        ファイルか
+        ファイルか (リンクは指す先. 調べられなければ False)
     """
     # 壊れたリンクや権限の無い項目は数えない
     try:
@@ -320,8 +305,7 @@ def entry_is_file(entry: os.DirEntry) -> bool:
 
 def entry_is_dir(entry: os.DirEntry) -> bool:
     """
-    項目がディレクトリ (リンクは指す先) かを返す関数 (調べられなければ
-    False)
+    項目がディレクトリかを返す関数
 
     Parameters
     ----------
@@ -331,7 +315,7 @@ def entry_is_dir(entry: os.DirEntry) -> bool:
     Returns
     ----------
     is_dir: bool
-        ディレクトリか
+        ディレクトリか (リンクは指す先. 調べられなければ False)
     """
     # 壊れたリンクや権限の無い項目はたどらない
     try:
@@ -356,8 +340,7 @@ def link_base(path: Path, options: dict) -> Optional[Path]:
     Returns
     ----------
     base: Optional[Path]
-        渡したディレクトリ. ファイル 1 つか, follow_links が true なら None
-        (確かめない)
+        渡したディレクトリ (ファイル 1 つか follow_links が true なら None)
     """
     # 渡したもの自体 (ファイル 1 つも) は信頼する
     base: Optional[Path] = path if path.is_dir() and not option_flag(
@@ -380,7 +363,7 @@ def labels_of(
     files: list[Path]
         ファイル
     splits: bool = False
-        分割の名前 (train, val など) だけが並ぶ段を飛ばすか (文では飛ばさない)
+        分割の名前 (train, val など) だけが並ぶ段を飛ばすか
 
     Returns
     ----------
@@ -399,9 +382,8 @@ def folder_classes(
     """
     ファイルの場所から, クラスの名前にするフォルダの段を決める関数
 
-    全てのファイルに共通する上のフォルダを除き (splits なら, 分割の名前
-    だけが並ぶ段も除き), 残った最初の段のフォルダの名前をクラスにする.
-    その段にファイルがあるか, クラスが 1 つなら, クラスは無い
+    全てのファイルに共通する上のフォルダを除き, 残った最初の段のフォルダの
+    名前をクラスにする. その段にファイルがあるか, クラスが 1 つなら無い
 
     Parameters
     ----------
@@ -415,8 +397,7 @@ def folder_classes(
     Returns
     ----------
     found: tuple[Optional[list[str]], list[str]]
-        ファイルごとのクラス (決まらなければ None) と, 飛ばした分割の
-        名前 (名前の順)
+        ファイルごとのクラス (決まらなければ None) と, 飛ばした分割の名前
     """
     # 段を上から 1 つずつ見る (images/ だけのフォルダはクラスにしない)
     folders = [path.relative_to(root).parts[:-1] for path in files]
@@ -450,8 +431,7 @@ def has_classes(labels: Optional[list[str]]) -> bool:
     Returns
     ----------
     found: bool
-        2 件以上に付いた名前があれば True. room00/scan.ply のように 1 つのフォルダ
-        に 1 件ずつなら, 件の名前とみて False
+        2 件以上に付いた名前があれば True (1 つのフォルダに 1 件ずつなら False)
     """
     found = labels is not None and len(set(labels)) < len(labels)
 
@@ -470,8 +450,7 @@ def split_levels(places: Iterable[str]) -> list[tuple[str, ...]]:
     Returns
     ----------
     levels: list[tuple[str, ...]]
-        上の段から順の, 件ごとのフォルダの名前 (SPLIT_NAMES. 1 種類だけの段も入れ
-        る. 浅い所に置いた件があれば, それより深い段は見ない)
+        上の段から順の, 件ごとのフォルダの名前
     """
     folders = [place.split("/")[:-1] for place in places]
     levels = [level for level in zip(*folders)
@@ -484,25 +463,21 @@ def attach_splits(
     frame: pd.DataFrame, names: Optional[list[str]] = None
 ) -> tuple[pd.DataFrame, dict]:
     """
-    学習用とテスト用などに分けたフォルダの名前を, 表の列に足す関数
+    分けたフォルダの名前を, 表の列に足す関数
 
     Parameters
     ----------
     frame: pd.DataFrame
         1 行が 1 件の表 (列 path に, 読むディレクトリからの場所)
     names: Optional[list[str]] = None
-        行ごとの分割の名前 (ファイルの名前で分けてあるときに渡す. 省くと, path の
-        フォルダから決める)
+        行ごとの分割の名前 (省くと path のフォルダから決める)
 
     Returns
     ----------
     attached: tuple[pd.DataFrame, dict]
-        列を足した表と, 読み込みの記録に足す項目 (folder_split に, 列の名前 column
-        と, フォルダの名前から件の数 counts). 名前は分割の名前 (SPLIT_NAMES) だけ
-        が 2 種類以上並ぶ最初の段のもので, クラスのフォルダの上でも下でもよい. その
-        ような段が無ければ, 元の表と空の辞書
+        列を足した表と, 記録に足す項目 (folder_split の column と counts)
     """
-    # 列の名前の部品はこの部品を使う側なので使うときに読む
+    # この部品を使う側なので, 使うときに読む
     from ml_eda.paired import free_column
 
     levels = split_levels(frame["path"] if names is None else [
@@ -548,7 +523,7 @@ def split_advice(what: str, column: str) -> str:
 
 def split_folder_findings(source: dict, kind: str) -> list[dict]:
     """
-    学習用とテスト用などに分けたフォルダを, まとめて読んだことの気付きを返す関数
+    分けたフォルダをまとめて読んだことの気付きを返す関数
 
     Parameters
     ----------
@@ -622,8 +597,7 @@ def label_column(header: list[str]) -> Optional[str]:
     Returns
     ----------
     column: Optional[str]
-        ラベルの列 (LABEL_COLUMNS の先にある名前を使う). 列が 2 つ未満か,
-        ラベルの列が無ければ None
+        ラベルの列 (LABEL_COLUMNS の先にある名前. 無ければ None)
     """
     # ファイルの列が要るので, 2 列以上
     if len(header) < 2:
@@ -677,8 +651,7 @@ def value_label(table: Path, header: list[str]) -> Optional[str]:
     Returns
     ----------
     column: Optional[str]
-        ラベルの列 (無ければ None). target などの名前でも, 値が全て数値の配列か
-        画像の場所なら, ラベルではない
+        ラベルの列 (無ければ None). .npy か画像の場所を書いた列は除く
     """
     if label_column(header) is None:
         return None
@@ -700,7 +673,7 @@ def value_label(table: Path, header: list[str]) -> Optional[str]:
 
 def label_tables(root: Path) -> list[tuple[Path, str]]:
     """
-    選んだフォルダの直下にある, ラベルの表に見える csv と tsv を並べる関数
+    直下の, ラベルの表に見える csv と tsv を並べる関数
 
     Parameters
     ----------
@@ -710,8 +683,7 @@ def label_tables(root: Path) -> list[tuple[Path, str]]:
     Returns
     ----------
     tables: list[tuple[Path, str]]
-        名前の順の, 表とラベルの列の組. 書き出したデータセット
-        (dataset.yaml がある) では空
+        名前の順の, 表とラベルの列の組 (dataset.yaml があれば空)
     """
     # データセットは表を説明として持つので除く
     if (root / "dataset.yaml").is_file():
@@ -734,11 +706,9 @@ def metadata_plan(
     root: Path, kind: str = "image", classes: bool = False
 ) -> Optional[dict]:
     """
-    画像か点群のフォルダの直下の metadata.csv を, 正解の表として読むかと, 読み
-    方を決める関数
+    直下の metadata.csv を正解の表として読むかと, 読み方を決める関数
 
-    画像のラベルの列 (LABEL_COLUMNS) は, ラベルの付け方とは別に, 値が数なら数
-    の列としても読む
+    画像のラベルの列 (LABEL_COLUMNS) は, 値が数なら数の列としても読む
 
     Parameters
     ----------
@@ -752,12 +722,12 @@ def metadata_plan(
     Returns
     ----------
     plan: Optional[dict]
-        読み方. table (metadata.csv の場所), columns (足す列. 表での名前),
-        dropped (足さない列), renamed (表での名前から, 読む名前. 読み込みが
-        作る列と重なる名前の後ろに _ を付ける), optional (読めなくても止めない
-        か. 点群の表と, ラベルの列か重なる名前の列がある表なら True). 表が無い, 列
-        file_name が無い, 書き出したデータセット (dataset.yaml がある) の場合
-        と, ラベルの列の他に足す列が無い場合と, 点群で足す列が無い場合は None
+        読み方 (読まないときは None)
+
+        - table: metadata.csv の場所
+        - columns, dropped: 足す列と, 足さない列 (表での名前)
+        - renamed: 表での名前から, 読む名前 (重なる名前に _ を付ける)
+        - optional: 読めなくても止めないか
     """
     # 表の先頭だけで決める (読む前の確認でも同じ判定をするため)
     table = root / METADATA_TABLE
@@ -777,8 +747,8 @@ def metadata_plan(
     if not columns and (label is not None or kind == "pointcloud"):
         return None
 
-    # ラベルの列の名前が label なら, 読み込みが作る列 label と重なる. ラベルを付け
-    # ない推論の読み方でも, 同じ名前にする
+    # ラベルの列の名前が label なら, 読み込みが作る列と重なる. ラベルを
+    # 付けない推論の読み方でも, 同じ名前にする
     made = METADATA_KINDS[kind]["made"]
     renamed: dict[str, str] = {}
     for name in columns:
@@ -827,7 +797,7 @@ def read_planned(
     kind: str = "image"
 ) -> tuple[Optional[pd.DataFrame], Optional[str]]:
     """
-    画像か点群のフォルダの直下の正解の表を, 読み方のとおりに読む関数
+    直下の正解の表を, 読み方のとおりに読む関数
 
     Parameters
     ----------
@@ -850,7 +820,7 @@ def read_planned(
     Raises
     ----------
     ValueError
-        表を使えない場合 (読めなくても止めない表では, 理由の文を返す)
+        表を使えない場合
     """
     try:
         check_inside(base, plan["table"], METADATA_TABLE)
@@ -879,7 +849,7 @@ def read_planned(
 
 def file_keys(root: Path, files: list[Path]) -> list[dict[str, int]]:
     """
-    表のファイルの列の値から画像か点群を引く辞書を作る関数
+    表の値から画像か点群を引く辞書を作る関数
 
     Parameters
     ----------
@@ -891,8 +861,8 @@ def file_keys(root: Path, files: list[Path]) -> list[dict[str, int]]:
     Returns
     ----------
     keys: list[dict[str, int]]
-        選んだフォルダからの場所, ファイルの名前, 拡張子を除いた名前の
-        順の辞書 (値は files の番号. 2 つ以上に当たる名前は -1)
+        選んだフォルダからの場所, ファイルの名前, 拡張子を除いた名前の順の
+        辞書 (値は files の番号)
     """
     # 名前と拡張子を除いた名前は, 別のフォルダに同じ名前があると決まらない
     keys: list[dict[str, int]] = [{}, {}, {}]
@@ -906,7 +876,7 @@ def file_keys(root: Path, files: list[Path]) -> list[dict[str, int]]:
 
 def find_file(keys: list[dict[str, int]], value: str) -> int:
     """
-    表のファイルの列の 1 つの値に当たる画像か点群の番号を返す関数
+    表の値 1 つに当たる画像か点群の番号を返す関数
 
     Parameters
     ----------
@@ -957,8 +927,7 @@ def table_labels(
     Raises
     ----------
     ValueError
-        表を読めない場合, どの列も画像と合わない場合, 合った画像の
-        ラベルが全て空の場合
+        表を読めない, どの列も画像と合わない, ラベルが全て空の場合
     """
     # 全ての値を文字で読む (0001 などの先頭の 0 を残す)
     try:
@@ -1063,7 +1032,7 @@ def text_files(path: Path) -> list[Path]:
 def count_files(path: Path, limit: int = 2000, noted: bool = True) -> int:
     """
     ディレクトリの下のファイルを, 深さを問わず上限まで数える関数
-    (読めないディレクトリと, README などの説明のファイルは飛ばす)
+    (説明のファイルは飛ばす)
 
     Parameters
     ----------
@@ -1072,9 +1041,7 @@ def count_files(path: Path, limit: int = 2000, noted: bool = True) -> int:
     limit: int = 2000
         数える上限
     noted: bool = True
-        1 件ごとのフォルダに同じ名前で置いた, 記録や設定のファイル (log.txt と
-        config.yaml など) も数えるか. 数えなければ, 計算ごとに 1 つの配列と何種類か
-        の記録を置いたフォルダでも, 配列の方が多いとみなせる
+        記録や設定のファイル (log.txt など) も数えるか
 
     Returns
     ----------
@@ -1100,8 +1067,7 @@ def count_files(path: Path, limit: int = 2000, noted: bool = True) -> int:
 
 def sniff_image(path: Path) -> float:
     """
-    画像 (1 枚か, 画像を集めたディレクトリ) として読めるかの確率を
-    返す関数
+    画像として読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -1139,8 +1105,7 @@ def image_header(path: Path) -> dict:
     info: dict
         width, height, channels, mode, format (読めなければ None)
     """
-    # 画素は読まずにヘッダーだけ. EXIF の向きが縦横を入れ替える場合は,
-    # 見えるとおりの幅と高さにする
+    # 画素は読まずにヘッダーだけ. EXIF の向きは見えるとおりにする
     from PIL import Image
 
     try:
@@ -1216,8 +1181,8 @@ def read_image(path: Path) -> np.ndarray:
     ----------
     array: np.ndarray
         (高さ, 幅) か (高さ, 幅, チャンネル) の uint8 の配列 (書き込める
-        コピー. Pillow の画像の配列は書き込めないため). 1 色の 16 ビットと浮
-        動小数の画像は元の数も numbers に持つ (itemprep.Picture)
+        コピー. Pillow の配列は書き込めないため). 16 ビットと浮動小数の画像は
+        元の数も numbers に持つ
     """
     # 動画のコマは動画から 1 枚だけを取り出す
     frame = frame_of(path)
@@ -1229,8 +1194,7 @@ def read_image(path: Path) -> np.ndarray:
             array = picture_of(pixels, depth_millimeters(array, frame.depth))
         return array
 
-    # EXIF の向きを直し, パレットは RGB, 16 ビットと浮動小数は値の範囲を
-    # 0 から 255 に縮めた 1 チャンネル, 2 値は 0 と 255 の uint8 にそろえる
+    # EXIF の向きを直し, 値の範囲を 0 から 255 の uint8 にそろえる
     from PIL import Image, ImageOps
 
     with Image.open(path if frame is None else read_cell(frame)) as opened:
@@ -1265,42 +1229,27 @@ def load_images(
     path: Path
         ディレクトリか画像のファイル
     label_table: bool = True
-        クラスのフォルダでラベルが決まらないときに, 直下のラベルの表を
-        使うか (推論がディレクトリを読むときに False を渡す内側の引数.
-        読み込みの設定の一覧には出さない)
+        直下のラベルの表を使うか (読み込みの設定には出さない内側の引数)
     partner_kind: Optional[str] = None
-        組の相手の種類 (image か audio). None なら, ファイルの名前と中身から決
-        める. 推論が, 学習のときと同じ種類の組にするために渡す内側の引数で, 読
-        み込みの設定の一覧には出さない
+        組の相手の種類 (image か audio. 同じく内側の引数)
     **options: Any
-        digest (既定 True. False なら中身の hash を求めない. 大きな
-        フォルダで全てのファイルを読む時間を省くため), follow_links
-        (既定 False. True なら外を指すリンクの先も読む), folders (既定
-        class. pair なら, 名前の 1 か所だけが違う画像を組にし, 片方だけを
-        行にする. 組の相手は音声でもよい)
+        digest (既定 True), follow_links (既定 False), folders (既定 class.
+        pair なら, 名前の 1 か所だけが違う画像を組にする)
 
     Returns
     ----------
     data: Data
         1 行が 1 枚の画像のデータ (path, label, width, height, channels,
-        mode, format, bytes, digest). 画素は load_item で読む. ラベルの表
-        を使った場合は, 表に無い画像を除き, source の label_table に表の
-        記録を残す. 直下の metadata.csv を正解の表として読んだ場合は
-        (metadata_plan), その列も足し, source の metadata に表の記録を
-        残す. ラベルの列などのある表の列を読めなかった場合は, source の
-        unread_metadata に理由を残す. 画像と組になる .npy があればその場所の列,
-        画像ごとのカメラの位置を書いたファイルがあればその値の列も足す
-        (paired.attach_arrays). 組の相手の画像 (transforms.json に場所を書いた
-        深度なども) は行にせず, その場所の列を足す (file_loader で読める.
-        filepairs.attach_files)
+        mode, format, bytes, digest). 画素は load_item で読む. source に
+        label_table, metadata, unread_metadata の記録を残す. 組になる .npy,
+        カメラの位置, 相手の画像があれば, その列も足す
 
     Raises
     ----------
     ValueError
-        画像が無い場合, folders の値を知らないか, pair なのに組にできる画像が
-        無い場合と, ラベルの表か正解の表を使えない場合
+        画像が無い, folders の値が違う, ラベルの表か正解の表を使えない場合
     """
-    # 組の部品はこの部品を使う側なので使うときに読む
+    # この部品を使う側なので, 使うときに読む
     from ml_eda.filepairs import (
         attach_files, folder_way, pair_labels, split_frames, split_listed,
         split_pointed
@@ -1320,8 +1269,7 @@ def load_images(
             "ありません。画像のあるフォルダを選び直してください。"
         )
 
-    # 直下の正解の表と transforms.json が組の相手として指す画像と, 名前で決まる
-    # 組の相手の, 件からの除外. クラスのフォルダも外した後の画像での決定
+    # 組の相手として指された画像を, 件から除く
     base = link_base(path, options)
     every = {metadata_key(file.relative_to(root).as_posix())
              for file in files}
@@ -1334,8 +1282,7 @@ def load_images(
     if written is not None and not plan["optional"]:
         files, pointed = split_pointed(written, root, files)
     elif written is not None and way != "class":
-        # ラベルの列などもある表では, 組として読むときだけ. 何も選んでいないときの件
-        # の数は変えない
+        # ラベルの列もある表では組として読むときだけ (件の数を変えないため)
         files, pointed = split_listed(written, root, files)
     mixed, beside = Mixed(None, {}, None), []
     if path.is_dir() and way != "class":
@@ -1348,9 +1295,8 @@ def load_images(
     elif path.is_dir():
         files, beside = split_frames(root, files, base)
 
-    # ラベルはクラスのフォルダで決まればフォルダ (今まで読めた置き方の
-    # ラベルを変えないため), 決まらず直下のラベルの表が 1 つならその表.
-    # ファイル 1 枚 (推論の入力) には付けない
+    # ラベルはクラスのフォルダで決まればフォルダ, 決まらず表が 1 つならその
+    # 表 (今まで読めた置き方を変えないため)
     labels: Optional[list[str]] = None
     record = None
     if path.is_dir():
@@ -1384,8 +1330,7 @@ def load_images(
         rows.append(row)
     frame = pd.DataFrame(rows)
 
-    # 直下の正解の表の列 (画像の説明文など) の, 画像の行への追加. ラベル
-    # の表で除いた画像の行は画像の無い行に数えない
+    # 直下の正解の表の列を画像の行に足す (除いた画像は数えない)
     metadata = None
     if written is not None:
         frame, metadata = attach_metadata(frame, written, "image", every)
@@ -1398,7 +1343,7 @@ def load_images(
     # 画像と組になる数値の配列 (カメラの位置, 深度など)
     paired: dict = {}
     if path.is_dir():
-        # 配列の部品はこの部品を使う側なので使うときに読む
+        # この部品を使う側なので, 使うときに読む
         from ml_eda.cameras import is_scene_label
         from ml_eda.paired import attach_arrays
 
@@ -1407,8 +1352,7 @@ def load_images(
             metadata["columns"] if metadata else [], base
         )
 
-        # 場面のフォルダの名前は, 場面の列に入っているのでクラスにしない (設定で
-        # クラスを選んでいれば残す)
+        # 場面の名前は場面の列にあるのでクラスにしない (設定で選べば残す)
         scenes = (paired.get("cameras") or {}).get("scenes")
         if labels and record is None and scenes and (
             options.get("folders") != "class"
@@ -1420,8 +1364,7 @@ def load_images(
             metadata["columns"] if metadata else [], pointed, base, paired,
             beside, mixed.columns, mixed.same, mixed.more
         )
-    # 学習用とテスト用などに分けたフォルダの名前 (カメラの位置のファイルに書いた分け
-    # 方の列があれば, 同じ列を 2 つ作らない)
+    # 分けたフォルダの名前 (カメラの位置に分け方の列があれば作らない)
     frame, divided = (frame, {}) if (
         (paired.get("cameras") or {}).get("splits")
     ) else attach_splits(frame)
@@ -1445,8 +1388,7 @@ def load_images(
     changed = [paired.pop("modified")] if "modified" in paired else []
     data.source.update(paired)
     if plan is not None or changed:
-        # 表や配列だけを書き直してもディレクトリの更新時刻は変わらないので, 最も
-        # 新しい時刻を残す (取り込んだ後の変化に気付けるように)
+        # 表や配列だけの書き直しに気付けるよう, 最も新しい時刻を残す
         data.source["modified"] = max(
             path.stat().st_mtime, *changed,
             *([] if plan is None else [plan["table"].stat().st_mtime])
@@ -1457,7 +1399,7 @@ def load_images(
 
 def text_folder_score(path: Path) -> float:
     """
-    ディレクトリを, 1 ファイル 1 文のデータとして読めるかの確率を返す関数
+    1 ファイル 1 文のデータとして読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -1467,16 +1409,14 @@ def text_folder_score(path: Path) -> float:
     Returns
     ----------
     score: float
-        確率 (説明のファイルしか無ければ 0. ほかのファイルの方が多いか, どのフォルダ
-        にも同じ名前の .txt があれば, 写真や配列に添えた記録とみて低く)
+        確率 (説明のファイルしか無ければ 0. 記録に見えるものは低く)
     """
     files = text_files(path)
     if not files or is_readme(files[0].name):
         return 0.0
     fewer = 2 * len(files) < count_files(path, 2 * len(files) + 1)
 
-    # クラスのフォルダにも同じ番号の文が並ぶので, 名前の種類がフォルダの数より少ない
-    # ものだけを記録とみる
+    # 名前の種類がフォルダの数より少ないものだけを記録とみる
     names = {file.name for file in files}
     repeated = 2 * len(names) <= len(files) and (
         len(names) <= len({file.parent for file in files})
@@ -1489,8 +1429,7 @@ def text_folder_score(path: Path) -> float:
 
 def sniff_text(path: Path) -> float:
     """
-    文 (1 行 1 文のファイルか, 文のファイルを集めたディレクトリ) として
-    読めるかの確率を返す関数
+    文として読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -1574,8 +1513,7 @@ def text_item(frame: pd.DataFrame, index: int) -> str:
 
 def read_string_table(table: Path, title: str) -> pd.DataFrame:
     """
-    フォルダに置いた表 (正解の表と区間の表) を, 全ての列を文字のまま読む
-    関数
+    フォルダに置いた表を, 全ての列を文字のまま読む関数
 
     Parameters
     ----------
@@ -1587,17 +1525,15 @@ def read_string_table(table: Path, title: str) -> pd.DataFrame:
     Returns
     ----------
     frame: pd.DataFrame
-        表 (全ての列は文字. 空か空白だけの値は欠損. 名前の無い空の列は
-        除く)
+        表 (全ての列は文字. 空の値は欠損. 名前の無い空の列は除く)
 
     Raises
     ----------
     ValueError
         表を読めない場合
     """
-    # 文字コードは推定し, 全ての列を文字で読む (数字だけの正解の文の
-    # 007 を 7.0 に変えないため). 空の値だけを欠損にする (NA などの文字の
-    # 正解を欠損と取り違えないため)
+    # 全ての列を文字で読み, 空の値だけを欠損にする (007 を 7.0 に, NA を
+    # 欠損にしないため)
     try:
         encoding = encoding_of(table.read_bytes())
         frame = pd.read_csv(
@@ -1613,8 +1549,7 @@ def read_string_table(table: Path, title: str) -> pd.DataFrame:
     frame.columns = [str(name).strip().lstrip("\ufeff").strip()
                      for name in frame.columns]
 
-    # 空白だけの値は欠損にする. 行末の余分なカンマでできた名前の無い空の
-    # 列は捨てる
+    # 行末の余分なカンマでできた, 名前の無い空の列は捨てる
     frame = frame.apply(
         lambda column: column.mask(column.str.strip() == "")
     )
@@ -1639,15 +1574,14 @@ def read_metadata(table: Path, kind: str) -> pd.DataFrame:
     Returns
     ----------
     frame: pd.DataFrame
-        正解の表 (全ての列は文字. 空か空白だけの値は欠損. 名前の無い空の列は
-        除く)
+        正解の表 (読み方は read_string_table と同じ)
 
     Raises
     ----------
     ValueError
         表を読めない場合と, file_name の列が無い場合
     """
-    # 読み方は区間の表と同じ. 音声などの場所の列が要る
+    # 場所の列が無ければエラー
     frame = read_string_table(table, f"正解の表 {METADATA_TABLE}")
     if METADATA_FILE not in frame.columns:
         noun = METADATA_KINDS[kind]["noun"]
@@ -1664,7 +1598,7 @@ def read_metadata(table: Path, kind: str) -> pd.DataFrame:
 
 def metadata_key(value: Any) -> str:
     """
-    正解の表の file_name の値を, 読み込みの行の場所と比べる形にする関数
+    file_name の値を, 読み込みの行の場所と比べる形にする関数
 
     Parameters
     ----------
@@ -1674,11 +1608,9 @@ def metadata_key(value: Any) -> str:
     Returns
     ----------
     key: str
-        区切りを / にそろえ, 前後の空白と先頭の ./ を除き, Unicode の NFC に
-        そろえた場所 (欠損は空の文字)
+        区切りを / にそろえ, 前後の空白と先頭の ./ を除き, NFC にそろえた場所
     """
-    # 欠損は当たらない空の文字. 日本語の名前は NFC にそろえる (ディスクの
-    # 名前が NFD で表が NFC のときも当てるため)
+    # NFC にそろえる (ディスクが NFD で表が NFC のときも当てるため)
     if not isinstance(value, str):
         return ""
     key = unicodedata.normalize("NFC", value.strip().replace("\\", "/"))
@@ -1704,8 +1636,7 @@ def attach_metadata(
     kind: str
         読むデータの種類 (METADATA_KINDS のキー)
     present: Optional[set] = None
-        読み込みの行の他に, ファイルがあるとみなす場所 (画像のラベルの表で
-        除いた画像. 表の行をファイルの無い行に数えないため)
+        読み込みの行の他に, ファイルがあるとみなす場所
     reserved: Optional[tuple] = None
         読み込みが作る列の名前 (None なら METADATA_KINDS の made)
 
@@ -1718,12 +1649,9 @@ def attach_metadata(
     Raises
     ----------
     ValueError
-        同じファイルに当たる行が 2 つ以上ある場合と, 足す列の名前が読み込み
-        の列と重なる場合
+        同じファイルの行が 2 つ以上ある場合と, 列の名前が重なる場合
     """
-    # 足す列は file_name の他. 読み込みの列 (作りうる列と, クラスのフォルダ
-    # の label) と重なれば, 作る列を挙げて止める (黙って名前を替えると,
-    # 目的変数に選ぶ列を取り違えるため)
+    # 読み込みの列と重なれば止める (黙って替えると目的変数を取り違えるため)
     made = [*(reserved or METADATA_KINDS[kind]["made"]),
             *(["label"] if "label" in frame.columns else [])]
     columns = [name for name in table.columns if name != METADATA_FILE]
@@ -1780,8 +1708,7 @@ def check_doubled(table: pd.DataFrame, kind: str) -> None:
     ValueError
         同じファイルに当たる行が 2 つ以上ある場合
     """
-    # 1 つのファイルに 1 行だけ (2 つの正解のどちらを使うかを決められない
-    # ため)
+    # 1 つのファイルに 1 行だけ (どちらの正解を使うか決められないため)
     noun = METADATA_KINDS[kind]["noun"]
     keys = table[METADATA_FILE].map(metadata_key)
     doubled = keys[(keys != "") & keys.duplicated()].unique().tolist()
@@ -1795,8 +1722,7 @@ def check_doubled(table: pd.DataFrame, kind: str) -> None:
 
 def renamed_text(renamed: dict[str, str]) -> str:
     """
-    読み込みが作る列と重なる名前を替えて読むことの文を作る関数 (読む前の通知
-    と, 読んだ後の気付きで同じ文にする)
+    名前を替えて読むことの文を作る関数 (読む前の通知と気付きで同じ文にする)
 
     Parameters
     ----------
@@ -1819,8 +1745,7 @@ def renamed_text(renamed: dict[str, str]) -> str:
 
 def unread_findings(source: dict, kind: str = "image") -> list[dict]:
     """
-    画像か点群と一緒に置いた正解の表の, 名前を替えて読んだ列と, 列を読めなかっ
-    た理由の気付きを返す関数
+    正解の表の, 名前を替えた列と読めなかった理由の気付きを返す関数
 
     Parameters
     ----------
@@ -1899,10 +1824,7 @@ def metadata_findings(record: Optional[dict], kind: str) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        気付きの並び (音声は unlisted_audio と missing_audio, 文は
-        unlisted_texts と missing_texts, 画像は unlisted_images と
-        missing_images, 数値の配列は unlisted_arrays と missing_arrays,
-        点群は unlisted_clouds と missing_clouds. 無ければ空)
+        気付きの並び (種類ごとの unlisted と missing. 無ければ空)
     """
     # 表を使っていなければ無い
     findings: list[dict] = []
@@ -1942,34 +1864,27 @@ def metadata_findings(record: Optional[dict], kind: str) -> list[dict]:
 
 def load_text(path: Path, **options: Any) -> Data:
     """
-    文を読み込む関数 (1 行 1 文のファイルか, 1 ファイル 1 文の <文>.txt か
-    <クラス>/<文>.txt のディレクトリ)
+    文を読み込む関数 (1 行 1 文のファイルか, 1 ファイル 1 文のディレクトリ)
 
     Parameters
     ----------
     path: Path
         ファイルかディレクトリ
     **options: Any
-        encoding (文字コード, 既定 utf-8), follow_links (既定 False. True
-        なら外を指すリンクの先も読む)
+        encoding (文字コード, 既定 utf-8), follow_links (既定 False)
 
     Returns
     ----------
     data: Data
-        1 行が 1 つの文のデータ (text, file, label, length, words. 外を指す
-        リンクの件は文が欠損で, error に理由). ディレクトリの直下に
-        metadata.csv があれば, その列も足し, source の metadata に表の記録を
-        残す
+        1 行が 1 つの文のデータ (text, file, label, length, words). 直下の
+        metadata.csv の列も足し, source の metadata に記録を残す
 
     Raises
     ----------
     ValueError
-        文が無い場合と, 正解の表を使えない場合 (読めない, file_name が無い,
-        同じファイルの行が 2 つ以上, 列の名前が読み込みの列と重なる)
+        文が無い場合と, 正解の表を使えない場合
     """
-    # ディレクトリはファイルごとに 1 つの文 (末尾の改行は文に含めない),
-    # ファイルは 1 行ごとに 1 つの文. 文字コードは指定が無ければファイル
-    # ごとに推定. 外を指すリンクは読まずに理由を残す
+    # ディレクトリはファイルごと, ファイルは 1 行ごとに 1 つの文
     encoding = options.get("encoding")
     base = link_base(path.absolute(), options)
     rows, notes = [], []
@@ -2010,13 +1925,13 @@ def load_text(path: Path, **options: Any) -> Data:
         raise ValueError(f"{path.name} に文がありません。")
     frame = pd.DataFrame(rows)
 
-    # 文の長さと語の数 (分析と絞り込みのため. 読まなかった件は欠損)
+    # 文の長さと語の数 (分析と絞り込みのため)
     frame["length"] = frame["text"].str.len()
     frame["words"] = frame["text"].str.split().map(
         lambda words: len(words) if isinstance(words, list) else None
     )
 
-    # 直下の正解の表の列 (翻訳の正解の文など) を文の行に足す
+    # 直下の正解の表の列を文の行に足す
     record = None
     table = path / METADATA_TABLE
     if path.is_dir() and table.is_file():
@@ -2032,8 +1947,7 @@ def load_text(path: Path, **options: Any) -> Data:
         item_loader=partial(text_item, frame)
     )
     if record is not None:
-        # 表だけを書き直してもディレクトリの更新時刻は変わらないので, 新しい
-        # 方の時刻を残す (取り込んだ後の変化に気付けるように)
+        # 表だけの書き直しに気付けるよう, 新しい方の時刻を残す
         data.source = {
             "metadata": record,
             "modified": max(path.stat().st_mtime, table.stat().st_mtime),
@@ -2085,7 +1999,7 @@ def parse_ply(path: Path) -> dict:
         elif parts[:1] == ["property"] and elements:
             elements[-1]["props"].append(parts[1:])
 
-    # 頂点の要素の前にある要素の大きさは分からないので, 頂点が最初の場合だけ
+    # 前にある要素の大きさは分からないので, 頂点が最初の場合だけ
     vertex = elements[0] if elements else None
     if not vertex or vertex["name"] != "vertex":
         raise ValueError("PLY の最初の要素が頂点ではありません。")
@@ -2135,9 +2049,7 @@ def cloud_from_columns(table: dict) -> dict:
     ValueError
         x, y, z が無い場合
     """
-    # 名前の決まりで取り出す
-    # 座標は精度を保つ float64 (地理座標など). 色は浮動小数で 1 以下なら
-    # 0 から 1 の値として 255 倍する
+    # 座標は精度を保つ float64. 色は浮動小数で 1 以下なら 255 倍する
     if not all(axis in table for axis in "xyz"):
         raise ValueError("点群に x, y, z の座標がありません。")
     points = np.stack([table[a] for a in "xyz"], axis=1).astype(np.float64)
@@ -2172,15 +2084,14 @@ def parse_pcd(path: Path) -> dict:
     Returns
     ----------
     table: dict
-        属性の名前から, 点ごとの値の配列 (詰めた色 rgb は red, green, blue に分ける)
+        属性の名前から, 点ごとの値の配列 (色 rgb は red, green, blue に分ける)
 
     Raises
     ----------
     ValueError
         ASCII でない場合
     """
-    # ヘッダーの FIELDS, TYPE, COUNT と DATA を読む (COUNT が 2 以上の
-    # フィールドは 名前_番号 の列に分ける)
+    # ヘッダーを読む (COUNT が 2 以上のものは 名前_番号 の列に分ける)
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     fields: list[str] = []
     types: list[str] = []
@@ -2238,8 +2149,7 @@ def binary_pcd(path: Path) -> bool:
     Returns
     ----------
     binary: bool
-        DATA の行があり, ascii でなければ True (読めないか, DATA の行が
-        先頭に無ければ False)
+        DATA の行があり, ascii でなければ True (無ければ False)
     """
     # 先頭だけを行に分け, DATA の行を探す
     try:
@@ -2269,12 +2179,10 @@ def parse_xyz(path: Path) -> dict:
     Returns
     ----------
     table: dict
-        列の名前から, 点ごとの値の配列. 名前の行が無ければ, 4 列目からを色 (red,
-        green, blue) か法線 (nx, ny, nz) とみなし, どちらでもない列は column_4 のよう
-        に列の番号で呼ぶ (.pts の 4 列目は intensity)
+        列の名前から, 点ごとの値の配列. 名前の行が無ければ, 4 列目からを色か
+        法線とみなし, どちらでもない列は column_4 のように番号で呼ぶ
     """
-    # .npy は pickle を許さずに, それ以外は空白かカンマ区切りの表として
-    # 読む. 先頭の行が数でなければ列の名前にする (1 語なら点の数)
+    # 先頭の行が数でなければ列の名前にする (1 語なら点の数)
     header: list[str] = []
     if path.suffix.lower() == ".npy":
         values = np.load(path, allow_pickle=False)
@@ -2300,8 +2208,7 @@ def parse_xyz(path: Path) -> dict:
         names[3:4] = ["intensity"] * len(names[3:4])
     table = {name: values[:, k] for k, name in enumerate(names)}
 
-    # .pts は x y z 強度 r g b. 他は 6 列目まで, 0 から 255 の整数なら色,
-    # 長さ 1 のベクトルなら法線
+    # 0 から 255 の整数なら色, 長さ 1 のベクトルなら法線
     start = 4 if scanned and values.shape[1] >= 7 else 3
     if values.shape[1] >= 6:
         extra = values[:, start:start + 3]
@@ -2348,8 +2255,7 @@ def read_cloud(path: Union[str, Path]) -> dict:
     """
     拡張子に合わせて点群を読む関数
 
-    PLY, PCD, .xyz などと .npy を読む. 単位は変えない. 圧力のような, 座標と色と法線の
-    ほかの値は read_cloud_values で読む
+    単位は変えない. 座標と色と法線のほかの値は read_cloud_values で読む
 
     Parameters
     ----------
@@ -2359,10 +2265,10 @@ def read_cloud(path: Union[str, Path]) -> dict:
     Returns
     ----------
     cloud: dict
-        points ((点の数, 3) の float64), colors ((点の数, 3) の uint8 か
-        None), normals (None もある)
+        points ((点の数, 3) の float64), colors ((点の数, 3) の uint8),
+        normals ((点の数, 3). colors と normals は None もある)
     """
-    # 形式ごとの読み込み (文字の場所も)
+    # 形式ごとの読み込み
     path = Path(path).expanduser()
     cloud = cloud_from_columns(cloud_table(path))
 
@@ -2371,8 +2277,7 @@ def read_cloud(path: Union[str, Path]) -> dict:
 
 def sniff_points(path: Path) -> float:
     """
-    点群 (1 つのファイルか, 点群のファイルを集めたディレクトリ) として
-    読めるかの確率を返す関数
+    点群として読めるかの確率を返す関数
 
     Parameters
     ----------
@@ -2388,8 +2293,7 @@ def sniff_points(path: Path) -> float:
     if path.is_dir():
         if list_files(path, CLOUD_EXTENSIONS):
             return 0.85
-        # 深い所の点群は写真から作った 1 つの点群のように, ほかの種類のデータに
-        # 添えたものかもしれない. 点群ごとの配列が 3 種類あっても低くしない
+        # 深い所の点群は, ほかの種類のデータに添えたものかもしれない
         files = cloud_files(path)
         few = 4 * len(files) < count_files(path, 4 * len(files) + 1)
         return 0.0 if not files else 0.1 if few else 0.85
@@ -2428,8 +2332,7 @@ def cloud_files(path: Path) -> list[Path]:
     Returns
     ----------
     files: list[Path]
-        名前の順の点群 (2 段下までに 1 つも無ければ, train/chair/001.ply のような深い
-        所も探す)
+        名前の順の点群 (2 段下までに無ければ, より深い所も探す)
     """
     files = list_files(path, CLOUD_EXTENSIONS) or list_files(
         path, CLOUD_EXTENSIONS, IMAGE_LEVELS
@@ -2483,19 +2386,14 @@ def load_points(path: Path, **options: Any) -> Data:
     path: Path
         ファイルかディレクトリ
     **options: Any
-        follow_links (既定 False. True なら外を指すリンクの先も読む)
+        follow_links (既定 False)
 
     Returns
     ----------
     data: Data
-        1 行が 1 つの点群のデータ (path, label, 点の数, 範囲, 属性). 学習用とテスト
-        用に分けたフォルダなら, その名前の列 folder_split も足す.
-        点は load_item で読む. ディレクトリの直下に正解の表があれば
-        (metadata_plan), その列も足し, source の metadata に表の記録を残す.
-        読めなければ列を足さず, unread_metadata に理由を残す. 点群ごとの数値の配列
-        (点ごとの圧力など) があれば, その場所の列も足す (paired.attach_arrays). 点群
-        のファイルの中に, 座標と色と法線のほかの値があれば, その列も足す
-        (cloudfields.attach_fields)
+        1 行が 1 つの点群のデータ (path, label, 点の数, 範囲, 属性). 点は
+        load_item で読む. 分けたフォルダの名前, 正解の表 (source の metadata
+        に記録), 点群ごとの配列, ファイルの中のほかの値の列も足す
     """
     # ファイルの一覧とラベル (無い場合はエラー). ルートは絶対パス
     path = path.absolute()
@@ -2506,7 +2404,7 @@ def load_points(path: Path, **options: Any) -> Data:
     labels = labels_of(root, files, True) if path.is_dir() else None
     classed = has_classes(labels)
 
-    # 組の部品はこの部品を使う側なので使うときに読む
+    # この部品を使う側なので, 使うときに読む
     from ml_eda.cloudfields import attach_fields, cloud_fields
     from ml_eda.paired import attach_arrays
 
@@ -2530,7 +2428,7 @@ def load_points(path: Path, **options: Any) -> Data:
         fields.append(held)
     frame = pd.DataFrame(rows)
 
-    # 直下の正解の表の列 (形の寸法や, 測ったときの条件など) を点群の行に足す
+    # 直下の正解の表の列を点群の行に足す
     source: dict = {"root": str(root)}
     plan = metadata_plan(
         path, "pointcloud", bool(labels)
@@ -2603,11 +2501,11 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
         種類ごとの集計 (sizes, channels, brightness など) と, 気付き
         (findings)
     """
-    # 種類ごとの集計 (ファイルが上限を超えて切った場合は気付きに)
+    # 種類ごとの集計
     frame = data.frame
     result: dict = {"kind": data.kind, "count": int(len(frame))}
     findings = []
-    # (ロボットの実演は件がファイルでなく時刻なので切らない)
+    # ロボットの実演は件が時刻なので切らない
     if len(frame) >= MAX_FILES and "demonstrations" not in data.source:
         findings.append({
             "severity": "warning", "code": "too_many_files",
@@ -2681,8 +2579,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
                     "columns": ["digest"],
                 })
         if "label" in frame.columns:
-            # 読めた写真が 2 枚未満の種類 (索引と問いの両方に配れず, 同じ
-            # 種類を正解にする評価で正解が無くなる)
+            # 読めた写真が 2 枚未満の種類 (評価で正解が無くなる)
             counts = valid["label"].astype(str).value_counts()
             sparse = sorted(
                 (str(name), int(count)) for name, count in counts.items()
@@ -2757,7 +2654,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
         )
         findings.extend(unread_findings(data.source, "pointcloud"))
 
-        # 組の部品はこの部品を使う側なので使うときに読む
+        # この部品を使う側なので, 使うときに読む
         from ml_eda.mixedkinds import cloud_findings
         from ml_eda.paired import paired_findings
 
@@ -2832,7 +2729,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
 
 def add_paired(result: dict, findings: list[dict], data: Data) -> None:
     """
-    件と組にした数値の配列, 画像, 音声の, 気付きと前処理の下書きを足す関数
+    組にしたものの, 気付きと前処理の下書きを足す関数
 
     Parameters
     ----------
@@ -2847,7 +2744,7 @@ def add_paired(result: dict, findings: list[dict], data: Data) -> None:
     ----------
     None
     """
-    # 組の部品はこの部品を使う側なので使うときに読む
+    # この部品を使う側なので, 使うときに読む
     from ml_eda.filepairs import class_findings, file_findings
     from ml_eda.mixedkinds import every_findings
     from ml_eda.paired import paired_findings
@@ -2861,14 +2758,13 @@ def add_paired(result: dict, findings: list[dict], data: Data) -> None:
 
 def add_drafts(result: dict, source: dict) -> None:
     """
-    組にしたものを書き出すレシピの下書きを, 種類ごとの分析に足す関数
+    書き出すレシピの下書きを, 種類ごとの分析に足す関数
 
     Parameters
     ----------
     result: dict
-        種類ごとの分析. 組にしたものがあれば recommended (レシピに足す materials
-        と steps) を, 下書きに入れていないが選べば使えるものがあれば optional
-        (同じ形) を足す
+        種類ごとの分析 (レシピに足す materials と steps を, recommended と
+        optional に入れる)
     source: dict
         読み込みの記録 (Data.source)
 
@@ -2876,7 +2772,7 @@ def add_drafts(result: dict, source: dict) -> None:
     ----------
     None
     """
-    # 組の部品はこの部品を使う側なので使うときに読む
+    # この部品を使う側なので, 使うときに読む
     from ml_eda.paired import optional_recipe, paired_recipe
 
     drafts = {"recommended": paired_recipe(source),
