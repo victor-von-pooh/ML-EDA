@@ -120,7 +120,7 @@ def test_suggest_shape_for_plain_csv(tmp_path: Path) -> None:
     assert shape["needed"] is False
     assert shape["options"]["data_start"] == 1
 
-    # 列の名前の行の次にある 1 欄だけの注の行は, データとみなさない
+    # 列の名前の行の次にある 1 欄だけの注の行はデータとみなさない
     for note in ("単位", "(注),", "2020", "2020/1/1 作成"):
         (tmp_path / "note.csv").write_text(
             f"a,b,c\n{note}\n"
@@ -346,7 +346,7 @@ def test_headers_changed(tmp_path: Path) -> None:
     ({"header_row": 3, "data_start": 6, "columns": [0, 0]},
      "使う列に同じ列が 2 回あります"),
     ({"header_row": 3, "data_start": 6, "columns": "0,,1"},
-     "使う列の位置は、0,1,4 のようにカンマで区切って"),
+     "使う列の位置は 0,1,4 のようにカンマで区切って"),
     ({"header_row": 3, "data_start": 6, "columns": [0, 1],
       "names": ["a", "a"]}, "列の名前 a が 2 回"),
     ({"header_row": -1}, "列の名前の行は 0 以上の整数で指定してください"),
@@ -364,7 +364,7 @@ def test_headers_changed(tmp_path: Path) -> None:
     ({"header_row": 3, "data_start": 6, "columns": [0, 4],
       "names": ["date", "rain"], "derive": [
         {"name": "rain", "column": "rain", "compare": ">=", "value": 1}]},
-     "作る列の名前 rain は、もうある列と同じです"),
+     "作る列の名前 rain はもうある列と同じです"),
     ({"header_row": 3, "data_start": 6, "derive": [{"column": "年月日"}]},
      "作る列の名前を入れてください"),
 ])

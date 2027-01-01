@@ -100,7 +100,7 @@ def with_lone_split(data: Data, split: dict) -> tuple[Data, list[str]]:
         return data, []
     places = data.frame["path"]
     if (data.source.get("array_choice") or {}).get("stacked") is not None:
-        # まとめた配列は, ファイルの名前で分けてあることもある
+        # まとめた配列はファイルの名前で分けてあることもある
         places = [f"{(split_mark(place) or [''])[0]}/" for place in places]
     names = next((level for level in split_levels(places)
                   if len(set(level)) == 1), None)
@@ -109,7 +109,7 @@ def with_lone_split(data: Data, split: dict) -> tuple[Data, list[str]]:
     name = names[0]
     if read_splits(pd.Series([name]))[0] != "train":
         raise ValueError(
-            f"分け方の列「{column}」は、学習用とテスト用などに分けたフォルダかファ"
+            f"分け方の列「{column}」は学習用とテスト用などに分けたフォルダかファ"
             f"イルの名前の列ですが、今のデータは {name} の件だけで、学習用がありま"
             "せん。分割の方法を選び直してください。"
         )

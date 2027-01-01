@@ -82,7 +82,7 @@ def read_segments(table: Path) -> pd.DataFrame:
     missing = [name for name in SEGMENT_COLUMNS if name not in frame.columns]
     if missing:
         hint = (
-            "列 file は、正解の表 metadata.csv と同じ列 file_name に"
+            "列 file は正解の表 metadata.csv と同じ列 file_name に"
             "名前を変えてください。"
             if FILE_COLUMN in missing and "file" in frame.columns else ""
         )
@@ -320,7 +320,7 @@ def parse_segments(value: Any, target: str) -> list[tuple]:
         ]
     except (TypeError, ValueError, KeyError) as error:
         raise ValueError(
-            f"目的変数の列 {target} は、区間の並びの列ではありません。音声の"
+            f"目的変数の列 {target} は区間の並びの列ではありません。音声の"
             f"フォルダの直下に {SEGMENTS_TABLE} を置き、読み込みが作る列 "
             f"{SEGMENTS_COLUMN} を目的変数にしてください。"
         ) from error
@@ -356,7 +356,7 @@ def segment_seconds(item_steps: list) -> float:
         if op == "fix_length":
             if spec.get("align", "start") != "start":
                 raise ValueError(
-                    "区間の正解は、先頭を残して長さをそろえた音声にだけ"
+                    "区間の正解は先頭を残して長さをそろえた音声にだけ"
                     f"合わせられます。{quoted_step('fix_length')}の残す位置を "
                     "start にしてください。"
                 )
@@ -396,7 +396,7 @@ def segment_step(value: Any) -> float:
         0 より大きい有限の数でない場合と, 下限 SEGMENT_MIN_STEP より
         細かい場合
     """
-    # 細かすぎる刻みは, モデルが出せない細かさで正解の配列を大きくする
+    # 細かすぎる刻みはモデルが出せない細かさで正解の配列を大きくする
     # だけなので止める
     step = positive_number(SEGMENT_STEP, "step", value)
     if step < SEGMENT_MIN_STEP - TOLERANCE:
@@ -436,7 +436,7 @@ def check_segment_step(kind: str, item_steps: list) -> None:
     # 区間は音声の時間の区間
     if kind != "audio":
         raise ValueError(
-            f"{quoted_step(SEGMENT_STEP)}は、音声のデータだけで使えます。"
+            f"{quoted_step(SEGMENT_STEP)}は音声のデータだけで使えます。"
         )
     segment_seconds(item_steps)
 

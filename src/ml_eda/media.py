@@ -139,10 +139,10 @@ METADATA_KINDS = {
 # 読み込みの設定 folders の説明 (画像と音声)
 FOLDERS_HELP = (
     "フォルダの分け方 (既定 class。class はフォルダの名前をクラスにする。pair "
-    "は、blur/001.png と sharp/001.png のように名前の 1 か所だけが違うファイル"
+    "は blur/001.png と sharp/001.png のように名前の 1 か所だけが違うファイル"
     "を組にし、片方を 1 件ずつのデータ、もう片方をその相手にする。image/001.png "
     "と audio/001.wav のような画像と音声の組や、画像と点群の組も同じ。"
-    "pair_all は、left/001.png と right/001.png の組に cloud/001.ply も並ぶとき"
+    "pair_all は left/001.png と right/001.png の組に cloud/001.ply も並ぶとき"
     "に、種類の違う相手も全て足す。pair_folder はフォルダの名前、pair_file はファイルの名前だけを、違う所とみ"
     "なす)"
 )
@@ -498,11 +498,11 @@ def attach_splits(
     ----------
     attached: tuple[pd.DataFrame, dict]
         列を足した表と, 読み込みの記録に足す項目 (folder_split に, 列の名前 column
-        と, フォルダの名前から件の数 counts). 名前は, 分割の名前 (SPLIT_NAMES) だけ
+        と, フォルダの名前から件の数 counts). 名前は分割の名前 (SPLIT_NAMES) だけ
         が 2 種類以上並ぶ最初の段のもので, クラスのフォルダの上でも下でもよい. その
         ような段が無ければ, 元の表と空の辞書
     """
-    # 列の名前の部品は, この部品を使う側なので使うときに読む
+    # 列の名前の部品はこの部品を使う側なので使うときに読む
     from ml_eda.paired import free_column
 
     levels = split_levels(frame["path"] if names is None else [
@@ -538,7 +538,7 @@ def split_advice(what: str, column: str) -> str:
         列の名前と, 書き出しの分割で選ぶものの文
     """
     advice = (
-        f"{what}は、列「{column}」に入れました。分割の方法を"
+        f"{what}は列「{column}」に入れました。分割の方法を"
         f"「{SPLIT_METHOD_NAMES['given']}」にして、この列を選ぶと、同じ分け方で"
         "書き出せます。"
     )
@@ -767,7 +767,7 @@ def metadata_plan(
     if METADATA_FILE not in header:
         return None
 
-    # 文字のラベルの列は, ラベルに使うだけ (点群のラベルは表から付けない)
+    # 文字のラベルの列はラベルに使うだけ (点群のラベルは表から付けない)
     label = value_label(table, header) if kind == "image" else None
     dropped = [] if label is None or is_number_column(table, label) else [
         label
@@ -974,7 +974,7 @@ def table_labels(
     frame.columns = [str(name).strip().lstrip("\ufeff").strip()
                      for name in frame.columns]
 
-    # ファイルの列は, ラベルの列の他で, 画像に最も多く当たる列
+    # ファイルの列はラベルの列の他で, 画像に最も多く当たる列
     keys = file_keys(root, files)
     found: dict[str, list[int]] = {}
     for name in frame.columns:
@@ -1217,9 +1217,9 @@ def read_image(path: Path) -> np.ndarray:
     array: np.ndarray
         (高さ, 幅) か (高さ, 幅, チャンネル) の uint8 の配列 (書き込める
         コピー. Pillow の画像の配列は書き込めないため). 1 色の 16 ビットと浮
-        動小数の画像は, 元の数も numbers に持つ (itemprep.Picture)
+        動小数の画像は元の数も numbers に持つ (itemprep.Picture)
     """
-    # 動画のコマは, 動画から 1 枚だけを取り出す
+    # 動画のコマは動画から 1 枚だけを取り出す
     frame = frame_of(path)
     if frame is not None and frame.seconds is not None:
         array = read_video(frame)
@@ -1300,7 +1300,7 @@ def load_images(
         画像が無い場合, folders の値を知らないか, pair なのに組にできる画像が
         無い場合と, ラベルの表か正解の表を使えない場合
     """
-    # 組の部品は, この部品を使う側なので使うときに読む
+    # 組の部品はこの部品を使う側なので使うときに読む
     from ml_eda.filepairs import (
         attach_files, folder_way, pair_labels, split_frames, split_listed,
         split_pointed
@@ -1348,7 +1348,7 @@ def load_images(
     elif path.is_dir():
         files, beside = split_frames(root, files, base)
 
-    # ラベルは, クラスのフォルダで決まればフォルダ (今まで読めた置き方の
+    # ラベルはクラスのフォルダで決まればフォルダ (今まで読めた置き方の
     # ラベルを変えないため), 決まらず直下のラベルの表が 1 つならその表.
     # ファイル 1 枚 (推論の入力) には付けない
     labels: Optional[list[str]] = None
@@ -1385,7 +1385,7 @@ def load_images(
     frame = pd.DataFrame(rows)
 
     # 直下の正解の表の列 (画像の説明文など) の, 画像の行への追加. ラベル
-    # の表で除いた画像の行は, 画像の無い行に数えない
+    # の表で除いた画像の行は画像の無い行に数えない
     metadata = None
     if written is not None:
         frame, metadata = attach_metadata(frame, written, "image", every)
@@ -1398,7 +1398,7 @@ def load_images(
     # 画像と組になる数値の配列 (カメラの位置, 深度など)
     paired: dict = {}
     if path.is_dir():
-        # 配列の部品は, この部品を使う側なので使うときに読む
+        # 配列の部品はこの部品を使う側なので使うときに読む
         from ml_eda.cameras import is_scene_label
         from ml_eda.paired import attach_arrays
 
@@ -1731,7 +1731,7 @@ def attach_metadata(
                if name in frame.columns or name in made]
     if clashes:
         raise ValueError(
-            f"正解の表 {METADATA_TABLE} の列 {'、'.join(clashes)} は、"
+            f"正解の表 {METADATA_TABLE} の列 {'、'.join(clashes)} は"
             "読み込みが作る列と名前が重なります。表の列の名前を、読み込みが"
             f"作る列 ({'、'.join(made)}) と重ならない名前に変えてから、"
             "選び直してください。"
@@ -1811,7 +1811,7 @@ def renamed_text(renamed: dict[str, str]) -> str:
     # 名前は 5 つまで並べる
     pairs = [f"{name} は {other}" for name, other in renamed.items()]
     more = " など" if len(pairs) > 5 else ""
-    text = (f"表 {METADATA_TABLE} の、読み込みが作る列と同じ名前の列は、名前の"
+    text = (f"表 {METADATA_TABLE} の、読み込みが作る列と同じ名前の列は名前の"
             f"後ろに _ を付けて読みます ({'、'.join(pairs[:5])}{more})。")
 
     return text
@@ -2388,7 +2388,7 @@ def sniff_points(path: Path) -> float:
     if path.is_dir():
         if list_files(path, CLOUD_EXTENSIONS):
             return 0.85
-        # 深い所の点群は, 写真から作った 1 つの点群のように, ほかの種類のデータに
+        # 深い所の点群は写真から作った 1 つの点群のように, ほかの種類のデータに
         # 添えたものかもしれない. 点群ごとの配列が 3 種類あっても低くしない
         files = cloud_files(path)
         few = 4 * len(files) < count_files(path, 4 * len(files) + 1)
@@ -2506,7 +2506,7 @@ def load_points(path: Path, **options: Any) -> Data:
     labels = labels_of(root, files, True) if path.is_dir() else None
     classed = has_classes(labels)
 
-    # 組の部品は, この部品を使う側なので使うときに読む
+    # 組の部品はこの部品を使う側なので使うときに読む
     from ml_eda.cloudfields import attach_fields, cloud_fields
     from ml_eda.paired import attach_arrays
 
@@ -2607,7 +2607,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
     frame = data.frame
     result: dict = {"kind": data.kind, "count": int(len(frame))}
     findings = []
-    # (ロボットの実演は, 件がファイルでなく時刻なので切らない)
+    # (ロボットの実演は件がファイルでなく時刻なので切らない)
     if len(frame) >= MAX_FILES and "demonstrations" not in data.source:
         findings.append({
             "severity": "warning", "code": "too_many_files",
@@ -2757,7 +2757,7 @@ def describe_items(data: Data, seed: int = 0, sample: int = 200) -> dict:
         )
         findings.extend(unread_findings(data.source, "pointcloud"))
 
-        # 組の部品は, この部品を使う側なので使うときに読む
+        # 組の部品はこの部品を使う側なので使うときに読む
         from ml_eda.mixedkinds import cloud_findings
         from ml_eda.paired import paired_findings
 
@@ -2847,7 +2847,7 @@ def add_paired(result: dict, findings: list[dict], data: Data) -> None:
     ----------
     None
     """
-    # 組の部品は, この部品を使う側なので使うときに読む
+    # 組の部品はこの部品を使う側なので使うときに読む
     from ml_eda.filepairs import class_findings, file_findings
     from ml_eda.mixedkinds import every_findings
     from ml_eda.paired import paired_findings
@@ -2876,7 +2876,7 @@ def add_drafts(result: dict, source: dict) -> None:
     ----------
     None
     """
-    # 組の部品は, この部品を使う側なので使うときに読む
+    # 組の部品はこの部品を使う側なので使うときに読む
     from ml_eda.paired import optional_recipe, paired_recipe
 
     drafts = {"recommended": paired_recipe(source),

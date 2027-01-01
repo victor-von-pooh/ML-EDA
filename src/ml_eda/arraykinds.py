@@ -82,7 +82,7 @@ SHARED_PART, SHARED_SLACK = 0.4, {"rtol": 0.02, "atol": 1}
 SHARED_ORDER, SHARED_CHANCE = 0.6, 2.4
 
 # 種類の配列が全ての件で同じ値かを調べるときに, 初めから終わりまでに散らして先に比べ
-# る件の数. 違う値の配列の多くは, 残りの件を読まずに分かる
+# る件の数. 違う値の配列の多くは残りの件を読まずに分かる
 SAME_ITEMS = 5
 
 # 種類の名前が使えない (英数字が無い) ときの, 学習のコードでの名前
@@ -245,10 +245,10 @@ def choose_kinds(
         raise ValueError(
             f"{root.name} に、1 件が 2 つ以上の値を持つ配列がありません "
             f"({named(best.names)} は 1 件に 1 つの値です)。1 件に 1 つの値だけの"
-            "データは、表 (csv など) にしてから選んでください。"
+            "データは表 (csv など) にしてから選んでください。"
         )
 
-    # 正解の配列は, 組の相手から外す. 1 件に 1 つの値の正解は, ほかの値と同じく表
+    # 正解の配列は組の相手から外す. 1 件に 1 つの値の正解はほかの値と同じく表
     # の列にする
     parts = made_parts(places, best.way, best.groups, best.names, best.main)
     truths = [held.get(best.target) for held in parts.places.values()]
@@ -589,7 +589,7 @@ def readings(
 
         # 入力か正解を設定で選んだデータは, 前と同じ読み方のままにする. ただし, 1 件
         # に 1 つの値は入力の組に入らないので, 正解だけを選んだときも, 座標だけから
-        # 求める課題にしない. まとめた配列は, 比べる相手の件が同じファイルにある
+        # 求める課題にしない. まとめた配列は比べる相手の件が同じファイルにある
         compared = way != STACKED_WAY and given["input"] is None and (
             given["target"] is None or len(values) > 0
         )
@@ -611,7 +611,7 @@ def readings(
         )]
         if given["target"] is None and target is None and len(others) == 1:
             # 1 つの .npz と同じく, 残りが 1 つだけなら正解とみなす. 全ての件で同じ値
-            # の配列は, 入力が違うのに同じ答えになるので選ばない
+            # の配列は入力が違うのに同じ答えになるので選ばない
             if compared and is_same(
                 root, placed_kind(groups, others[0]), base
             ) and not is_same(root, placed_kind(groups, main), base):
@@ -831,7 +831,7 @@ def is_same(root: Path, places: list[str], base: Optional[Path]) -> bool:
     ----------
     same: bool
         同じ値か (比べる件が無いか, 数でないか, 2 つ以上の値が全て等しいか, 読めなけれ
-        ば False. 読めない理由は, この後の読み込みが伝える)
+        ば False. 読めない理由はこの後の読み込みが伝える)
     """
     if len(places) < 2:
         return False
@@ -1054,7 +1054,7 @@ def value_size(root: Path, place: str, base: Optional[Path]) -> float:
     Returns
     ----------
     size: float
-        2 乗の平均の平方根 (読めないか, 数でなければ 0. 理由は, この後の読み込み
+        2 乗の平均の平方根 (読めないか, 数でなければ 0. 理由はこの後の読み込み
         が伝える)
     """
     try:
@@ -1237,8 +1237,8 @@ def attach_kinds(
         の記録に main (入力の種類の名前) を足したもの) と, array_kinds (分け方の
         記録. way, main, names, target, items (件の数), 正解の配列の無い件と例,
         入力の無い正解の数と例, 組に入らないファイルの数と例, もう一方の分け方の
-        rival. その doubt は, 件の多さだけで選んだか. packed は, 種類の名前が .npz の
-        中の配列の名前か. values は, 1 件に 1 つの値なので表の列にした種類の
+        rival. その doubt は件の多さだけで選んだか. packed は種類の名前が .npz の
+        中の配列の名前か. values は 1 件に 1 つの値なので表の列にした種類の
         value_record の並び)
     """
     parts, items = kinds.parts, frame["path"].tolist()
@@ -1387,11 +1387,11 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
     answer = target or values.pop(single, single)
     answer = f"、正解は {answer}" if answer else ""
     rest = "" if not record.get("same") else (
-        f"{'、'.join(record['same'])} は、調べた全ての件で同じ値なので、座標など、全"
+        f"{'、'.join(record['same'])} は調べた全ての件で同じ値なので、座標など、全"
         "ての件に共通の配列とみなして、入力にも正解にも選んでいません。"
     )
     rest += (
-        f"{'、'.join(map(pair_text, pairs))} は、書き出しの入力データに選ぶと、モデルの入力と"
+        f"{'、'.join(map(pair_text, pairs))} は書き出しの入力データに選ぶと、モデルの入力と"
         "一緒に学習のコードに届きます。"
     ) if pairs else ""
     rest += (
@@ -1448,7 +1448,7 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
             ), [item["column"]]))
         if item["extra"]:
             findings.append(array_finding("warning", "paired_extra", (
-                f"{item['place']} のうち {item['extra']:,} 個は、組になる {main} の"
+                f"{item['place']} のうち {item['extra']:,} 個は組になる {main} の"
                 f"配列が無いので使いません (例: {'、'.join(item['extra_examples'])})。"
             ), [item["column"]]))
     if record["missing"]:
@@ -1459,7 +1459,7 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
         ), ["target"]))
     if record["extra"]:
         findings.append(array_finding("warning", "paired_extra", (
-            f"正解にした配列 {target} のうち {record['extra']:,} 個は、組になる "
+            f"正解にした配列 {target} のうち {record['extra']:,} 個は組になる "
             f"{main} の配列が無いので使いません (例: "
             f"{'、'.join(record['extra_examples'])})。"
         ), ["target"]))
@@ -1551,7 +1551,7 @@ def swapped_message(record: dict) -> str:
     ((option, value),) = rival_option(record["way"], rival).items()
     fix = f"「{OPTION_NAMES[option]}」を「{FOLDER_WAYS.get(value, value)}」"
     message = (
-        f"{named(record['names'])} は、配列の種類の名前ですか。1 回ごとの計算や"
+        f"{named(record['names'])} は配列の種類の名前ですか。1 回ごとの計算や"
         "条件の名前なら、種類と件を取り違えて読んでいます。その場合は、読み込みの"
         f"設定の{fix}にしてください。{named(rival['names'])} を配列の種類とし、"
         f"{rival['items']:,} 件として読み直します。"
@@ -1575,7 +1575,7 @@ def placed_names(root: Path) -> Optional[list[str]]:
         inputs と targets などのフォルダの名前 (無いものは除く. どちらも無ければ
         空. 学習用とテスト用のフォルダの下にあるもの (train/inputs など) も数え
         る). 正解の表の列で配列の場所を決めていれば None (表を読めないときも
-        None. 理由は, この後の読み込みが伝える)
+        None. 理由はこの後の読み込みが伝える)
     """
     table = root / METADATA_TABLE
     try:
@@ -1745,7 +1745,7 @@ def shares_lengths(
     """
     件ごとに長さの違う同じ形の配列で, 1 件の中の長さが対応しているかを返す関数
 
-    音の特徴と口の動きのように, 1 件に一緒に使う配列は, 長さがそろうか, 一緒に変わる
+    音の特徴と口の動きのように, 1 件に一緒に使う配列は長さがそろうか, 一緒に変わる
     ことが多い. 話し声と音楽のように, 別々に録ったクラスのフォルダでは, 同じ番号のフ
     ァイルでも長さは関係しない
 
@@ -2025,7 +2025,7 @@ def stacked_finding(root: Path, places: list[str]) -> Optional[dict]:
     if (reading.get("options") or {}).get("folders") != STACKED_WAY:
         return None
     found = array_finding("info", "pairable_files", (
-        f"{named(reading['names'])} は、先頭の軸の長さがそろっていますが、1 つの"
+        f"{named(reading['names'])} は先頭の軸の長さがそろっていますが、1 つの"
         f"ファイルを 1 件として、{len(places):,} 件と読みました。全ての件をまとめ"
         f"た配列なら、読み込みの設定「{OPTION_NAMES['folders']}」を「"
         f"{STACKED_NAME}」にすると、{reading['items']:,} 件として読めます。"

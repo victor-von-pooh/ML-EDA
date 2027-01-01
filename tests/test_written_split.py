@@ -85,7 +85,7 @@ def split_rows(
 ])
 def test_test_rows_never_move(part: dict, seed: int) -> None:
     """
-    テスト用の行は 1 行も学習用と検証用に入らず, 学習用の行は, 学習用か検証用のどちらか
+    テスト用の行は 1 行も学習用と検証用に入らず, 学習用の行は学習用か検証用のどちらか
     だけに入る
     """
     frame = parted()

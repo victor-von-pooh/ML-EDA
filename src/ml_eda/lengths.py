@@ -2,17 +2,17 @@
 件ごとに長さの違う配列 (メルスペクトログラムの 80 x 212 と 80 x 347, 動きの記録の
 時刻 x 関節の数など) を, 読むときに決めた長さにそろえる部品
 
-- そろえるのは, 件ごとに長さの違う軸が 1 つだけの配列. 足りない所はいつも後ろを埋め
+- そろえるのは件ごとに長さの違う軸が 1 つだけの配列. 足りない所はいつも後ろを埋め
   るので, 元の長さの列だけから, 埋めた所が分かる
-- どの件でも元の長さが同じ配列 (音と口の動き, 入力と正解など) は, 同じ長さにそろえ
+- どの件でも元の長さが同じ配列 (音と口の動き, 入力と正解など) は同じ長さにそろえ
   る. 別々に決めると, 片方だけが切られて時刻がずれるため
 - 長さを選んでいなければ, 一番長い件に合わせる. 少しの件だけ長さが違う (書き間違い
   か, 壊れたファイルかもしれない) ときと, メモリに載らないときは, そろえずに直し方を
   伝える
-- 埋めるのは, その件の平均. 0 で埋めると, 0 から離れた値 (300 K の周りの温度, 対数の
+- 埋めるのはその件の平均. 0 で埋めると, 0 から離れた値 (300 K の周りの温度, 対数の
   スペクトログラムなど) では, 標準化の平均と幅も, 学習で比べる正解もずれる. 値が全て整
-  数の配列は, 途中の値に意味の無い番号や印のことがあるので 0
-- 元の長さの列は, 正解の候補にもモデルの入力にも自動では選ばない. 長さだけで正解が当た
+  数の配列は途中の値に意味の無い番号や印のことがあるので 0
+- 元の長さの列は正解の候補にもモデルの入力にも自動では選ばない. 長さだけで正解が当た
   るデータで, 気付かずに良い数字が出るのを防ぐため
 """
 from collections import Counter
@@ -41,10 +41,10 @@ LENGTH_OPTION, FILL_OPTION, CUT_OPTION = (
 FILLS = {"mean": "その件の平均", "zero": " 0 ", "edge": "端の値"}
 CUTS = {"start": "先頭", "center": "真ん中"}
 
-# 元の長さを入れる列の名前 (入力の配列の長さ. 長さの違う配列は, 前に名前を付ける)
+# 元の長さを入れる列の名前 (入力の配列の長さ. 長さの違う配列は前に名前を付ける)
 LENGTH_COLUMN = "length"
 
-# 入力と正解の, 設定に書く名前. ほかの種類は, 種類の名前で書く
+# 入力と正解の, 設定に書く名前. ほかの種類は種類の名前で書く
 INPUT_KEY, TARGET_KEY, PAIRED_KEY = "input", "target", "paired"
 
 # 長さを選んでいないときにそろえる, 1 件の軸の数の上限. 軸が 3 つ以上あれば, 時刻ごと
@@ -54,7 +54,7 @@ AUTO_AXES = 2
 # 書き間違いか壊れたファイルとみなす, 長さの違う件の数と割合の上限
 SLIP_COUNT, SLIP_SHARE = 2, 0.1
 
-# 一番長い件が真ん中の長さのこの倍を超えれば, 短い長さを勧める. 勧める長さは, この割
+# 一番長い件が真ん中の長さのこの倍を超えれば, 短い長さを勧める. 勧める長さはこの割
 # 合の件が切れずに入る長さ
 LONG_RATIO, COVERED = 2, 0.95
 
@@ -173,7 +173,7 @@ def looks_other(root: Path, side: Side, counts: list[Optional[int]]) -> bool:
     other: bool
         そう見えれば True
     """
-    # 種類の部品は, この部品を使う側なので使うときに読む
+    # 種類の部品はこの部品を使う側なので使うときに読む
     from ml_eda.arraykinds import guess_kinds
 
     places = [str(place) for place in side.places]
@@ -278,7 +278,7 @@ def spatial_axes(
     長さをそろえた軸を, 形からの推定でチャンネルの軸にしていれば, 空間の軸に戻す関
     数
 
-    時刻の軸の長さは, たまたまチャンネルの数ほど短いこともあるため
+    時刻の軸の長さはたまたまチャンネルの数ほど短いこともあるため
 
     Parameters
     ----------
@@ -368,13 +368,13 @@ def check_unused(options: dict, stacked: bool) -> None:
     name = f"読み込みの設定「{OPTION_NAMES[LENGTH_OPTION]}」"
     if stacked:
         raise ValueError(
-            f"{name}は、全ての件を 1 つのファイルにまとめた配列では使えません。1 "
+            f"{name}は全ての件を 1 つのファイルにまとめた配列では使えません。1 "
             f"つのファイルが 1 件なら、「{OPTION_NAMES['folders']}」を「"
             f"{FOLDER_WAYS['class']}」にしてください。まとめた配列なら、「"
             f"{OPTION_NAMES[LENGTH_OPTION]}」を空にしてください。"
         )
     raise ValueError(
-        f"{name}は、先頭の軸を時刻として分けるときは使えません。1 つのファイルを "
+        f"{name}は先頭の軸を時刻として分けるときは使えません。1 つのファイルを "
         f"1 件にするなら、「{OPTION_NAMES[FRAMES_OPTION]}」を false にしてくだ"
         f"さい。時刻ごとに分けるなら、「{OPTION_NAMES[LENGTH_OPTION]}」を空にし"
         "てください。"
@@ -530,7 +530,7 @@ def whole_length(value: Any) -> int:
     )
     if length < 1:
         raise ValueError(
-            f"読み込みの設定「{OPTION_NAMES[LENGTH_OPTION]}」は、1 以上の整数で"
+            f"読み込みの設定「{OPTION_NAMES[LENGTH_OPTION]}」は 1 以上の整数で"
             f"書いてください (今は {value})。配列の種類ごとに変えるなら、"
             "mel=300, wave=76800 のように書きます。"
         )
@@ -590,7 +590,7 @@ def given_lengths(
     if not isinstance(value, dict):
         return {first: Given(whole_length(value))}
 
-    # 種類の名前が先. input と target は, 種類の名前が無いデータでも使える
+    # 種類の名前が先. input と target は種類の名前が無いデータでも使える
     known = {side.key: index for index, side in enumerate(sides)
              if side.key != PAIRED_KEY}
     known |= {side.word: index for index, side in enumerate(sides)}
@@ -833,7 +833,7 @@ def check_apart(
             for item in apart
         ]
         raise ValueError(
-            f"{joined([one.label, other.label])}は、ほとんどの件で長さが同じで"
+            f"{joined([one.label, other.label])}はほとんどの件で長さが同じで"
             "すが、"
             f"{len(apart):,} 件だけ違います (例: {named_examples(shown)})。時刻が"
             "ずれているか、壊れたファイルかもしれないので、そろえずに止めまし"
@@ -918,7 +918,7 @@ def check_room(
     ----------
     ValueError
         載らない場合 (勧める長さを添える. 短くしても載らなければ何もしない. 件を減
-        らすように伝えるのは, 読み込みの共通の確認)
+        らすように伝えるのは読み込みの共通の確認)
     """
     if room is None:
         return
@@ -955,7 +955,7 @@ def check_room(
         f"({count:,} 件で {whole / 2 ** 30:.1f} GB の見込み。使えるのは "
         f"{room / 2 ** 30:.1f} GB まで)。読み込みの設定「"
         f"{OPTION_NAMES[LENGTH_OPTION]}」に {option_text(sides, advice)} と書く"
-        f"と、{size:.1f} GB の見込みになります。それより長い {cut:,} 件は、後ろを"
+        f"と、{size:.1f} GB の見込みになります。それより長い {cut:,} 件は後ろを"
         "切ります。"
     )
 
@@ -1029,7 +1029,7 @@ def plan_lengths(
     }
     check_blank(sides, lengths)
 
-    # 長さを書いていない組は, 一番長い件に合わせる
+    # 長さを書いていない組は一番長い件に合わせる
     groups, chosen = [], {}
     for group in group_lengths(lengths):
         written = {given[index].length for index in group if index in given}
@@ -1038,7 +1038,7 @@ def plan_lengths(
         ):
             names = "と".join(sides[index].word for index in group)
             raise ValueError(
-                f"{names} は、どの件でも元の長さが同じです。時刻がずれないように"
+                f"{names} はどの件でも元の長さが同じです。時刻がずれないように"
                 f"、読み込みの設定「{OPTION_NAMES[LENGTH_OPTION]}」には、同じ長さ"
                 "を書いてください。"
             )
@@ -1082,7 +1082,7 @@ def check_blank(
     """
     入力か正解に長さが 0 の配列があれば, ファイルの名前を挙げて止める関数
 
-    ほかの種類は, 使うまで止めない (前から, 形の違う件として伝えている)
+    ほかの種類は使うまで止めない (前から, 形の違う件として伝えている)
 
     Parameters
     ----------
@@ -1150,7 +1150,7 @@ def is_plain(
     if 0 in group and doubt is not None and doubt(lengths[0]):
         return False
     if all(sides[index].key == PAIRED_KEY for index in group):
-        # 入力と正解のほかの種類で, 少しだけ形の違う件は, 前から件ごとに伝えている
+        # 入力と正解のほかの種類で, 少しだけ形の違う件は前から件ごとに伝えている
         counts = [Counter(item for item in lengths[index] if item is not None)
                   for index in group]
         plain = not any(group.values()) and not any(
@@ -1215,8 +1215,8 @@ def add_length_columns(
     Returns
     ----------
     added: tuple[pd.DataFrame, list[Optional[dict]]]
-        列を足した行と, 列の名前 (column) を足したそろえ方. 列の名前は, 入力なら
-        length, ほかは target_length や wave_length. どの件でも同じ長さの配列は, 前
+        列を足した行と, 列の名前 (column) を足したそろえ方. 列の名前は入力なら
+        length, ほかは target_length や wave_length. どの件でも同じ長さの配列は前
         の列を一緒に使う. 表に同じ名前の列があれば, 前に array_ を付ける
     """
     taken, named = {*map(str, frame.columns)}, []
@@ -1335,7 +1335,7 @@ def fit_materials(source: dict, recipe: dict) -> None:
     """
     組の配列の入力データに, 読み込みで決めたそろえ方を書く関数
 
-    新しい 1 件の入力データは, 書き出したレシピだけから学習と同じ形にする
+    新しい 1 件の入力データは書き出したレシピだけから学習と同じ形にする
 
     Parameters
     ----------
@@ -1389,7 +1389,7 @@ def length_findings(source: dict) -> list[dict]:
         )))
         findings += [array_finding(
             "warning", "apart_lengths",
-            f"{shown_name(key, name, kinds)}の {fitted['apart']:,} 件は、組になる"
+            f"{shown_name(key, name, kinds)}の {fitted['apart']:,} 件は組になる"
             "配列と元の長さが違います (例: "
             f"{'、'.join(fitted['apart_examples'])})。時刻がずれていないかを確認し"
             "てください。", [column]
@@ -1530,15 +1530,15 @@ def filled_text(
     Returns
     ----------
     text: str
-        「短い件は、後ろをその件の平均で埋めました」か, 埋めた値が配列ごとに違えば「短
-        い件の後ろは、入力をその件の平均、正解を 0 で埋めました」の形の文字
+        「短い件は後ろをその件の平均で埋めました」か, 埋めた値が配列ごとに違えば「短
+        い件の後ろは入力をその件の平均、正解を 0 で埋めました」の形の文字
     """
     held: dict[str, list[str]] = {}
     for key, name, _, fitted in items:
         held.setdefault(fitted["fill"], []).append(
             shown_name(key, name, kinds)
         )
-    text = "短い件は、後ろを" + FILLS[next(iter(held))] if len(held) == 1 else (
+    text = "短い件は後ろを" + FILLS[next(iter(held))] if len(held) == 1 else (
         "短い件の後ろは、" + "、".join(
             f"{joined(names)}を{FILLS[fill]}" for fill, names in held.items()
         ).replace(" 、", "、")
@@ -1581,7 +1581,7 @@ def fitted_finding(
     where = axis_text(fitted["axis"], axes)
     whole = "一番長い件の " if length == fitted["longest"] else ""
     parts = [
-        f"{names}は、件ごとに{where}が違うので ({fitted['shortest']:,} から "
+        f"{names}は件ごとに{where}が違うので ({fitted['shortest']:,} から "
         f"{fitted['longest']:,})、{whole}{length:,} にそろえました。"
         if fitted["shortest"] < fitted["longest"] else
         f"{names}の{where}を、{fitted['longest']:,} から {length:,} にしまし"
@@ -1595,7 +1595,7 @@ def fitted_finding(
         parts.append(
             f"{filled_text(items, kinds)} (埋めた所は全体の {share})。"
         )
-    parts.append(f"元の長さは、列 {column} に入れました。")
+    parts.append(f"元の長さは列 {column} に入れました。")
     if blank and any(kind == TARGET_KEY for kind, _, _, _ in items):
         parts.append("正解の埋めた所も、学習の誤差に数えます。")
     long = not cut and "advised" in fitted

@@ -228,7 +228,7 @@ def test_unreadable_folders(tmp_path: Path) -> None:
     heic.mkdir()
     (heic / "0.heic").write_bytes(b"\0\0\0\x18ftypheic")
     reason = check_place(heic)["reason"]
-    assert reason.startswith("heic の中のファイルは、")
+    assert reason.startswith("heic の中のファイルは")
     assert "jpg か png" in reason
 
 
@@ -254,7 +254,7 @@ def test_unused_label_table(tmp_path: Path) -> None:
     result = check_place(folder)
     assert result["readable"] is True and result["loader"] == "image_folder"
     assert result["notes"] == [(
-        "画像のラベルは、表 labels.csv の列 label から付けます。表に無い"
+        "画像のラベルは表 labels.csv の列 label から付けます。表に無い"
         "画像と、ラベルが空の画像は読みません。"
     )]
 
@@ -479,7 +479,7 @@ def test_locked_files(tmp_path: Path) -> None:
         root.chmod(0o755)
     assert result["readable"] is False
     assert result["reason"] == (
-        "photos は、読み出しの権限が無くて中を読めません。権限を付けてから、"
+        "photos は読み出しの権限が無くて中を読めません。権限を付けてから、"
         "選び直してください。"
     )
 
@@ -487,7 +487,7 @@ def test_locked_files(tmp_path: Path) -> None:
     table = tmp_path / "rows.csv"
     table.write_text("a,b\n1,2\n", encoding="utf-8")
     table.chmod(0o000)
-    reason = ("rows.csv は、読み出しの権限が無くて読めません。権限を付けて"
+    reason = ("rows.csv は読み出しの権限が無くて読めません。権限を付けて"
               "から、選び直してください。")
     try:
         assert check_place(table)["reason"] == reason
@@ -500,7 +500,7 @@ def test_locked_files(tmp_path: Path) -> None:
 
 def test_hidden_only(tmp_path: Path) -> None:
     """
-    名前が . で始まるものしか無いフォルダは, 名前を変えるよう案内し,
+    名前が . で始まるものしか無いフォルダは名前を変えるよう案内し,
     OS の置くファイルだけのフォルダは空のフォルダとすることを確認する
 
     Parameters
@@ -516,7 +516,7 @@ def test_hidden_only(tmp_path: Path) -> None:
     root = tmp_path / "photos"
     write_images(root / ".cat")
     (root / ".rows.csv").write_text("a\n1\n", encoding="utf-8")
-    reason = ("photos の中のファイルとフォルダは、名前が「.」で始まるので"
+    reason = ("photos の中のファイルとフォルダは名前が「.」で始まるので"
               "読みません。「.」で始まらない名前に変えてください。")
     assert check_place(root)["reason"] == reason
     with pytest.raises(ValueError) as error:
@@ -528,7 +528,7 @@ def test_hidden_only(tmp_path: Path) -> None:
     write_images(mixed / ".git")
     (mixed / ".DS_Store").write_bytes(b"\0")
     assert check_place(mixed)["reason"].startswith(
-        "mixed の中のファイルとフォルダは、名前が「.」で始まるので"
+        "mixed の中のファイルとフォルダは名前が「.」で始まるので"
     )
 
     # .DS_Store だけは空のフォルダ

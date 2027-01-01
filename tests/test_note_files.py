@@ -160,7 +160,7 @@ def test_notes_do_not_change_reading(
 def test_skipped_notes_are_told(tmp_path: Path) -> None:
     """
     文の件に入れなかった説明のファイルを気付きで伝えることと, 説明のファイルしか無い
-    フォルダは, 文の読み込みを選んだときだけ読むことを確認する関数
+    フォルダは文の読み込みを選んだときだけ読むことを確認する関数
 
     Parameters
     ----------

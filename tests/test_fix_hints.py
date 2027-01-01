@@ -308,7 +308,7 @@ def test_excel_title(tmp_path: Path, rows: list) -> None:
     book.save(path)
     result = check_place(path)
     assert result["readable"] is False
-    assert "シート「売上」は、表の上に題か空の行がある" in result["reason"]
+    assert "シート「売上」は表の上に題か空の行がある" in result["reason"]
     assert "表より上の行を消し" in result["reason"]
     assert "空の列にも名前を入れて保存し直してから選び直して" in result["reason"]
     with pytest.raises(ValueError) as error:

@@ -149,7 +149,7 @@ def test_rest_is_written_with_the_same_recipe(
 def test_columns_of_the_table_are_not_made(tmp_path: Path) -> None:
     """
     フォルダの名前の列でない分け方の列が無いときと, 分割のフォルダに置いていないとき
-    は, 選び直すように伝えて止まる. 表に元からある同じ名前の列は, その値のまま使う
+    は, 選び直すように伝えて止まる. 表に元からある同じ名前の列はその値のまま使う
 
     Parameters
     ----------

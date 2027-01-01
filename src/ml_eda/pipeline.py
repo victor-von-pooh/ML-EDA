@@ -352,7 +352,7 @@ def assign_splits(
     rng = np.random.default_rng(int(split.get("seed", 0)))
     n_valid, n_test = split_counts(len(frame), valid, test)
 
-    # 時刻の順は, 最後の部分を検証用とテスト用にする. 日時が空の行は, 順が決まらないの
+    # 時刻の順は最後の部分を検証用とテスト用にする. 日時が空の行は順が決まらないの
     # で学習用に置き, 割合は日時のある行の数で決める
     if method == "time":
         time = roles.get("time")
@@ -396,7 +396,7 @@ def assign_splits(
         labels = share_groups(groups, sizes, n_valid, n_test)
         return keys.map(lambda key: labels.get(key, "train"))
 
-    # 層化は, 全体の件数を目的の列の値ごとに比例して配る
+    # 層化は全体の件数を目的の列の値ごとに比例して配る
     if method == "stratified":
         target = roles.get("target")
         if not target:
@@ -482,7 +482,7 @@ def renewed_split(data: Data, split: dict) -> dict:
     """
     分け方の列に, 今は無い列 label を書いたレシピの分割を, 今の列に直す関数
 
-    前のバージョンは, 学習用とテスト用に分けたフォルダの音声と点群で, フォルダの名前
+    前のバージョンは学習用とテスト用に分けたフォルダの音声と点群で, フォルダの名前
     を列 label に入れていた. 今は列 folder_split (media.attach_splits) に入れ, label
     はその下のクラスのフォルダの名前にする
 
@@ -718,7 +718,7 @@ def group_time_splits(
     とテスト用にする関数
 
     グループを最初の時刻 (同じなら値の文字) の順に並べ, 行を並べた位置で件数
-    を切る. 境目をまたぐグループは, 時刻の順の分割の境目の時刻と同じく後ろの
+    を切る. 境目をまたぐグループは時刻の順の分割の境目の時刻と同じく後ろの
     分割にそろえる. 日時が全て空のグループは学習用に置き, 割合は残りのグループ
     の行の数で決める
 
@@ -794,7 +794,7 @@ def stratified_group_splits(
     同じグループを 1 つの分割にまとめ, 目的の列の値の割合を分割の間で
     近くする関数
 
-    グループの層は, そのグループの行で最も多い目的の値 (同じ数なら文字の
+    グループの層はそのグループの行で最も多い目的の値 (同じ数なら文字の
     小さい値). 検証用とテスト用の件数を層の行の数に比例して配り, 層ごと
     に無作為に並べたグループを, 入れると配った件数に近づく限り入れる
     (少し超えてもよい). 層で配り残した件数と超えた件数は次の層に回し,
@@ -922,7 +922,7 @@ def align_to_time(labels: pd.Series, times: pd.Series) -> pd.Series:
 
     店ごとの売上のように同じ時刻の行が複数ある場合, 件数で切ると境目の
     時刻が学習用と検証用の両方に入る (同じ日の他の店の値を学習に使う).
-    境目の時刻の行は, 後ろの分割にそろえる
+    境目の時刻の行は後ろの分割にそろえる
 
     Parameters
     ----------
@@ -1011,7 +1011,7 @@ def anomaly_labels(values: pd.Series, target: str) -> pd.Series:
             str(value) for value in values[invalid].drop_duplicates()[:3]
         ]
         raise ValueError(
-            f"異常の検知の正解の列 {target} は、異常を 1 か真、正常を 0 か偽"
+            f"異常の検知の正解の列 {target} は異常を 1 か真、正常を 0 か偽"
             f"にしてください (他の値: {', '.join(examples)})。"
         )
     labels = values.astype("int64")
@@ -1537,7 +1537,7 @@ def move_one(
     """
     群の行を 1 つ, 別の分割から群の行の無い分割に移す関数
 
-    移すのは, 移す元の分割の中で群の行の最も多い層の行を 1 つ無作為に
+    移すのは移す元の分割の中で群の行の最も多い層の行を 1 つ無作為に
     (同じ数なら層の値の文字の順の先)
 
     Parameters
@@ -2320,7 +2320,7 @@ def shape_data(
         表と時系列でない種類に表を整える手順がある場合と, 手順が失敗した
         場合と, 分割のフォルダが学習用でないものだけの場合
     """
-    # 書いた分け方の部品は, この部品を使う側なので使うときに読む
+    # 書いた分け方の部品はこの部品を使う側なので使うときに読む
     from ml_eda.writtensplit import with_lone_split
 
     # 表を整える手順の無いレシピは, 読み込んだデータのまま
@@ -2337,7 +2337,7 @@ def shape_data(
             quoted_step(spec["op"]) for spec in steps[:count]
         }))
         raise ValueError(
-            f"{names}は、表と時系列のデータだけで使えます。このデータの"
+            f"{names}は表と時系列のデータだけで使えます。このデータの"
             "種類では、手順から外してください。"
         )
     for spec in steps[:count]:
@@ -2362,7 +2362,7 @@ def first_fit(steps: list) -> int:
     position: int
         最初の値を学ぶ手順の位置 (無ければ手順の数)
     """
-    # それより前の手順は, 分割の前に全体にかけられる
+    # それより前の手順は分割の前に全体にかけられる
     position = next(
         (k for k, spec in enumerate(steps) if STEPS[spec["op"]].fit),
         len(steps)
@@ -2435,7 +2435,7 @@ def split_time_column(
     time = roles.get("time")
     if time and time != name:
         raise ValueError(
-            f"時系列として読んだデータは、読み方の日時の列「{time}」の順に"
+            f"時系列として読んだデータは読み方の日時の列「{time}」の順に"
             f"分けます。分割の時刻の列を「{time}」にするか、空にしてくださ"
             "い。"
         )
@@ -2538,7 +2538,7 @@ def undated_rows(
         (グループと時刻の組では, 日時が全て空のグループの行) と, 割合をかけた
         行の数
     """
-    # 需要の予測は, 日付が空の行があると読むときに止まる
+    # 需要の予測は日付が空の行があると読むときに止まる
     split = recipe["split"]
     method = split.get("method", "random")
     part = split.get(TRAIN_PART) or {} if taken else split
@@ -2587,7 +2587,7 @@ def undated_text(name: str, count: int, rest: int, grouped: bool) -> str:
         f"「{name}」が空の {count:,} 行"
     )
     text = (
-        f"{what}は、時刻の順が決まらないので学習用に入れました。割合は、残りの "
+        f"{what}は時刻の順が決まらないので学習用に入れました。割合は残りの "
         f"{rest:,} 行で決めています。使わないなら、"
         f"{quoted_step('filter_rows')}で「{name}」に値のある行だけを残してくだ"
         "さい。"
@@ -2700,7 +2700,7 @@ def overlap_findings(
                 f"{group} の同じ値が {overlap['values']} 個、学習用か検証用と、"
                 f"テスト用の両方にあります (例: {', '.join(overlap['examples'])}"
                 ")。データに書いてある分け方なので、そのままにしています。新しい "
-                f"{group} に当てはめたときの値は、テスト用での値より悪くなるこ"
+                f"{group} に当てはめたときの値はテスト用での値より悪くなるこ"
                 "とがあります。", [group]
             ))
         elif overlap["values"]:
@@ -2771,7 +2771,7 @@ def overlap_findings(
             ))
 
     # 同じ正解の配列 (1 つの正解に違う観測を組にした件など. 1 件に 1 つの
-    # 値の正解は, 違う件でも同じ値になるので数えない)
+    # 値の正解は違う件でも同じ値になるので数えない)
     if data.kind == "array" and recipe.get("target_steps") and (
         target in source.columns and target != group
     ):
@@ -2933,7 +2933,7 @@ def check_condition(params: dict, target: Optional[str]) -> None:
         )
     if name == target and column != target:
         raise ValueError(
-            f"目的変数 {target} を書き換えられるのは、column も目的変数の"
+            f"目的変数 {target} を書き換えられるのは column も目的変数の"
             "ときだけです。"
         )
 
@@ -2981,12 +2981,12 @@ def check_lead_steps(steps: list, target: Any, task: str) -> None:
         )
     if places[0] > first_fit(steps):
         raise ValueError(
-            f"手順 {places[0]} の{quoted_step('lead')}は、値を学ぶ最初の"
+            f"手順 {places[0]} の{quoted_step('lead')}は値を学ぶ最初の"
             "手順より前に置いてください。分割の前に全ての行で先の値を読む"
             "ためです。"
         )
 
-    # 先の値の過去の値は, 決める時点ではまだ分からない値を含む
+    # 先の値の過去の値は決める時点ではまだ分からない値を含む
     for number, spec in enumerate(steps[places[0]:], places[0] + 1):
         if spec["op"] != "lag":
             continue
@@ -3066,7 +3066,7 @@ def run_step(
     ValueError
         手順が失敗した場合 (番号と手順の名前を添える)
     """
-    # 表を整える手順は, 先に shape_data で読み込んだ表にかけた
+    # 表を整える手順は先に shape_data で読み込んだ表にかけた
     if spec["op"] in SHAPE_STEPS:
         spec["state"] = {}
         return frame
@@ -3229,7 +3229,7 @@ def apply_recipe(
     steps = recipe["steps"] if upto is None else recipe["steps"][:upto]
 
     # 分割の前の手順, 分割, 分割の後の手順. 分割に使う日時とグループの
-    # 列は, 手順で落としても使えるように別の列へのコピー
+    # 列は手順で落としても使えるように別の列へのコピー
     framed = (data.source.get("array_choice") or {}).get("frames") or (
         data.source.get("sound_split")
     )
@@ -3586,15 +3586,15 @@ def prepare(
         回帰の目的の列が数値でない場合, 数値の配列を予測するレシピで正解が
         無い場合
     """
-    # 多視点の撮影は, 今は読み込みと分析だけ
+    # 多視点の撮影は今は読み込みと分析だけ
     if data.kind == "capture":
         raise ValueError(
-            "多視点の撮影は、今は読み込みと分析だけです (前処理と書き出し"
-            "は、多視点の学習の正解の形が決まってから)。"
+            "多視点の撮影は今は読み込みと分析だけです (前処理と書き出し"
+            "は多視点の学習の正解の形が決まってから)。"
         )
     if data.kind == "graph":
         raise ValueError(
-            "グラフは、1 行を 1 件とする表にできないので、表の前処理は使えません。"
+            "グラフは 1 行を 1 件とする表にできないので、表の前処理は使えません。"
             "書き出しでは、頂点と辺の値を、つながりを保ったまま書きます。"
         )
 
@@ -3651,7 +3651,7 @@ def prepare(
         raise ValueError(f"目的変数 {target} が手順で消えました。")
 
     # 複数の正解の列 (range の lead は目的の列 (今の値) を落とし, 最初の
-    # 先の値の列を target にする. 1 列だけの targets は, target に書いた
+    # 先の値の列を target にする. 1 列だけの targets は target に書いた
     # ときと同じ形で書き出す)
     ranged = lead_labels(recipe["steps"], target)
     named = recipe.get("targets") or []
@@ -3719,7 +3719,7 @@ def prepare(
         for n in names
     }
 
-    # 書いた分け方の部品は, この部品を使う側なので使うときに読む
+    # 書いた分け方の部品はこの部品を使う側なので使うときに読む
     from ml_eda.writtensplit import part_record, part_text
 
     # 分割をまたぐグループと画像の重なり (文は注意にも足す)
@@ -4105,7 +4105,7 @@ def preview(
     late, notes = shape_data(data, second, upto)
     if 0 < upto <= shape_count(loaded["steps"]):
         # 表を整える手順の前と後は, 整えた表そのもの (役割の列の確認と
-        # 分割は, 整え終えた表にだけかける)
+        # 分割は整え終えた表にだけかける)
         before = early.frame.copy()
         after = late.frame.copy()
     else:
@@ -4251,7 +4251,7 @@ def start_writing(
         places = (final, make_holder(name))
         return places
 
-    # 置き換えられるのは, 前に書き出したデータセットだけ
+    # 置き換えられるのは前に書き出したデータセットだけ
     if final.exists():
         if not overwrite:
             raise FileExistsError(f"{final} は既にあります。")
@@ -4368,7 +4368,7 @@ def keep_times(
     学習の実験は dataset.yaml のハッシュ値をデータセットの目印に残す.
     中身が同じ書き出し直しで時刻だけが替わると, 学習し直す必要が無いのに
     目印が違ってしまうため. 戻す時刻は作った時刻 (created_at) と, 元の
-    ファイルを変えた時刻 (source.modified). 同じとするのは, dataset.yaml
+    ファイルを変えた時刻 (source.modified). 同じとするのは dataset.yaml
     以外のファイルがバイトまで同じで, dataset.yaml も前の時刻にすれば
     同じ文字になる場合だけ. 前のデータセットが無いか読めなければ何も
     しない
@@ -4475,7 +4475,7 @@ def shared_source(data: Data, value: Optional[str] = None) -> dict:
     バージョン 1 の書き出しの source に書く, 手元の場所を除いたコピーを返す関数
 
     データセットは人に渡すことがあるので, 読み込んだ場所 (path) と 1 件の
-    場所の基 (root) は名前 (name) だけにする. 表と時系列は, 読み込んだ表の
+    場所の基 (root) は名前 (name) だけにする. 表と時系列は読み込んだ表の
     列の名前の並び (columns) を添える
 
     Parameters
@@ -4683,14 +4683,14 @@ def export_dataset(
         if prepared.demand is not None:
             info["demand"] = to_plain(prepared.demand)
         # 学習したときの値 (書き出した後の段階が, 学習と同じ読み方で値を読む
-        # ため). 元の値が分かるのは, 元の表のある書き出しのときだけ
+        # ため). 元の値が分かるのは元の表のある書き出しのときだけ
         written = describe_written(
             info, prepared.recipe, data.frame,
             prepared.positions.get("train"), prepared.target_kinds
         )
         if written is not None:
             info["written"] = written
-        # 表と時系列は, 学習用と検証用に入った元の行の指紋 (推論で学習に
+        # 表と時系列は学習用と検証用に入った元の行の指紋 (推論で学習に
         # 使った行を見分けるため)
         if data.kind in ("table", "timeseries") and prepared.positions:
             targets = learned_targets(data, prepared)
@@ -5130,7 +5130,7 @@ class Dataset:
             同じ並び (行の名前は 0 からの位置. 表を整える手順があれば,
             shape で整えた後の表の並び) で, 行を落とす手順で落ちた
             行は欠損. 落ちた行と手順の名前は result.attrs["dropped"] (行の
-            位置から手順の名前). 重複を除く手順は, 後ろに過去の値の列を
+            位置から手順の名前). 重複を除く手順は後ろに過去の値の列を
             作る手順 (lag) があるときだけかけ, 除いた行には残した行の値を
             入れる. そのうち自分の値が残した行と違う行は
             result.attrs["copied"] (行の位置から, 残した行の位置)
@@ -5140,7 +5140,7 @@ class Dataset:
         ValueError
             同じ名前の列がある場合と, 前処理に要る列が無い場合
         """
-        # 同じ名前の列は, どちらを使うか決められない
+        # 同じ名前の列はどちらを使うか決められない
         names = [str(name) for name in frame.columns]
         twins = sorted({name for name in names if names.count(name) > 1})
         if twins:
@@ -5922,7 +5922,7 @@ def load_dataset(
     Returns
     ----------
     dataset: Union[Dataset, GraphDataset]
-        説明, 分割ごとの表, 当てはめたレシピ. グラフ (バージョン 5) は, 値を
+        説明, 分割ごとの表, 当てはめたレシピ. グラフ (バージョン 5) は値を
         whole か joined で受け取る GraphDataset
 
     Raises
@@ -6022,7 +6022,7 @@ def read_split_csv(file: Path, info: dict) -> pd.DataFrame:
     frame = pd.read_csv(file)
     options = (info.get("source") or {}).get("options") or {}
 
-    # 前処理で数に変えた列は, 文字に戻さない
+    # 前処理で数に変えた列は文字に戻さない
     changed = {
         item["name"] for item in info.get("features") or []
         if item["dtype"] not in ("object", "str", "string")
@@ -6851,7 +6851,7 @@ def model_inputs(
         # 学習済みのモデルの tokenizer の文は input_ids と attention_mask の 2 つ.
         # 学習済みのモデルの特徴の抽出の音声は feature extractor の入力の名前.
         # 学習済みのモデルの画像の前処理の画像は pixel_values.
-        # 自前の語彙の文は, 埋め込みに要る語彙の大きさも (書き出したレシピ
+        # 自前の語彙の文は埋め込みに要る語彙の大きさも (書き出したレシピ
         # から)
         step = pretrained_step(place, info)
         if step is not None and step["op"] == "pretrained_tokenizer":
@@ -6916,7 +6916,7 @@ def model_inputs(
         )
         return result
 
-    # 数値の配列は, 入力の標準化の値 (推論の Notebook が入力を標準化する
+    # 数値の配列は入力の標準化の値 (推論の Notebook が入力を標準化する
     # ため) と, 正解の配列の形と, そのチャンネルの数
     if info.get("kind") == "array":
         side = (info.get("arrays") or {}).get("target")

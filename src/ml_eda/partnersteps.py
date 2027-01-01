@@ -1,7 +1,7 @@
 """
 件と種類の違う組の相手 (写真の件の音声など) をそろえる, 1 件ごとの前処理の下書き
 
-件の側の手順は, 種類の違う相手にはかからない. 実際に録った音声は長さがほとんどそろわ
+件の側の手順は種類の違う相手にはかからない. 実際に録った音声は長さがほとんどそろわ
 ないので, 相手だけにかける手順を, 書き出しの下書きに初めから入れる. 手順の順と数は,
 ML-Quest の式で組み立てる課題の下書きと同じにする (同じデータを, どちらから始めても,
 同じ長さと大きさにするため)
@@ -13,7 +13,7 @@ from typing import Optional
 from ml_eda.names import quoted_step
 
 # これより長い (サンプルの数) 音声は, 1 件でもメモリに入らないことがあるので, 始めの
-# 所だけを使う. 使う長さは, 候補 (秒. 長い順) のうち, 1 件のサンプルの数が上限までの
+# 所だけを使う. 使う長さは候補 (秒. 長い順) のうち, 1 件のサンプルの数が上限までの
 # もの
 WHOLE_SAMPLES, PART_SAMPLES = 10 * 44_100, 100_000
 WAYS = (8, 4, 2, 1, 0.5, 0.25)
@@ -23,11 +23,11 @@ WAYS = (8, 4, 2, 1, 0.5, 0.25)
 # たデータでは, もっと多くの件がそろう
 COMMON_PART = 4
 
-# 長い辺がこれより大きい画像は, この長さまで縮める. 縮めた後の辺をそろえる倍数と, 大き
+# 長い辺がこれより大きい画像はこの長さまで縮める. 縮めた後の辺をそろえる倍数と, 大き
 # さのそろった画像を縮めてよい, 縮めた後の短い辺の下限 (細長い画像は縮めない)
 LONG_SIDE, SIDE_STEP, SHORT_SIDE = 256, 8, 64
 
-# 点群の点の数は, この割合の件で同じ点を重ねずに済む, 2 の累乗の数にそろえる. 点ど
+# 点群の点の数はこの割合の件で同じ点を重ねずに済む, 2 の累乗の数にそろえる. 点ど
 # うしの近さの計算は点の数の 2 乗で増えるので, 上限を置く. 点の数のそろった点群は,
 # LARGE_CLOUD より多いときだけ間引く
 FULL_RATE, MOST_POINTS, LARGE_CLOUD = 0.9, 1024, 2048
@@ -35,7 +35,7 @@ FULL_RATE, MOST_POINTS, LARGE_CLOUD = 0.9, 1024, 2048
 # 色の数ごとの, 色の形式をそろえる手順
 COLOR_STEPS = {3: "rgb", 1: "grayscale"}
 
-# 縦横の比がこの割合より違う画像は, そろえると形がゆがむとみなす
+# 縦横の比がこの割合より違う画像はそろえると形がゆがむとみなす
 BENT_RATE = 0.02
 
 # 手順ごとの, 何をどうそろえるかの文
@@ -97,7 +97,7 @@ def sound_fit(record: dict, heads: list[dict]) -> dict:
     fit: dict = {"steps": [], "large": False, "cut": 0, "filled": 0}
     if not heads:
         return fit
-    # 長さは, 周波数をそろえた後で比べる
+    # 長さは周波数をそろえた後で比べる
     rate = record["rate"]
     lengths = [-(-head["shape"][1] * rate // head["rate"]) for head in heads]
     (channels, count), middle = sound_form(
@@ -237,7 +237,7 @@ def picture_fit(record: dict, heads: list[dict]) -> dict:
         return fit
     height, width = small if fit["large"] else common
 
-    # 色は, 形がそろわないときだけそろえる. 読み込みが付けた手順 (色をそろえる手順か, 元
+    # 色は形がそろわないときだけそろえる. 読み込みが付けた手順 (色をそろえる手順か, 元
     # の数で使う手順) があれば変えない
     if record["odd"] and channels in COLOR_STEPS and not record["steps"]:
         fit["steps"].append({"op": COLOR_STEPS[channels]})
@@ -268,7 +268,7 @@ def cloud_fit(record: dict, heads: list[dict]) -> dict:
     fit: dict
         steps, large, cut, filled, least, most, lost (partner_fit を参照)
     """
-    # 位置が数でない点は, 点の数をそろえる手順が除く
+    # 位置が数でない点は点の数をそろえる手順が除く
     sizes = sorted(head["shape"][0] - head["lost"] for head in heads)
     lost = sum(head["lost"] > 0 for head in heads)
     fit: dict = {"steps": [], "large": False, "cut": 0, "filled": 0,
@@ -302,7 +302,7 @@ def fit_text(item: dict) -> str:
     text: str
         手順, 変わる件の数, 理由
     """
-    # ML-Quest は, この文の「入力データ … の 1 件ごとの前処理に」から後ろを, 自分の下書きの文
+    # ML-Quest はこの文の「入力データ … の 1 件ごとの前処理に」から後ろを, 自分の下書きの文
     # に替える. 書き出しを変えるときは, ML-Quest も一緒に変える
     fit, makers = item["fit"], {"audio": sound_text, "pointcloud": cloud_text}
     steps = [step for step in [*item["steps"], *fit["steps"]]
@@ -349,7 +349,7 @@ def reason_text(item: dict) -> str:
     Returns
     ----------
     text: str
-        文 (形がそろっているか, 長いか大きいので小さくするなら空. 点群の点の数は, 1
+        文 (形がそろっているか, 長いか大きいので小さくするなら空. 点群の点の数は 1
         つの件に合わせるものではないので空)
     """
     fit = item["fit"]
@@ -440,7 +440,7 @@ def picture_text(item: dict) -> str:
         fit["changed"] and not fit["large"]
     ) else ""
     if fit["bent"]:
-        text += f"縦横の比が違う {fit['bent']:,} 件は、形がゆがみます。"
+        text += f"縦横の比が違う {fit['bent']:,} 件は形がゆがみます。"
     if fit["large"]:
         text += (
             f"元の画像は {width:,} x {height:,} と大きいので、縮めてあります。細か"
@@ -490,7 +490,7 @@ def uneven_text(item: dict) -> str:
         点の数の範囲と, そろえる手順
     """
     fit = item["fit"]
-    text = (f"点群 {item['name']} は、点の数が件ごとに違います ({fit['least']:,}"
+    text = (f"点群 {item['name']} は点の数が件ごとに違います ({fit['least']:,}"
             f" 点から {fit['most']:,} 点)。{fit_text(item)}")
 
     return text
@@ -519,7 +519,7 @@ def large_message(item: dict) -> Optional[str]:
         return None
     noun = {
         "audio": "は長い音声です", "image": "は大きい画像です",
-        "pointcloud": f"は、1 件に {fit.get('most', 0):,} 点の点群です"
+        "pointcloud": f"は 1 件に {fit.get('most', 0):,} 点の点群です"
     }[item["kind"]] if fit["large"] else (
         f"のうち {fit['lost']:,} 件には、位置が数でない点があります"
     )

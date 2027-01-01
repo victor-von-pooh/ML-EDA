@@ -2,12 +2,12 @@
 画像どうし, 音声どうしのファイルの組 (ぼけた画像ときれいな画像, 混ざった音と
 元の音, 続きの 2 枚の画像など)
 
-組の相手は, 名前の 1 か所だけが違うファイル (blur/001.png と sharp/001.png,
+組の相手は名前の 1 か所だけが違うファイル (blur/001.png と sharp/001.png,
 001_blur.png と 001_sharp.png, 001/mix.wav と 001/voice.wav) か, 正解の表
 metadata.csv の列か transforms.json の 1 枚の項目 (depth_file_path など) に場所
 を書いたファイル. 片方を件とし, 相手の場所を表の列に入れて, 書き出しでは入力データ
 (materials) の種類 image か audio として読む.
-同じ名前のファイルがそろうフォルダは, クラスごとのフォルダのこともあるので,
+同じ名前のファイルがそろうフォルダはクラスごとのフォルダのこともあるので,
 読み込みの設定 folders で組を選んだときだけ組にし, ほかでは気付きで伝える.
 数値の配列のフォルダを組として読むとき (arraykinds) と, 画像と音声のように種類の
 違うファイルを組にするとき (mixedkinds) も, 同じ分け方の候補を使う
@@ -45,7 +45,7 @@ from ml_eda.partnersteps import (
 
 # 読み込みの設定 folders の値 (フォルダの名前をクラスにするか, 名前の 1 か所だけが
 # 違うファイルを組にするか) と, 画面に出す名前. pair は名前の違う所を推定し, 続く 2
-# つは, 推定が違ったときに選ぶ
+# つは推定が違ったときに選ぶ
 FOLDER_WAYS = {
     "class": "クラス", "pair": "組",
     "pair_folder": "組 (フォルダごとに種類が違う)",
@@ -116,7 +116,7 @@ NEGATIVE_MARK = -1
 PLAIN_LIMIT = 1e15
 
 # 間が狭くても, 印かもしれないと伝える, 65,535 の画素の割合. 伸ばした画像で
-# 65,535 になるのは, 一番大きい画素だけ (32 x 24 の 1 枚で 0.13 %) のため
+# 65,535 になるのは一番大きい画素だけ (32 x 24 の 1 枚で 0.13 %) のため
 MARK_SHARE = 0.01
 
 # 似ているかを調べるときの, 画像の縦横と, 音声から取る点の数と秒
@@ -129,7 +129,7 @@ KIND_WORDS = {
     "image": {"base": "picture", "example": "ぼけた画像ときれいな画像"},
     "audio": {"base": "sound", "example": "混ざった音と元の音"},
 
-    # 点群は, 写真の相手にするときだけ
+    # 点群は写真の相手にするときだけ
     "pointcloud": {"base": "cloud", "example": ""},
 }
 
@@ -202,7 +202,7 @@ def is_known(name: str, words: tuple[str, ...]) -> list[int]:
     Returns
     ----------
     found: list[int]
-        順番 (英字の語は, 区切られた語として入っているものだけ. 無ければ空)
+        順番 (英字の語は区切られた語として入っているものだけ. 無ければ空)
     """
     tokens = re.findall(r"[a-z]+", name.lower())
     found = [index for index, word in enumerate(words)
@@ -269,7 +269,7 @@ def divisions(
         読むディレクトリからの場所
     depths: Mapping[str, int] = MappingProxyType({})
         カメラの位置が付いた場面の写真なら, 場面のフォルダの深さ. 違う場面の写真
-        と, 同じ場面を違う向きから撮った写真は, 組の相手ではない
+        と, 同じ場面を違う向きから撮った写真は組の相手ではない
     chosen: str = "pair"
         読み込みの設定 folders の値 (WAY_SPOTS のキー)
     lone: bool = False
@@ -516,7 +516,7 @@ def guess_pairs(
     guess: Optional[dict]
         main (件にする側の名前), others (相手の名前), names (組として読んだと
         きの相手の入力データの名前. ほかの列と重なれば変わる), way (名前の違う所),
-        count (相手のそろった組の数), alike (組とみなすか. 写真と深度の組は, 明
+        count (相手のそろった組の数), alike (組とみなすか. 写真と深度の組は明
         るさの分かれ方が似ないことも多いので, 名前で分かれば True. ほかは, 同じ
         組どうしの中身が, ほかの組より似ているかで, 組が少なくて分からなければ
         None). 組の形でないか, 相手の欠けた件があって alike が True でなければ
@@ -639,7 +639,7 @@ def extensions_of(kind: str) -> tuple:
     extensions: tuple
         小文字の拡張子
     """
-    # 音声の部品は, この部品を使う側なので使うときに読む
+    # 音声の部品はこの部品を使う側なので使うときに読む
     from ml_eda.audio import AUDIO_EXTENSIONS
 
     kinds = {"image": IMAGE_EXTENSIONS, "pointcloud": CLOUD_EXTENSIONS}
@@ -848,7 +848,7 @@ def frame_groups(
     Returns
     ----------
     groups: list[Group]
-        項目ごとの組 (件に 1 つも当たらない項目は組にしない). 列の名前は, 項目の
+        項目ごとの組 (件に 1 つも当たらない項目は組にしない). 列の名前は項目の
         名前から終わりの _file_path か _path を除いたもの
     """
     groups = [
@@ -978,7 +978,7 @@ def attach_files(
     if not groups:
         return frame
 
-    # 名前は, 読み込みが作る列, 正解の表の列, 組にした配列に重ねない
+    # 名前は読み込みが作る列, 正解の表の列, 組にした配列に重ねない
     taken = {*frame.columns, *METADATA_KINDS[kind]["made"], "label"}
     used = {item["name"].lower() for item in source.get("paired_arrays") or []}
     records, frame = [], frame.copy()
@@ -1382,7 +1382,7 @@ def split_pointed(
         (相手を指す列が無ければ, 画像はそのままで空の辞書). 表に自分の行も
         ある画像 (続きの画像を指す表の 2 枚目など) は, 件にも残す
     """
-    # 音声の部品は, この部品を使う側なので使うときに読む
+    # 音声の部品はこの部品を使う側なので使うときに読む
     from ml_eda.audio import split_target_audio
 
     _, record = split_target_audio(table, root, files, kind)
@@ -1448,7 +1448,7 @@ def split_frames(
     ----------
     split: tuple[list[Path], list[FrameFiles]]
         件にする画像と, 項目ごとの指された画像. 自分も写真である画像 (次の写真を
-        指す項目など) は, 件にも残す
+        指す項目など) は件にも残す
     """
     places = [file.relative_to(root).as_posix() for file in files]
     beside, left = frame_files(root, places, base)
@@ -1472,7 +1472,7 @@ def files_recipe(source: dict) -> list[dict]:
     materials: list[dict]
         レシピの materials の要素. 先頭の入力データと同じ種類なら, 大きさをそろえる
         align を付ける. 種類が違えば, その入力データだけをそろえる手順を入れる. 正解の表
-        が指す音声は, 目的変数にもできるので入れない
+        が指す音声は目的変数にもできるので入れない
     """
     materials = [
         {"name": item["name"], "kind": item["kind"],
@@ -1538,13 +1538,13 @@ def pair_message(item: dict) -> str:
         "beside": f"{owner}を 1 件ずつのデータとし、拡張子だけが違う同じ名前の"
                   f"{noun} {count} 件と組にしました",
         "table": f"正解の表 {METADATA_TABLE} の列「{place}」に場所を書いた{noun} "
-                 f"{count} 件を組にしました。この{noun}は、1 件ずつのデータには"
+                 f"{count} 件を組にしました。この{noun}は 1 件ずつのデータには"
                  "数えていません",
         # 件の側から見た表では, 相手の列の名前が元の表と違うことがある
         "crossed": f"正解の表 {METADATA_TABLE} に場所を書いた{noun} {count} 件"
                    f"を、列「{place}」の相手として組にしました",
         "frame": f"カメラの位置のファイルの項目 {place} に場所を書いた{noun} "
-                 f"{count} 件を、写真と組にしました。この{noun}は、1 件ずつのデー"
+                 f"{count} 件を、写真と組にしました。この{noun}は 1 件ずつのデー"
                  "タには数えていません",
     }
     way = "crossed" if item["layout"] == "table" and (
@@ -1629,7 +1629,7 @@ def file_findings(source: dict, kind: str) -> list[dict]:
         if item.get("rates") and "main_kind" in item:
             found.append(("warning", "paired_rates", (
                 f"{METADATA_KINDS[item['kind']]['noun']} {item['name']} のうち "
-                f"{item['rates']:,} 件は、サンプリング周波数がほかと違います (最も"
+                f"{item['rates']:,} 件はサンプリング周波数がほかと違います (最も"
                 f"多いのは {item['rate']:,} Hz)。" + (
                     # 形の気付きがあれば, 手順はそこで伝える
                     "" if item["odd"] else fit_text(item)
@@ -1637,7 +1637,7 @@ def file_findings(source: dict, kind: str) -> list[dict]:
             ), columns))
         elif item.get("rates"):
             found.append(("warning", "paired_rates", (
-                f"{noun} {item['name']} のうち {item['rates']:,} 件は、組の相手と"
+                f"{noun} {item['name']} のうち {item['rates']:,} 件は組の相手と"
                 "サンプリング周波数が違います。同じ時刻の音を比べられるように、"
                 f"1 件ごとの前処理に{quoted_step('resample')}を足してください。"
             ), columns))
@@ -1651,7 +1651,7 @@ def file_findings(source: dict, kind: str) -> list[dict]:
             "main_kind" in item for item in source.get("paired_files") or []
         ) else noun
         found.append(("warning", "unpaired_files", (
-            f"{thing} {outside['count']:,} 件は、組の置き方に合わないので使って"
+            f"{thing} {outside['count']:,} 件は組の置き方に合わないので使って"
             f"いません (例: {'、'.join(outside['examples'])})。"
         ), []))
     findings = [
@@ -1772,7 +1772,7 @@ def number_messages(item: dict) -> list[tuple[str, str, str]]:
         "なら 0.001)。"
     )
     messages = [("info", "paired_numbers", (
-        f"{name} は、1 色の 16 ビットか浮動小数の画像です。明るさでなく、深度のよ"
+        f"{name} は 1 色の 16 ビットか浮動小数の画像です。明るさでなく、深度のよ"
         "うな数を書いた画像とみなし、0 から 1 に縮めずに、元の数で使います。調べ"
         f"た {numbers['seen']:,} 件では、{f'0 と {told}' if apart else '0'} で"
         f"ない値は {shown_number(numbers['least'])} から {shown_number(most)} で"
@@ -1800,7 +1800,7 @@ def number_messages(item: dict) -> list[tuple[str, str, str]]:
     elif zeros:
         messages.append(("warning", "paired_zeros", (
             f"{name} の画素の約 {shown_share(zeros)} % は 0 です。深度のカメラ"
-            "は、測れなかった所を 0 と書くことが多いです。そのまま正解にすると、測"
+            "は測れなかった所を 0 と書くことが多いです。そのまま正解にすると、測"
             "れなかった所の深度を 0 と学びます。0 より大きい画素だけで、誤差を計算"
             "してください。"
         )))
@@ -1839,10 +1839,10 @@ def odd_message(item: dict) -> str:
     shape = " x ".join(map(str, item["shape"]))
     examples = "、".join(item["odd_examples"])
     if "main_kind" in item and is_scattered(item):
-        told = (f"{noun} {item['name']} は、形が 1 件ごとに違います (先頭の件は "
+        told = (f"{noun} {item['name']} は形が 1 件ごとに違います (先頭の件は "
                 f"{shape}、例: {examples})。")
     else:
-        told = (f"{noun} {item['name']} のうち {item['odd']:,} 件は、形がほかと違"
+        told = (f"{noun} {item['name']} のうち {item['odd']:,} 件は形がほかと違"
                 f"います (最も多い形は {shape}、例: {examples})。")
     message = told + (
         fit_text(item) if "main_kind" in item else
@@ -1870,7 +1870,7 @@ def table_findings(data: Data) -> list[dict]:
         列ごとに相手のある件の数と, 組として読む選び方の気付き (画像でないか, 表が
         無いか, 場所のとおりの画像が 1 つも無ければ空)
     """
-    # 音声の部品は, この部品を使う側なので使うときに読む
+    # 音声の部品はこの部品を使う側なので使うときに読む
     from ml_eda.audio import pointed_keys, target_audio_columns
 
     metadata = data.source.get("metadata")
@@ -1897,7 +1897,7 @@ def table_findings(data: Data) -> list[dict]:
     told = "、".join(f"「{name}」は {count:,} 件"
                     for name, count in counts.items())
     short = "" if min(counts.values()) == total else (
-        "場所を書いていない件と、その場所に画像が無い件は、その列の相手が欠けたま"
+        "場所を書いていない件と、その場所に画像が無い件はその列の相手が欠けたま"
         "まになります。"
     )
     findings = [{
@@ -1940,10 +1940,10 @@ def class_findings(data: Data) -> list[dict]:
     written = table_findings(data)
     if written or "label_table" in source:
         return written
-    # 種類の違う組の部品は, この部品を使う側なので使うときに読む
+    # 種類の違う組の部品はこの部品を使う側なので使うときに読む
     from ml_eda.mixedkinds import mixed_findings
 
-    # 区間に分けた録音は, 元のファイルの名前で見分ける
+    # 区間に分けた録音は元のファイルの名前で見分ける
     column = "file" if source.get("sound_split") else "path"
     guess = described_guess(
         Path(source["root"]), data.kind,
@@ -2009,7 +2009,7 @@ def check_files_recipe(data: Data, recipe: dict) -> None:
     ----------
     ValueError
         組の列を目的変数に選んだ場合 (場所の文字を, 1 件ずつ別のクラスと取り
-        違えるため. 正解の表が指す音声は, 正解の音声にできるので除く)
+        違えるため. 正解の表が指す音声は正解の音声にできるので除く)
     """
     targets = {recipe.get("target") or data.roles.get("target"),
                *(recipe.get("targets") or [])}
@@ -2038,7 +2038,7 @@ def unused_files_notes(data: Data, recipe: dict) -> list[str]:
     Returns
     ----------
     notes: list[str]
-        注意 (無ければ空. 正解の表が指す音声は, 選ばなくてもよい列なので除く)
+        注意 (無ければ空. 正解の表が指す音声は選ばなくてもよい列なので除く)
     """
     chosen = {item.get("column") for item in recipe.get("materials") or []}
     unused = [

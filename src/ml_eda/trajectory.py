@@ -428,7 +428,7 @@ def arrow_values(
         values, missing, kind = text_values(text, kind, name)
         return values, missing, kind
 
-    # 全て null の列は, 欠けだけの列として決まった型で
+    # 全て null の列は欠けだけの列として決まった型で
     missing = array.is_null().to_numpy(zero_copy_only=False)
     if pa.types.is_null(arrow_type):
         values = np.full(len(array), None, dtype=object)
@@ -636,7 +636,7 @@ def read_columns(
             values, missing, kind = read(column, fallback, name)
             series = typed_series(values, missing, kind, name)
 
-        # 守りの理由の空は, 働かなかったことなので空の文字
+        # 守りの理由の空は働かなかったことなので空の文字
         if name == "guard_reasons" and kind == "string":
             series = series.fillna("")
         data[name] = series

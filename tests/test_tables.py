@@ -265,7 +265,7 @@ def test_different_types_stop(tmp_path: Path) -> None:
 
 def test_empty_column_matches_any_type(tmp_path: Path) -> None:
     """
-    全てが欠損の列は, 他のファイルの型とそろうとみなしてつなぐことを
+    全てが欠損の列は他のファイルの型とそろうとみなしてつなぐことを
     確認する関数
 
     Parameters

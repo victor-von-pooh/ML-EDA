@@ -212,7 +212,7 @@ def test_wave_classes(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 正解の名前の列は, 設定が無くても目的変数になる
+    # 正解の名前の列は設定が無くても目的変数になる
     waves = np.random.default_rng(0).normal(size=(20, 3, 64))
     names = flow_fields()["regime"]
     np.savez(tmp_path / "a.npz", x=waves, label=names)
@@ -395,7 +395,7 @@ def test_refused_values(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="正解の配列 y_test は 5 件で、件数が"):
         load_data(tmp_path / "a.npz", target="y_test")
     np.savez(tmp_path / "b.npz", x=arrays["x"], mean=arrays["drag"])
-    with pytest.raises(ValueError, match="配列 mean は、読み込みが作る列"):
+    with pytest.raises(ValueError, match="配列 mean は読み込みが作る列"):
         load_data(tmp_path / "b.npz", target="mean")
 
 
@@ -431,7 +431,7 @@ def test_told_choices(tmp_path: Path) -> None:
     told = found_messages(load_data(path))["no_target_array"]
     assert "選べる配列: heat、flow" in told and "選べる列: drag" in told
 
-    # 学習用とテスト用に分けた配列は, 使っていないことを伝える
+    # 学習用とテスト用に分けた配列は使っていないことを伝える
     np.savez(path, x_train=x, y_train=arrays["drag"], x_test=x[:5])
     assert "x_test は使っていません。検証用とテスト用の件は、x_train と " in (
         found_messages(load_data(path))["held_arrays"]
@@ -702,7 +702,7 @@ def test_paired_folder_is_analyzed_by_number(tmp_path: Path) -> None:
             )
         assert results[0]["columns"][name] == results[1]["columns"][name]
 
-    # 書き出す行は, 文字のまま変えない
+    # 書き出す行は文字のまま変えない
     pd.testing.assert_frame_equal(paired.frame, kept)
 
 
@@ -733,7 +733,7 @@ def test_missing_texts(tmp_path: Path) -> None:
     assert frame["drag"].isna().sum() == count
     np.testing.assert_array_equal(frame["drag"], table["drag"])
 
-    # 数でない値もある列は, 文字のまま
+    # 数でない値もある列は文字のまま
     assert frame["note"].tolist()[:3] == ["なし", *mixed[1:3]]
 
 

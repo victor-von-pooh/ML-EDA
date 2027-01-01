@@ -1,6 +1,6 @@
 """
 数値の配列の 1 件の並びをそろえる関数と, 1 件ごとの前処理 standardize_array.
-1 件の配列は, 元のファイルの軸の並びによらず (チャンネル, 空間...) に
+1 件の配列は元のファイルの軸の並びによらず (チャンネル, 空間...) に
 そろえて扱う. 元の並びは channel_axis に残す (None はチャンネルの軸が無い, 0 は
 1 件の配列の先頭, -1 は最後の軸がチャンネル). 値は標準化の引き算が終わるまで
 元の桁のまま (to_float) 持ち, 書き出しで float32 にする. 複素数の配列は,
@@ -139,7 +139,7 @@ def polar_channels(
     found: tuple[np.ndarray, list[str]]
         (チャンネルの 2 倍の数, 空間...) の float64 の配列と, その名前.
         元のチャンネルごとに, 大きさ, 位相 (-π から π のラジアン. 大きさが
-        0 の位置は 0) の順に並べる. 実数の配列は, 配列も名前も元のまま
+        0 の位置は 0) の順に並べる. 実数の配列は配列も名前も元のまま
     """
     names = [str(name) for name in channels]
     if not np.iscomplexobj(item):
@@ -168,7 +168,7 @@ def to_float(array: np.ndarray) -> np.ndarray:
     ----------
     converted: np.ndarray
         float32 で全ての値を表せる型 (float16, float32, 16 ビットまでの整数,
-        真偽値) なら float32, 他は float64 の配列. 複素数は, complex64 で
+        真偽値) なら float32, 他は float64 の配列. 複素数は complex64 で
         表せる型なら complex64, 他は complex128
     """
     # 101325 Pa の周りの 0.01 Pa の揺れは, 平均を引く前に float32 にすると
@@ -237,7 +237,7 @@ def open_array(path: Path, mode: Optional[str] = "r") -> np.ndarray:
     ValueError
         .npy でない場合と, 数値の配列でない場合
     """
-    # .npz の部品は, この部品を使う側なので使うときに読む
+    # .npz の部品はこの部品を使う側なので使うときに読む
     from ml_eda.npzfiles import array_header, load_array
 
     # pickle は読まない. 型は中身より先に頭で確かめる
@@ -440,7 +440,7 @@ def original_axes(
     # 軸の無い並びに戻せるのは 1 チャンネルだけ
     if channel_axis is None and array.shape[0] != 1:
         raise ValueError(
-            f"チャンネルが {array.shape[0]} つある配列は、チャンネルの軸の"
+            f"チャンネルが {array.shape[0]} つある配列はチャンネルの軸の"
             "無い並びに戻せません。"
         )
     restored = np.ascontiguousarray(
@@ -514,7 +514,7 @@ def array_item(
     if is_uneven(raw.shape, original, side.get("fitted")):
         raw, stored = fit_length(raw, side["fitted"]), True
 
-    # 入力だけのファイルは, 正解の形からチャンネルの軸を決められず, 軸の無い
+    # 入力だけのファイルは正解の形からチャンネルの軸を決められず, 軸の無い
     # 並びとして読むことがある. 足した長さ 1 の軸を除けば元の並び
     if raw.shape == (1, *original) and raw.shape != ready:
         raw, stored = raw[0], True
@@ -666,7 +666,7 @@ def polar_stats(items: Iterable[np.ndarray]) -> dict:
         phase_mean (大きさで重みを付けた平均の位相. -π から π の
         ラジアン), phase_alignment (位相のそろい方. 全ての位置で同じ
         位相なら 1, 打ち消し合うほどばらばらなら 0). どれもチャンネル
-        ごとの float64 の配列で, 位相の 2 つは, 値が全て 0 のチャンネルでは
+        ごとの float64 の配列で, 位相の 2 つは値が全て 0 のチャンネルでは
         NaN
 
     Raises
@@ -676,7 +676,7 @@ def polar_stats(items: Iterable[np.ndarray]) -> dict:
     """
     # 大きさ, 実部, 虚部を並べて 1 度で数える. 位相は 2π で 1 周するので,
     # 角度の平均でなく, 複素数の平均の向きと長さで見る. 大きさで重みを
-    # 付けるのは, 大きさがほぼ 0 の位置の位相が雑音で決まるため
+    # 付けるのは大きさがほぼ 0 の位置の位相が雑音で決まるため
     found = channel_stats(
         np.concatenate([magnitude(item), item.real, item.imag])
         for item in items

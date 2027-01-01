@@ -24,8 +24,8 @@ FIT_SAMPLE = 500
 
 
 class Picture(np.ndarray):
-    # 1 色の 16 ビットか浮動小数の画像. 画素は, ほかの画像と同じ 0 から 255 に縮
-    # めた uint8 で, 元の数を numbers に持つ. 計算や切り出しをした配列は, 元の数
+    # 1 色の 16 ビットか浮動小数の画像. 画素はほかの画像と同じ 0 から 255 に縮
+    # めた uint8 で, 元の数を numbers に持つ. 計算や切り出しをした配列は元の数
     # を持たない普通の画像になる
     numbers: Optional[np.ndarray]
 
@@ -183,7 +183,7 @@ def resize(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     resized: np.ndarray
         大きさを変えた配列
     """
-    # Pillow で縮小と拡大 (uint8 にそろえてから). 元の数は, 測れなかった所の 0 や
+    # Pillow で縮小と拡大 (uint8 にそろえてから). 元の数は測れなかった所の 0 や
     # 物の境目の値を混ぜないように, 最も近い画素を選ぶ. 平均を選んだときも, 0 は
     # 混ぜない
     from PIL import Image
@@ -226,7 +226,7 @@ def raw_values(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     Returns
     ----------
     numbers: np.ndarray
-        (高さ, 幅) の float32. 数でない値, 無限大, 印の数は, 測れなかった所なの
+        (高さ, 幅) の float32. 数でない値, 無限大, 印の数は測れなかった所なの
         で 0. 埋めるなら, その 0 と元からの 0 を, 周りの測れた値にする
 
     Raises
@@ -237,7 +237,7 @@ def raw_values(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     numbers = getattr(image, "numbers", None)
     if numbers is None:
         raise ValueError(
-            f"{quoted_step('raw_values')}を使えるのは、1 色の 16 ビットか浮動小数"
+            f"{quoted_step('raw_values')}を使えるのは 1 色の 16 ビットか浮動小数"
             "の画像だけです。深度などの数を入れた画像を選び直すか、この手順を外し"
             "てください。"
         )
@@ -500,7 +500,7 @@ def grayscale(image: np.ndarray, params: dict, state: dict) -> np.ndarray:
     gray: np.ndarray
         (高さ, 幅) の配列
     """
-    # 元の数を持つ画像は, もう 1 色
+    # 元の数を持つ画像はもう 1 色
     if getattr(image, "numbers", None) is not None:
         return image
 
@@ -1941,14 +1941,14 @@ def register_builtin_item_steps() -> None:
         "隣り合う点を 1 点にまとめて、格子を粗くする (細かい格子のままでは学習の"
         "メモリが足りない課題のため)。正解も同じ格子なら同じ割合で粗くし、推論の"
         "答えも粗い格子で出る。測れなかった所の印か種類の番号がありそうなら 1 点を"
-        "使い、ほかは平均する。割り切れない軸は、終わりの点を使わない",
+        "使い、ほかは平均する。割り切れない軸は終わりの点を使わない",
         required=("cells",)
     ))
     register_item_step(ItemStep(
         "standardize_array", "array", fit_standardize_array,
         standardize_array, {},
         "配列を学習用の平均と標準偏差で、チャンネルごとに標準化する。複素数の"
-        "配列は、位相を変えずに大きさだけをそろえる "
+        "配列は位相を変えずに大きさだけをそろえる "
         f"(学習用が {FIT_SAMPLE} 件を超える場合は、無作為に選んだ "
         f"{FIT_SAMPLE} 件から求める)"
     ))

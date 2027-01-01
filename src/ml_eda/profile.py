@@ -99,7 +99,7 @@ def profile(
         異常の検知を表と時系列でないデータに求めた場合
         (目的の列が無い場合はエラーにせず, 正解の無い表として返す)
     """
-    # 書いた分け方の部品は, この部品を使う側なので使うときに読む
+    # 書いた分け方の部品はこの部品を使う側なので使うときに読む
     from ml_eda.writtensplit import written_splits
 
     # 求めたタスクの確認
@@ -124,7 +124,7 @@ def profile(
     )
     sampled = len(frame) > SAMPLE_ROWS
     if sampled and data.kind == "timeseries" and data.roles.get("series"):
-        # 複数の系列は, 時刻の値で間引く (全ての系列を同じ時刻で残す)
+        # 複数の系列は時刻の値で間引く (全ての系列を同じ時刻で残す)
         times = frame[data.roles["time"]].drop_duplicates()
         keep = times.iloc[::math.ceil(len(frame) / SAMPLE_ROWS)]
         frame = frame[frame[data.roles["time"]].isin(keep)]
@@ -153,7 +153,7 @@ def profile(
         describe_target(frame, target, columns)
         if target and not named else None
     )
-    # 複数の系列は, 間引く前の最も長い系列で間隔と自己相関を求める (時刻
+    # 複数の系列は間引く前の最も長い系列で間隔と自己相関を求める (時刻
     # で間引いた見本では, 系列が多いと時刻が少なくなりすぎる)
     timeline = frame
     if data.kind == "timeseries" and data.roles.get("series") and sampled:
@@ -218,7 +218,7 @@ def profile(
     if data.source.get("demonstrations"):
         from ml_eda.demonstrations import describe_demonstrations
 
-        # 状態と行動, 隣の歩の行動どうしは, ほとんど同じ値になるのが普通なので,
+        # 状態と行動, 隣の歩の行動どうしはほとんど同じ値になるのが普通なので,
         # カメラの無い表でも, 外れ値や相関など列ごとの気付きは出さない
         result["demonstrations"] = describe_demonstrations(data, seed)
         shown = result["findings"] if data.item_loader is not None else []
@@ -239,14 +239,14 @@ def profile(
         from ml_eda.arrays import unread_finding
         from ml_eda.graphprofile import table_finding
 
-        # 大きな網は, 見本の行だけでは同じ頂点が 2 度出てこない
+        # 大きな網は見本の行だけでは同じ頂点が 2 度出てこない
         item, unread = table_finding(data.frame), unread_finding(data)
         result["findings"] += [] if item is None else [item]
 
         # 読んでいない配列があれば, 列の気付きより先に伝える
         result["findings"][:0] = [] if unread is None else [unread]
 
-    # HDF5 は, グループの分け方をどう読んだかを先に伝える
+    # HDF5 はグループの分け方をどう読んだかを先に伝える
     result["findings"][:0] = [
         finding("info", "opened_hdf5", note, [])
         for note in data.source.get("opened") or []

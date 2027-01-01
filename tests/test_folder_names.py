@@ -108,7 +108,7 @@ def split_numbers(
     numbers: dict[str, list[int]]
         分割の名前から, 小さい順の番号 (write_items が書いた 1 からの数)
     """
-    # (画像の画素は, 255 で割った値で届く)
+    # (画像の画素は 255 で割った値で届く)
     scale = 255 if data.kind == "image" else 100
     export_dataset(data, recipe, folder)
     dataset = load_dataset(folder)
@@ -271,7 +271,7 @@ def test_values_beside_split_clouds(tmp_path: Path) -> None:
 
 def test_deep_cloud_beside_photos_is_not_the_data(tmp_path: Path) -> None:
     """
-    写真から作った 1 つの点群を深い所に添えたフォルダは, 今までどおり画像として読むか
+    写真から作った 1 つの点群を深い所に添えたフォルダは今までどおり画像として読むか
     """
     root = write_items(tmp_path / "scene", "image",
                        [f"images/{number:03}" for number in range(3)])

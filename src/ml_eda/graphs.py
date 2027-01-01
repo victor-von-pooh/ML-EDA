@@ -1,7 +1,7 @@
 """
 頂点と辺の表を, つながりを保ったまま読むグラフの読み込みと分析
 
-頂点の名前は, グラフごとに 0 から数えた番号に直し, 元の名前を別に残す.
+頂点の名前はグラフごとに 0 から数えた番号に直し, 元の名前を別に残す.
 グラフの大きさはそろえず, 全てのグラフの頂点と辺をつなげた表と, グラフの
 区切りの位置で持つ
 """
@@ -31,7 +31,7 @@ NODES_COLUMN = "nodes"
 EDGES_COLUMN = "edges"
 NETWORK_COLUMN = "network"
 
-# フォルダの中の表の数の上限 (頂点, 辺, グラフの 3 つより多いものは, 1 枚ごとに
+# フォルダの中の表の数の上限 (頂点, 辺, グラフの 3 つより多いものは 1 枚ごとに
 # 分けたファイルか, 種類の違う頂点の表)
 MAX_TABLES = 3
 
@@ -208,7 +208,7 @@ def edge_score(path: Path) -> float:
         return 0.0
 
     # 拡張子, 注釈の付いた空白区切りの一覧, グラフの番号の列が目印. 列の名前が
-    # 無い表は, 注釈があっても, 両端に同じ名前が出てくるものだけ
+    # 無い表は注釈があっても, 両端に同じ名前が出てくるものだけ
     suffix = path.suffix.lower()
     peek = peek_text(path) if suffix in TEXT_SUFFIXES else None
     guessed = peek is not None and peek.guessed
@@ -244,7 +244,7 @@ def sniff_graph(
     Returns
     ----------
     score: float
-        確率 (辺の両端の列を選んでいれば 1. 選び間違いは, 読むときに直し方と一
+        確率 (辺の両端の列を選んでいれば 1. 選び間違いは読むときに直し方と一
         緒に伝える)
     """
     if from_column or to_column:
@@ -256,8 +256,8 @@ def sniff_graph(
         score = edge_score(path)
         return score
 
-    # フォルダは, 直下の表の 1 つだけが辺の表で, 他の表に頂点が並ぶもの.
-    # 1 つしか無い表は, フォルダを開いて選ぶ (普通の表としても読めるため)
+    # フォルダは直下の表の 1 つだけが辺の表で, 他の表に頂点が並ぶもの.
+    # 1 つしか無い表はフォルダを開いて選ぶ (普通の表としても読めるため)
     files = graph_files(path)
     if not 2 <= len(files) <= MAX_TABLES or (path / "dataset.yaml").is_file():
         return 0.0
@@ -345,7 +345,7 @@ def record_names(file: Path) -> list[str]:
         列の名前 (壊れていて読めないものと, 大きくて先頭にレコードが並んでいな
         いものは空)
     """
-    # 小さいファイルは, 読み込みと同じ読み方
+    # 小さいファイルは読み込みと同じ読み方
     head = read_head(file)
     text = head.decode("utf-8-sig", errors="ignore").strip()
     if len(head) == file.stat().st_size:
@@ -357,7 +357,7 @@ def record_names(file: Path) -> list[str]:
         names = [str(name) for name in frame.columns]
         return names
 
-    # 大きいファイルは, 先頭で切れていないレコードだけ
+    # 大きいファイルは先頭で切れていないレコードだけ
     text, decoder, rows = text.removeprefix("["), json.JSONDecoder(), []
     while text := text.lstrip(", \t\r\n"):
         try:
@@ -845,7 +845,7 @@ def sort_tables(tables: list[Table], options: dict) -> Parts:
         names = "、".join(table.name for table in max(nodes, graphs, key=len))
         raise ValueError(
             f"頂点の表に見える表が 2 つあります ({names})。種類の違う頂点を持つ"
-            "グラフは、まだ読めません。1 つの表にまとめ、種類の列を足してください。"
+            "グラフはまだ読めません。1 つの表にまとめ、種類の列を足してください。"
             if len(nodes) > 1 else
             f"グラフの表に見える表が 2 つあります ({names})。1 つの表にまとめて"
             "ください。"
@@ -918,7 +918,7 @@ def filled_names(
     if empty.any():
         shown = "、".join(f"「{column}」" for column in columns)
         raise ValueError(
-            f"{label} ({table.name}) の {int(empty.sum()):,} 行は、列 {shown} が"
+            f"{label} ({table.name}) の {int(empty.sum()):,} 行は列 {shown} が"
             "空です。値を入れるか、その行を消してから、選び直してください。"
         )
     names = [column.to_numpy(dtype=object) for column in names]
@@ -1033,7 +1033,7 @@ def network_codes(
     頂点の名前と辺のつながりが同じグラフに, 同じ番号を付ける関数
 
     行の順と辺の向きには依らない (向きは, 渡す側でそろえる). 頂点の番号だけを
-    付け替えたものは, 違う網とする
+    付け替えたものは違う網とする
 
     Parameters
     ----------
@@ -1207,7 +1207,7 @@ def join_graphs(
         頂点の表に無い頂点を指す辺がある場合, 同じ頂点が頂点の表に 2 行以上
         ある場合, 名前が空の場合
     """
-    # 名前の列. グラフの番号は, 初めに出てきた順
+    # 名前の列. グラフの番号は初めに出てきた順
     edges, nodes = parts.edges, parts.nodes
     used = (columns["from"], columns["to"], columns["edge_graph"])
     left, right, *edge_group = filled_names(edges, used, "辺の表")
@@ -1348,7 +1348,7 @@ def check_missing_nodes(
         owners = np.concatenate([graphs[missing] for missing in lost])
         words = [f"グラフ {owner} の {word}"
                  for owner, word in zip(owners, words)]
-    # 片方の端が全て無いのは, 頂点でない列を選んだときのことが多い
+    # 片方の端が全て無いのは頂点でない列を選んだときのことが多い
     way = (
         "辺の両端の列が違うなら、読み込みの設定の「辺の始まりの列」と「辺の"
         "終わりの列」を選び直してください。列が合っているなら、頂点の表にその"

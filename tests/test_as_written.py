@@ -99,7 +99,7 @@ def test_csv_keeps_characters(
         "5", "001", "None", None, "NA", "5.0", "TRUE", "1,200"
     ]
 
-    # ほかの列は, 設定の無い読み込みと同じ
+    # ほかの列は設定の無い読み込みと同じ
     plain = load_data(path)
     pd.testing.assert_frame_equal(
         data.frame.drop(columns="答え"), plain.frame.drop(columns="答え")
@@ -384,7 +384,7 @@ def test_wrong_settings(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="c19 など、全部で 30 列です。$"):
         load_data(wide, as_written=["x"])
 
-    # 1 つのセルに並びが入った列は, 1 つの文にできない
+    # 1 つのセルに並びが入った列は 1 つの文にできない
     listed = tmp_path / "a.json"
     listed.write_text('[{"q": "x", "a": [1, 2]}]', encoding="utf-8")
     with pytest.raises(ValueError, match="列 a には、1 つのセルに値の並び"):

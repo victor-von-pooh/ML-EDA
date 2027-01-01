@@ -48,7 +48,7 @@ MP3_LIBSNDFILE = (1, 1)
 SPLIT_HELP = (
     "録音を分ける長さ (秒。既定は空で、1 つの音声を 1 件にする)。10 なら、長い録音"
     "を 10 秒ごとの区間に分けて 1 件ずつにする。組の音声と正解の音声も同じ所で分け"
-    "る。最後の余りは、録音の終わりに合わせた区間にする"
+    "る。最後の余りは録音の終わりに合わせた区間にする"
 )
 
 # 読み込みの設定 split_overlap の説明
@@ -221,7 +221,7 @@ def library_chunks(path: Path) -> dict:
             module.available_formats()
         ):
             raise ValueError(
-                f"{path.name} の MP3 は、この libsndfile ({version}) では"
+                f"{path.name} の MP3 はこの libsndfile ({version}) では"
                 "読めません (1.1 以上が必要です)。"
             )
 
@@ -596,7 +596,7 @@ def target_audio_columns(
         あり, 空でない値が全てその種類の拡張子で終わる列 (表の列の順)
     """
     # 読み込みが作る列と名前の重なる列は, 正解の表を読むときのエラーに
-    # 任せて見分けない. 画像の列 label は, 画像の場所ならラベルの表とみなさ
+    # 任せて見分けない. 画像の列 label は画像の場所ならラベルの表とみなさ
     # ないので (media.value_label), ここで見分ける
     made = {*METADATA_KINDS[kind]["made"],
             *(["label"] if kind == "audio" else [])}
@@ -740,7 +740,7 @@ def target_audio_findings(record: Optional[dict]) -> list[dict]:
         "severity": "info", "code": "target_audio_items",
         "message": (
             f"正解の表 {METADATA_TABLE} の列 {names} が指す "
-            f"{record.get('files', 0)} 件の音声は、正解の音声として読み、"
+            f"{record.get('files', 0)} 件の音声は正解の音声として読み、"
             "入力の件にしていません。入力にしたい音声を指していないかを確認"
             "してください。"
         ),
@@ -810,7 +810,7 @@ def load_audio(
     ImportError
         全てのファイルが soundfile で読む形式で, soundfile が無い場合
     """
-    # 組の部品は, この部品を使う側なので使うときに読む
+    # 組の部品はこの部品を使う側なので使うときに読む
     from ml_eda.filepairs import (
         FOLDER_WAYS, attach_files, folder_way, pair_labels
     )
@@ -928,7 +928,7 @@ def load_audio(
     # 音声と組になる数値の配列 (口の動き, 場の測定など)
     paired: dict = {}
     if path.is_dir():
-        # 配列の部品は, この部品を使う側なので使うときに読む
+        # 配列の部品はこの部品を使う側なので使うときに読む
         from ml_eda.paired import attach_arrays
 
         frame, paired = attach_arrays(
@@ -946,7 +946,7 @@ def load_audio(
     # 学習用とテスト用などに分けたフォルダの名前
     frame, folders = attach_splits(frame)
 
-    # 長い録音を, 決まった長さの区間に分ける. 組の配列と区間の表は, 録音の全体に
+    # 長い録音を, 決まった長さの区間に分ける. 組の配列と区間の表は録音の全体に
     # 対するものなので, 一緒には分けられない
     divided = None
     if seconds is not None:
@@ -1053,7 +1053,7 @@ def clip_level(bits: Optional[int], form: str) -> np.float32:
         数える)
     """
     # 読んだ振幅と同じ float32 で比べる (32 bit の PCM の端は 1 に丸まる).
-    # 圧縮した形式は, 割れた所の復号した波が 1 を超える
+    # 圧縮した形式は割れた所の復号した波が 1 を超える
     if form != "pcm" or bits is None or pd.isna(bits):
         level = np.float32(1.0)
         return level
@@ -1196,7 +1196,7 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
         と, 録音の区間
         (longsounds.sound_split_findings) の気付き
     """
-    # 区間に分ける部品は, この部品を使う側なので使うときに読む
+    # 区間に分ける部品はこの部品を使う側なので使うときに読む
     from ml_eda.longsounds import sound_split_findings
 
     # ファイルの上限と読めないファイル (soundfile が無くて読めない件は別)

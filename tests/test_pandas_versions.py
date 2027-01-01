@@ -90,7 +90,7 @@ def test_strata_missing() -> None:
         "train": 24, "valid": 8, "test": 8
     }
 
-    # グループの層は, 空でない行で最も多い値
+    # グループの層は空でない行で最も多い値
     frame["plan"] = [None, None, None, "a", "b", "b", None, "b"] * 5
     split = {**split, "method": "stratified_group", "column": "member"}
     labels = assign_splits(frame, split, {"target": "plan"})
@@ -151,7 +151,7 @@ def test_profile_missing() -> None:
 
 def test_written_type_missing() -> None:
     """
-    数える行で全て空になった文字の列は, 学習したときの値の記録に同じ型で
+    数える行で全て空になった文字の列は学習したときの値の記録に同じ型で
     書くことを確かめる関数
 
     Returns

@@ -77,7 +77,7 @@ def test_label_table(tmp_path: Path) -> None:
     result = check_place(root)
     assert result["readable"] is True
     assert result["notes"] == [(
-        "画像のラベルは、表 labels.csv の列 label から付けます。表に無い"
+        "画像のラベルは表 labels.csv の列 label から付けます。表に無い"
         "画像と、ラベルが空の画像は読みません。"
     )]
     data = load_data(root)
@@ -189,7 +189,7 @@ def test_label_table_errors(tmp_path: Path) -> None:
     assert len(data.frame) == 6 and "label" not in data.frame.columns
     assert check_place(root)["notes"] == [(
         "表のファイル 2 個 (labels.csv、more.csv) は使っていません。ラベルの"
-        "表は、選んだフォルダの直下に 1 つだけ置いてから、選び直して"
+        "表は選んだフォルダの直下に 1 つだけ置いてから、選び直して"
         "ください。"
     )]
 
@@ -275,7 +275,7 @@ def test_deep_folders(tmp_path: Path) -> None:
     result = check_place(deep)
     assert result["readable"] is False
     assert result["reason"] == (
-        "deep の画像は、選んだフォルダから 6 段より深いフォルダにあるので"
+        "deep の画像は選んだフォルダから 6 段より深いフォルダにあるので"
         "読めません。画像のある下のフォルダを選び直してください。"
     )
 
@@ -340,7 +340,7 @@ def test_folders_before_table(tmp_path: Path) -> None:
     assert len(data.frame) == 6 and "label_table" not in data.source
     assert data.frame["label"].tolist() == ["cat"] * 3 + ["dog"] * 3
     assert check_place(root)["notes"] == [(
-        "表 meta.csv にはラベルの列がありますが、使っていません。ラベルは、"
+        "表 meta.csv にはラベルの列がありますが、使っていません。ラベルは"
         "クラスごとのフォルダ (cat、dog) の名前で付けます。表のラベルを"
         "使うなら、画像をクラスごとのフォルダに分けずに置いてから、選び"
         "直してください。"

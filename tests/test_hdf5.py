@@ -393,7 +393,7 @@ def test_table_same_as_npz(
         "task": "regression", "target": "speed"
     })
 
-    # 表の行は, 番号の順に並べ直しても同じ件に付く
+    # 表の行は番号の順に並べ直しても同じ件に付く
     assert data.source["metadata"] == same.source["metadata"]
     for index, speed in enumerate(data.frame["speed"]):
         assert int(data.load_item(index).min()) == speed * 2
@@ -426,7 +426,7 @@ def test_table_not_used(tmp_path: Path) -> None:
     assert notes[-1] == hdf5files.TABLE_MESSAGE
     assert not (place / "metadata.csv").exists()
 
-    # 場所の列の無い表は, .npz と同じ文で止まる
+    # 場所の列の無い表は.npz と同じ文で止まる
     table = ["1,x"] * 3
     root = write_tabled(tmp_path / "h5", "case_{item}", table)
     same = write_tabled(tmp_path / "npz", "case_{item}", table, True)

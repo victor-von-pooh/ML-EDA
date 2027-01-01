@@ -1,7 +1,7 @@
 """
 HDF5 (.h5, .hdf5 など) を, 同じ中身の .npz に広げて読む部品
 
-ロボットの動きの記録や計算の結果は, 何回分もの記録を 1 つの HDF5 に入れて配ることが多
+ロボットの動きの記録や計算の結果は何回分もの記録を 1 つの HDF5 に入れて配ることが多
 い. グループをフォルダと同じにみて, 同じ種類の配列を持つグループが並んでいれば, 1 つを
 1 回の記録とし, .npz を並べたフォルダに広げる. 並んでいなければ, 全体を 1 つの .npz に
 する. 広げた後は, どの段階も .npz と同じ所を通る
@@ -46,7 +46,7 @@ GONE_MESSAGE = (
 
 # 正解の表を使わないときの文 (画面の文)
 TABLE_MESSAGE = (
-    f"表 {METADATA_TABLE} は使いません。表の行と結び付けられるのは、1 件を 1 つの "
+    f"表 {METADATA_TABLE} は使いません。表の行と結び付けられるのは 1 件を 1 つの "
     "HDF5 にして、2 つ以上並べたときだけです。"
 )
 
@@ -371,7 +371,7 @@ def read_branch(
         found["members"] += 1
         if found["members"] > MAX_MEMBERS:
             raise ValueError(
-                f"{Path(group.file.filename).name} は、中の配列とグループが "
+                f"{Path(group.file.filename).name} は中の配列とグループが "
                 f"{MAX_MEMBERS:,} 個より多いので読めません。"
             )
 
@@ -486,7 +486,7 @@ def sibling_runs(branch: Branch) -> dict[str, dict[str, Held]]:
             for name, below in branch.groups.items()}
     held = {name: arrays for name, arrays in held.items() if arrays}
 
-    # 番号の付いた名前は, 半分以上 (2 つ以上) にある配列を 1 つでも持つもの
+    # 番号の付いた名前は半分以上 (2 つ以上) にある配列を 1 つでも持つもの
     numbered = {name: arrays for name, arrays in held.items()
                 if is_numbered(name)}
     counts = Counter(key for arrays in numbered.values() for key in arrays)
@@ -497,7 +497,7 @@ def sibling_runs(branch: Branch) -> dict[str, dict[str, Held]]:
     if len(runs) >= 2:
         return runs
 
-    # 番号の無い名前は, 学習用とテスト用に分けたものだけ. 速さと渦度のように, 量ごとに
+    # 番号の無い名前は学習用とテスト用に分けたものだけ. 速さと渦度のように, 量ごとに
     # x, y, z を分けたグループも同じ形になるため. 下に記録が並べば, そちらを選ぶ
     runs = held if len(held) >= 2 and is_split([*held]) and not any(
         sibling_runs(branch.groups[name]) for name in held
@@ -549,7 +549,7 @@ def find_runs(branch: Branch) -> dict[tuple, dict[str, Held]]:
         グループの場所 (名前の並び) から, 中の配列 (無ければ空)
     """
     # 浅い段から見て, 配列の半分より多くが入る初めの段を選ぶ. それより深い段を選ぶの
-    # は, 人ごとなどに分けた下に, 全ての配列がもっと多く並ぶときだけ
+    # は人ごとなどに分けた下に, 全ての配列がもっと多く並ぶときだけ
     total = len(flat_arrays(branch))
     best = lone_run(branch)
     count = len(best)
@@ -845,7 +845,7 @@ def kept_plan(target: Path, states: tuple) -> Plan:
     check_names(target, packs)
     check_steps(target, packs)
 
-    # 表の行は, 1 つのファイルが 1 件のときだけ結び付く
+    # 表の行は 1 つのファイルが 1 件のときだけ結び付く
     skipped += [(place, "ほかの種類のファイル") for place in other_files(target)]
     notes, table = plan_notes(packs, given, ways, skipped), table_of(target)
     if table is not None and not (
@@ -909,7 +909,7 @@ def check_names(target: Path, packs: list[Pack]) -> None:
     shown = [f"{pack.file.name} は {'、'.join([*pack.arrays][:SHOWN_NAMES])}"
              for pack in packs[:2]]
     raise ValueError(
-        f"{target.name} の {len(packs):,} 件は、中の配列の名前がそろっていない"
+        f"{target.name} の {len(packs):,} 件は中の配列の名前がそろっていない"
         f"ので、1 つを 1 件としては読めません (例: {'、'.join(shown)})。同じ種"
         "類の配列を同じ名前で入れた HDF5 だけを選び直してください。"
     )
@@ -980,7 +980,7 @@ def skipped_text(skipped: list) -> str:
     text: str
         画面の文に入れる並び
     """
-    # 記録ごとに繰り返す名前は, 最後の名前でまとめる
+    # 記録ごとに繰り返す名前は最後の名前でまとめる
     held: dict[str, Counter] = {}
     for place, reason in skipped:
         held.setdefault(reason, Counter())[place.split("/")[-1]] += 1
@@ -1213,7 +1213,7 @@ def write_table(plan: Plan, target: Path, root: Path) -> None:
     try:
         frame = read_metadata(plan.table, "array")
     except ValueError:
-        # 読めない理由は, .npz と一緒に置いた表と同じ所で伝える
+        # 読めない理由は.npz と一緒に置いた表と同じ所で伝える
         shutil.copyfile(plan.table, place)
         return
     moved = {
@@ -1426,7 +1426,7 @@ def cache_home() -> Path:
     Returns
     ----------
     home: Path
-        一時フォルダの中の, 自分だけが読めるフォルダ (場所は, OS の一時フォルダの設
+        一時フォルダの中の, 自分だけが読めるフォルダ (場所は OS の一時フォルダの設
         定 (TMPDIR など) で変わる)
     """
     # 同じ PC のほかの人が先に作ったフォルダには置かない
@@ -1569,7 +1569,7 @@ def open_hdf5(
     """
     HDF5 を一時フォルダに広げて, 広げた場所を返す関数
 
-    同じファイルを続けて読むときは, 前に広げた物を使う. 広げた物は, 元のファイルが変
+    同じファイルを続けて読むときは, 前に広げた物を使う. 広げた物は元のファイルが変
     わったときと, 1 日使わなかったときに, 次に HDF5 を開くときに消す
 
     Parameters
@@ -1613,7 +1613,7 @@ def read_restored(
     """
     1 件の中身を読み, 読めなければ, 広げた物を確かめてから読み直す関数
 
-    一時フォルダの物は, 読み込んでから長く経つと, OS などが消すことがある
+    一時フォルダの物は読み込んでから長く経つと, OS などが消すことがある
 
     Parameters
     ----------

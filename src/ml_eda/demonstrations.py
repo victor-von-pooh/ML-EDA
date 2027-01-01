@@ -1,7 +1,7 @@
 """
 ロボットの実演の記録 (LeRobot の形のフォルダ) の読み込みと分析
 
-1 行が 1 時刻の表にする. 列は, 何番目の実演か, 実演の中の番号と時刻, 指示の文,
+1 行が 1 時刻の表にする. 列は何番目の実演か, 実演の中の番号と時刻, 指示の文,
 カメラごとの画像の場所, 状態, これからの行動. カメラがあれば画像のデータ
 (1 台目が先頭の入力データ), 無ければ表のデータとして, 実演をまねて動きを学ぶ課題の
 入口にする
@@ -274,7 +274,7 @@ def inside(root: Path, name: str) -> Path:
     file = root / name
     if points_outside(root, file):
         raise ValueError(
-            f"{name} は、選んだフォルダの外を指しているので読みません。リンク"
+            f"{name} は選んだフォルダの外を指しているので読みません。リンク"
             "ではなく、ファイルの中身ごとコピーしたフォルダを選び直してください。"
         )
 
@@ -341,7 +341,7 @@ def whole_number(name: str, value: Any) -> int:
     text = str(value).strip()
     if not re.fullmatch(r"[0-9]+", text) or int(text) < 1:
         raise ValueError(
-            f"読み込みの設定の「{OPTION_NAMES[name]}」は、1 以上の整数にして"
+            f"読み込みの設定の「{OPTION_NAMES[name]}」は 1 以上の整数にして"
             f"ください: {text}"
         )
     number = int(text)
@@ -377,7 +377,7 @@ def read_settings(options: dict) -> Settings:
             f"どちらかにしてください: {end}"
         )
 
-    # カメラは, 書かなければ全て
+    # カメラは書かなければ全て
     given = options.get("cameras")
     names = given.split(",") if isinstance(given, str) else list(given or [])
     names = [str(name).strip() for name in names if str(name).strip()]
@@ -408,7 +408,7 @@ def value_names(feature: dict) -> list[str]:
     names: list[str]
         名前の並び (付いていないか数が合わなければ, 0 からの番号)
     """
-    # 名前は, 並びか, まとまりごとの並びの辞書 ({"motors": [...]})
+    # 名前は並びか, まとまりごとの並びの辞書 ({"motors": [...]})
     count, found = int(feature["shape"][0]), feature.get("names")
     if isinstance(found, dict):
         found = [name for part in found.values()
@@ -724,7 +724,7 @@ def pick_goal(cameras: dict[str, str], wanted: str) -> str:
     if wanted not in words:
         listed = "、".join(key.split(".")[-1] for key in cameras.values())
         raise ValueError(
-            f"カメラ {wanted} は、使うカメラの中にありません。読み込みの設定の"
+            f"カメラ {wanted} は使うカメラの中にありません。読み込みの設定の"
             f"「{OPTION_NAMES['goal']}」は、"
             f"{listed or '(使うカメラが無い)'} から選んでください。"
         )
@@ -1031,7 +1031,7 @@ def match_frames(
     """
     記録の行ごとに, 同じ時刻のコマを選ぶ関数
 
-    LeRobot は, 実演の始まり + 行の時刻と同じ時刻のコマを使い, 動画の時刻は
+    LeRobot は実演の始まり + 行の時刻と同じ時刻のコマを使い, 動画の時刻は
     0 秒から数える. 合わない動画で近くのコマを使うと, 違う時刻の画像で学ぶ
     ことになるので, 合わせ方が決まる場合だけ合わせ, 他は画像が無いとする
 
@@ -1058,7 +1058,7 @@ def match_frames(
         same = np.abs(shown - times).max() * fps <= CLOCK_SLACK
         return "same" if same else "aligned", shown
 
-    # 数が違えば, 時刻で選ぶ. 抜けたコマの行は, 隣のコマまで 1 行分より
+    # 数が違えば, 時刻で選ぶ. 抜けたコマの行は隣のコマまで 1 行分より
     # 離れる. 半端に離れる行があれば, 初めの時刻か fps が違う
     right = np.clip(np.searchsorted(shown, times), 1, len(shown) - 1) if (
         len(shown) > 1
@@ -1223,7 +1223,7 @@ def depth_numbers(
         return None
 
     # LeRobot の決まりでは, 整数の画像はミリメートル, 小数の画像はメートル. 動画の
-    # 番号は, 記録に書いてあるメートルの範囲から, ミリメートルに戻して読む
+    # 番号は記録に書いてあるメートルの範囲から, ミリメートルに戻して読む
     video = feature["dtype"] == "video"
     scale = MILLIMETER if video or not mode.startswith("F") else None
     chosen = places.iloc[::max(len(places) // NUMBERS_LIMIT, 1)]
@@ -1378,7 +1378,7 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
            for key in layout.cameras.values()):
         check_video_reader()
 
-    # 状態と行動. 実演の長さは, 行を減らす前に数える
+    # 状態と行動. 実演の長さは行を減らす前に数える
     record = read_record(root, info, layout)
     values, infinite = blank_infinite(record.values)
     episode = record.index["episode_index"]
@@ -1386,7 +1386,7 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
     length = episode.groupby(episode).transform("size").to_numpy()
     last = np.arange(len(episode)) - place + length - 1
 
-    # 画像の場所. どれかのカメラの画像が無い行は, 書き出しが途中で止まらない
+    # 画像の場所. どれかのカメラの画像が無い行は書き出しが途中で止まらない
     # ように除く. 行動は行を除く前の記録から並べるので, 除いた行の行動も入る
     cameras = {column: read_camera(root, info, key, record.index)
                for column, key in layout.cameras.items()}
@@ -1448,7 +1448,7 @@ def load_demonstrations(path: Path, **options: Any) -> Data:
                       for key, column in layout.outcomes.items()})
     ], axis=1)
 
-    # 画像は, 使うときに 1 枚ずつ読む
+    # 画像は使うときに 1 枚ずつ読む
     data = Data(
         kind="table" if main is None else "image", frame=frame,
         roles={} if main is None else {"path": main},
@@ -1627,7 +1627,7 @@ def last_change(root: Path) -> float:
     """
     記録のファイルのうち, 最も新しい更新の時刻を返す関数
 
-    フォルダの更新の時刻は, 中のファイルを書き直しても変わらないため
+    フォルダの更新の時刻は中のファイルを書き直しても変わらないため
 
     Parameters
     ----------
@@ -1900,7 +1900,7 @@ def camera_numbers(root: Path, places: pd.Series) -> Optional[dict]:
     record: Optional[dict]
         seen (調べた画像の数), least と most (0 でない値の最小と最大), values
         (値の種類の数), levels (写真として読んだ明るさの種類の数), tops (画像ご
-        とに 255 に合わせた値の最小と最大. 16 ビットは, どの画像も同じ幅で縮める
+        とに 255 に合わせた値の最小と最大. 16 ビットはどの画像も同じ幅で縮める
         ので None). ほかの形式の画像か, 読める画像が無ければ None
     """
     mode = image_header(root / places.iloc[0])["mode"] or ""
@@ -1956,7 +1956,7 @@ def number_findings(data: Data) -> list[dict]:
     """
     from ml_eda.profile import finding
 
-    # 目標の写真は, 撮ったカメラの写真と同じもの
+    # 目標の写真は撮ったカメラの写真と同じもの
     findings, demos = [], data.source["demonstrations"]
     for name in demos["cameras"]:
         known = name in demos["goals"] or name in demos["depths"]
@@ -1968,7 +1968,7 @@ def number_findings(data: Data) -> list[dict]:
         tops, levels = record["tops"], record["levels"]
         if tops is None and levels < min(COARSE_LEVELS, record["values"]):
             told = (
-                "0 から 65,535 を 0 から 255 に縮めます。257 より小さい違いは、"
+                "0 から 65,535 を 0 から 255 に縮めます。257 より小さい違いは"
                 f"ほとんど消えます。調べた {record['seen']} 枚では、0 でない値は "
                 f"{shown_number(record['least'])} から "
                 f"{shown_number(record['most'])} で、{record['values']:,} 種類の"
@@ -1987,7 +1987,7 @@ def number_findings(data: Data) -> list[dict]:
             continue
         findings.append(finding(
             "warning", "camera_numbers",
-            f"{name} は、1 色の 16 ビットか 32 ビットの画像です。写真として読む"
+            f"{name} は 1 色の 16 ビットか 32 ビットの画像です。写真として読む"
             f"ので、{told}深度のカメラなら、{INFO_FILE} にあるこのカメラの info "
             "に \"is_depth_map\": true を書き足すと、測った距離のまま使います。深"
             "度でなく、値の違いを使う画像なら、使う範囲を 0 から 255 に伸ばした "
@@ -2031,7 +2031,7 @@ def depth_findings(record: dict) -> list[dict]:
         )
         findings.append(finding(
             "info" if known else "warning", "depth_camera",
-            f"{name} は、深度のカメラです。測った距離をメートルで使います (調べ"
+            f"{name} は深度のカメラです。測った距離をメートルで使います (調べ"
             f"た {numbers['seen']} 枚では {numbers['least'] * (scale or 1):.2f}"
             f" から {numbers['most'] * (scale or 1):.2f} m)。{unit}" + (
                 f"画素の約 {shown_share(lost)} % は測れていません。" if lost
@@ -2065,7 +2065,7 @@ def goal_findings(record: dict) -> list[dict]:
             f"{name} には、1 回の実演の最後の {camera} の写真を、目標の写真とし"
             "て、その実演の全ての行に付けました。学習した後に使うときは、ロボット"
             "が目標の動作を終えた姿の写真を渡してください。最後が成功で終わってい"
-            "ない実演があると、間違った目標を学びます。その実演は、記録から外して"
+            "ない実演があると、間違った目標を学びます。その実演は記録から外して"
             "ください。",
             [name]
         ) for name, camera in record["goals"].items()
@@ -2185,7 +2185,7 @@ register_loader(Loader(
      "cameras": "使うカメラの名前 (コンマ区切り。既定は全て。none は使わない)",
      "goal": "1 回の実演の最後の写真を、目標の写真として、その実演の全ての行に"
              "付けるカメラの名前 (既定は none で付けない。今の写真だけでは目標が"
-             "分からない作業で使う。学習した後は、ロボットが目標の動作を終えた姿"
+             "分からない作業で使う。学習した後は, ロボットが目標の動作を終えた姿"
              "の写真を渡す)"},
     "ロボットの実演の記録 (meta/info.json のある LeRobot のフォルダ。pyarrow と"
     " Pillow が必要。カメラが動画のときは PyAV も必要)"

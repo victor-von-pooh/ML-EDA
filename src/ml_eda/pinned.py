@@ -46,7 +46,7 @@ def entry_name(final: Path) -> str:
     name = final.name
     if name in ("", ".", ".."):
         raise ValueError(
-            f"{final} の最後の部分は、開いた親の中の名前にできません。"
+            f"{final} の最後の部分は開いた親の中の名前にできません。"
         )
 
     return name

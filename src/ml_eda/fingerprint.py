@@ -84,7 +84,7 @@ def column_texts(column: pd.Series) -> list[str]:
     """
     1 つの列の値を, 指紋に使う文字の並びにする関数
 
-    小数と整数の列は, 値ごとに型を調べずにまとめて直す (cell_text と同じ
+    小数と整数の列は値ごとに型を調べずにまとめて直す (cell_text と同じ
     文字になる. 行の多い表の書き出しを遅くしないため)
 
     Parameters
@@ -218,7 +218,7 @@ def model_columns(
     ----------
     used: list[str]
         列の名前 (columns の順). 使う列を全て選べなければ空 (足りない列で
-        比べると, 違う行を同じ行と読むため). 選べないのは, 入力データを足した表,
+        比べると, 違う行を同じ行と読むため). 選べないのは入力データを足した表,
         register_step で足した手順のある表と, neighbor_rows か読み込みで作る
         列を使う表
     """
@@ -230,7 +230,7 @@ def model_columns(
     ):
         return []
     # neighbor_rows が作る列 (外した元の列と同じ名前にもなる) と, その列から
-    # 作った列は, 元の列が分からない
+    # 作った列は元の列が分からない
     names = [str(name) for name in frame.columns]
     known = set(names)
     for spec in steps:

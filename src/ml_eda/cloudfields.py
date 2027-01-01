@@ -6,7 +6,7 @@
   のように 1 つの量を分けて書いた列は, 1 点に 3 個の値としてまとめる
 - 表の列には shape/000.ply/pressure のように, ファイルの場所と値の名前を書く. 中身は使う
   ときに読む
-- 正解がほかにあるデータと, 全ての点で同じ値は, 書き出しの下書きに入れない. 強度や印の列
+- 正解がほかにあるデータと, 全ての点で同じ値は書き出しの下書きに入れない. 強度や印の列
   を持つファイルは多く, 今まで読めていたデータの課題を変えないため
 """
 import re
@@ -23,7 +23,7 @@ from ml_eda.paired import (
     CLOUD_LAYOUT, Group, describe_group, free_column, material_name
 )
 
-# 値とみなさない列. 詰めた色と透明度は, 色の列があるときだけ
+# 値とみなさない列. 詰めた色と透明度は色の列があるときだけ
 PACKED_COLORS = ("rgb", "rgba", "alpha", "a")
 
 # 1 つの量を分けて書いた列の名前. 前半が量の名前
@@ -74,7 +74,7 @@ def value_columns(names: Sequence[str]) -> dict[str, list[str]]:
         if {*keys} <= {*names}:
             known.update(keys)
             known.update(PACKED_COLORS if keys in COLOR_KEYS else ())
-    # (PCD は, 詰め物の列を _ と書く. 数が 2 つ以上なら __0, __1 の列になる)
+    # (PCD は詰め物の列を _ と書く. 数が 2 つ以上なら __0, __1 の列になる)
     rest = [name for name in names
             if name not in known and name.strip("_0123456789")]
 

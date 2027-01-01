@@ -7,8 +7,8 @@
 に同じ名前で置いた .npy, 全ての件をまとめた 1 つの .npy, 正解の表 metadata.csv の列に
 書いた .npy の場所. どれも, 件ごとの配列の場所を表の 1 列に入れ, 書き出しでは入力データ
 (materials) の種類 array として読む.
-値と軸の並びは, 元のファイルのまま. transforms.json などに書いた写真ごとのカメラの
-位置 (cameras) は, 数の並びそのものを列に入れる
+値と軸の並びは元のファイルのまま. transforms.json などに書いた写真ごとのカメラの
+位置 (cameras) は数の並びそのものを列に入れる
 """
 import json
 import keyword
@@ -302,7 +302,7 @@ def numbered(
     ----------
     series: dict[tuple, dict[tuple, list[str]]]
         フォルダと番号を除いた名前の組から, 番号ごとの場所. 全てのファイルで
-        同じ番号 (場面の番号など) は比べない. 1 つしか無い名前は, どの番号が件の
+        同じ番号 (場面の番号など) は比べない. 1 つしか無い名前はどの番号が件の
         番号か分からないので, lone でなければ入れない
     """
     held = digit_names(places)
@@ -510,7 +510,7 @@ def match_folders(
         return [], arrays
 
     # 件が 1 つだけのときは, 番号をほかのフォルダと比べられない. 直下に置いた (1,) の値
-    # は, 件ごとに 1 つの値をまとめたものと見分けられないので使わない
+    # は件ごとに 1 つの値をまとめたものと見分けられないので使わない
     beside = [place for place in arrays if stem_key(place)[:-1] in owners]
     alone = len(items) == 1
     own = own_numbered(root, items[0], beside) if alone else set()
@@ -982,7 +982,7 @@ def describe_group(
         for index, (shape, dtype, _) in forms.items()
     }
 
-    # 点ごとの値は, 点の数が件ごとに違ってよい. 1 点に 1 つの値も, 行列の値も, 値の軸が
+    # 点ごとの値は点の数が件ごとに違ってよい. 1 点に 1 つの値も, 行列の値も, 値の軸が
     # 1 つの形にする
     along = None if counts is None or not kinds else along_points(
         {index: shape for index, (shape, _) in kinds.items()}, counts
@@ -1064,7 +1064,7 @@ def camera_record(
     Returns
     ----------
     record: dict
-        describe_group と同じキーの記録. missing は, 位置のある写真のうち, この
+        describe_group と同じキーの記録. missing は位置のある写真のうち, この
         値だけが無い件の数 (位置の列では, 位置の無い件の数)
     """
     count = sum(value is not None for value in values)
@@ -1119,13 +1119,13 @@ def attach_arrays(
         たキーと, メートルにするために掛ける数. attach_files が使って除く),
         modified (配列の最も新しい更新時刻). 配列が無ければ空
     """
-    # 写真ごとのカメラの位置. その配列は, ほかの配列と同じには扱わない
+    # 写真ごとのカメラの位置. その配列はほかの配列と同じには扱わない
     cameras = attach_cameras(frame, root, items, base) if (
         kind == "image"
     ) else None
     shots = [*cameras.files, root / LLFF_FILE] if cameras else []
 
-    # 正解の表が指す配列は, 名前では組にしない
+    # 正解の表が指す配列は名前では組にしない
     named = match_columns(root, frame, columns)
     pointed = {place for group in named for place in group.places if place}
     files = [file for file in list_files(
@@ -1144,7 +1144,7 @@ def attach_arrays(
         root, items, left, base, METADATA_KINDS[kind]["noun"]
     )
 
-    # 表の列にする. 名前は, 読み込みが作る列と正解の表の列に重ねない
+    # 表の列にする. 名前は読み込みが作る列と正解の表の列に重ねない
     taken = {*frame.columns, *METADATA_KINDS[kind]["made"], "label"}
     used: set[str] = set()
     paths = frame["path"].tolist()
@@ -1383,7 +1383,7 @@ def paired_recipe(source: dict) -> Optional[dict]:
         位置に分け方が書いてあれば, そのとおりに分ける split. 組にしたものが無け
         れば None
     """
-    # 画像と音声の組の部品は, この部品を使う側なので使うときに読む
+    # 画像と音声の組の部品はこの部品を使う側なので使うときに読む
     from ml_eda.filepairs import files_recipe
 
     records = [item for item in source.get("paired_arrays") or []
@@ -1609,7 +1609,7 @@ def unused_paired_notes(data: Data, recipe: dict) -> list[str]:
     unused = [item["name"] for item in data.source.get("paired_arrays") or []
               if item["column"] not in chosen]
     notes = [
-        f"1 件ごとの配列 {'、'.join(unused)} は、入力データに選んでいないので書き出し"
+        f"1 件ごとの配列 {'、'.join(unused)} は入力データに選んでいないので書き出し"
         "ません。"
     ] if unused else []
 
@@ -1673,7 +1673,7 @@ def group_message(item: dict, kind: str) -> str:
         )
     if "value_shape" in item:
         message += (
-            f"1 点に {' x '.join(map(str, item['value_shape']))} の値は、行ごとに並"
+            f"1 点に {' x '.join(map(str, item['value_shape']))} の値は行ごとに並"
             f"べて、{item['shape'][1]} 個の値にします。"
         )
     message += (
@@ -1769,7 +1769,7 @@ def group_warnings(
             f"(例: {examples['missing']})。{keep}"
         )),
         "extra": ("paired_extra", (
-            f"{thing} {name} のうち {item['extra']:,} 個は、{lone}ので使いません "
+            f"{thing} {name} のうち {item['extra']:,} 個は{lone}ので使いません "
             f"(例: {examples['extra']})。"
         )),
         "unreadable": ("paired_unreadable", (
@@ -1778,12 +1778,12 @@ def group_warnings(
             f"{item.get('reason')}。{keep}"
         )),
         "odd": ("paired_shapes", (
-            f"{thing} {name} のうち {item['odd']:,} 個は、形か型がほかと違います "
+            f"{thing} {name} のうち {item['odd']:,} 個は形か型がほかと違います "
             f"(最も多い形は {shape}、例: {examples['odd']})。そろえて保存し直す"
             "まで、書き出せません。"
         )),
         "uneven": ("paired_points", (
-            f"{thing} {name} は、数が点の数と違うので、点ごとの値としては読んでいま"
+            f"{thing} {name} は数が点の数と違うので、点ごとの値としては読んでいま"
             f"せん ({item.get('uneven')})。点ごとの値なら、点と同じ順に、点と同じ数"
             "だけ並べて保存し直してください。"
         )),

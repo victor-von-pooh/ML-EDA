@@ -121,7 +121,7 @@ def test_reversed_split_reads_the_written_value(tmp_path: Path) -> None:
     assert written.find("1") == (0, "1", "")
     assert written.find("0") == (1, "0", "")
 
-    # 0 と 1 の正解の列は, どちらとも読めてクラスが逆になる
+    # 0 と 1 の正解の列はどちらとも読めてクラスが逆になる
     assert written.side([0, 1, None]) == "both"
 
 
@@ -389,7 +389,7 @@ def test_gathered_target_with_many_kinds(tmp_path: Path) -> None:
 
 
 def test_filled_days_count_as_zero(tmp_path: Path) -> None:
-    # 記録の無い日を 0 で埋めた行は, データに 0 が無くても 0 の行
+    # 記録の無い日を 0 で埋めた行はデータに 0 が無くても 0 の行
     info = record(
         tmp_path,
         {"day": ["2024-01-01", "2024-01-03", "2024-01-04"],
@@ -445,7 +445,7 @@ def test_columns_keep_types_and_values(tmp_path: Path) -> None:
 
 
 def test_texts_used_as_numbers_keep_their_range(tmp_path: Path) -> None:
-    # 文字で読んだ数の列は, 種類が多ければ, 数に直した後の範囲を書く
+    # 文字で読んだ数の列は種類が多ければ, 数に直した後の範囲を書く
     count = 60
     speeds = [f"{number - 30}.50" for number in range(count)]
     info = record(
@@ -700,7 +700,7 @@ def test_unused_columns_leave_no_values(tmp_path: Path) -> None:
 
 
 def test_grouping_key_leaves_no_values(tmp_path: Path) -> None:
-    # 会員ごとにまとめるためだけの番号は, 型と種類の数だけ. 学習用の元の行も
+    # 会員ごとにまとめるためだけの番号は型と種類の数だけ. 学習用の元の行も
     # 決まらないので, 入力の列は型だけ
     info = record(
         tmp_path,
@@ -721,7 +721,7 @@ def test_grouping_key_leaves_no_values(tmp_path: Path) -> None:
 
 def test_made_columns_lead_back_to_the_original(tmp_path: Path) -> None:
     # 前処理で作った列だけが入力に残っても, 元の列の値が分かる. 日時の一部だけを
-    # 残した列は, 型と種類の数だけ
+    # 残した列は型と種類の数だけ
     count = 12
     info = record(
         tmp_path,
@@ -748,7 +748,7 @@ def test_made_columns_lead_back_to_the_original(tmp_path: Path) -> None:
     assert not names & {"plan", "age", "day", "sold", "spend", "stock"}
     columns = info["written"]["columns"]
     assert list(columns) == ["plan", "age", "day", "stock", "sold", "spend"]
-    # 欠損かどうかだけを使う列は, 値が届かないので型と種類の数だけ
+    # 欠損かどうかだけを使う列は値が届かないので型と種類の数だけ
     assert columns.pop("stock") == {"type": "float", "kinds": 2}
     assert columns.pop("day") == {"type": "datetime", "kinds": count}
     assert all("values" in entry for entry in columns.values())

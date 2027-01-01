@@ -55,7 +55,7 @@ def table_frame(data: Data) -> pd.DataFrame:
     # 種類の確認と, 列の名前のそろえ
     if data.kind not in POINT_KINDS:
         raise ValueError(
-            f"散布図と 2 次元の図は、表と時系列のデータだけで描けます: "
+            f"散布図と 2 次元の図は表と時系列のデータだけで描けます: "
             f"{data.kind}"
         )
     frame = data.frame.copy(deep=False)
@@ -256,7 +256,7 @@ def place_points(
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
     if len(x) != len(y) or (color is not None and len(color) != len(x)):
-        raise ValueError("横と縦の座標と色分けの値は、同じ長さにしてください。")
+        raise ValueError("横と縦の座標と色分けの値は同じ長さにしてください。")
     if limit < 1:
         raise ValueError(f"描く点の上限は 1 以上にしてください (今は {limit})。")
 

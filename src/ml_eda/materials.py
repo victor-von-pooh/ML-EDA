@@ -1,7 +1,7 @@
 """
 入力データを 2 つ以上持つデータセット (1 件に画像と文, 画像と表の列など)
 
-先頭の入力データは, 読み込みの種類 (Data.kind) の中身で, 今までと同じ場所
+先頭の入力データは読み込みの種類 (Data.kind) の中身で, 今までと同じ場所
 (<分割>_items.npy か features) に書く. 足す入力データはレシピの materials に書き,
 中身は <分割>_<名前>_items.npy, 表の列は features に書く
 """
@@ -47,7 +47,7 @@ RESERVED_NAMES = {
 CONTENT_KINDS = ("text", "image", "audio", "array", "pointcloud")
 
 # align を書いた入力データに, 先頭の入力データと同じ値でかける, 大きさをそろえる手順 (色の
-# 形式は, 白黒の画像からカラーの画像を出す課題があるのでそろえない)
+# 形式は白黒の画像からカラーの画像を出す課題があるのでそろえない)
 ALIGNED_STEPS = {
     "image": ("resize",),
     "audio": ("resample", "mix_channels", "fix_length"),
@@ -423,7 +423,7 @@ def read_material(material: dict, value: Any, root: Any = None) -> Any:
     if material["kind"] == "text":
         return "" if pd.isna(value) else str(value)
 
-    # 画像, 音声, 数値の配列, 点群は, 学習のときと同じ読み方で
+    # 画像, 音声, 数値の配列, 点群は学習のときと同じ読み方で
     from ml_eda.arrayprep import fit_length
     from ml_eda.audio import read_audio
     from ml_eda.loaders import check_inside
@@ -511,7 +511,7 @@ def material_reader(
     material: dict
         レシピの materials の 1 つ
     steps: Optional[list] = None
-        先頭の入力データの手順 (item_steps). 点ごとの値は, 点群の手順が選ぶ点の分だけを読
+        先頭の入力データの手順 (item_steps). 点ごとの値は点群の手順が選ぶ点の分だけを読
         む
 
     Returns
@@ -721,7 +721,7 @@ def photo_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
     notes: list[str]
         注意 (そろえる手順があれば, 画像を調べずに空)
     """
-    # 読み込みの部品は, この部品を使う側なので使うときに読む
+    # 読み込みの部品はこの部品を使う側なので使うときに読む
     from ml_eda.loaders import points_outside
     from ml_eda.media import image_header
 
@@ -759,7 +759,7 @@ def sound_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
     notes: list[str]
         注意 (そろえる手順があれば空)
     """
-    # 読み込みの部品は, この部品を使う側なので使うときに読む
+    # 読み込みの部品はこの部品を使う側なので使うときに読む
     from ml_eda.audio import audio_chunks
     from ml_eda.loaders import points_outside
 
@@ -804,7 +804,7 @@ def cloud_notes(values: pd.Series, steps: list, root: Path) -> list[str]:
     notes: list[str]
         注意 (点の数をそろえる手順があれば空)
     """
-    # 読み込みの部品は, この部品を使う側なので使うときに読む
+    # 読み込みの部品はこの部品を使う側なので使うときに読む
     from ml_eda.loaders import points_outside
     from ml_eda.media import read_cloud
 

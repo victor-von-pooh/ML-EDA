@@ -6,7 +6,7 @@
 
 - 動画のコマ: `<動画>#t=<秒>` (動画に書いてある, そのコマの時刻)
 - 深度の動画のコマ: `<動画>#t=<秒>&depth=<最小>,<最大>,<ずらし>,<log か linear>`
-  (後ろは, 動画の番号を距離に戻すための値)
+  (後ろは動画の番号を距離に戻すための値)
 - parquet の列の画像: `<parquet>#column=<列>&row=<行>`
 - 録音の区間: `<音声>#t=<始まりの秒>,<終わりの秒>` (読むのは audio の部品)
 
@@ -648,7 +648,7 @@ def depth_millimeters(codes: np.ndarray, depth: DepthRange) -> np.ndarray:
     Returns
     ----------
     distances: np.ndarray
-        float32 の距離. 番号 0 は, 測れなかった所の 0 か, 測れる範囲より近い所なの
+        float32 の距離. 番号 0 は測れなかった所の 0 か, 測れる範囲より近い所なの
         で, 数でない値
     """
     low, high = depth.low, depth.high

@@ -245,7 +245,7 @@ def test_one_npz_with_axes(tmp_path: Path, mesh: bool) -> None:
     assert "x" in data.source["array_choice"]["candidates"] or not mesh
     told = {item["code"]: item["message"]
             for item in profile(data)["findings"]}["guessed_arrays"]
-    assert "x、y は、座標とみなして使っていません。" in told
+    assert "x、y は座標とみなして使っていません。" in told
     if mesh:
         chosen = load_data(file, loader="array_file", input="x", target="y")
         assert len(chosen.frame) == len(AXIS)

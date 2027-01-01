@@ -386,7 +386,7 @@ def dataset_frame(dataset: ItemDataset) -> tuple[pd.DataFrame, list]:
     if dataset.info.get("role") != "group":
         raise ValueError(
             f"役割 (role) が {dataset.info.get('role')} のデータセットです。"
-            "グループの要約は、役割が group のデータセットに限って求めます。"
+            "グループの要約は役割が group のデータセットに限って求めます。"
         )
     names = [key for key, spec in dataset.entries.items()
              if spec.get("role") == "input"]

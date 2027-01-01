@@ -292,7 +292,7 @@ def recommend(candidates: list[dict]) -> tuple[dict, str]:
             )
         else:
             reason = (
-                f"{unit_label(best)}は、語彙に無い語が 1 % 以下で、語彙の"
+                f"{unit_label(best)}は語彙に無い語が 1 % 以下で、語彙の"
                 f"小さい{unit_label(previous)}より並びが 2 割以上短い "
                 f"(95 % の文が {best['tokens_p95']:.0f} 個以下。"
                 f"{unit_label(previous)}は {previous['tokens_p95']:.0f} 個)"
@@ -340,7 +340,7 @@ def compare_tokenizers(
     test_texts = [values[int(k)] for k in order[cut:]]
     notes = []
     if len(test_texts) < 10:
-        # 少ない文は, 語彙を作った文での計測 (語彙に無い割合は甘くなる)
+        # 少ない文は語彙を作った文での計測 (語彙に無い割合は甘くなる)
         fit_texts = test_texts = values
         notes.append("文が少ないので、語彙を作った文で測りました。")
 

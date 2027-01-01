@@ -121,7 +121,7 @@ def test_whole_has_no_splits(tmp_path: Path) -> None:
     assert not [file for file in (tmp_path / "out").iterdir()
                 if file.name.startswith(("train", "valid", "test"))]
 
-    # 値は表の順のまま. 頂点の名前は, 番号から元に戻せる
+    # 値は表の順のまま. 頂点の名前は番号から元に戻せる
     values = dataset.whole(numpy=True)
     names = dataset.table("nodes")["node"].tolist()
     assert names == ["001", "NA", "北", "中"]
@@ -260,7 +260,7 @@ def test_joined_matches_tables(tmp_path: Path, split: dict) -> None:
         }
         assert dataset.recipe["split"] == split
         assert "part" not in {item["name"] for item in info["arrays"]}
-        assert "「part」は、分け方に使ったので" in "".join(info["notes"])
+        assert "「part」は分け方に使ったので" in "".join(info["notes"])
     elif split["method"] == "none":
         assert list(tables) == ["train"]
 
@@ -340,7 +340,7 @@ def test_same_network_stays_together(tmp_path: Path) -> None:
 
 def test_given_split_in_nodes(tmp_path: Path) -> None:
     """
-    頂点の表の列に書いてある分け方も使え, その列は, 選んだときだけ学習に使う
+    頂点の表の列に書いてある分け方も使え, その列は選んだときだけ学習に使う
     値に入ることを確かめる関数
 
     Parameters
@@ -454,7 +454,7 @@ def test_shared_nodes(tmp_path: Path) -> None:
     (False, {"unit": "whole", "node": []}, "知らない鍵があります: node"),
     (False, {"unit": "whole", "nodes": ["x"]}, "選んだ列がありません: x"),
     (False, {"unit": "whole", "nodes": [{"column": "人", "name": "src"}]},
-     "「src」は、書き出す値の名前に使えません"),
+     "「src」は書き出す値の名前に使えません"),
     (False, {"unit": "whole", "nodes": [{"column": "人", "name": "a"}],
              "edges": [{"column": "人", "name": "a"}]}, "名前が重なって"),
     (False, {"unit": "whole", "nodes": [
@@ -642,7 +642,7 @@ def test_same_size_graphs(tmp_path: Path, sizes: list[int]) -> None:
     recipe = {"unit": "graph", "split": {
         "method": "size", "valid": 0.15, "test": 0.15
     }}
-    with pytest.raises(ValueError, match="頂点の数が同じグラフは、まとめて"):
+    with pytest.raises(ValueError, match="頂点の数が同じグラフはまとめて"):
         plan_graphs(data, recipe)
 
     # 文のとおりに検証用を 0 にすれば, 分けられる

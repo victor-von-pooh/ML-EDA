@@ -3,8 +3,8 @@
 ォルダと同じに読む部品
 
 配列が 2 つ以上入った .npz は, .npy を入れたフォルダと同じとみなし, 中の配列の場所を
-run_000.npz/heat の形で書く. 配列が 1 つだけの .npz は, .npy 1 つと同じとみなす. .npy
-を開く所は, どれもこの部品の array_header と load_array を使い, どちらの場所も同じに
+run_000.npz/heat の形で書く. 配列が 1 つだけの .npz は.npy 1 つと同じとみなす. .npy
+を開く所はどれもこの部品の array_header と load_array を使い, どちらの場所も同じに
 開く
 """
 import struct
@@ -269,7 +269,7 @@ def load_array(path: Path, mode: Optional[str] = None) -> np.ndarray:
         return array
     shape, dtype = array_header(path)
     if dtype_reason(dtype) is not None or 0 in shape:
-        # 文字の配列と, 中身の無い配列は, ディスクに置いたままでは開けない
+        # 文字の配列と, 中身の無い配列はディスクに置いたままでは開けない
         with np.load(spot[0], allow_pickle=False) as archive:
             array = archive[spot[1]]
         return array
@@ -321,7 +321,7 @@ def packed_array(path: Path, name: str, whole: bool = False) -> np.ndarray:
                 held[name] = archive[name]
         return np.array(held[name]) if whole else held[name]
 
-    # 圧縮していなければ, .npy がそのまま入っている. 頭の形式は, 読み込みのときに
+    # 圧縮していなければ, .npy がそのまま入っている. 頭の形式は読み込みのときに
     # file_headers が確かめている
     with path.open("rb") as file:
         file.seek(entry.header_offset + ZIP_SIZES)
@@ -463,11 +463,11 @@ def packs_problem(root: Path) -> Optional[str]:
         for file, held in names.items() if held
     ][:2]
     problem = (
-        f"{root.name} の .npz {len(files):,} 個は、中の配列の名前がそろっていない"
+        f"{root.name} の .npz {len(files):,} 個は中の配列の名前がそろっていない"
         f"ので、1 つを 1 件としては読めません (例: {'、'.join(shown)})。どの .npz に"
         "も、同じ種類の配列を同じ名前で入れて保存し直してください。"
     ) if shown else (
-        f"{root.name} の .npz {len(files):,} 個は、中の配列を読めません。NumPy の "
+        f"{root.name} の .npz {len(files):,} 個は中の配列を読めません。NumPy の "
         "savez で、数値の配列に名前を付けて保存し直してください。"
     )
 

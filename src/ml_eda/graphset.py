@@ -49,7 +49,7 @@ COUNTED = (GRAPH_COLUMN, NODE_COUNT, EDGE_COUNT, NETWORK_COLUMN)
 # 書く列を選んでいないときに, 番号に直す文字の列の種類の上限
 MAX_KINDS = 50
 
-# レシピの鍵. 前処理の手順は, まだ使えない
+# レシピの鍵. 前処理の手順はまだ使えない
 RECIPE_KEYS = ("format_version", "unit", "nodes", "edges", "graphs", "split")
 EMPTY_KEYS = ("task", "target", "steps", "item_steps")
 SPLIT_KEYS = ("method", "valid", "test", "seed", "column", "same_network")
@@ -123,7 +123,7 @@ class Joined:
         Returns
         ----------
         chosen: Any
-            つなげた値. 頂点を指す番号は, つなげた後の頂点の位置にずらす
+            つなげた値. 頂点を指す番号はつなげた後の頂点の位置にずらす
         """
         picked = picked_items(index, self.count)
         first, sizes = spans_of(self.starts, picked)
@@ -331,13 +331,13 @@ def load_graph_recipe(recipe: Union[str, Path, dict], count: int) -> dict:
     if not isinstance(loaded, dict):
         raise ValueError("レシピは辞書 (YAML のマップ) にしてください。")
 
-    # 前処理の手順は, まだ使えない
+    # 前処理の手順はまだ使えない
     used = [key for key in EMPTY_KEYS
             if loaded.pop(key, None) not in (None, [], "none")]
     if used:
         raise ValueError(
             f"グラフのレシピには {'、'.join(used)} を書けません。前処理の手順と"
-            "目的変数は、グラフではまだ使えません。"
+            "目的変数はグラフではまだ使えません。"
         )
     unknown = [str(key) for key in loaded if key not in RECIPE_KEYS]
     if unknown:
@@ -545,7 +545,7 @@ def chosen_columns(
             chosen.append((name, None))
             continue
         notes.append(
-            f"{label}の列「{name}」は、行ごとに違う文字か、数にできない値なので"
+            f"{label}の列「{name}」は行ごとに違う文字か、数にできない値なので"
             "入れていません。使うなら、書き出す列に選んでください。"
         )
 
@@ -608,7 +608,7 @@ def coded(
         return result
     if not is_text(column):
         raise ValueError(
-            f"{label}は、数にも文字にもできない値なので書き出せません。"
+            f"{label}は数にも文字にもできない値なので書き出せません。"
         )
     seen = column if learned is None else column.iloc[learned]
     kinds = sorted(seen.dropna().unique())
@@ -642,7 +642,7 @@ def filled_notes(column: Column, label: str) -> list[str]:
     empty = 0 if column.known is None else int((~column.known).sum())
     if empty:
         notes.append(
-            f"{label}は、値の無い行が {empty:,} 行あります。{filled} にし、値が"
+            f"{label}は値の無い行が {empty:,} 行あります。{filled} にし、値が"
             f"あるかどうか (1 か 0) を {column.name}_known に入れました。"
         )
     if column.kinds is None:
@@ -650,7 +650,7 @@ def filled_notes(column: Column, label: str) -> list[str]:
     unseen = int((column.values == len(column.kinds)).sum()) - empty
     if unseen:
         notes.append(
-            f"{label}は、学習用のグラフに無い文字が {unseen:,} 行あります。学習"
+            f"{label}は学習用のグラフに無い文字が {unseen:,} 行あります。学習"
             f"用にある文字と混ざらないように、{filled} にしました。"
         )
 
@@ -702,7 +702,7 @@ def value_columns(
             part: frames[part].drop(columns=[marked]) for part in held
         })
         notes.append(
-            f"列「{marked}」は、分け方に使ったので、学習に使う値には入れてい"
+            f"列「{marked}」は分け方に使ったので、学習に使う値には入れてい"
             "ません。使うなら、書き出す列に選んでください。"
         )
     chosen = [
@@ -719,7 +719,7 @@ def value_columns(
                   if item[0] != "graphs" or item[1] not in held]
     names = array_names(chosen)
 
-    # 文字の種類の一覧は, 学習用のグラフの行だけから作る
+    # 文字の種類の一覧は学習用のグラフの行だけから作る
     learned = {
         part: None if splits is None or starts is None
         else graph_rows(starts, splits["train"])
@@ -756,7 +756,7 @@ def array_names(
     Returns
     ----------
     names: list[str]
-        配列の名前. 頂点と辺で同じ名前の列は, node_ と edge_ を前に付ける
+        配列の名前. 頂点と辺で同じ名前の列は node_ と edge_ を前に付ける
 
     Raises
     ----------
@@ -774,7 +774,7 @@ def array_names(
     for name in names:
         if name != formula_name(name) or name in LINK_NAMES:
             raise ValueError(
-                f"「{name}」は、書き出す値の名前に使えません。文字、数字、_ "
+                f"「{name}」は書き出す値の名前に使えません。文字、数字、_ "
                 f"だけを使い、{'、'.join(LINK_NAMES)} の他にしてください。"
             )
     repeated = sorted({name for name in names if names.count(name) > 1})
@@ -954,7 +954,7 @@ def assign_graphs(data: Data, split: dict) -> np.ndarray:
         if valid > 0 and rest.sum() == 1:
             raise ValueError(
                 "大きいグラフをテスト用にすると、残りが 1 枚だけになり、学習用と"
-                "検証用に分けられません。頂点の数が同じグラフは、まとめてテスト"
+                "検証用に分けられません。頂点の数が同じグラフはまとめてテスト"
                 f"用に入れるためです (頂点が {limit:,} 個より多いグラフは "
                 f"{(~rest).sum():,} 枚)。検証用の割合を 0 にするか、ほかの分け方"
                 "を選んでください。"
@@ -1167,16 +1167,16 @@ def split_notes(
     mixed = int((pd.Series(labels).groupby(networks).nunique() > 1).sum())
     if mixed:
         notes.append(
-            f"{mixed:,} 個の網は、記録が 2 つ以上の分割に入っています。テストの"
-            "結果は、学習した網の別の記録への当たり方で、学習していない網への"
+            f"{mixed:,} 個の網は記録が 2 つ以上の分割に入っています。テストの"
+            "結果は学習した網の別の記録への当たり方で、学習していない網への"
             "当たり方ではありません。"
         )
     elif count < len(labels) and len(set(labels)) > 1:
         given = split["method"] == "given"
         kept = "入っています" if given else "まとめました"
         notes.append(
-            f"同じ網の記録は、同じ分割に{kept} (元の網は {count:,} 個)。"
-            "テストの結果は、学習していない網への当たり方です。"
+            f"同じ網の記録は同じ分割に{kept} (元の網は {count:,} 個)。"
+            "テストの結果は学習していない網への当たり方です。"
         )
 
     return notes
@@ -1602,7 +1602,7 @@ class GraphDataset:
             )
         else:
             text = (
-                "このデータセットは、大きさの違うグラフの 1 枚を 1 件とするので、"
+                "このデータセットは大きさの違うグラフの 1 枚を 1 件とするので、"
                 "1 つの配列にできません。joined(\"train\") などで、選んだグラフを"
                 "つなげて返す入れ物を名前ごとに受け取ってください。"
             )
@@ -1675,7 +1675,7 @@ class GraphDataset:
         1 枚を 1 件とする分割の, 選んだグラフをつなげて返す入れ物を返す関数
 
         入れ物は len() で件数を返し, value[index] で選んだグラフの値を 1 つに
-        つなげて返す. src と dst は, つなげた後の頂点の位置を指す. PyTorch
+        つなげて返す. src と dst はつなげた後の頂点の位置を指す. PyTorch
         Geometric の edge_index は src と dst を重ねたもの, batch は graph と
         同じ
 
@@ -1691,7 +1691,7 @@ class GraphDataset:
         values: dict[str, Any]
             名前から入れ物. グラフの中の頂点の番号 node, 頂点ごとの, 選んだ中で
             何番目のグラフか graph, 辺の両端 src と dst, グラフごとの頂点と辺の
-            数 nodes と edges, 書き出した列の値 (グラフの列は, 1 枚に 1 つの値の
+            数 nodes と edges, 書き出した列の値 (グラフの列は 1 枚に 1 つの値の
             配列)
 
         Raises
@@ -1878,12 +1878,12 @@ def read_frame(file: Path) -> pd.DataFrame:
     Returns
     ----------
     frame: pd.DataFrame
-        表 (名前の列は, csv でも文字のまま)
+        表 (名前の列は csv でも文字のまま)
     """
     if file.suffix == ".parquet":
         frame = pd.read_parquet(file)
         return frame
-    # 変換の関数を渡した列は, 001 や NA も文字のまま残る
+    # 変換の関数を渡した列は 001 や NA も文字のまま残る
     frame = pd.read_csv(file, converters={NODE: str, GRAPH_COLUMN: str})
 
     return frame
@@ -1914,7 +1914,7 @@ def check_arrays(info: dict) -> None:
         if per in (*spans, GRAPH) and into in (None, *spans):
             continue
         raise ValueError(
-            f"配列 {item['name']} (per が {per}、points_to が {into}) は、"
+            f"配列 {item['name']} (per が {per}、points_to が {into}) は"
             "このバージョンの ML-EDA では読めません。ML-EDA を新しくして"
             "ください。"
         )
@@ -1947,7 +1947,7 @@ def load_graph_dataset(
     """
     if info.get("unit") not in UNITS:
         raise ValueError(
-            f"1 件が {info.get('unit')} のデータセットは、このバージョンの "
+            f"1 件が {info.get('unit')} のデータセットはこのバージョンの "
             "ML-EDA では読めません。ML-EDA を新しくしてください。"
         )
     check_arrays(info)

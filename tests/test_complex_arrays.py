@@ -233,7 +233,7 @@ def test_one_side_is_complex(tmp_path: Path) -> None:
             name == "restore"
         )
 
-    # 実数の入力の標準化は, 今までどおり平均を引く
+    # 実数の入力の標準化は今までどおり平均を引く
     scale = model_inputs(tmp_path / "restore")["input_scale"]
     assert scale["center"][0] > 1
 
@@ -335,7 +335,7 @@ def test_single_complex_target(tmp_path: Path) -> None:
         assert targets.shape == (12, 1, 1)
         assert np.isin(targets.ravel(), y.astype(np.complex64)).all()
 
-    # 同じ件数の実数の列は, 今までどおり表の列
+    # 同じ件数の実数の列は今までどおり表の列
     data = load_data(tmp_path / "a.npz")
     assert "case" in data.frame and "y" not in data.frame
     assert data.source["array_choice"]["values"] == ["case"]
@@ -461,7 +461,7 @@ def test_magnitude_and_phase(tmp_path: Path) -> None:
     messages = [item["message"] for item in result["findings"]
                 if item["code"] == "constant_channels"]
     assert len(messages) == 2
-    assert messages[0].startswith("入力のチャンネル x2 は、")
+    assert messages[0].startswith("入力のチャンネル x2 は")
 
     # 実数の統計には位相の値が無い
     np.savez(tmp_path / "r.npz", x=x.real, y=x)
@@ -565,7 +565,7 @@ def test_not_a_table(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="は複素数なので、表の列に"):
             load_data(tmp_path / name, "npy")
 
-    # 実数の 2 次元の配列は, 今までどおり表が先
+    # 実数の 2 次元の配列は今までどおり表が先
     np.savez(tmp_path / "real.npz", x=wave.real, y=wave.imag)
     assert detect(tmp_path / "real.npz")[0]["loader"] == "npy"
 

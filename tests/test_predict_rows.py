@@ -392,7 +392,7 @@ def test_unknown_rows_keep_history(tmp_path: Path) -> None:
     row = train[train["temp"] == 30]
     assert row.empty or row["temp_lag1"].tolist() == [12]
 
-    # 1 つ目の正解だけが空の行は, 後ろの行にとっての過去の行に数える
+    # 1 つ目の正解だけが空の行は後ろの行にとっての過去の行に数える
     frame.loc[[4, 7], ["sales", "guests"]] = [[104, 204], [np.nan, 207]]
     lag = dataset.transform(frame)["temp_lag1"].tolist()
     assert lag[1:] == [10, 11, 11, 12, 13, 30, 14, 15, 16, 17, 18]

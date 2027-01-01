@@ -3,7 +3,7 @@
 force.npy と動いた量の moved.npy など)
 
 ファイルの名前を配列の名前, 先頭の軸を件とみなす. 1 つの .npz に入れた配列と同じ
-読み方になる. 学習用とテスト用に分けたもの (X_train.npy, train/X.npy) は, つないで
+読み方になる. 学習用とテスト用に分けたもの (X_train.npy, train/X.npy) はつないで
 1 つのデータにする
 """
 import re
@@ -374,7 +374,7 @@ def attach_values(
     clashes = [name for name in stacks.values if name in made]
     if clashes:
         raise ValueError(
-            f"配列 {'、'.join(clashes)} は、読み込みが作る列 "
+            f"配列 {'、'.join(clashes)} は読み込みが作る列 "
             f"({'、'.join(made)}) と名前が重なります。ファイルの名前を変えて"
             "から、読み込み直してください。"
         )
@@ -508,7 +508,7 @@ def looks_stacked(
     ----------
     stacked: bool
         まとめた配列なら True (名前から分からず, 読めないファイルがあれば False.
-        理由は, この後の読み込みが伝える)
+        理由はこの後の読み込みが伝える)
     """
     groups = stacked_groups(places)
     names = list(dict.fromkeys(
@@ -538,7 +538,7 @@ def looks_stacked(
         not skipped or min(map(len, shapes.values())) < 3
     ):
         # 同じ形だけなら, 読めない型が混ざって 1 件ずつには読めないときに限る. 軸が
-        # 2 つの配列は, 1 件ずつの画像を分けて置いたものと区別できない
+        # 2 つの配列は 1 件ずつの画像を分けて置いたものと区別できない
         return False
     for held in groups.values():
         sizes = [shapes[place] for place in held.values()]
@@ -560,7 +560,7 @@ def looks_single(
     先頭の軸の長さがそろう配列が, まとめた配列でなく, 大きさの違う 1 件ずつのファイル
     に見えるかを返す関数
 
-    メルスペクトログラム (80 x 212, 80 x 347 など) は, 周波数の軸の長さがどのファイル
+    メルスペクトログラム (80 x 212, 80 x 347 など) は周波数の軸の長さがどのファイル
     でも同じなので, 80 件をまとめた配列と形では区別できない
 
     Parameters
@@ -729,7 +729,7 @@ def stacked_pairs(root: Path, options: dict) -> dict:
     stacks = find_stacks(root, places, options, base)
     if stacks is None:
         raise ValueError(
-            f"{root.name} のファイルは、全ての件を 1 つにまとめた配列の置き方に"
+            f"{root.name} のファイルは全ての件を 1 つにまとめた配列の置き方に"
             "合いません。force.npy と moved.npy のように、配列ごとに 1 つの"
             "ファイルにして、フォルダの直下か、train と test のフォルダに置いて"
             f"ください。違う置き方なら、読み込みの設定「{OPTION_NAMES['folders']}"
@@ -745,7 +745,7 @@ def stacked_pairs(root: Path, options: dict) -> dict:
     if not listed:
         raise ValueError(
             f"{root.name} に、1 件が 2 つ以上の値を持つ配列がありません。1 件に "
-            "1 つの値だけのデータは、表 (csv など) にしてから選んでください。"
+            "1 つの値だけのデータは表 (csv など) にしてから選んでください。"
         )
     names = {name for held in groups.values() for name in held}
     if not options.get("input") and names == {options.get("target")}:

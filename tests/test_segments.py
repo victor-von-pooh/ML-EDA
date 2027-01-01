@@ -264,7 +264,7 @@ def test_segments_errors(tmp_path: Path) -> None:
         ('file_name,start,end,label\n"0.wav,0,1,a\n', "読めません"),
         ("file_name,start,label\n0.wav,0,a\n", "列 end がありません"),
         ("file,start,end,label\n0.wav,0,1,a\n",
-         "列 file は、正解の表 metadata.csv と同じ列 file_name に"),
+         "列 file は正解の表 metadata.csv と同じ列 file_name に"),
         ("file_name,start,end,label\n,0,1,a\n",
          "列 file_name か label が空の行が 1"),
         ("file_name,start,end,label\n0.wav,0,1,\n",
