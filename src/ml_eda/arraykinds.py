@@ -1391,7 +1391,7 @@ def kinds_findings(source: dict, count: int) -> list[dict]:
         "ての件に共通の配列とみなして、入力にも正解にも選んでいません。"
     )
     rest += (
-        f"{'、'.join(map(pair_text, pairs))} は、書き出しの材料に選ぶと、入力と"
+        f"{'、'.join(map(pair_text, pairs))} は、書き出しの入力データに選ぶと、入力と"
         "一緒に学習のコードに届きます。"
     ) if pairs else ""
     rest += (

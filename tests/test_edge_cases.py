@@ -1143,7 +1143,7 @@ def test_unset_item_params() -> None:
     # 手順ごとに名前の違う欄は, その手順での名前で伝える
     with pytest.raises(ValueError, match="の「1 つにまとめる点の数」を決めて"):
         check_item_steps([{"op": "coarsen_array"}], "array")
-    with pytest.raises(ValueError, match="の「既製のモデルの名前」を決めて"):
+    with pytest.raises(ValueError, match="の「学習済みのモデルの名前」を決めて"):
         load_recipe({"target_steps": [{"op": "pretrained_tokenizer"}]})
 
 

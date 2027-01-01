@@ -1556,7 +1556,7 @@ class Written:
 
     def find(self, answer: str) -> tuple[Optional[int], Optional[str], str]:
         """
-        当たりのクラスの答えが, どのクラスかを決める関数
+        陽性クラスの答えが, どのクラスかを決める関数
 
         データに書いてある値として読む. 条件で付けた値として読むのは, その値が
         データに無いときと, 種類の多い値を条件で分けたとき. どちらとも読めて
@@ -1565,7 +1565,7 @@ class Written:
         Parameters
         ----------
         answer: str
-            当たりのクラスの答え
+            陽性クラスの答え
 
         Returns
         ----------

@@ -150,7 +150,7 @@ def test_layouts(tmp_path: Path, layout: str) -> None:
     assert not {"array_kinds_swapped", "no_target_array",
                 "pairable_files"} & {*told}
 
-    # どの材料も同じ件の値で, 正解も同じ件のもの
+    # どの入力データも同じ件の値で, 正解も同じ件のもの
     dataset = exported(data, tmp_path / "out")
     parts = dataset.materials("train")
     truth = dataset.arrays("train")[1]
@@ -994,7 +994,7 @@ def test_stray_array(
 @pytest.mark.parametrize("lost", [COUNT // 2, COUNT // 2 + 1])
 def test_few_items_have_kind(tmp_path: Path, lost: int) -> None:
     """
-    半分より少ない件にしか無い種類は, 選ぶまで材料に入れず, 選んで行を絞れば書き
+    半分より少ない件にしか無い種類は, 選ぶまで入力データに入れず, 選んで行を絞れば書き
     出せることを確認する関数
 
     Parameters
@@ -1002,7 +1002,7 @@ def test_few_items_have_kind(tmp_path: Path, lost: int) -> None:
     tmp_path: Path
         一時ディレクトリ
     lost: int
-        温度の無い件の数 (半分までなら, 初めから材料に入れて, 無い件を除く)
+        温度の無い件の数 (半分までなら, 初めから入力データに入れて, 無い件を除く)
 
     Returns
     ----------
@@ -1022,7 +1022,7 @@ def test_few_items_have_kind(tmp_path: Path, lost: int) -> None:
     assert ("steps" in recipe) != sparse
     if sparse:
         message = found(data)["paired_missing"]["message"]
-        assert "書き出しの材料には、選ぶまで入れません" in message
+        assert "書き出しの入力データには、選ぶまで入れません" in message
         held = exported(data, tmp_path / "all")
         assert len(held.materials("train")["x"]) == COUNT * 6 // 10
     chosen = exported(data, tmp_path / "chosen", materials=[

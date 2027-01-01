@@ -145,9 +145,9 @@ def check_pairs(arrays: dict[str, np.ndarray], name: str) -> None:
     Parameters
     ----------
     arrays: dict[str, np.ndarray]
-        材料の名前から配列
+        入力データの名前から配列
     name: str
-        値の材料の名前
+        値の入力データの名前
 
     Returns
     ----------
@@ -340,7 +340,7 @@ def test_wrong_counts_are_left_out(tmp_path: Path) -> None:
     sizes = [len(load_dataset(tmp_path / "out").materials(split)["x"])
              for split in ("train", "valid", "test")]
     assert sum(sizes) == COUNT - 2
-    with pytest.raises(ValueError, match="材料 pressure: "):
+    with pytest.raises(ValueError, match="入力データ pressure: "):
         export_dataset(data, {**recipe, "steps": []}, tmp_path / "bad")
 
 

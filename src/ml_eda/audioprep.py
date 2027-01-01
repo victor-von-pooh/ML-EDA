@@ -21,7 +21,7 @@ RESAMPLE_METHODS = ("sinc", "linear")
 # 長さをそろえるときに残す位置
 ALIGNS = ("start", "center")
 
-# 読み込んだ既製のモデルの feature extractor (モデルの名前と revision ごとに
+# 読み込んだ学習済みのモデルの feature extractor (モデルの名前と revision ごとに
 # 1 度だけ. tokenizer とは別)
 EXTRACTOR_CACHE: dict[tuple[str, Optional[str]], Any] = {}
 
@@ -430,7 +430,7 @@ def audio_array(audio: Any) -> np.ndarray:
 
 def pretrained_extractor(model: str, revision: Optional[str]) -> Any:
     """
-    既製のモデルの feature extractor を読み込む関数 (配布元のコードは
+    学習済みのモデルの feature extractor を読み込む関数 (配布元のコードは
     動かさない)
 
     Parameters
@@ -457,7 +457,7 @@ def pretrained_extractor(model: str, revision: Optional[str]) -> Any:
         return extractor
     if not textunits.has_pretrained():
         raise ValueError(
-            "既製のモデルの特徴の抽出には transformers が必要です "
+            "学習済みのモデルの特徴の抽出には transformers が必要です "
             f"({textunits.PRETRAINED_INSTALL})。"
         )
     from transformers import AutoFeatureExtractor
@@ -475,7 +475,7 @@ def pretrained_extractor(model: str, revision: Optional[str]) -> Any:
         local = Path(model).expanduser()
         shown = local.name if local.is_absolute() or local.is_dir() else model
         raise ValueError(
-            f"既製のモデル {shown} の feature extractor を読めませんでした。"
+            f"学習済みのモデル {shown} の feature extractor を読めませんでした。"
             "モデルの名前とリビジョンが正しいか (Hugging Face の名前の場合は、"
             "ネットワークに接続できるかも) を確認してください。配布元のコードを"
             "動かす必要のあるモデルは使えません。"
@@ -489,7 +489,7 @@ def pretrained_extractor(model: str, revision: Optional[str]) -> Any:
 
 def mono_samples(audio: Any, rate: int) -> np.ndarray:
     """
-    音声の中身が既製のモデルの周波数の 1 チャンネルかを確かめ, 標本を返す
+    音声の中身が学習済みのモデルの周波数の 1 チャンネルかを確かめ, 標本を返す
     関数
 
     Parameters
@@ -497,7 +497,7 @@ def mono_samples(audio: Any, rate: int) -> np.ndarray:
     audio: Any
         samples と sample_rate の辞書
     rate: int
-        既製のモデルの標本化の周波数
+        学習済みのモデルの標本化の周波数
 
     Returns
     ----------
@@ -514,14 +514,14 @@ def mono_samples(audio: Any, rate: int) -> np.ndarray:
     values, source = audio_parts(audio, op)
     if source != rate:
         raise ValueError(
-            f"音声の標本化の周波数 {source} Hz が、既製のモデルの周波数 "
+            f"音声の標本化の周波数 {source} Hz が、学習済みのモデルの周波数 "
             f"{rate} Hz と違います。周波数が違うまま学習すると予測だけが"
             f"悪くなるので、前の{quoted_step('resample')}の「標本化の周波数」"
             f"を {rate} にしてください。"
         )
     if values.shape[1] != 1:
         raise ValueError(
-            f"既製のモデルの特徴の抽出は 1 チャンネルの音声だけを受けます "
+            f"学習済みのモデルの特徴の抽出は 1 チャンネルの音声だけを受けます "
             f"(今は {values.shape[1]} チャンネル)。前に"
             f"{quoted_step('mix_channels')}を置き、「チャンネルの数」を 1 に"
             "してください。"
@@ -572,7 +572,7 @@ def extract(
 
 def fit_extractor(items: list, params: dict) -> dict:
     """
-    既製のモデルの feature extractor を読み込み, 使ったモデルと 1 件の形の
+    学習済みのモデルの feature extractor を読み込み, 使ったモデルと 1 件の形の
     決め方を返す関数
 
     Parameters
@@ -609,7 +609,7 @@ def fit_extractor(items: list, params: dict) -> dict:
     name = list(extractor.model_input_names)[0]
     if name not in EXTRACTOR_INPUTS:
         raise ValueError(
-            f"既製のモデル {model} の入力 {name} はまだ扱えません。入力が "
+            f"学習済みのモデル {model} の入力 {name} はまだ扱えません。入力が "
             f"{' か '.join(EXTRACTOR_INPUTS)} のモデルを選んでください。"
         )
 
@@ -621,19 +621,19 @@ def fit_extractor(items: list, params: dict) -> dict:
     step = quoted_step("pretrained_feature_extractor")
     if wave and seconds is None:
         raise ValueError(
-            f"既製のモデル {model} は波形をそのまま受けるので、長さを"
+            f"学習済みのモデル {model} は波形をそのまま受けるので、長さを"
             f"そろえる秒数が要ります。{step}の「そろえる長さ (秒)」を"
             "決めてください。"
         )
     if not wave and seconds is not None:
         raise ValueError(
-            f"既製のモデル {model} は長さをモデルが決めるので、{step}の"
+            f"学習済みのモデル {model} は長さをモデルが決めるので、{step}の"
             "「そろえる長さ (秒)」は書かないでください。長さの決まらないモデルは、"
             f"前に{quoted_step('fix_length')}を置いてそろえてください。"
         )
     if not wave and mask:
         raise ValueError(
-            f"既製のモデル {model} はメルスペクトログラムなどの特徴と注意の"
+            f"学習済みのモデル {model} はメルスペクトログラムなどの特徴と注意の"
             "マスクの両方を受けるので、まだ扱えません。"
         )
     if seconds is not None:
@@ -661,7 +661,7 @@ def fit_extractor(items: list, params: dict) -> dict:
 
 def apply_extractor(audio: Any, params: dict, state: dict) -> np.ndarray:
     """
-    音声に既製のモデルの feature extractor をかけ, 学習に渡す配列にする
+    音声に学習済みのモデルの feature extractor をかけ, 学習に渡す配列にする
     関数
 
     Parameters

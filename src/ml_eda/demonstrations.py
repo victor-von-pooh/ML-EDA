@@ -3,7 +3,7 @@
 
 1 行が 1 時刻の表にする. 列は, 何番目の実演か, 実演の中の番号と時刻, 指示の文,
 カメラごとの画像の場所, 状態, これからの行動. カメラがあれば画像のデータ
-(1 台目が先頭の材料), 無ければ表のデータとして, 実演をまねて動きを学ぶ課題の
+(1 台目が先頭の入力データ), 無ければ表のデータとして, 実演をまねて動きを学ぶ課題の
 入口にする
 """
 import json
@@ -46,7 +46,7 @@ HEADER_COLUMNS = ("width", "height", "channels", "mode", "format")
 INDEX_FEATURES = ("episode_index", "frame_index", "timestamp", "index",
                   "task_index")
 
-# 行動の後の結果の記録から, 表の列の名前. 報酬や成功から動き方を学ぶ課題で使う
+# 行動の後の結果の記録から, 表の列の名前. 報酬や成功から方策を学ぶ課題で使う
 OUTCOME_FEATURES = {"next.reward": "reward", "next.success": "success"}
 
 # カメラの記録の型
@@ -82,7 +82,7 @@ MAX_ACTIONS = 2000
 # 記録の時刻と動画のコマの時刻が同じとみなす差 (行の間隔に対する割合)
 CLOCK_SLACK = 0.25
 
-# レシピの下書きの材料の名前
+# レシピの下書きの入力データの名前
 STATE_MATERIAL = "robot_state"
 TASK_MATERIAL = "instruction"
 
@@ -436,7 +436,7 @@ def unique_name(name: str, used: set) -> str:
     chosen: str
         付けたい名前か, 後ろに番号を付けた名前
     """
-    # 大文字と小文字だけが違う材料の名前は使えないので, 区別しない
+    # 大文字と小文字だけが違う入力データの名前は使えないので, 区別しない
     chosen, number = name, 2
     while chosen.lower() in used:
         chosen, number = f"{name}_{number}", number + 1
@@ -625,7 +625,7 @@ def plan_layout(info: dict, settings: Settings) -> Layout:
     if not cameras and not states:
         raise ValueError(
             "使うカメラも状態の記録 (observation.state など) も無いので、行動を"
-            f"決める材料がありません。読み込みの設定の「{OPTION_NAMES['cameras']}」"
+            f"決める入力データがありません。読み込みの設定の「{OPTION_NAMES['cameras']}」"
             "を見直してください。"
         )
     goals = {} if settings.goal is None else {
@@ -1786,7 +1786,7 @@ def demonstration_recipe(data: Data, seed: int = 0) -> dict:
             {"op": "standardize", "columns": list(record["state"])}
         )
 
-    # 指示が 1 種類なら, どの行も同じ値なので材料にしない
+    # 指示が 1 種類なら, どの行も同じ値なので入力データにしない
     texts = data.frame[TASK_COLUMN].dropna().unique().tolist() if (
         TASK_COLUMN in data.frame.columns
     ) else []

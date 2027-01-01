@@ -611,7 +611,7 @@ def test_whole_is_read_directly(
 
 def test_values(tmp_path: Path) -> None:
     """
-    1 件に 1 つの値 (計算の速さや材料の名前) を一緒に入れた .npz では, その値が表の
+    1 件に 1 つの値 (計算の速さや入力データの名前) を一緒に入れた .npz では, その値が表の
     列になり, 正解にも使えることを確認する関数
 
     Parameters

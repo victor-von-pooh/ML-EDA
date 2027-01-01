@@ -234,7 +234,7 @@ def found_recipe(data: Data) -> Optional[dict]:
     Returns
     ----------
     recipe: Optional[dict]
-        レシピに足す材料と手順 (無ければ None)
+        レシピに足す入力データと手順 (無ければ None)
     """
     from ml_eda import profile
 

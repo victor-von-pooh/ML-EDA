@@ -3560,7 +3560,7 @@ def unused_array_notes(data: Data, recipe: dict) -> list[str]:
     if recipe.get("target") or not is_input_only(data, recipe):
         return []
 
-    # 1 件に 1 つの値の配列は, 列として表に残るので除く. 組の配列は, 材料に選ばな
+    # 1 件に 1 つの値の配列は, 列として表に残るので除く. 組の配列は, 入力データに選ばな
     # かったものを別の注意 (unused_paired_notes) が伝える
     arrays, choice = data.source["arrays"], data.source["array_choice"]
     kept = {arrays["input"]["name"], *(choice.get("values") or []),

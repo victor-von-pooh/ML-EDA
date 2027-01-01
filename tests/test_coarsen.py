@@ -473,7 +473,7 @@ def test_wrong_numbers_stop(
 
 def test_only_one_and_only_for_the_main_array(tmp_path: Path) -> None:
     """
-    手順を 2 つ置くことと, 足した材料に使うことを止めることを確認する関数
+    手順を 2 つ置くことと, 足した入力データに使うことを止めることを確認する関数
 
     Parameters
     ----------
@@ -493,7 +493,7 @@ def test_only_one_and_only_for_the_main_array(tmp_path: Path) -> None:
         {"name": "pose", "kind": "array", "column": "path",
          "item_steps": [step]}
     ]
-    with pytest.raises(ValueError, match="材料 pose には「格子を粗くする」"):
+    with pytest.raises(ValueError, match="入力データ pose には「格子を粗くする」"):
         prepare(data, recipe)
 
 

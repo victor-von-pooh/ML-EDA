@@ -2609,7 +2609,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
         - steps: 表にかける手順の並び (describe_steps)
         - item_steps: 画像, 文, 点群, 音声, 数値の配列に 1 件ずつかける
           手順の並び (describe_item_steps)
-        - materials: 足す材料の並び (1 件に材料が 2 つ以上あるときだけ).
+        - materials: 足す入力データの並び (1 件に入力データが 2 つ以上あるときだけ).
           要素は name (モデルの入力の名前), kind (table, text, image,
           array). table は columns (使う元の列. 前処理は steps), 他は
           column (中身か, 中身のファイルの場所を持つ列) と item_steps
@@ -2718,7 +2718,7 @@ def load_recipe(recipe: Union[str, Path, dict]) -> dict:
     check_targets(loaded, task, unlabeled)
     check_target_recipe(loaded, task)
 
-    # 足す材料 (書いていなければ何も変えない)
+    # 足す入力データ (書いていなければ何も変えない)
     if loaded.get("materials") is not None:
         from ml_eda.materials import check_materials
 

@@ -767,7 +767,7 @@ def mixed_guess(root: Path, kind: str) -> Optional[dict]:
     ----------
     guess: Optional[dict]
         main (件にする側の名前. 名前で組にしていなければ空), others (相手のフォルダか
-        ファイルか列の名前), names (相手の材料の名前), kinds (相手の種類), way (名前の
+        ファイルか列の名前), names (相手の入力データの名前), kinds (相手の種類), way (名前の
         違う所. 正解の表の列なら table), count (相手のある件の数), alike (組にしても,
         件になるファイルが組にしないときと同じなら True). 種類の違う組にできなければ
         None
@@ -861,7 +861,7 @@ def guess_every(path: Union[str, Path], kind: str) -> Optional[dict]:
     ----------
     guess: Optional[dict]
         EVERY_WAY で読んだときの main (件にする側の名前. 名前で組にしていなければ
-        空), others (相手のフォルダかファイルか列の名前), names (相手の材料の名前),
+        空), others (相手のフォルダかファイルか列の名前), names (相手の入力データの名前),
         kinds (相手の種類), count (種類の違う相手のある件の数). 「組」で読むときと相手
         が変わらなければ None
     """

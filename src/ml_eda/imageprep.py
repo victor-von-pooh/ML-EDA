@@ -1,6 +1,6 @@
 """
-既製のモデルの画像の前処理 (1 件ごとの前処理の pretrained_image_processor).
-既製の画像のモデルが学習したときと同じ大きさと正規化で, 画像を pixel_values
+学習済みのモデルの画像の前処理 (1 件ごとの前処理の pretrained_image_processor).
+学習済みの画像のモデルが学習したときと同じ大きさと正規化で, 画像を pixel_values
 にする
 """
 import logging
@@ -27,7 +27,7 @@ EDGE_GAP = 0.02
 
 def pretrained_processor(model: str, revision: Optional[str]) -> Any:
     """
-    既製のモデルの画像の前処理器を読み込む関数 (配布元のコードは動かさない)
+    学習済みのモデルの画像の前処理器を読み込む関数 (配布元のコードは動かさない)
 
     Parameters
     ----------
@@ -53,7 +53,7 @@ def pretrained_processor(model: str, revision: Optional[str]) -> Any:
         return processor
     if not textunits.has_pretrained():
         raise ValueError(
-            "既製のモデルの画像の前処理には transformers が必要です "
+            "学習済みのモデルの画像の前処理には transformers が必要です "
             f"({textunits.PRETRAINED_INSTALL})。"
         )
     from transformers import AutoImageProcessor
@@ -70,7 +70,7 @@ def pretrained_processor(model: str, revision: Optional[str]) -> Any:
         local = Path(model).expanduser()
         shown = local.name if local.is_absolute() or local.is_dir() else model
         raise ValueError(
-            f"既製のモデル {shown} の画像の前処理器 (image processor) を読め"
+            f"学習済みのモデル {shown} の画像の前処理器 (image processor) を読め"
             "ませんでした。モデルの名前とリビジョンが正しいか (Hugging Face "
             "の名前の場合は、ネットワークに接続できるかも) を確認してください。"
             "配布元のコードを動かす必要のあるモデルは使えません。"
@@ -113,7 +113,7 @@ def rgb_image(image: Any) -> Any:
 
 def fit_image_processor(items: list, params: dict) -> dict:
     """
-    既製のモデルの画像の前処理器を読み込み, 使ったモデルと入力の名前を返す
+    学習済みのモデルの画像の前処理器を読み込み, 使ったモデルと入力の名前を返す
     関数
 
     Parameters
@@ -146,7 +146,7 @@ def fit_image_processor(items: list, params: dict) -> dict:
     name = names[0] if names else "pixel_values"
     if name not in PROCESSOR_INPUTS:
         raise ValueError(
-            f"既製のモデル {model} の画像の入力 {name} はまだ扱えません。入力が "
+            f"学習済みのモデル {model} の画像の入力 {name} はまだ扱えません。入力が "
             f"{' か '.join(PROCESSOR_INPUTS)} のモデルを選んでください。"
         )
 
@@ -168,7 +168,7 @@ def apply_image_processor(
     image: Any, params: dict, state: dict
 ) -> np.ndarray:
     """
-    画像に既製のモデルの画像の前処理器をかけ, 学習に渡す配列にする関数
+    画像に学習済みのモデルの画像の前処理器をかけ, 学習に渡す配列にする関数
 
     Parameters
     ----------

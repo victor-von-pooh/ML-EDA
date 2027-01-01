@@ -106,7 +106,7 @@ def exported(data: Data, out: Path, **changes: object) -> dict:
     Returns
     ----------
     held: dict
-        件の場所から, 足した材料の名前ごとの配列
+        件の場所から, 足した入力データの名前ごとの配列
     """
     drafted = profile(data)["items"]["recommended"]
     info = export_dataset(data, {**SPLIT, **drafted, **changes}, out)
@@ -564,7 +564,7 @@ def test_stacked_order(tmp_path: Path) -> None:
         order[place] / 2 for place in data.frame["path"]
     ]
     kept = prepare(data, {**SPLIT, "task": "regression", "target": "weight"})
-    assert any("材料に選んでいない" in note for note in kept.notes)
+    assert any("入力データに選んでいない" in note for note in kept.notes)
 
     # 表に無い写真を除いても, 元の順の配列と組になる
     root = tmp_path / "labels"
@@ -606,7 +606,7 @@ def test_array_as_target(tmp_path: Path) -> None:
     assert "ラベル" not in "".join(check_place(root)["notes"])
     data = load_data(root)
     for task in ("classification", "regression"):
-        with pytest.raises(ValueError, match="材料に target_array を足して"):
+        with pytest.raises(ValueError, match="入力データに target_array を足して"):
             prepare(data, {**SPLIT, "task": task, "target": "target"})
 
     # クラスの列があれば, 今までどおりラベルの表
@@ -618,7 +618,7 @@ def test_array_as_target(tmp_path: Path) -> None:
 
 def test_new_item(tmp_path: Path) -> None:
     """
-    新しい 1 件の配列を学習のときと同じ形で読み, 表の列に書いた配列も材料に
+    新しい 1 件の配列を学習のときと同じ形で読み, 表の列に書いた配列も入力データに
     でき, フォルダの外を指す場所は読まないことを確かめる関数
 
     Parameters
