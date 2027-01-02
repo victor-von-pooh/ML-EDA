@@ -38,7 +38,8 @@ def make_sound(rate: int = 44100, channels: int = 2) -> np.ndarray:
 
 
 def write_m4a(
-    path: Path, samples: np.ndarray, rate: int = 44100, codec: str = "aac"
+    path: Path, samples: np.ndarray, rate: int = 44100, codec: str = "aac",
+    late: int = 0
 ) -> None:
     """
     音を m4a のファイルに書く関数
@@ -53,6 +54,8 @@ def write_m4a(
         標本化の周波数
     codec: str = "aac"
         音の縮め方 (aac か, 元の音に戻る alac)
+    late: int = 0
+        音の始まりの時刻 (秒)
 
     Returns
     ----------
@@ -70,7 +73,7 @@ def write_m4a(
             np.ascontiguousarray(values.T), format=form, layout=layout
         )
         # 始まりの時刻を書くと, AAC が先頭に足す余分な 1 枠を除く印も書かれる
-        frame.sample_rate, frame.pts = rate, 0
+        frame.sample_rate, frame.pts = rate, late * rate
         container.mux(stream.encode(frame))
         container.mux(stream.encode(None))
 
@@ -120,8 +123,10 @@ def test_read_m4a(
 @pytest.mark.parametrize("start", [0.0, 0.01, 0.7, 1.5, 2.2])
 def test_read_part(tmp_path: Path, start: float) -> None:
     """
-    途中の区間だけを読んだ音が, 全体を読んだ音の同じ所と 1 標本も違わないこと
-    を確かめる関数
+    途中の区間だけを読んだ音が, 全体を読んだ音の同じ所と一致することを確かめる
+    関数
+
+    雑音を含まない音で確かめる. AAC には, 雑音を音に戻すたびに作り直す方式がある
 
     Parameters
     ----------
@@ -150,6 +155,58 @@ def test_read_part(tmp_path: Path, start: float) -> None:
     head = read_audio(path, seconds=0.3)["samples"]
     np.testing.assert_array_equal(head, whole[:len(head)])
     assert len(head) == int(0.3 * 44100)
+
+
+def test_late_start(tmp_path: Path) -> None:
+    """
+    音が遅れて始まるファイルでも, 長さと途中の区間が正しいことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    path = tmp_path / "late.m4a"
+    write_m4a(path, make_sound(), late=5)
+    av = pytest.importorskip("av")
+    with av.open(str(path)) as container:
+        stream = container.streams.audio[0]
+        assert float(stream.start_time * stream.time_base) > 4
+
+    # 始まりの遅れは長さから引かない
+    assert abs(audio_chunks(path)["frames"] - LENGTH) <= 4096
+    whole = read_audio(path)["samples"]
+    assert abs(len(whole) - LENGTH) <= 4096
+    part = read_audio(f"{path}#t=1,1.5")["samples"]
+    np.testing.assert_array_equal(part, whole[44100:66150])
+
+
+def test_unknown_codec(tmp_path: Path) -> None:
+    """
+    音の形式が分からないファイルだけを, 理由付きで除くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    write_m4a(tmp_path / "a.m4a", make_sound())
+    # 音の形式を書いた 2 か所を, 知らない名前に書き換え
+    broken = (tmp_path / "a.m4a").read_bytes()
+    for name in (b"mp4a", b"esds"):
+        broken = broken.replace(name, b"zzzz")
+    (tmp_path / "b.m4a").write_bytes(broken)
+    frame = load_data(tmp_path).frame.set_index("path")
+    assert frame["error"].isna().tolist() == [True, False]
+    assert "音の形式が分からない" in frame.loc["b.m4a", "error"]
 
 
 def test_load_m4a_folder(tmp_path: Path) -> None:

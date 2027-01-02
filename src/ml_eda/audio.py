@@ -66,9 +66,13 @@ OVERLAP_HELP = (
 # があり, 飛んだ先の初めは正しく戻らない. 1 枠 (1,152 サンプル) 手前から読めば合うが, 余裕を見て 4 枠にする
 LEAD_SAMPLES = 4 * 1152
 
-# m4a を途中から読むときに, 余分に手前から読む秒. 隣の枠と重ねて音に戻す形式な
-# ので, 飛んだ先の初めの 1 枠 (8 kHz の録音でも 0.13 秒) は正しく戻らない
-LEAD_SECONDS = 0.5
+# m4a を途中から読むときに, 余分に手前から読む秒. 隣の枠と重ねて音に戻すので, 飛ん
+# だ先の初めは正しく戻らない. 高い音を後から足す形式 (HE-AAC v2) では 1.3 秒ほど続く
+LEAD_SECONDS = 2.0
+
+# m4a の始まりの時刻が, 先頭の余分な枠の長さとみなせる上限の秒. これより遅い始まり
+# は, 動画と時刻を合わせるためのずれ
+PRIMING_SECONDS = 0.5
 
 # 形式の番号 (WAVE の fmt の欄)
 PCM = 1
@@ -303,18 +307,30 @@ def container_chunks(path: Path) -> dict:
     ValueError
         読めないファイルか, 音の入っていないファイルの場合
     """
-    # 名前の「:」を通信の宛先と取り違えないように, 絶対パスで開く (PyAV の英語の
-    # 文はログだけに残す)
+    # 名前の「:」を通信の宛先と取り違えないように, 絶対パスで開く. PyAV の英語の文
+    # はログだけに残す
     module = container_module()
     try:
         with module.open(str(path.absolute())) as container:
             stream = next(iter(container.streams.audio), None)
             if stream is None:
                 raise ValueError(f"{path.name} に音が入っていません。")
-            rate = int(stream.codec_context.sample_rate)
-            channels = int(stream.codec_context.channels)
-            length = (stream.duration or 0) - (stream.start_time or 0)
-            frames = round(float(length * stream.time_base) * rate)
+            # 音の形式が分からないファイルでは, 読む部品が None になる
+            codec = stream.codec_context
+            if codec is None:
+                raise ValueError(
+                    f"{path.name} の音の形式が分からないので読めません。壊れてい"
+                    "るか、読めない形式のファイルです。"
+                )
+            rate, channels = int(codec.sample_rate), int(codec.channels)
+
+            # 書いてある長さは先頭の余分な枠を含み, 始まりのずれは含まない
+            unit = stream.time_base
+            length = float((stream.duration or 0) * unit)
+            start = float((stream.start_time or 0) * unit)
+            if start < PRIMING_SECONDS:
+                length -= start
+            frames = round(length * rate)
     except module.FFmpegError as error:
         LOGGER.warning("音声の形式を読めません: %s", error)
         raise ValueError(
@@ -515,7 +531,7 @@ def read_container(
             "切れているか、壊れています。"
         ) from error
 
-    # 余分に読んだ手前と後ろを除く
+    # 余分に読んだ手前と後ろの除外
     samples = np.concatenate(parts)[max(first - (place or 0), 0):][:count]
     audio = {"samples": np.ascontiguousarray(samples), "sample_rate": rate}
 
