@@ -284,7 +284,7 @@ def write_transcripts(root: Path, count: int = 8) -> None:
 
 def transcript_recipe(**step: Any) -> dict:
     """
-    正解の文を既製のモデルの tokenizer で番号にするレシピを返す関数
+    正解の文を学習済みのモデルの tokenizer で番号にするレシピを返す関数
 
     Parameters
     ----------
@@ -1253,7 +1253,7 @@ def test_suggest_target_length(fake_hub: list) -> None:
     with pytest.raises(ValueError, match="付けられません"):
         suggest_target_length(["hello"], {"model": "org/fake",
                                           "language": "japanese"})
-    with pytest.raises(ValueError, match="既製のモデルの名前"):
+    with pytest.raises(ValueError, match="学習済みのモデルの名前"):
         suggest_target_length(["hello"], {})
 
 

@@ -1,8 +1,8 @@
 """
 回の番号が無い記録で, 始まりと終わりの印や次の状態から何回目かを数え, 列に足す部品
 
-ロボットの強化学習の公開のデータには, 観測, 動作, 報酬, 終わりの印を時刻の順に並べただ
-けで, 回の番号を持たないものがある. 同じ回の行を同じ分割に入れるには番号が要る
+ロボットの強化学習の公開のデータには, 観測や報酬を時刻の順に並べただけで, 回の番号を
+持たないものがある. 同じ回の行を同じ分割に入れるには番号が要る
 """
 from collections import Counter
 from typing import Any, Callable, Mapping, NamedTuple, Optional
@@ -16,12 +16,11 @@ from ml_eda.runs import (
     END, LEAST_GROUPS, NEXT_WORD, START, edge_of, is_run, words_of
 )
 
-# 印の無い行のうち, 次の状態が次の行と合わない割合の上限. これより多ければ, 行の順が時刻
-# の順でない (混ぜてあるか, 一部だけを抜き出してある) とみて数えない
+# 印の無い行のうち, 次の状態が次の行と合わない割合の上限. これより多ければ, 行の順が
+# 時刻の順でないとみて数えない
 MOST_BROKEN = 0.2
 
-# 次の状態と次の行の状態を同じとみなす差 (値の散らばりとの比と, 値の大きさとの比. 保存
-# の型の違いの分)
+# 次の状態と次の行の状態を同じとみなす差 (値の散らばりとの比と, 値の大きさとの比)
 SAME_RATIO = 1e-4
 TYPE_RATIO = 1e-6
 
@@ -38,7 +37,7 @@ class Follow(NamedTuple):
 class Runs(NamedTuple):
     # 行ごとの, 何回目か
     numbers: np.ndarray
-    # 使った始まりの印と終わりの印の名前と, 次の状態の配列 (印だけで数えたら None)
+    # 使った印の名前と, 次の状態の配列 (印だけで数えたら None)
     starts: list[str]
     ends: list[str]
     follow: Optional[Follow]
@@ -58,10 +57,8 @@ def run_marks(values: Mapping[str, Any], edge: str) -> dict[str, np.ndarray]:
     Returns
     ----------
     marks: dict[str, np.ndarray]
-        名前から, その行の後で区切るか. 印の名前で, 値が 0 と 1 (か真偽) だけのもの.
-        続けて立っている印は, 始まりなら最初の行だけ, 終わりなら最後の行だけを使う
-        (終わりに着いた後も記録を続けたデータで, 1 行ずつに分けないため). 区切る行の
-        無い印は除く
+        名前から, その行の後で区切るか. 続けて立っている印は端の行だけを使う
+        (1 行ずつに分けないため)
     """
     marks = {}
     for name, held in values.items():
@@ -93,8 +90,8 @@ def find_follow(shapes: Mapping[str, tuple]) -> Optional[Follow]:
     Returns
     ----------
     follow: Optional[Follow]
-        next_obs と obs, 次の状態 と 状態 のように, 名前の違いが next か「次の」だけ
-        で形が同じ, 最初の組 (無ければ None)
+        next_obs と obs のように, 名前の違いが next か「次の」だけで形が同じ最初の組
+        (無ければ None)
     """
     plain = {}
     for name in shapes:
@@ -127,7 +124,7 @@ def broken_rows(state: np.ndarray, following: np.ndarray) -> np.ndarray:
     Returns
     ----------
     broken: np.ndarray
-        行ごとの, 次の行と続いていないか (最後の行は False)
+        行ごとの, 次の行と続いていないか
     """
     count = len(state)
     broken = np.zeros(count, bool)
@@ -157,13 +154,12 @@ def count_runs(
     shapes: Mapping[str, tuple]
         先頭の軸が件の配列の, 名前から形
     read: Callable[[str], np.ndarray]
-        名前から配列を開く関数
+        配列を開く関数
 
     Returns
     ----------
     runs: Optional[Runs]
-        数えた結果. 回の番号がもうあるか, 印も続きの切れ目も無いか, 行の順が時刻の順
-        でないか, 回が LEAST_GROUPS に満たないか, 1 回が 1 行ほどしか無ければ None
+        数えた結果 (回の番号がもうあるときと, 数えられないときは None)
     """
     if any(map(is_run, (*values, *shapes))):
         return None
@@ -172,14 +168,13 @@ def count_runs(
     if not starts and not ends and follow is None:
         return None
 
-    # 終わりの印と次の回の始まりの印は同じ所を区切るので, どちらかがあれば 1 度だけ区切る
+    # 終わりの印と次の回の始まりの印は同じ所を区切る
     count = next(iter(shapes.values()))[0]
     breaks = np.zeros(count, bool)
     for held in (*starts.values(), *ends.values()):
         breaks |= held
 
-    # 途中で打ち切った回の終わりには印が無いことがあるので, 次の状態が続かない行でも
-    # 区切る
+    # 打ち切った回の終わりには印が無いので, 次の状態が続かない行でも区切る
     if follow is not None:
         broken = broken_rows(*map(read, follow)) & ~breaks
         if broken.sum() > MOST_BROKEN * (~breaks).sum():
@@ -210,14 +205,13 @@ def attach_runs(
     shapes: Mapping[str, tuple]
         先頭の軸が件の配列の, 名前から形
     read: Callable[[str], np.ndarray]
-        名前から配列を開く関数
+        配列を開く関数
 
     Returns
     ----------
     attached: tuple[pd.DataFrame, dict]
-        列を足した行と, 読み込みの記録に足すもの. counted_runs (column, count, most
-        と least (1 回の行の数の幅), starts と ends (使った始まりの印と終わりの印),
-        follow (続きの切れ目を見た配列の名前)). 数えなければ, 行はそのままで空
+        列を足した行と, 読み込みの記録に足すもの. counted_runs (column, count,
+        most と least, starts と ends, follow). 数えなければ行はそのままで空
     """
     runs = count_runs(values, shapes, read)
     if runs is None:
@@ -248,7 +242,7 @@ def runs_findings(source: dict) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        数えた元, 回の数, まとめて分ける選び方の気付き (数えていなければ空)
+        数えた元, 回の数, 分け方の気付き (数えていなければ空)
     """
     record = source.get("counted_runs")
     if record is None:

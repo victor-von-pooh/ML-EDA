@@ -1,22 +1,20 @@
 """
-数値の配列の 1 件の並びをそろえる関数と, 1 件ごとの前処理 standardize_array.
-1 件の配列は, 元のファイルの軸の並びによらず (チャンネル, 空間...) に
-そろえて扱う. 元の並びは channel_axis に残す (None はチャンネルの軸が無い, 0 は
-1 件の配列の先頭, -1 は最後の軸がチャンネル). 値は標準化の引き算が終わるまで
-元の桁のまま (to_float) 持ち, 書き出しで float32 にする. 複素数の配列は,
-どの段階でも複素数のまま持ち, 書き出しで complex64 にする
+数値の配列の 1 件の並びをそろえる関数と, 1 件ごとの前処理 standardize_array
+
+- 1 件は元の並びによらず (チャンネル, 空間...) で扱い, 元の並びは
+  channel_axis に残す (None は軸が無い, 0 は先頭, -1 は最後)
+- 値は標準化の引き算が終わるまで元の桁のまま持ち, 書き出しで float32 にする
+- 複素数はどの段階でも複素数のまま持ち, 書き出しで complex64 にする
 """
 from pathlib import Path
 from typing import Any, Iterable, Optional, Sequence, Union
 
 import numpy as np
 
-# 数値として読む numpy の型の種類 (真偽値, 整数, 符号なしの整数, 小数,
-# 複素数)
+# 数値として読む numpy の型の種類 (真偽値, 整数, 小数, 複素数)
 NUMBER_KINDS = "biufc"
 
-# 複素数の配列の説明 (dataset.yaml の arrays の input と target) に書く dtype.
-# 実数の配列の説明には dtype を書かない
+# 複素数の配列の説明に書く dtype (実数の配列には書かない)
 COMPLEX_DTYPE = "complex64"
 
 # float32 で表せる絶対値の上限
@@ -37,8 +35,8 @@ def dtype_reason(dtype: np.dtype) -> Optional[str]:
     reason: Optional[str]
         「は」に続く理由と直し方 (読める型なら None)
     """
-    # Python のオブジェクトの配列は pickle を使うので読まない. 形の違う
-    # 件を並べて保存したときもこの型になる
+    # オブジェクトの配列は pickle を使うので読まない (形の違う件を並べた
+    # ときもこの型)
     if dtype.hasobject:
         reason = (
             " Python のオブジェクトの配列なので読みません。件ごとに大きさが"
@@ -124,8 +122,9 @@ def polar_channels(
     item: np.ndarray, channels: Sequence[str]
 ) -> tuple[np.ndarray, list[str]]:
     """
-    複素数の 1 件を, 大きさと位相の実数のチャンネルに分ける関数 (実数しか
-    描けない画面で見るため)
+    複素数の 1 件を, 大きさと位相の実数のチャンネルに分ける関数
+
+    実数しか描けない画面で見るため
 
     Parameters
     ----------
@@ -137,9 +136,8 @@ def polar_channels(
     Returns
     ----------
     found: tuple[np.ndarray, list[str]]
-        (チャンネルの 2 倍の数, 空間...) の float64 の配列と, その名前.
-        元のチャンネルごとに, 大きさ, 位相 (-π から π のラジアン. 大きさが
-        0 の位置は 0) の順に並べる. 実数の配列は, 配列も名前も元のまま
+        (チャンネルの 2 倍の数, 空間...) の float64 の配列と, その名前
+        (大きさ, 位相の順. 実数の配列は元のまま)
     """
     names = [str(name) for name in channels]
     if not np.iscomplexobj(item):
@@ -168,11 +166,11 @@ def to_float(array: np.ndarray) -> np.ndarray:
     ----------
     converted: np.ndarray
         float32 で全ての値を表せる型 (float16, float32, 16 ビットまでの整数,
-        真偽値) なら float32, 他は float64 の配列. 複素数は, complex64 で
+        真偽値) なら float32, 他は float64 の配列. 複素数は complex64 で
         表せる型なら complex64, 他は complex128
     """
-    # 101325 Pa の周りの 0.01 Pa の揺れは, 平均を引く前に float32 にすると
-    # 消えるため. float64 を超える型の大きな値は無限大
+    # 平均を引く前に float32 にすると小さな揺れが消えるため (float64 を
+    # 超える型の大きな値は無限大)
     values = np.asarray(array)
     single, double = (
         (np.complex64, np.complex128) if np.iscomplexobj(values)
@@ -192,15 +190,14 @@ def read_array(path: Path, index: Optional[int] = None) -> np.ndarray:
     Parameters
     ----------
     path: Path
-        .npy のファイルか, .npz の中の配列の場所 (run_000.npz/heat)
+        .npy のファイルか .npz の中の場所 (run_000.npz/heat)
     index: Optional[int] = None
         先頭の軸の何番目だけを読むか (None なら全て)
 
     Returns
     ----------
     array: np.ndarray
-        元の軸の並びの配列 (型は to_float と同じ. 1 つの数だけのファイルは
-        長さ 1 の配列)
+        元の軸の並びの配列 (1 つの数だけのファイルは長さ 1 の配列)
 
     Raises
     ----------
@@ -223,7 +220,7 @@ def open_array(path: Path, mode: Optional[str] = "r") -> np.ndarray:
     Parameters
     ----------
     path: Path
-        .npy のファイルか, .npz の中の配列の場所 (run_000.npz/heat)
+        .npy のファイルか .npz の中の場所 (run_000.npz/heat)
     mode: Optional[str] = "r"
         numpy の load の mmap_mode (None なら全てを読む)
 
@@ -237,7 +234,7 @@ def open_array(path: Path, mode: Optional[str] = "r") -> np.ndarray:
     ValueError
         .npy でない場合と, 数値の配列でない場合
     """
-    # .npz の部品は, この部品を使う側なので使うときに読む
+    # .npz の部品はこの部品を使う側なので使うときに読む
     from ml_eda.npzfiles import array_header, load_array
 
     # pickle は読まない. 型は中身より先に頭で確かめる
@@ -291,15 +288,13 @@ def fit_length(array: np.ndarray, fitted: Optional[dict]) -> np.ndarray:
     array: np.ndarray
         元の軸の並びの 1 件
     fitted: Optional[dict]
-        そろえ方の記録 (lengths の部品が決める). axis (元の並びの軸の番号),
-        length (そろえる長さ), fill (足りない所の埋め方. mean か zero か edge),
-        cut (長い件の残す所. start か center). None ならそろえない
+        そろえ方の記録 (axis, length, fill, cut. None ならそろえない)
 
     Returns
     ----------
     fixed: np.ndarray
-        軸の長さを length にした配列 (足りない所は, いつも後ろを埋める. 元の長さだ
-        けから, 埋めた所が分かるように). 軸が無いか, 長さが 0 の配列は元のまま
+        軸の長さを length にした配列 (足りない所はいつも後ろを埋める. 軸が
+        無いか, 長さが 0 の配列は元のまま)
     """
     if fitted is None or array.ndim <= fitted["axis"]:
         return array
@@ -341,8 +336,8 @@ def item_mean(array: np.ndarray, axis: int) -> np.ndarray:
     Returns
     ----------
     mean: np.ndarray
-        axis の長さが 1 の, array と同じ型の平均. NaN と無限大は数えず, 数える値が
-        無い位置は 0
+        axis の長さが 1 の, array と同じ型の平均 (NaN と無限大は数えず,
+        数える値の無い位置は 0)
     """
     good = np.isfinite(array)
     total = np.where(good, array, 0).sum(
@@ -361,9 +356,9 @@ def is_uneven(shape: tuple, original: tuple, fitted: Optional[dict]) -> bool:
     Parameters
     ----------
     shape: tuple
-        新しい 1 件の, 元の軸の並びの形
+        新しい 1 件の元の並びの形
     original: tuple
-        学習に使った 1 件の, 元の軸の並びの形
+        学習に使った 1 件の元の並びの形
     fitted: Optional[dict]
         そろえ方の記録 (None ならそろえていない)
 
@@ -399,8 +394,7 @@ def channels_first(
     Returns
     ----------
     item: np.ndarray
-        (チャンネル, 空間...) の配列 (チャンネルの軸が無ければチャンネルは
-        1 つ. 型は to_float と同じ)
+        (チャンネル, 空間...) の配列 (軸が無ければチャンネルは 1 つ)
     """
     # 軸の無い配列には長さ 1 の軸を足す
     moved = (
@@ -416,16 +410,16 @@ def original_axes(
     array: np.ndarray, channel_axis: Optional[int]
 ) -> np.ndarray:
     """
-    (チャンネル, 空間...) の 1 件を, 元の軸の並びに戻す関数 (推論の出力を,
-    正解のファイルと同じ並びで保存するため)
+    (チャンネル, 空間...) の 1 件を, 元の軸の並びに戻す関数
+
+    推論の出力を正解のファイルと同じ並びで保存するため
 
     Parameters
     ----------
     array: np.ndarray
         (チャンネル, 空間...) の配列
     channel_axis: Optional[int]
-        元の並びのチャンネルの軸 (dataset.yaml の arrays の
-        channel_axis)
+        元の並びのチャンネルの軸
 
     Returns
     ----------
@@ -440,7 +434,7 @@ def original_axes(
     # 軸の無い並びに戻せるのは 1 チャンネルだけ
     if channel_axis is None and array.shape[0] != 1:
         raise ValueError(
-            f"チャンネルが {array.shape[0]} つある配列は、チャンネルの軸の"
+            f"チャンネルが {array.shape[0]} つある配列はチャンネルの軸の"
             "無い並びに戻せません。"
         )
     restored = np.ascontiguousarray(
@@ -455,31 +449,25 @@ def array_item(
     item: Union[str, Path, np.ndarray], side: dict
 ) -> np.ndarray:
     """
-    新しい 1 件の配列を, 学習のときと同じ (チャンネル, 空間...) の並びに
-    そろえる関数
+    新しい 1 件の配列を, 学習と同じ (チャンネル, 空間...) にそろえる関数
 
     Parameters
     ----------
     item: Union[str, Path, np.ndarray]
-        元の軸の並びの .npy の場所か配列. 既に (チャンネル, 空間...) に
-        そろえた配列 (Data.load_item の結果など) と, 元の並びに長さ 1 の
-        チャンネルを足した配列も渡せる
+        元の軸の並びの .npy の場所か配列 (そろえ終えた配列も渡せる)
     side: dict
-        dataset.yaml の arrays の input か target (shape, channel_axis,
-        dtype, coarsened, fitted を使う)
+        dataset.yaml の arrays の input か target
 
     Returns
     ----------
     array: np.ndarray
-        side の shape の配列 (型は to_float と同じ). 格子を粗くして学習した
-        ときは, 粗くする前の形
+        side の shape の配列 (格子を粗くして学習したときは粗くする前の形)
 
     Raises
     ----------
     ValueError
-        数値の配列でない場合, 学習のときと実数か複素数かが違う場合, 形が
-        違う場合, NaN か無限大がある場合, float32 で表せない大きさの値が
-        ある場合
+        数値の配列でないか, 型, 形, 値 (NaN, 無限大, float32 で表せない
+        大きさ) が学習のときと合わない場合
     """
     # 格子を粗くして学習したときも, 新しい 1 件は元の細かい格子で受け取る
     side = original_side(side)
@@ -495,8 +483,8 @@ def array_item(
         if reason is not None:
             raise ValueError(f"渡した配列は{reason}")
 
-    # 複素数を実数にすると位相が消え, 実数を複素数にすると位相が全て 0 に
-    # なる. どちらも値は計算できてしまうので, 直さずに止める
+    # 複素数を実数にすると位相が消え, 逆は位相が全て 0 になるので, 直さずに
+    # 止める
     if np.iscomplexobj(raw) != is_complex(side):
         given, trained = (
             ("複素数", "実数") if np.iscomplexobj(raw) else ("実数", "複素数")
@@ -506,16 +494,16 @@ def array_item(
             f"{trained}の配列を渡してください。"
         )
 
-    # 元の並びか, そろえ終えた並びのどちらかだけ. 2 つの形が同じ (軸の
-    # 長さが全て同じ) なら, ファイルは元の並び, 配列はそろえ終えた並び
+    # 元の並びか, そろえ終えた並びのどちらかだけ (形が同じなら, ファイルは
+    # 元の並び, 配列はそろえ終えた並び)
     ready, original = tuple(side["shape"]), raw_shape(side)
 
     # 長さをそろえて学習したときは, 新しい 1 件も同じ長さにそろえる
     if is_uneven(raw.shape, original, side.get("fitted")):
         raw, stored = fit_length(raw, side["fitted"]), True
 
-    # 入力だけのファイルは, 正解の形からチャンネルの軸を決められず, 軸の無い
-    # 並びとして読むことがある. 足した長さ 1 の軸を除けば元の並び
+    # 入力だけのファイルは軸の無い並びとして読むことがある (足した長さ 1 の
+    # 軸を除けば元の並び)
     if raw.shape == (1, *original) and raw.shape != ready:
         raw, stored = raw[0], True
     if raw.shape not in (ready, original):
@@ -555,8 +543,7 @@ def original_side(side: dict) -> dict:
     Returns
     ----------
     original: dict
-        shape を元のファイルの格子の形にした説明 (格子を粗くしていなければ
-        元のまま)
+        shape を元の格子の形にした説明 (粗くしていなければ元のまま)
     """
     coarsened = side.get("coarsened")
     original = side if coarsened is None else {
@@ -568,8 +555,9 @@ def original_side(side: dict) -> dict:
 
 def raw_shape(side: dict) -> tuple:
     """
-    (チャンネル, 空間...) の形から, 元の軸の並びの形を返す関数 (画面の文に
-    元のファイルの形で書くため)
+    (チャンネル, 空間...) の形から, 元の軸の並びの形を返す関数
+
+    画面の文に元のファイルの形で書くため
 
     Parameters
     ----------
@@ -596,8 +584,7 @@ def raw_shape(side: dict) -> tuple:
 
 def channel_stats(items: Iterable[np.ndarray]) -> dict:
     """
-    (チャンネル, 空間...) の配列の並びから, チャンネルごとの平均, 標準偏差,
-    最小, 最大を求める関数
+    (チャンネル, 空間...) の配列の並びを, チャンネルごとに要約する関数
 
     Parameters
     ----------
@@ -614,9 +601,8 @@ def channel_stats(items: Iterable[np.ndarray]) -> dict:
     ValueError
         件が無い場合と, チャンネルの数がそろわない場合
     """
-    # チャンネルごとの和と二乗和を 1 件ずつ足す (全てを並べない).
-    # 最初の値を引いてから足すのは, 101325 Pa の周りの小さな揺れのように
-    # 平均に比べて標準偏差が小さい量で, 二乗和の桁が落ちるのを防ぐため
+    # チャンネルごとの和と二乗和を 1 件ずつ足す (全てを並べない). 最初の値を
+    # 引くのは, 標準偏差が平均に比べて小さい量で桁が落ちるのを防ぐため
     shift = None
     count = 0
     for item in items:
@@ -651,8 +637,7 @@ def channel_stats(items: Iterable[np.ndarray]) -> dict:
 
 def polar_stats(items: Iterable[np.ndarray]) -> dict:
     """
-    (チャンネル, 空間...) の複素数の配列の並びから, チャンネルごとの大きさと
-    位相の統計を求める関数
+    複素数の配列の並びを, チャンネルごとに大きさと位相で要約する関数
 
     Parameters
     ----------
@@ -662,21 +647,19 @@ def polar_stats(items: Iterable[np.ndarray]) -> dict:
     Returns
     ----------
     stats: dict
-        mean, std, min, max (大きさの平均, 標準偏差, 最小, 最大),
-        phase_mean (大きさで重みを付けた平均の位相. -π から π の
-        ラジアン), phase_alignment (位相のそろい方. 全ての位置で同じ
-        位相なら 1, 打ち消し合うほどばらばらなら 0). どれもチャンネル
-        ごとの float64 の配列で, 位相の 2 つは, 値が全て 0 のチャンネルでは
-        NaN
+        チャンネルごとの float64 の配列 (位相の 2 つは, 値が全て 0 の
+        チャンネルでは NaN)
+        - mean, std, min, max: 大きさの平均, 標準偏差, 最小, 最大
+        - phase_mean: 大きさで重みを付けた平均の位相 (ラジアン)
+        - phase_alignment: 位相のそろい方 (同じなら 1, ばらばらなら 0)
 
     Raises
     ----------
     ValueError
         件が無い場合と, チャンネルの数がそろわない場合
     """
-    # 大きさ, 実部, 虚部を並べて 1 度で数える. 位相は 2π で 1 周するので,
-    # 角度の平均でなく, 複素数の平均の向きと長さで見る. 大きさで重みを
-    # 付けるのは, 大きさがほぼ 0 の位置の位相が雑音で決まるため
+    # 大きさ, 実部, 虚部を並べて 1 度で数える. 位相は 2π で 1 周するので
+    # 複素数の平均の向きと長さで見て, 大きさで重みを付ける
     found = channel_stats(
         np.concatenate([magnitude(item), item.real, item.imag])
         for item in items
@@ -708,12 +691,10 @@ def fit_standardize_array(items: list, params: dict) -> dict:
     Returns
     ----------
     state: dict
-        チャンネルごとの center (引く値. 平均) と scale (割る値. 標準偏差.
-        全て同じ値のチャンネルは 1). 複素数の配列では, center は 0, scale は
-        大きさの二乗平均平方根 (全て 0 のチャンネルは 1)
+        チャンネルごとの center (引く値) と scale (割る値). 複素数の配列
+        では center は 0, scale は大きさの二乗平均平方根
     """
-    # 複素数から平均を引くと, 位相も, 大きさの比も変わる. 実数で割るだけに
-    # して, 位相を変えずに大きさだけをそろえる
+    # 複素数から平均を引くと位相が変わるので, 実数で割るだけにする
     if any(np.iscomplexobj(item) for item in items):
         sizes = channel_stats(magnitude(item) for item in items)
         power = np.hypot(sizes["mean"], sizes["std"])
@@ -723,8 +704,8 @@ def fit_standardize_array(items: list, params: dict) -> dict:
         }
         return state
 
-    # 画像の正規化と違い, 値を丸めない (0.000001 のような小さな単位の量を
-    # 小数点以下 6 桁に丸めると, 標準偏差が 0 になるため)
+    # 画像の正規化と違い, 値を丸めない (小さな単位の量で標準偏差が 0 に
+    # なるため)
     stats = channel_stats(items)
     state = {
         "center": stats["mean"].tolist(),

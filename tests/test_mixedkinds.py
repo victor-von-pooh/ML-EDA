@@ -86,12 +86,12 @@ def write_mixed(
 
 def numbers_of(arrays: dict[str, np.ndarray], data: Data) -> dict:
     """
-    書き出した材料の値から, 写真と音の番号を求める関数
+    書き出した入力データの値から, 写真と音の番号を求める関数
 
     Parameters
     ----------
     arrays: dict[str, np.ndarray]
-        材料の名前から配列
+        入力データの名前から配列
     data: Data
         書き出したデータ
 
@@ -205,7 +205,7 @@ def test_mixed_pairs_stay_together(
     partner = data.file_loader(data.frame[record["column"]].iloc[3])
     assert isinstance(partner, dict) == (other == "audio")
 
-    # 大きさや長さは種類ごとに違うので, 先頭の材料とはそろえない
+    # 大きさや長さは種類ごとに違うので, 先頭の入力データとはそろえない
     recipe = draft(data)
     assert [item.get("align") for item in recipe["materials"]] == [None]
     numbers = numbers_of(written(data, tmp_path / "out", recipe), data)
@@ -317,7 +317,7 @@ def test_partners_shared_by_splits(
 ) -> None:
     """
     同じ相手が学習用と検証用に分かれると, 相手の列でまとめて分けるように伝えるか.
-    まとめて分けたときと, 材料に足していない相手では伝えないか
+    まとめて分けたときと, 入力データに足していない相手では伝えないか
     """
     data = load_data(shared_table(tmp_path, kinds),
                      loader=LOADERS[kinds[0]], folders="pair")
@@ -558,7 +558,7 @@ def test_photo_pairs_with_sounds_stay(
 
 def test_guess_tells_mixed_pairs(tmp_path: Path) -> None:
     """
-    読み込む前の推定は, 頼んだときだけ, 種類の違う組と材料の名前を返すか
+    読み込む前の推定は, 頼んだときだけ, 種類の違う組と入力データの名前を返すか
     """
     root = write_mixed(tmp_path / "folders")
     assert guess_pairs(root, "image") is None
@@ -589,7 +589,7 @@ def test_uneven_partners_are_matched_alone(
     tmp_path: Path, kind: str, change: Callable, steps: list
 ) -> None:
     """
-    形のそろわない相手は, 相手の材料だけの手順でそろえる下書きと案内を出し, 下書きのま
+    形のそろわない相手は, 相手の入力データだけの手順でそろえる下書きと案内を出し, 下書きのま
     ま書き出せるか
     """
     root = write_mixed(tmp_path / "data")
@@ -597,7 +597,7 @@ def test_uneven_partners_are_matched_alone(
     data = load_data(root, loader=LOADERS[kind], folders="pair")
     message = found_codes(data)["paired_shapes"]["message"]
     [record] = data.source["paired_files"]
-    assert f"材料 {record['name']} の 1 件ごとの前処理に" in message
+    assert f"入力データ {record['name']} の 1 件ごとの前処理に" in message
     assert draft(data)["materials"][0]["item_steps"] == steps
     numbers = numbers_of(written(data, tmp_path / "out"), data)
     assert numbers["image"] == numbers["audio"]
@@ -605,7 +605,7 @@ def test_uneven_partners_are_matched_alone(
 
 def test_other_rates_are_noted(tmp_path: Path) -> None:
     """
-    音の相手のサンプリング周波数が混ざっていれば, 音の材料でそろえるように伝えるか
+    音の相手のサンプリング周波数が混ざっていれば, 音の入力データでそろえるように伝えるか
     """
     root = write_mixed(tmp_path / "data")
     write_sound(root / "audio/003.wav", np.full(800, 0.03), 16000)
@@ -616,7 +616,7 @@ def test_other_rates_are_noted(tmp_path: Path) -> None:
 
 def test_depth_partner_of_sounds(tmp_path: Path) -> None:
     """
-    音に合う深度の画像 (16 ビット) は, 元の数のまま材料になるか
+    音に合う深度の画像 (16 ビット) は, 元の数のまま入力データになるか
     """
     for index in range(COUNT):
         write_sound(tmp_path / f"data/echo/{index:03}.wav",

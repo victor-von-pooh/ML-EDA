@@ -18,19 +18,17 @@ from ml_eda.written import made_columns, used_columns
 LEARNED_FILE = "learned.npz"
 LEARNED_FORMAT_VERSION = 1
 
-# 学習用と検証用の行の中で, 指紋の重なる行の割合の上限. これを超える表
-# (ID の列が無く, 値の種類が少ない表など) では, 指紋で行を見分けられない
-# とする. 新しい行の多くが学習に使った行と同じ指紋になり, 答え合わせから
-# 大きく行が抜けるため
+# 学習用と検証用の行の中で, 指紋の重なる行の割合の上限. これを超える表は指紋
+# で行を見分けられないとする (新しい行まで学習に使った行とみなされるため)
 LEARNED_OVERLAP_LIMIT = 0.01
 
-# 指紋を取る分割 (学習用と, 学習を止める時点と最良の重みを選んだ検証用)
+# 指紋を取る分割 (学習用と検証用)
 LEARNED_SPLITS = ("train", "valid")
 
 # 比べる列の名前を入れる配列の名前
 COLUMNS_KEY = "columns"
 
-# モデルが使う列だけで作った指紋を入れる配列の名前の, 頭に付ける文字
+# モデルが使う列だけの指紋を入れる配列の, 名前の頭に付ける文字
 USED_PREFIX = "used_"
 
 # 指紋の長さ (SHA-256 の先頭のバイト数)
@@ -53,10 +51,9 @@ def cell_text(value: Any) -> str:
     Returns
     ----------
     text: str
-        欠損は印, 真偽は True か False, 整数と整数の値の小数は整数の文字
-        (整数の列が欠損で小数の列になっても同じ文字にし, 大きな整数の ID
-        を丸めないため), 他の小数は float の repr, 時刻は ISO の形, 他は
-        str
+        欠損は印, 真偽は True か False, 整数と整数の値の小数は整数の文字 (列
+        の型が違っても同じ文字にし, 大きな整数の ID を丸めないため), 他の小数は float の repr, 時刻は
+        ISO の形, 他は str
     """
     if value is None or value is pd.NaT:
         return MISSING_MARK
@@ -84,8 +81,8 @@ def column_texts(column: pd.Series) -> list[str]:
     """
     1 つの列の値を, 指紋に使う文字の並びにする関数
 
-    小数と整数の列は, 値ごとに型を調べずにまとめて直す (cell_text と同じ
-    文字になる. 行の多い表の書き出しを遅くしないため)
+    小数と整数の列は値ごとに型を調べずにまとめて直す (行の多い表の書き出しを
+    遅くしないため)
 
     Parameters
     ----------
@@ -176,8 +173,8 @@ def compared_columns(
     Returns
     ----------
     columns: list[str]
-        元の表の列から, 目的変数と読み込みで作る列を除いたもの (列の名前が
-        文字でない列も除く. 推論で読み直した表と名前で突き合わせるため)
+        元の表の列から, 目的変数と読み込みで作る列を除いたもの (名前が文字で
+        ない列も除く)
     """
     derive = options.get("derive") or []
     specs = [derive] if isinstance(derive, dict) else derive
@@ -197,16 +194,15 @@ def model_columns(
     """
     元の行で比べる列から, 値がモデルの入力に届く列を選ぶ関数
 
-    条件の印か, 日時の一部だけが届く列は入れない. データセットは人に渡すことが
-    あり, 外した列 (生年月日や年収など) の値を, 残した列の値と指紋から総当たりで
-    当てられるため
+    条件の印か, 日時の一部だけが届く列は入れない. 人に渡したデータセットで,
+    外した列の値を総当たりで当てられるため
 
     Parameters
     ----------
     frame: pd.DataFrame
         読み込みが返した元の表
     recipe: dict
-        当てはめた値を含むレシピ (steps と materials を見る)
+        当てはめた値を含むレシピ
     features: list[str]
         学習に使う列 (前処理の後の名前)
     columns: list[str]
@@ -217,10 +213,8 @@ def model_columns(
     Returns
     ----------
     used: list[str]
-        列の名前 (columns の順). 使う列を全て選べなければ空 (足りない列で
-        比べると, 違う行を同じ行と読むため). 選べないのは, 材料を足した表,
-        register_step で足した手順のある表と, neighbor_rows か読み込みで作る
-        列を使う表
+        列の名前 (使う列を全て選べなければ空. 足りない列で比べると, 違う行を同じ行と
+        読むため)
     """
     steps = recipe.get("steps") or []
     if recipe.get("materials") or any(
@@ -229,8 +223,7 @@ def model_columns(
         for spec in steps
     ):
         return []
-    # neighbor_rows が作る列 (外した元の列と同じ名前にもなる) と, その列から
-    # 作った列は, 元の列が分からない
+    # neighbor_rows が作る列と, その列から作った列は元の列が分からない
     names = [str(name) for name in frame.columns]
     known = set(names)
     for spec in steps:
@@ -263,15 +256,15 @@ def split_digests(
     Parameters
     ----------
     texts: dict[str, dict[str, list[str]]]
-        分割の名前と列の名前から, column_texts の値
+        分割と列の名前から, column_texts の値
     columns: Sequence[str]
         比べる列 (1 列以上)
 
     Returns
     ----------
     found: tuple[dict[str, np.ndarray], int]
-        分割の名前から指紋の並び (重なりを除いて小さい順) と, 全ての分割を
-        合わせて重なりを除いた指紋の数
+        分割の名前から指紋の並び (重なりを除いて小さい順) と, 全ての分割で
+        重なりを除いた指紋の数
     """
     arrays: dict[str, np.ndarray] = {}
     found_all: set = set()
@@ -296,13 +289,13 @@ def write_learned(
     frame: pd.DataFrame
         読み込みが返した元の表
     positions: dict
-        分割の名前から, その分割に入った元の行の位置の並び
+        分割の名前から, 入った元の行の位置の並び
     columns: list[str]
         比べる列
     directory: Path
         書くディレクトリ (書き出すデータセット)
     used: Sequence[str] = ()
-        モデルが値を使う列 (model_columns. 選べなければ空)
+        モデルが値を使う列 (model_columns)
 
     Returns
     ----------
@@ -311,7 +304,7 @@ def write_learned(
     """
     if not columns:
         return False
-    # 指紋は学習用と検証用の行だけで作る (テスト用の行は使わない)
+    # 指紋は学習用と検証用の行だけで作る
     parts = {
         name: frame.iloc[[int(row) for row in positions.get(name, [])]]
         for name in LEARNED_SPLITS
@@ -323,14 +316,13 @@ def write_learned(
     }
     arrays, unique = split_digests(texts, columns)
     arrays[COLUMNS_KEY] = np.array(columns, dtype=str)
-    # 形のバージョンと, 行の数と重なりを除いた指紋の数 (読む側が, 行を
-    # 見分けられる表かを決めるため)
+    # 形のバージョンと, 行の数と指紋の数 (読む側が行を見分けられるかの判断に使う)
     arrays["format_version"] = np.array(LEARNED_FORMAT_VERSION)
     arrays["rows"] = np.array(rows)
     arrays["unique"] = np.array(unique)
 
     # 使わない列の値だけが違う行も分かるように, 使う列だけの指紋も足す.
-    # 行を見分けられないときは書かない (読む側が使わない値を残さないため)
+    # 行を見分けられないときは書かない (使わない値を残さないため)
     if used and list(used) != columns:
         picked, unique = split_digests(texts, used)
         if distinguishable(rows, unique):
@@ -356,8 +348,8 @@ def distinguishable(rows: int, unique: int) -> bool:
     Returns
     ----------
     found: bool
-        指紋の重なる行 (行の数 - 指紋の数) の割合が LEARNED_OVERLAP_LIMIT
-        以下なら True. 行が無ければ False
+        指紋の重なる行の割合が LEARNED_OVERLAP_LIMIT 以下なら True. 行が無け
+        れば False
     """
     if rows <= 0 or unique <= 0 or unique > rows:
         return False

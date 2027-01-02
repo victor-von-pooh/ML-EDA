@@ -1,7 +1,6 @@
 """
-既製のモデルの画像の前処理 (1 件ごとの前処理の pretrained_image_processor).
-既製の画像のモデルが学習したときと同じ大きさと正規化で, 画像を pixel_values
-にする
+学習済みのモデルの画像の前処理 (1 件ごとの前処理の pretrained_image_processor).
+モデルが学習したときと同じ大きさと正規化で, 画像を pixel_values にする
 """
 import logging
 from pathlib import Path
@@ -27,38 +26,38 @@ EDGE_GAP = 0.02
 
 def pretrained_processor(model: str, revision: Optional[str]) -> Any:
     """
-    既製のモデルの画像の前処理器を読み込む関数 (配布元のコードは動かさない)
+    学習済みのモデルの画像の前処理器を読み込む関数 (配布元のコードは動かさない)
 
     Parameters
     ----------
     model: str
-        モデルの名前 (Hugging Face の名前か, 保存したディレクトリ)
+        モデルの名前 (Hugging Face の名前か, ディレクトリ)
     revision: Optional[str]
-        revision (ブランチ, タグ, コミットのハッシュ. None なら既定)
+        revision (None なら既定)
 
     Returns
     ----------
     processor: Any
-        transformers の画像の前処理器 (image processor)
+        transformers の画像の前処理器
 
     Raises
     ----------
     ValueError
         transformers が無い場合と, 画像の前処理器を読めない場合
     """
-    # 同じモデルと revision の読み直しの省略 (4 つまで保持)
+    # 同じモデルと revision は読み直さない (4 つまで保持)
     key = (model, revision)
     processor = PROCESSOR_CACHE.get(key)
     if processor is not None:
         return processor
     if not textunits.has_pretrained():
         raise ValueError(
-            "既製のモデルの画像の前処理には transformers が必要です "
+            "学習済みのモデルの画像の前処理には transformers が必要です "
             f"({textunits.PRETRAINED_INSTALL})。"
         )
     from transformers import AutoImageProcessor
 
-    # 配布元のコード (trust_remote_code) を動かさない読み込み
+    # 配布元のコード (trust_remote_code) は動かさない
     try:
         processor = AutoImageProcessor.from_pretrained(
             model, revision=revision, trust_remote_code=False
@@ -70,7 +69,7 @@ def pretrained_processor(model: str, revision: Optional[str]) -> Any:
         local = Path(model).expanduser()
         shown = local.name if local.is_absolute() or local.is_dir() else model
         raise ValueError(
-            f"既製のモデル {shown} の画像の前処理器 (image processor) を読め"
+            f"学習済みのモデル {shown} の画像の前処理器 (image processor) を読め"
             "ませんでした。モデルの名前とリビジョンが正しいか (Hugging Face "
             "の名前の場合は、ネットワークに接続できるかも) を確認してください。"
             "配布元のコードを動かす必要のあるモデルは使えません。"
@@ -84,7 +83,7 @@ def pretrained_processor(model: str, revision: Optional[str]) -> Any:
 
 def rgb_image(image: Any) -> Any:
     """
-    1 件の画像を, 画像の前処理器に渡す RGB の Pillow の画像にする関数
+    1 件の画像を, RGB の Pillow の画像にする関数
 
     Parameters
     ----------
@@ -94,9 +93,9 @@ def rgb_image(image: Any) -> Any:
     Returns
     ----------
     picture: Any
-        RGB の Pillow の画像 (灰色は 3 チャンネルに広げ, 透明度は捨てる)
+        RGB の Pillow の画像 (灰色は広げ, 透明度は捨てる)
     """
-    # uint8 へのそろえ (前の resize, grayscale, rgb は uint8 を返す)
+    # uint8 にそろえる
     from PIL import Image
 
     array = np.asarray(image)
@@ -113,29 +112,27 @@ def rgb_image(image: Any) -> Any:
 
 def fit_image_processor(items: list, params: dict) -> dict:
     """
-    既製のモデルの画像の前処理器を読み込み, 使ったモデルと入力の名前を返す
-    関数
+    画像の前処理器を読み込み, 使ったモデルと入力の名前を返す関数
 
     Parameters
     ----------
     items: list
-        学習用の画像 (中身からは何も学ばない. 登録簿の fit_count で先頭の
-        1 件だけ)
+        学習用の画像 (中身からは何も学ばない)
     params: dict
         model (モデルの名前), revision (省けば既定)
 
     Returns
     ----------
     state: dict
-        model, revision (分かればコミットのハッシュに固定したもの),
-        transformers (当てはめたときのバージョン), input (pixel_values)
+        model, revision (分かればコミットのハッシュ), transformers
+        (当てはめたときのバージョン), input
 
     Raises
     ----------
     ValueError
         transformers が無い, 読めない, 扱えない入力の場合
     """
-    # 読み込み (配布元のコードは動かさない) と入力の名前
+    # 読み込みと入力の名前
     model = str(params["model"])
     revision = params.get("revision")
     revision = None if revision is None else str(revision)
@@ -146,12 +143,11 @@ def fit_image_processor(items: list, params: dict) -> dict:
     name = names[0] if names else "pixel_values"
     if name not in PROCESSOR_INPUTS:
         raise ValueError(
-            f"既製のモデル {model} の画像の入力 {name} はまだ扱えません。入力が "
+            f"学習済みのモデル {model} の画像の入力 {name} はまだ扱えません。入力が "
             f"{' か '.join(PROCESSOR_INPUTS)} のモデルを選んでください。"
         )
 
-    # 推論でも同じ配列になるための, revision のハッシュへの固定と, 当てはめた
-    # ときの transformers のバージョンの記録
+    # 推論でも同じ配列になるよう, revision とバージョンを記録
     state = {
         "model": model,
         "revision": textunits.pinned_revision(
@@ -168,7 +164,7 @@ def apply_image_processor(
     image: Any, params: dict, state: dict
 ) -> np.ndarray:
     """
-    画像に既製のモデルの画像の前処理器をかけ, 学習に渡す配列にする関数
+    画像に学習済みのモデルの前処理器をかけ, 学習に渡す配列にする関数
 
     Parameters
     ----------
@@ -182,15 +178,14 @@ def apply_image_processor(
     Returns
     ----------
     array: np.ndarray
-        画像の前処理器が返す pixel_values の 1 件 ((チャンネル, 高さ, 幅)
-        の float32)
+        pixel_values の 1 件 ((チャンネル, 高さ, 幅) の float32)
 
     Raises
     ----------
     ValueError
         当てはめていない場合
     """
-    # 当てはめたモデルと revision の前処理器への, RGB にした画像の受け渡し
+    # 当てはめたモデルの前処理器に, RGB にした画像を渡す
     if "input" not in state:
         raise ValueError(
             f"{quoted_step('pretrained_image_processor')}を当てはめてから"
@@ -209,8 +204,7 @@ def apply_image_processor(
 
 def keeps_frame(step: dict, width: int, height: int) -> bool:
     """
-    画像の前処理器が, 端を切り抜かず, 余白も足さずに, 画像の全体を残すかを返す
-    関数
+    画像の前処理器が, 端を切り抜かず, 余白も足さずに全体を残すかを返す関数
 
     Parameters
     ----------
@@ -224,8 +218,7 @@ def keeps_frame(step: dict, width: int, height: int) -> bool:
     Returns
     ----------
     kept: bool
-        全体を残すなら True (1 枚の画像を返さない前処理器は, 確かめられないの
-        で True)
+        全体を残すなら True (確かめられない前処理器も True)
     """
     # 左から右と, 上から下へ明るくなる画像をかけ, 黒と白の値で 0 から 1 に戻す
     across = np.tile((np.arange(width) + 0.5) / width, (height, 1))
@@ -247,7 +240,7 @@ def keeps_frame(step: dict, width: int, height: int) -> bool:
         side, fall = ((value - dark) / (light - dark)
                       for value in (side, fall))
 
-    # 端の画素が, 元の画像の端のままか (余白は割れない値か, 中ほどの値になる)
+    # 端の画素が元の画像の端のままか
     kept = all(
         abs(line[place] - (place % len(line) + 0.5) / len(line))
         < EDGE_GAP + 0.5 / len(line)

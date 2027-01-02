@@ -14,10 +14,10 @@ from ml_eda.uplift import column_of, uplift_table
 # 需要の記録の表として読む種類
 DEMAND_KINDS = ("table", "timeseries")
 
-# 書き出しの分割に置く, 先の期間の売れた数の合計の列 (目的の値)
+# 先の期間の売れた数の合計の列 (目的の値)
 DEMAND = "demand"
 
-# 書き出しの分割に置く, 前の期間の売れた数の合計の列 (比べる相手)
+# 前の期間の売れた数の合計の列 (比べる相手)
 PREVIOUS = "demand_previous"
 
 # 先の期間の日数の既定
@@ -35,12 +35,12 @@ WEEKDAYS = 7
 
 def demand_dates(values: pd.Series, name: str) -> pd.Series:
     """
-    日付の列の全ての行が日ごとの日付であることを確かめる関数
+    日付の列が日ごとの日付であることを確かめる関数
 
     Parameters
     ----------
     values: pd.Series
-        日付の列の値 (全ての行)
+        日付の列の値
     name: str
         日付の列の名前
 
@@ -81,7 +81,7 @@ def demand_units(values: pd.Series, name: str) -> pd.Series:
     Parameters
     ----------
     values: pd.Series
-        売れた数の列の値 (全ての行)
+        売れた数の列の値
     name: str
         売れた数の列の名前
 
@@ -117,7 +117,7 @@ def stock_values(values: pd.Series, name: str) -> pd.Series:
     Parameters
     ----------
     values: pd.Series
-        在庫の数の列の値 (全ての行)
+        在庫の数の列の値
     name: str
         在庫の数の列の名前
 
@@ -166,7 +166,7 @@ def demand_periods(recipe: dict) -> tuple[int, int]:
     horizon: int
         先の期間の日数 (既定 7)
     interval: int
-        発注を決める日の間隔の日数 (既定は先の期間の日数)
+        発注を決める日の間隔の日数
     """
     # 書かなければ既定
     horizon = int(recipe.get("horizon", HORIZON))
@@ -179,8 +179,7 @@ def window_sums(
     values: np.ndarray, start: np.ndarray, length: int
 ) -> np.ndarray:
     """
-    日の並びの, 位置 start から length 日の合計を求める関数 (1 日でも
-    値が無ければ nan)
+    位置 start から length 日の合計を求める関数 (値の無い日があれば nan)
 
     Parameters
     ----------
@@ -218,15 +217,14 @@ def demand_windows(
     stock: Optional[pd.Series], horizon: int, interval: int
 ) -> pd.DataFrame:
     """
-    行ごとの先の期間と前の期間の売れた数の合計, 発注を決める日の目印,
-    先の期間の在庫が 0 の日の数を求める関数
+    行ごとの期間の合計, 発注を決める日, 在庫が 0 の日の数を求める関数
 
     Parameters
     ----------
     products: pd.Series
-        行ごとの商品の id (欠けの無いもの)
+        行ごとの商品の id
     days: pd.Series
-        行ごとの日ごとの日時 (欠けの無いもの)
+        行ごとの日ごとの日時
     units: pd.Series
         行ごとの売れた数 (欠けは nan)
     stock: Optional[pd.Series]
@@ -239,10 +237,9 @@ def demand_windows(
     Returns
     ----------
     windows: pd.DataFrame
-        行の位置の順の demand (その日からの先の期間の合計), previous (その
-        日の前の期間の合計), scheduled (発注を決める日), decision (発注を
-        決める日で, 前の期間が揃う行), stockout (先の期間の記録にある在庫が
-        0 の日の数. 在庫の数が無ければ nan), day (日)
+        行の位置の順の demand (先の期間の合計), previous (前の期間の合計),
+        scheduled (発注を決める日), decision (前の期間が揃う発注の日),
+        stockout (先の期間の在庫が 0 の日の数), day (日)
     """
     # 全ての商品の最初の日から interval 日ごとが発注を決める日
     count = len(days)
@@ -314,8 +311,7 @@ def product_rows(
     empty: Optional[np.ndarray], horizon: int
 ) -> dict:
     """
-    商品ごとの記録の日数, 最初と最後の日, 抜けの日, 在庫が 0 の日と
-    売れた数の平均を求める関数
+    商品ごとの記録の日数, 抜けの日, 在庫が 0 の日, 売れた数の平均を求める関数
 
     Parameters
     ----------
@@ -326,18 +322,17 @@ def product_rows(
     units: np.ndarray
         使う行の売れた数
     empty: Optional[np.ndarray]
-        使う行の在庫が 0 の目印 (在庫の数が無ければ None)
+        使う行の在庫が 0 の目印
     horizon: int
         先の期間の日数 (記録の短い商品の目安)
 
     Returns
     ----------
     summary: dict
-        count, short, gaps (抜けの日のある商品の数), rows (記録の日数の
-        少ない順で最大 50 件), shorts と gapped (商品の文字の並び),
-        missing_days (抜けの日の数の合計)
+        count, short, gaps (抜けの日のある商品の数), rows (記録の日数の少ない
+        順), shorts, gapped, missing_days (抜けの日の合計)
     """
-    # 商品ごとの集計 (商品の id は文字. 同じ日の行は 1 日に数える)
+    # 商品ごとの集計 (同じ日の行は 1 日に数える)
     frame = pd.DataFrame({
         "product": pd.Series(products).astype(str),
         "day": pd.Series(days, dtype="datetime64[ns]"),
@@ -392,8 +387,7 @@ def weekday_rows(days: np.ndarray, units: np.ndarray) -> list[dict]:
     Returns
     ----------
     rows: list[dict]
-        曜日 (0 が月曜) ごとの weekday, rows, units_mean (行の無い曜日は
-        units_mean が None)
+        曜日 (0 が月曜) ごとの weekday, rows, units_mean
     """
     # 曜日ごとの集計
     weekdays = pd.Series(
@@ -415,8 +409,7 @@ def value_findings(
     missing: dict, invalid: dict, duplicates: int, names: dict
 ) -> list[dict]:
     """
-    商品の id, 日付, 売れた数, 在庫の数の欠けと値のエラー, 同じ日の行を
-    気付きにする関数
+    役割の列の欠けと値のエラー, 同じ日の行を気付きにする関数
 
     Parameters
     ----------
@@ -450,7 +443,7 @@ def value_findings(
         ("stock_invalid", (missing["stock"] or 0) + (invalid["stock"] or 0),
          "stock", "在庫の数の列", "欠損したか、負か無限大の行"),
     ]
-    # 同じ商品の同じ日の行は, 行の集計の手順でもまとめられる
+    # 同じ商品の同じ日の行は行の集計の手順でもまとめられる
     merge = (
         "書き出しではエラーになるので、手順の先頭に"
         f"{quoted_step('aggregate_rows')}を足して 1 日 1 行にまとめるか、"
@@ -488,7 +481,7 @@ def history_findings(
     products: dict
         商品ごとの要約 (product_rows)
     stockout: Optional[dict]
-        在庫が 0 の日の要約 (在庫の数の列が無ければ None)
+        在庫が 0 の日の要約
     horizon: int
         先の期間の日数
     names: dict
@@ -544,8 +537,7 @@ def describe_demand(
     loader: Optional[str] = None, **options: Any
 ) -> dict:
     """
-    需要の記録の表の日付の範囲, 売れた数, 曜日ごとの売れた数, 商品ごとの
-    記録の日数と抜けの日, 在庫が 0 の日と気付きを返す関数
+    需要の記録の表の日付, 売れた数, 商品ごとの記録と気付きを返す関数
 
     Parameters
     ----------
@@ -562,7 +554,7 @@ def describe_demand(
     horizon: int = 7
         先の期間の日数 (記録の短い商品の目安)
     loader: Optional[str] = None
-        読み込みの名前, None の場合は推定 (load_data と同じ)
+        読み込みの名前 (load_data と同じ)
     **options: Any
         読み込みの設定 (load_data と同じ)
 
@@ -575,9 +567,8 @@ def describe_demand(
     Raises
     ----------
     ValueError
-        表でない場合, 列が無い場合, 役割の列が重なる場合, 売れた数と在庫の
-        数の列が数でない場合, 日付の列が数の場合, horizon が 1 以上の整数
-        でない場合
+        表でない場合, 列が無い場合, 役割の列が重なる場合, 列の値が決まりに
+        合わない場合, horizon が 1 以上の整数でない場合
     """
     # 先の期間の日数
     if isinstance(horizon, bool) or not isinstance(horizon, int) or (
@@ -708,15 +699,14 @@ def check_demand_values(
     frame: pd.DataFrame, names: dict, horizon: int, interval: int
 ) -> pd.DataFrame:
     """
-    需要の記録の表の役割の列を全ての行で確かめ, 行ごとの期間の合計を
-    求める関数
+    需要の記録の役割の列を確かめ, 行ごとの期間の合計を求める関数
 
     Parameters
     ----------
     frame: pd.DataFrame
         読み込んだ表 (列の名前は文字)
     names: dict
-        列の名前 (target, product, date と, 書いた場合の stock)
+        列の名前 (target, product, date, stock)
     horizon: int
         先の期間の日数
     interval: int
@@ -748,7 +738,7 @@ def check_demand_values(
         column_of(frame, names["stock"], "在庫の数の列"), names["stock"]
     ) if names.get("stock") else None
 
-    # 同じ商品の同じ日は, 合計に入れる行を決められない
+    # 同じ商品の同じ日は合計に入れる行を決められない
     twins = duplicate_days(products, days)
     if twins.any():
         examples = [

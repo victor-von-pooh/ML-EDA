@@ -8,11 +8,10 @@
 - COLMAP の結果 (images と cameras の .bin か .txt)
 - poses_bounds.npy (LLFF)
 
-向きの決まりは形ごとに違うので, Nerfstudio と同じ 1 つにそろえる. カメラ座標系から
-世界座標系への 3 x 4 の変換行列 (camera-to-world) で, カメラの右が +X, 上が +Y,
-見ている向きが -Z. 世界座標は元のまま. 内部パラメータ (焦点距離と主点) は, 写真の
-大きさを変えても使えるように, 幅と高さに対する比で持つ. 場面のフォルダが並んでい
-れば, 場面ごとに読み, 場面の名前も写真ごとに残す
+向きの決まりは形ごとに違うので, Nerfstudio と同じ 1 つにそろえる. camera-to-world
+の 3 x 4 で, カメラの右が +X, 上が +Y, 見ている向きが -Z. 内部パラメータ (焦点距離
+と主点) は, 写真の大きさを変えても使えるように幅と高さに対する比で持つ. 場面の
+フォルダが並んでいれば, 場面ごとに読んで名前も残す
 """
 import json
 import math
@@ -37,8 +36,7 @@ from ml_eda.media import (
 from ml_eda.names import SPLIT_METHOD_NAMES, quoted_step
 from ml_eda.recipe import GIVEN_SPLITS
 
-# 学習のコードで使う名前 (表の列の名前も同じ). カメラの位置と向き, 内部
-# パラメータ (焦点距離と主点), 時刻, 深度の範囲 (near と far)
+# 学習のコードで使う名前 (表の列の名前も同じ)
 POSE = "camera_pose"
 LENS = "camera_intrinsics"
 TIME = "camera_time"
@@ -78,12 +76,10 @@ COLMAP_PAIRS = ((".bin", ".bin"), (".txt", ".txt"), (".bin", ".txt"),
 # COLMAP の結果を探すディレクトリの数の上限
 MAX_MODELS = 20
 
-# images.bin の写真 1 枚の, 最も短い長さ (番号, 位置と向き, カメラの番号, 空の
-# 名前, 点の数)
+# images.bin の写真 1 枚の, 最も短い長さ
 IMAGE_BYTES = 73
 
-# COLMAP のカメラモデルの番号と名前, 値の並び (f は焦点距離が 1 つ. ゆがみの
-# 値は名前だけを伝える)
+# COLMAP のカメラモデルの番号と名前, 値の並び
 COLMAP_MODELS = {
     0: ("SIMPLE_PINHOLE", "f cx cy"),
     1: ("PINHOLE", "fx fy cx cy"),
@@ -101,7 +97,7 @@ COLMAP_MODELS = {
 # transforms.json のゆがみ係数
 DISTORTIONS = ("k1", "k2", "k3", "k4", "p1", "p2")
 
-# 焦点距離と主点だけでは光線を表せないカメラモデルの名前に入る語 (魚眼と全方位)
+# 焦点距離と主点だけでは光線を表せないカメラモデルの名前に入る語
 CURVED_MODELS = ("FISHEYE", "EQUIRECTANGULAR", "FOV", "OMNI", "SPHERICAL")
 
 # transforms.json の 1 枚の項目のうち, 読むか, 読まなくても伝えないもの
@@ -111,14 +107,12 @@ KNOWN_KEYS = {
     "camera_model", "tracking_state", *DISTORTIONS,
 }
 
-# transforms.json の, Nerfstudio の深度の画像の場所のキー (後のものを優先する) と,
-# 深度の数をメートルにする倍率のキー (先のものを優先する)
+# 深度の画像の場所のキー (後を優先) と, メートルにする倍率のキー (先を優先)
 DEPTH_FILES = ("raw_depth_file_path", "depth_file_path")
 DEPTH_SCALES = ("integer_depth_scale", "depth_unit_scale_factor")
 
-# transforms.json の 1 枚の項目のうち, 写真の場所のキーと, 写真のほかに指すファイル
-# (深度, マスクなど) の場所のキーの終わりと, 深度のキーの名前に入る語. NeRFCapture
-# と instant-ngp は, 深度の場所を depth_path に, 倍率を integer_depth_scale に書く
+# 写真の場所のキー, ほかに指すファイルの場所のキーの終わり, 深度のキーに入る
+# 語 (depth_path のような名前も読む)
 PHOTO_KEY = "file_path"
 PLACE_KEY = "_path"
 DEPTH_WORD = "depth"
@@ -131,31 +125,30 @@ ROTATION_GAP = 0.01
 
 
 class Shot(NamedTuple):
-    # 写真の場所 (元のファイルに書いた形. LLFF は書いていないので空)
+    # 写真の場所 (元のファイルに書いた形. LLFF は空)
     name: str
-    # camera-to-world の 3 x 4 (軸の向きはこのモジュールの決まり)
+    # camera-to-world の 3 x 4
     pose: np.ndarray
-    # 焦点距離と主点 (画素か角度. キーは transforms.json と同じ)
+    # 焦点距離と主点 (キーは transforms.json と同じ)
     lens: dict
-    # 時刻と深度の範囲 (名前から値の並び)
+    # 時刻と深度の範囲
     extra: dict
-    # 元のファイルに書いてある分け方 (train, valid, test. 無ければ空)
+    # 元のファイルに書いてある分け方 (train, valid, test)
     split: str = ""
 
 
 class Cameras(NamedTuple):
-    # 名前から, 写真ごとの値 (数の並びを JSON にした文字. 無ければ None)
+    # 名前から, 写真ごとの値 (数の並びを JSON にした文字)
     columns: dict[str, list[Optional[str]]]
-    # 写真ごとの, 元のファイルに書いてある分け方 (書いていなければ空)
+    # 写真ごとの, 元のファイルに書いてある分け方
     splits: list[Optional[str]]
     # 読み込みの記録 (Data.source の cameras)
     record: dict
     # 読んだファイル
     files: list[Path]
-    # 写真ごとの場面の名前 (場面のフォルダが並んでいなければ空)
+    # 写真ごとの場面の名前
     scenes: list[Optional[str]] = []
-    # 深度の画像の場所から, 場所を書いたキーと, メートルにするために掛ける数 (書い
-    # ていなければ None)
+    # 深度の画像の場所から, 場所を書いたキーとメートルにする倍率
     depths: dict[str, tuple[str, Optional[float]]] = {}
 
 
@@ -182,10 +175,9 @@ class Source(NamedTuple):
     unused: set
     # 位置を読めなかった写真の場所
     broken: list[str]
-    # 位置を読めなかった写真の直し方の文 (決まった直し方が無ければ空)
+    # 位置を読めなかった写真の直し方の文
     fix: str = ""
-    # 深度の画像の場所から, 場所を書いたキーと, メートルにするために掛ける数 (書い
-    # ていなければ None)
+    # 深度の画像の場所から, 場所を書いたキーとメートルにする倍率
     depths: dict[str, tuple[str, Optional[float]]] = {}
     # 写真のほかに指すファイルの, キー, 写真の場所, ファイルの場所
     others: list[tuple[str, str, str]] = []
@@ -194,17 +186,17 @@ class Source(NamedTuple):
 class Scene(NamedTuple):
     # 場面のフォルダ
     folder: Path
-    # 使うカメラ (読めなければ None) と, カメラごとの写真の場所
+    # 使うカメラと, カメラごとの写真の場所
     source: Optional[Source]
     places: list[Optional[str]]
-    # 使わなかったファイルと, 使えなかった理由 (使えれば空の文字)
+    # 使わなかったファイルと, 使えなかった理由
     others: list[str]
     reason: str
 
 
 def numbers_of(value: Any, shapes: tuple) -> Optional[np.ndarray]:
     """
-    書かれた値が, 決まった形の有限の数の並びなら配列にする関数
+    書かれた値を, 決まった形の配列にする関数
 
     Parameters
     ----------
@@ -270,7 +262,7 @@ def flip_axes(pose: np.ndarray) -> np.ndarray:
 
 def entry_fix(entry: dict, pose: Optional[np.ndarray]) -> str:
     """
-    transforms.json の 1 枚の位置を使えないときの, 直し方の文を返す関数
+    1 枚の位置を使えないときの, 直し方の文を返す関数
 
     Parameters
     ----------
@@ -311,7 +303,7 @@ def read_transforms_file(
     files: list[Path]
         読むファイル
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
@@ -321,7 +313,7 @@ def read_transforms_file(
     Raises
     ----------
     ValueError
-        JSON でない場合と, 写真の並び frames が無い場合
+        JSON でないか, 写真の並び frames が無い場合
     """
     shots, broken, fixes = [], [], []
     models, distortion, unused = set(), set(), set()
@@ -337,7 +329,7 @@ def read_transforms_file(
         ):
             raise ValueError(f"{file.name} に写真の並び frames がありません。")
 
-        # カメラの向きと画素の数え方の決まりが書いてあれば, それに合わせる
+        # カメラの向きと画素の数え方の決まりに合わせる
         convention = content.get("coordinate_convention")
         if not isinstance(convention, dict):
             convention = {}
@@ -345,7 +337,7 @@ def read_transforms_file(
         shift = 0.0 if pixel is None else 0.5 - pixel
         opencv = forward_sign({"coordinate_convention": convention}) > 0
 
-        # 分け方は, ファイルの名前か, 分け方ごとの写真の並びに
+        # 分け方はファイルの名前か, 分け方ごとの写真の並びに
         title = SPLIT_TRANSFORMS.fullmatch(file.name)
         given = GIVEN_SPLITS.get(title[1].lower(), "") if title else ""
         listed = {
@@ -405,7 +397,7 @@ def read_transforms_file(
 
 def depth_keys(entry: dict) -> list[str]:
     """
-    transforms.json の 1 枚の項目のうち, 深度の画像の場所を書くものを返す関数
+    1 枚の項目のうち, 深度の画像の場所を書くキーを返す関数
 
     Parameters
     ----------
@@ -427,7 +419,7 @@ def depth_keys(entry: dict) -> list[str]:
 
 def depth_unit(content: dict) -> Optional[float]:
     """
-    transforms.json の深度の画像の数を, メートルにするために掛ける数を返す関数
+    深度の画像の数をメートルにする倍率を返す関数
 
     Parameters
     ----------
@@ -437,7 +429,7 @@ def depth_unit(content: dict) -> Optional[float]:
     Returns
     ----------
     scale: Optional[float]
-        書いてある倍率か単位から決めた数 (書いていなければ None)
+        倍率か単位から決めた数 (無ければ None)
     """
     scales = [scale for key in DEPTH_SCALES
               if (scale := number_of(content.get(key))) and scale > 0]
@@ -508,7 +500,7 @@ def colmap_lens(
     Raises
     ----------
     ValueError
-        知らないカメラモデルの場合, 値の数が違う場合と, 有限の数でない場合
+        知らないカメラモデルか, 値の数が違うか, 数でない値がある場合
     """
     layouts = {name: layout.split() for name, layout in COLMAP_MODELS.values()}
     if model not in layouts or len(values) != len(layouts[model]):
@@ -545,7 +537,7 @@ def read_colmap_cameras(file: Path) -> dict[int, tuple[str, dict, set]]:
     Raises
     ----------
     ValueError
-        途中で切れている場合と, 知らないカメラモデルの場合
+        途中で切れているか, 知らないカメラモデルの場合
     """
     cameras = {}
     if file.suffix.lower() == ".txt":
@@ -623,7 +615,7 @@ def read_colmap_images(file: Path) -> list[tuple[str, int, np.ndarray]]:
     Raises
     ----------
     ValueError
-        途中で切れている場合と, 並びが違う場合
+        途中で切れているか, 並びが違う場合
     """
     images = []
     if file.suffix.lower() == ".txt":
@@ -674,7 +666,7 @@ def is_colmap(file: Path, base: Optional[Path]) -> bool:
     file: Path
         images か cameras のファイル
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
@@ -705,13 +697,13 @@ def find_colmap(files: list[Path], base: Optional[Path]) -> list[list[Path]]:
     files: list[Path]
         find_files の結果
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
     models: list[list[Path]]
-        images と cameras のファイルの組 (浅い場所から). 片方しか無い結果は,
-        そのファイルだけを組の後ろに並べる
+        images と cameras のファイルの組 (浅い場所から. 片方だけの結果は, その
+        ファイルだけの組にして後ろに並べる)
     """
     held: dict[Path, dict[str, Path]] = {}
     for file in files:
@@ -746,7 +738,7 @@ def read_colmap(
     root: Path
         読むディレクトリ
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
@@ -756,7 +748,7 @@ def read_colmap(
     Raises
     ----------
     ValueError
-        読めない場合と, 写真の指すカメラが無い場合
+        読めないか, 写真の指すカメラが無い場合
     """
     for file in pair:
         check_inside(base, file, file.relative_to(root).as_posix())
@@ -795,7 +787,7 @@ def read_llff(file: Path, base: Optional[Path]) -> Source:
     file: Path
         読むファイル
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
@@ -818,7 +810,7 @@ def read_llff(file: Path, base: Optional[Path]) -> Source:
         )
     shots = []
     for row in table.astype(np.float64):
-        # 軸の並びは, 下, 右, 後ろ. 最後の列は高さ, 幅, 焦点距離
+        # 軸の並びは下, 右, 後ろ. 最後の列は高さ, 幅, 焦点距離
         matrix = row[:15].reshape(3, 5)
         down, right, back, center, (height, width, focal) = matrix.T
         shots.append(Shot(
@@ -864,7 +856,7 @@ def without_suffix(parts: tuple[str, ...]) -> tuple[str, ...]:
     Returns
     ----------
     stems: tuple[str, ...]
-        拡張子を除いた名前の組 (画像の拡張子でなければそのまま)
+        拡張子を除いた名前の組 (画像でなければそのまま)
     """
     last = PurePosixPath(parts[-1]) if parts else PurePosixPath("")
     stems = (*parts[:-1], last.stem) if (
@@ -880,9 +872,9 @@ def match_photos(
     """
     書かれた写真の場所を, 読んだ写真の場所に当てる関数
 
-    書かれた場所の上にフォルダを足すと読んだ写真になる (a.png と
-    images/a.png) ものを当てる. 絶対パスと .. で始まる場所は, 別の PC の場所の
-    こともあるので, 後ろの部分が読んだ写真と同じなら当てる
+    上にフォルダを足すと読んだ写真になる (a.png と images/a.png) ものを当てる.
+    絶対パスと .. で始まる場所は別の PC の場所のこともあるので, 後ろの部分が
+    同じなら当てる
 
     Parameters
     ----------
@@ -894,8 +886,7 @@ def match_photos(
     Returns
     ----------
     places: list[Optional[str]]
-        写真の場所 (無ければ None). 大きさの違う写真が images と images_4 の
-        ように並ぶときは, 1 つのフォルダだけに当てる
+        写真の場所 (無ければ None). 上に足すフォルダは 1 つだけ
     """
     # 場所の後ろの部分から, 上に足すフォルダごとの写真
     index: dict[tuple, dict[tuple, str]] = {}
@@ -918,7 +909,7 @@ def match_photos(
             found = {(): exact[()]} if () in exact else {}
         choices.append(found)
 
-    # 上に足すフォルダは, 最も多くの写真に当たるものを 1 つ
+    # 上に足すフォルダは最も多くの写真に当たるものを 1 つ
     counts = Counter(above for found in choices for above in found)
     best = min(counts, key=lambda above: (
         -counts[above], len(above), above != ("images",), above
@@ -930,8 +921,7 @@ def match_photos(
 
 def photos_in_order(count: int, items: list[str]) -> list[Optional[str]]:
     """
-    名前の書いていないカメラの並びに, 枚数の同じフォルダの写真を順に当てる
-    関数
+    名前の無いカメラに, 枚数の同じフォルダの写真を順に当てる関数
 
     Parameters
     ----------
@@ -943,8 +933,7 @@ def photos_in_order(count: int, items: list[str]) -> list[Optional[str]]:
     Returns
     ----------
     places: list[Optional[str]]
-        写真の場所 (枚数の同じフォルダが無ければ全て None). いくつもあれば
-        images を先に使う
+        写真の場所 (無ければ全て None). いくつもあれば images を先に使う
     """
     folders: dict[str, list] = {}
     for item in items:
@@ -970,13 +959,13 @@ def lens_ratios(
     lens: dict
         焦点距離と主点 (画素か角度)
     size: tuple[Optional[float], Optional[float]]
-        読んだ写真の幅と高さ (元のファイルに大きさが無いときに使う)
+        読んだ写真の幅と高さ (元のファイルに大きさが無いとき)
 
     Returns
     ----------
     ratios: Optional[list[float]]
-        fx / 幅, fy / 高さ, cx / 幅, cy / 高さ (焦点距離か大きさが分からなけ
-        れば None). 主点が無ければ 0.5
+        fx / 幅, fy / 高さ, cx / 幅, cy / 高さ (分からなければ None). 主点が
+        無ければ 0.5
     """
     width = lens.get("w") or size[0]
     height = lens.get("h") or size[1]
@@ -1002,7 +991,7 @@ def lens_ratios(
 
 def find_files(root: Path) -> list[Path]:
     """
-    カメラの位置を書くファイルの名前のものを, 下のフォルダまで探す関数
+    カメラの位置を書く名前のファイルを探す関数
 
     Parameters
     ----------
@@ -1038,15 +1027,14 @@ def find_sources(
     root: Path
         読むディレクトリか, 場面のフォルダ
     files: list[Path]
-        その下の, カメラの位置を書く名前のファイル (find_files)
+        カメラの位置を書く名前のファイル (find_files)
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
     found: list[tuple[str, list[Path]]]
-        形の名前と, 読むファイル (COLMAP は結果ごとに 1 つ). 直下のファイルも
-        COLMAP の結果も無ければ, 下のフォルダの中で最も浅い所のファイル
+        形の名前と, 読むファイル (COLMAP は結果ごとに 1 つ)
     """
     models = find_colmap(files, base)
     listed = [file for file in files if file.name in (TRANSFORMS, LLFF_FILE)
@@ -1083,7 +1071,7 @@ def find_scenes(
     """
     場面のフォルダごとに, カメラの位置を書いたファイルを並べる関数
 
-    場面のフォルダは, カメラの位置を書いたファイルから上にたどって, 初めに写真の
+    場面のフォルダは, カメラの位置を書いたファイルから上にたどって初めに写真の
     あるフォルダ (scene/sparse/0/images.bin と scene/images/0.png なら scene)
 
     Parameters
@@ -1093,13 +1081,12 @@ def find_scenes(
     items: list[str]
         読んだ写真の場所
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
     scenes: dict[Path, list[tuple[str, list[Path]]]]
-        場面のフォルダから, find_sources の結果. 読むディレクトリがそのまま 1 つ
-        の場面なら, それだけ. カメラの位置を書いたファイルが無ければ空
+        場面のフォルダから, find_sources の結果
     """
     files = find_files(root)
     holders = {folder for item in items
@@ -1115,8 +1102,8 @@ def find_scenes(
     scenes = {folder: found for folder, held in inside.items()
               if (found := find_sources(folder, held, base))}
 
-    # 直下のファイルか, 直下の写真の COLMAP の結果があれば, 下のフォルダの場面は
-    # 読まない. COLMAP の結果が 1 つなら, 同じ写真の置いてある所を全体から探す
+    # 直下のファイルか COLMAP の結果があれば, 下の場面は読まない. 結果が 1 つ
+    # なら, 同じ写真の置いてある所を全体から探す
     top = root in scenes and any(
         file.parent == root or form == "colmap"
         for form, held in scenes[root] for file in held
@@ -1166,7 +1153,7 @@ def frame_files(
     root: Path, items: list[str], base: Optional[Path]
 ) -> tuple[list[FrameFiles], set[str]]:
     """
-    transforms.json が, 写真のほかに 1 枚ごとに指す画像を返す関数
+    transforms.json が写真のほかに指す画像を返す関数
 
     Parameters
     ----------
@@ -1175,13 +1162,12 @@ def frame_files(
     items: list[str]
         読むディレクトリの画像の場所
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
     found: tuple[list[FrameFiles], set[str]]
-        項目ごとの画像 (深度, マスクなど) と, そのうち写真ではない画像の場所. 書
-        いた写真が 1 枚も無い場面のものは入れない
+        項目ごとの画像と, そのうち写真ではない画像の場所
     """
     # 名前で先に確かめ, 時間のかかる COLMAP の結果などは読まない
     if not any(is_transforms(file) for file in find_files(root)):
@@ -1252,16 +1238,13 @@ def match_others(
     Returns
     ----------
     matched: tuple[list[tuple[str, Optional[str], str]], set[str]]
-        キー, 写真の場所 (写真が無ければ None), 指された画像の場所の組と, そのう
-        ち写真ではない画像の場所. 画像に当たらないもの (配列のファイルなど) は入
-        れず, 写真に当たるものが 1 つも無ければ空. 指された画像だけのフォルダの,
-        指されていない画像 (位置の求まらなかった写真の深度など) も, 写真の無いも
-        のとして入れる
+        キー, 写真の場所 (無ければ None), 指された画像の場所の組と, 写真で
+        ない画像の場所
     """
     places = match_photos([place for *_, place in source.others], items)
 
-    # 写真を先に除いて当てると, 同じ名前の深度を写真と取り違えない. 次の写真を指す
-    # 項目もあるので, 自分の枚もある画像は写真に残す
+    # 写真を先に除くと, 同じ名前の深度を写真と取り違えない. ただし自分の枚も
+    # ある画像は写真に残す
     names = [*(shot.name for shot in source.shots), *source.broken]
     written = {name_parts(name) for name in names}
     alone = {
@@ -1323,7 +1306,7 @@ def scene_depths(
     root: Path, items: list[str], base: Optional[Path]
 ) -> dict[str, int]:
     """
-    場面のフォルダが並ぶときに, 写真ごとの, 場面のフォルダの深さを返す関数
+    写真ごとに, 場面のフォルダの深さを返す関数
 
     Parameters
     ----------
@@ -1332,13 +1315,12 @@ def scene_depths(
     items: list[str]
         写真の場所
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
     depths: dict[str, int]
-        写真の場所から, 読むディレクトリから場面のフォルダまでの段の数. 場面が 2
-        つ以上並んでいなければ空
+        写真の場所から, 場面のフォルダまでの段の数
     """
     scenes = find_scenes(root, items, base)
     if len(scenes) < 2:
@@ -1366,9 +1348,7 @@ def scene_names(root: Path, scenes: Iterable[Path]) -> dict[Path, str]:
     Returns
     ----------
     names: dict[Path, str]
-        フォルダから名前. 深さがそろっていれば, 全ての場面で同じ段を除く
-        (a/dense と b/dense なら a と b). そろわなければ, 読むディレクトリから
-        の場所
+        フォルダから名前 (深さがそろっていれば, 全ての場面で同じ段を除く)
     """
     parts = {folder: folder.relative_to(root).parts for folder in scenes}
     varied = [len(set(column)) > 1 for column in zip(*parts.values())]
@@ -1386,8 +1366,7 @@ def is_scene_label(
     labels: list[str], scenes: list[Optional[str]]
 ) -> bool:
     """
-    フォルダの名前から付けたクラスが, 場面の名前か, 場面の中のフォルダの名前か
-    を返す関数
+    フォルダの名前のクラスが, 場面ごとの名前かを返す関数
 
     Parameters
     ----------
@@ -1399,8 +1378,7 @@ def is_scene_label(
     Returns
     ----------
     same: bool
-        場面を分ける段か, その下の段の名前なら True. いくつもの場面をまとめる段
-        の名前 (物の種類など) なら False
+        場面を分ける段か, その下の段の名前なら True
     """
     owners: dict[str, set] = {}
     inside: dict[str, set] = {}
@@ -1430,7 +1408,7 @@ def read_source(
     root: Path
         読むディレクトリ
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
@@ -1449,7 +1427,7 @@ def read_source(
 
 def unread_reason(file: Path, root: Path) -> str:
     """
-    COLMAP の結果の片方だけがあるときの, 読まない理由と直し方を返す関数
+    COLMAP の結果が片方だけのときの, 読まない理由と直し方を返す関数
 
     Parameters
     ----------
@@ -1475,7 +1453,7 @@ def unread_reason(file: Path, root: Path) -> str:
 
 def unmatched_reason(shown: str, source: Source, items: list[str]) -> str:
     """
-    カメラの位置が, 読んだ写真のどれにも当たらない理由と直し方を返す関数
+    カメラの位置が写真に当たらない理由と直し方を返す関数
 
     Parameters
     ----------
@@ -1533,14 +1511,12 @@ def choose_source(
     items: list[str]
         読んだ写真の場所 (名前の順)
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
     chosen: tuple[Optional[Source], list[Optional[str]], list[str], str]
-        使うカメラ (無ければ None), カメラごとの写真の場所, 使わなかった
-        ファイル, 使えなかった理由 (使えれば空の文字). COLMAP の結果がいくつも
-        あれば, 最も多くの写真に当たるもの
+        使うカメラ (無ければ None), 写真の場所, 使わなかったファイル, 理由
     """
     source: Optional[Source] = None
     places: list[Optional[str]] = []
@@ -1590,13 +1566,12 @@ def read_scenes(
     items: list[str]
         読んだ写真の場所 (名前の順)
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
     scenes: list[Scene]
-        場面ごとのカメラ (名前の順). 写真とファイルの場所は, 読むディレクトリから
-        の形にそろえる
+        場面ごとのカメラ (名前の順). 場所は読むディレクトリからの形
     """
     found = find_scenes(root, items, base)
     inside = scene_items(root, items, found)
@@ -1673,10 +1648,10 @@ def scene_record(
     Returns
     ----------
     record: dict
-        count (カメラの付いた場面の数), examples (その名前の例), radius (カメラ
-        の位置の平均から最も遠いカメラまでの距離の, 場面ごとの最小と最大),
-        unread (カメラの付かなかった場面の数), unread_examples (その名前の例),
-        reason (その先頭の理由. 分からなければ空)
+        - count, examples: カメラの付いた場面の数と名前の例
+        - radius: カメラの広がりの最小と最大
+        - unread, unread_examples: 付かなかった場面の数と名前の例
+        - reason: その先頭の理由
     """
     used, unread, radius = [], [], []
     for scene in scenes:
@@ -1715,13 +1690,13 @@ def attach_cameras(
     items: list[str]
         ラベルの表で除いたものも含む, 全ての写真の場所 (名前の順)
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート
 
     Returns
     ----------
     cameras: Optional[Cameras]
-        表の行ごとの値と記録 (カメラの位置を書いたファイルが無ければ None).
-        使えなければ, 値は空で, 記録は理由 error だけ
+        表の行ごとの値と記録 (ファイルが無ければ None. 使えなければ値は空で,
+        記録は error だけ)
     """
     scenes = read_scenes(root, items, base)
     read = [scene for scene in scenes if scene.source is not None]
@@ -1893,18 +1868,18 @@ def camera_message(record: dict, noun: str) -> str:
                  f"({'、'.join(scenes['examples'])}{more})")
     message = (
         f"{where} に書いたカメラの位置を、{noun} {record['count']:,} 件と組に"
-        "しました。書き出しの材料に足すと、学習のコードに次の名前で届きます: "
+        "しました。書き出しの入力データに足すと、学習のコードに次の名前で届きます: "
         f"{'、'.join(forms[name] for name in record['columns'])}。"
     )
     if scenes:
         least, most = scenes["radius"]
         message += (
-            f"場面の名前は、列「{scenes['column']}」に入れました。分割の方法を"
+            f"場面の名前は列「{scenes['column']}」に入れました。分割の方法を"
             f"「{SPLIT_METHOD_NAMES['group']}」にして、この列を選ぶと、同じ場面"
             f"の{noun}が学習用と検証用に分かれません。世界座標の原点、向き、長さ"
-            "の単位は、場面ごとに違うことがあります。場面をまたいで、カメラの位置"
+            "の単位は場面ごとに違うことがあります。場面をまたいで、カメラの位置"
             "や距離を比べないでください。カメラの位置の平均から最も遠いカメラまで"
-            f"の距離は、場面ごとに {least:.3g} から {most:.3g} です。"
+            f"の距離は場面ごとに {least:.3g} から {most:.3g} です。"
         )
     else:
         middle = ", ".join(f"{value:.3g}" for value in record["center"])
@@ -1968,11 +1943,11 @@ def camera_warnings(
             f"位置の値を読めないので使いません (例: {examples['extra']})。"
         )),
         "no_lens": ("camera_no_lens", (
-            f"{noun} {record['no_lens']:,} 件は、焦点距離が書いていないので "
+            f"{noun} {record['no_lens']:,} 件は焦点距離が書いていないので "
             f"{LENS} がありません (例: {examples['no_lens']})。"
         )),
         "odd": ("camera_reshaped", (
-            f"{noun} {record['odd']:,} 件は、縦と横の比がカメラの記録と違います "
+            f"{noun} {record['odd']:,} 件は縦と横の比がカメラの記録と違います "
             f"(例: {examples['odd']})。切り抜いたか、向きを変えた{noun}では、"
             f"{LENS} が合いません。カメラの位置を求めたときの{noun}を使って"
             "ください。"
@@ -1993,7 +1968,7 @@ def camera_warnings(
             f"位置がありません。{scenes['reason']}"
         )))
 
-    # 魚眼などは, 焦点距離と主点だけでは画素から光線を求められない
+    # 魚眼などは焦点距離と主点だけでは画素から光線を求められない
     curved = [model for model in record["models"]
               if any(word in model.upper() for word in CURVED_MODELS)]
     undistort = (
@@ -2059,8 +2034,7 @@ def camera_findings(
 
 def check_camera_frame(frame: pd.DataFrame, recipe: dict) -> None:
     """
-    カメラの焦点距離と主点を使うのに, 写真の端を切り抜く前処理をかけていないか
-    を確かめる関数
+    焦点距離と主点を使うのに, 写真の端を切り抜いていないかを確かめる関数
 
     Parameters
     ----------

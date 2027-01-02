@@ -1,7 +1,6 @@
 """
-音声の正解. 音声のフォルダの正解の表 (metadata.csv) が指す正解の音声を
-読み, 正解の手順 align_audio で入力と同じ形の (チャンネル, サンプル数) の
-配列にする (雑音の除去のように, 入力も正解も音声の課題のため)
+音声の正解. 正解の表 (metadata.csv) が指す音声を読み, 正解の手順 align_audio
+で入力と同じ形の (チャンネル, サンプル数) の配列にする
 """
 from pathlib import Path
 from typing import Any, Callable, Optional, Union
@@ -15,8 +14,8 @@ from ml_eda.names import quoted_step
 # 正解の音声を入力にそろえる正解の手順の名前
 ALIGN_STEP = "align_audio"
 
-# 正解の音声にもかける, 1 件ごとの前処理のうち音声を変える手順 (3 つが
-# 全てそろったレシピだけで使い, 1 件ごとの前処理に書いた順にかける)
+# 正解の音声にもかける, 1 件ごとの前処理のうち音声を変える手順 (3 つが全て
+# そろったレシピだけで使う)
 ALIGN_OPS = ("resample", "mix_channels", "fix_length")
 
 # 手順の名前から, 音声を変える関数
@@ -28,10 +27,10 @@ ALIGN_FUNCTIONS = {
 # 正解の音声と一緒に使えない 1 件ごとの前処理 (入力が波形でなくなるため)
 ALIGN_CONFLICTS = ("pretrained_feature_extractor",)
 
-# 正解の配列のファイルの名前 (分割ごと. 正解の文の手順と同じ)
+# 正解の配列のファイルの名前 (分割ごと)
 TARGET_FILE = "{split}_target"
 
-# 正解の配列を書く分割 (正解の無い unlabeled にはかけない)
+# 正解の配列を書く分割 (unlabeled には正解が無い)
 TARGET_SPLITS = ("train", "valid", "test")
 
 
@@ -47,9 +46,9 @@ def align_steps(item_steps: list) -> list[dict]:
     Returns
     ----------
     steps: list[dict]
-        resample, mix_channels, fix_length の手順 (前処理の順のまま)
+        音声を変える手順 (前処理の順のまま)
     """
-    # 音声を変える手順だけ (書いた順のまま)
+    # 音声を変える手順だけ
     steps = [
         dict(spec) for spec in item_steps
         if isinstance(spec, dict) and spec.get("op") in ALIGN_OPS
@@ -60,8 +59,7 @@ def align_steps(item_steps: list) -> list[dict]:
 
 def check_align_step(kind: str, item_steps: list) -> None:
     """
-    正解の音声を入力にそろえる手順を, 中身を読まずに種類と 1 件ごとの
-    前処理で確かめる関数
+    正解の音声を入力にそろえる手順を, 中身を読まずに確かめる関数
 
     Parameters
     ----------
@@ -77,21 +75,21 @@ def check_align_step(kind: str, item_steps: list) -> None:
     Raises
     ----------
     ValueError
-        音声でない場合, 音声を変える 3 つの手順のどれかが無い場合と,
-        既製のモデルの特徴の抽出がある場合
+        音声でない場合, 音声を変える 3 つの手順のどれかが無い場合,
+        学習済みのモデルの特徴の抽出がある場合
     """
-    # 音声だけ. 正解は入力と同じ波形の形にするので, 3 つの手順で決まる
-    # 形と, 波形のままの入力が前提
+    # 音声だけ. 正解を入力と同じ波形の形にするので, 3 つの手順と波形の
+    # ままの入力が前提
     if kind != "audio":
         raise ValueError(
-            f"{quoted_step(ALIGN_STEP)}は、音声のデータだけで使えます。"
+            f"{quoted_step(ALIGN_STEP)}は音声のデータだけで使えます。"
         )
     ops = [spec.get("op") for spec in item_steps if isinstance(spec, dict)]
     absent = [op for op in ALIGN_OPS if op not in ops]
     if absent:
         names = "、".join(quoted_step(op) for op in absent)
         raise ValueError(
-            f"{quoted_step(ALIGN_STEP)}は、正解の音声を入力と同じ形にする"
+            f"{quoted_step(ALIGN_STEP)}は正解の音声を入力と同じ形にする"
             f"ために、1 件ごとの前処理の{names}を使います。1 件ごとの前処理に"
             "置いてください。"
         )
@@ -109,30 +107,27 @@ def align_target_audio(
     audio: Union[str, Path, dict], item_steps: list
 ) -> np.ndarray:
     """
-    正解の音声の 1 件を, 1 件ごとの前処理と同じ値で入力と同じ形にする
-    関数
+    正解の音声の 1 件を, 1 件ごとの前処理と同じ値でそろえる関数
 
     Parameters
     ----------
     audio: Union[str, Path, dict]
         正解の音声のファイルの場所か, read_audio の辞書
     item_steps: list
-        レシピの 1 件ごとの前処理の並び (resample, mix_channels,
-        fix_length の値を使う)
+        1 件ごとの前処理の並び (音声を変える手順の値を使う)
 
     Returns
     ----------
     array: np.ndarray
-        (チャンネル, サンプル数) の float32 の配列 (入力の 1 件と同じ形)
+        (チャンネル, サンプル数) の float32 の配列
 
     Raises
     ----------
     ValueError
-        音声を変える 3 つの手順のどれかが無い場合と, 既製のモデルの特徴の
-        抽出がある場合
+        音声を変える 3 つの手順のどれかが無い場合と, 学習済みのモデルの
+        特徴の抽出がある場合
     """
-    # 手順の値は 1 件ごとの前処理のもの (書き出しと推論の正解を同じ処理に
-    # するため)
+    # 手順の値は 1 件ごとの前処理のもの (書き出しと推論で同じ処理にするため)
     check_align_step("audio", item_steps)
     if isinstance(audio, (str, Path)):
         from ml_eda.audio import read_audio
@@ -148,11 +143,10 @@ def align_target_audio(
 
 def apply_align(audio: Any, params: dict, state: dict) -> np.ndarray:
     """
-    正解の音声の 1 件を, params の item_steps で入力と同じ形にする関数
+    正解の音声の 1 件を, params の item_steps でそろえる関数
 
-    正解の手順の登録簿の形に合わせた関数. レシピの手順は引数を持たないので,
-    書き出しはこの関数を使わず, run_align_step が 1 件ごとの前処理を渡して
-    そろえる
+    正解の手順の登録簿の形に合わせた関数. 書き出しは, 1 件ごとの前処理を渡す
+    run_align_step を使う
 
     Parameters
     ----------
@@ -188,15 +182,14 @@ def target_places(frames: dict, target: str) -> dict:
     Returns
     ----------
     places: dict
-        学習用, 検証用, テスト用の分割の名前から場所の並び (正解の無い
-        unlabeled は除く)
+        学習用, 検証用, テスト用の分割の名前から場所の並び
 
     Raises
     ----------
     ValueError
-        音声の場所でない値 (欠損, 音声の拡張子で終わらない文字) がある場合
+        音声の場所でない値がある場合
     """
-    # 正解の音声の列は, 正解の表が指す音声を読み込みが場所にそろえた列
+    # 正解の音声の列は, 読み込みが正解の表から場所にそろえた列
     from ml_eda.audio import AUDIO_EXTENSIONS
     from ml_eda.frames import frame_file
     from ml_eda.media import METADATA_TABLE
@@ -212,7 +205,7 @@ def target_places(frames: dict, target: str) -> dict:
     ]
     if wrong:
         raise ValueError(
-            f"目的変数の列 {target} は、正解の音声の場所の列ではありません。"
+            f"目的変数の列 {target} は正解の音声の場所の列ではありません。"
             f"正解の表 {METADATA_TABLE} の列に、選んだフォルダからの正解の"
             "音声の場所 (clean/0001.wav など) を書き、その列を目的変数に"
             "してください。"
@@ -230,11 +223,11 @@ def read_target_audio(
     Parameters
     ----------
     reader: Callable[[str], Any]
-        読むディレクトリからの場所で音声を読む関数
+        場所で音声を読む関数
     place: str
         読むディレクトリからの正解の音声の場所
     item_steps: list
-        1 件ごとの前処理 (音声を変える手順の値を読む)
+        1 件ごとの前処理
 
     Returns
     ----------
@@ -246,7 +239,7 @@ def read_target_audio(
     ValueError
         正解の音声を読めないか, 入力と同じ形にそろえられない場合
     """
-    # 読めない音声とそろえられない音声には, 場所と理由を添えたエラー
+    # 読めない音声には, 場所と理由を添えたエラー
     from ml_eda.loaders import error_reason
 
     try:
@@ -265,24 +258,22 @@ def run_align_step(
     reader: Optional[Callable[[str], Any]], out_dir: Optional[Any] = None
 ) -> dict:
     """
-    分割ごとに正解の音声を読み, 入力と同じ形にそろえた正解の配列を作る
-    関数
+    分割ごとに正解の音声を読み, 入力と同じ形の正解の配列を作る関数
 
     Parameters
     ----------
     frames: dict
-        分割の名前から分割の表 (目的変数の列を持つ)
+        分割の名前から分割の表
     target: str
         目的変数の列 (正解の音声の場所)
     step: dict
         正解の音声を入力にそろえる手順 (空の state を書き込む)
     item_steps: list
-        1 件ごとの前処理 (音声を変える手順の値を読む)
+        1 件ごとの前処理
     reader: Optional[Callable[[str], Any]]
-        読むディレクトリからの場所で音声を読む関数 (読み込みの
-        Data.file_loader)
+        音声を読む関数 (Data.file_loader)
     out_dir: Optional[Any] = None
-        配列を書くディレクトリ (Path). 指定すると分割ごとのファイルに書く
+        配列を書くディレクトリ (Path)
 
     Returns
     ----------
@@ -292,10 +283,10 @@ def run_align_step(
     Raises
     ----------
     ValueError
-        file_loader の無いデータの場合, 目的変数が正解の音声の列でない
-        場合と, 正解の音声を読めない場合
+        file_loader が無い場合, 目的変数が正解の音声の列でない場合, 正解の
+        音声を読めない場合
     """
-    # 当てはめる値は無し (手順の値は 1 件ごとの前処理のもの)
+    # 当てはめる値は無し
     if reader is None:
         raise ValueError(
             "このデータからは正解の音声を読めません。音声のフォルダを"
@@ -304,7 +295,7 @@ def run_align_step(
     places = target_places(frames, target)
     step["state"] = {}
 
-    # 件ごとにそろえた配列の積み上げ
+    # そろえた配列の積み上げ
     arrays = {
         name: stack_items(
             (read_target_audio(reader, place, item_steps)

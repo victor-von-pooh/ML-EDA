@@ -115,12 +115,12 @@ def write_sounds(root: Path, rate: int = 8000, channels: int = 1) -> None:
 
 def sound_recipe(step: dict) -> dict:
     """
-    周波数をそろえてから既製のモデルの特徴の抽出をかけるレシピを返す関数
+    周波数をそろえてから学習済みのモデルの特徴の抽出をかけるレシピを返す関数
 
     Parameters
     ----------
     step: dict
-        既製のモデルの特徴の抽出の手順
+        学習済みのモデルの特徴の抽出の手順
 
     Returns
     ----------
@@ -185,7 +185,7 @@ def fake_hub(monkeypatch: pytest.MonkeyPatch) -> dict:
 
 def test_extractor_export(tmp_path: Path, fake_hub: dict) -> None:
     """
-    既製のモデルの feature extractor で, 音声が input_values と
+    学習済みのモデルの feature extractor で, 音声が input_values と
     attention_mask の配列で書き出され, モデルの名前, 固定した revision,
     transformers のバージョンがレシピに残り, model_inputs が使ったモデルを返す
     ことを確認する関数 (ネットワークを使わない)
@@ -319,7 +319,7 @@ def test_extractor_checks(tmp_path: Path, fake_hub: dict) -> None:
     ):
         with pytest.raises(ValueError, match="最後に 1 つだけ"):
             check_item_steps(steps, "audio")
-    with pytest.raises(ValueError, match="既製のモデルの名前"):
+    with pytest.raises(ValueError, match="学習済みのモデルの名前"):
         check_item_steps(
             [resample, {"op": "pretrained_feature_extractor"}], "audio"
         )

@@ -1,16 +1,13 @@
 """
 画像どうし, 音声どうしのファイルの組 (ぼけた画像ときれいな画像, 混ざった音と
-元の音, 続きの 2 枚の画像など)
+元の音など)
 
-組の相手は, 名前の 1 か所だけが違うファイル (blur/001.png と sharp/001.png,
-001_blur.png と 001_sharp.png, 001/mix.wav と 001/voice.wav) か, 正解の表
-metadata.csv の列か transforms.json の 1 枚の項目 (depth_file_path など) に場所
-を書いたファイル. 片方を件とし, 相手の場所を表の列に入れて, 書き出しでは材料
-(materials) の種類 image か audio として読む.
-同じ名前のファイルがそろうフォルダは, クラスごとのフォルダのこともあるので,
-読み込みの設定 folders で組を選んだときだけ組にし, ほかでは気付きで伝える.
-数値の配列のフォルダを組として読むとき (arraykinds) と, 画像と音声のように種類の
-違うファイルを組にするとき (mixedkinds) も, 同じ分け方の候補を使う
+組の相手は, 名前の 1 か所だけが違うファイル (blur/001.png と sharp/001.png) か,
+正解の表 metadata.csv の列か transforms.json の項目に場所を書いたファイル. 片方を
+件とし, 相手の場所を表の列に入れて, 入力データ (materials) として読む.
+同じ名前のファイルがそろうフォルダはクラスごとのフォルダのこともあるので, 読み込
+みの設定 folders で組を選んだときだけ組にし, ほかでは気付きで伝える.
+arraykinds と mixedkinds も, 同じ分け方の候補を使う
 """
 import re
 import struct
@@ -44,9 +41,8 @@ from ml_eda.partnersteps import (
 )
 from ml_eda.runs import words_of
 
-# 読み込みの設定 folders の値 (フォルダの名前をクラスにするか, 名前の 1 か所だけが
-# 違うファイルを組にするか) と, 画面に出す名前. pair は名前の違う所を推定し, 続く 2
-# つは, 推定が違ったときに選ぶ
+# 読み込みの設定 folders の値と, 画面に出す名前. pair は名前の違う所を推定し,
+# 続く 2 つは推定が違ったときに選ぶ
 FOLDER_WAYS = {
     "class": "クラス", "pair": "組",
     "pair_folder": "組 (フォルダごとに種類が違う)",
@@ -93,7 +89,7 @@ TURN_LETTERS = (("始め", "終わり"), ("前", "後"))
 ALIKE_LIMIT = 24
 ALIKE_LEAST = 6
 
-# 場所を書いた項目の名前から, 材料の名前にするときに除く終わり
+# 場所を書いた項目の名前から, 入力データの名前にするときに除く終わり
 FILE_KEY = f"_file{PLACE_KEY}"
 
 # ミリメートルをメートルにする倍率
@@ -109,26 +105,24 @@ NOT_DEPTH_WORDS = ("conf", "mask")
 # 測れなかった所の印に使われることのある, 16 ビットの最大の値
 MARK = 65535
 
-# 65,535 を印とみなす, 次に大きい値までの間の広さ (65,535 に対する割合).
-# 0 から 65,535 に伸ばした画像では間が狭い. 部屋の深度と視差, 滑らかな高さの
-# 画像, 雑音の画像で測ると, 32 x 24 の 1 枚だけで最大 15 %, 12 枚をまとめると最
-# 大 1.4 % だった. 印に使う深度では間が広い. ミリメートルなら 40 m まで測っても
-# 39 %, 0.25 mm の単位で 9 m まで測っても 45 % 空く. その間の値にする
+# 65,535 を印とみなす, 次に大きい値までの間の広さ (65,535 に対する割合). 伸ばし
+# た画像では間が狭く (12 枚で最大 1.4 %), 印に使う深度では広い (ミリメートルで
+# 40 m まで測っても 39 %). その間の値にする
 MARK_GAP = 0.25
 
 # 浮動小数の画像で, 一番大きい値を印とみなす, 次に大きい値に対する倍率. 背景を
-# 1e10 と書く CG の深度や, 65,504 と書く深度がある
+# 1e10 や 65,504 と書く深度がある
 FAR_TIMES = 10
 
-# 浮動小数の深度で, 調べた画像に印が無いときに, 残りの画像や新しい写真のために書い
-# ておく印. 深度は 0 より小さくならないので, 測った値とは重ならない
+# 浮動小数の深度で, 調べた画像に印が無いときに書いておく印. 深度は 0 より小さく
+# ならないので, 測った値とは重ならない
 NEGATIVE_MARK = -1
 
 # 印を整数で書く大きさの上限 (浮動小数の最大の値は 39 桁になる)
 PLAIN_LIMIT = 1e15
 
 # 間が狭くても, 印かもしれないと伝える, 65,535 の画素の割合. 伸ばした画像で
-# 65,535 になるのは, 一番大きい画素だけ (32 x 24 の 1 枚で 0.13 %) のため
+# 65,535 になるのは一番大きい画素だけのため
 MARK_SHARE = 0.01
 
 # 似ているかを調べるときの, 画像の縦横と, 音声から取る点の数と秒
@@ -136,19 +130,18 @@ THUMB_SIDE = 16
 WAVE_POINTS = 4096
 WAVE_SECONDS = 10.0
 
-# 名前が使えないときの材料の名前と, 気付きの例
+# 名前が使えないときの入力データの名前と, 気付きの例
 KIND_WORDS = {
     "image": {"base": "picture", "example": "ぼけた画像ときれいな画像"},
     "audio": {"base": "sound", "example": "混ざった音と元の音"},
 
-    # 点群は, 写真の相手にするときだけ
+    # 点群は写真の相手にするときだけ
     "pointcloud": {"base": "cloud", "example": ""},
 }
 
 
 class Top(NamedTuple):
-    # 0 と数でない値を除いた, 一番大きい値, その値の画素の数と割合, 次に大きい値
-    # (無ければ -inf)
+    # 0 と数でない値を除いた, 一番大きい値, その画素の数と割合, 次に大きい値
     value: float
     count: int
     share: float
@@ -159,8 +152,8 @@ class Parts(NamedTuple):
     # 件にする側の名前と, 相手の名前
     main: str
     others: list[str]
-    # 名前の違う所. folder (フォルダ), name (ファイルの名前の一部), inside
-    # (件ごとのフォルダの中のファイルの名前)
+    # 名前の違う所. folder, name (ファイルの名前の一部), inside (件ごとのフォル
+    # ダの中の名前)
     way: str
     # 件の場所から, 相手の名前ごとの場所
     places: dict[str, dict[str, str]]
@@ -214,7 +207,7 @@ def is_known(name: str, words: tuple[str, ...]) -> list[int]:
     Returns
     ----------
     found: list[int]
-        順番 (英字の語は, 区切られた語として入っているものだけ. 無ければ空)
+        順番 (英字は区切られた語だけ. 無ければ空)
     """
     tokens = re.findall(r"[a-z]+", name.lower())
     found = [index for index, word in enumerate(words)
@@ -336,18 +329,17 @@ def divisions(
     places: list[str]
         読むディレクトリからの場所
     depths: Mapping[str, int] = MappingProxyType({})
-        カメラの位置が付いた場面の写真なら, 場面のフォルダの深さ. 違う場面の写真
-        と, 同じ場面を違う向きから撮った写真は, 組の相手ではない
+        場面の写真なら, 場面のフォルダの深さ. 違う場面の写真は組の相手ではない
     chosen: str = "pair"
-        読み込みの設定 folders の値 (WAY_SPOTS のキー)
+        読み込みの設定 folders の値
     lone: bool = False
         1 件にしか無い名前も入れるか (numbered)
 
     Returns
     ----------
     ways: list[tuple[str, dict]]
-        違う所 (Parts の way. 設定が許すものだけ) と, 残りの名前から, その 1 か所
-        の名前ごとの場所への辞書. 同じ名前が 2 つあれば, 先のものだけを入れる
+        違う所 (Parts の way) と, 残りの名前から, その 1 か所の名前ごとの場所への
+        辞書
     """
     keys = {place: stem_key(place) for place in places}
     depth = max((len(key) for key in keys.values()), default=1) - 1
@@ -362,8 +354,7 @@ def divisions(
                 groups.setdefault(rest, {}).setdefault(key[spot], place)
         ways.append(("folder", groups))
 
-    # フォルダの 1 つが違い, ファイルの名前は番号だけが同じ
-    # (blur/blur_001.png と sharp/sharp_001.png)
+    # フォルダの 1 つが違い, 名前は番号だけが同じ (blur/blur_001.png など)
     series = numbered(places, lone)
     for spot in range(depth):
         groups = {}
@@ -376,8 +367,7 @@ def divisions(
                     )
         ways.append(("folder", groups))
 
-    # 同じフォルダにあり, 番号のほかの部分が違う (001_blur.png と
-    # 001_sharp.png)
+    # 同じフォルダにあり, 番号のほかの部分が違う (001_blur.png など)
     groups = {}
     for (folder, words), numbers in series.items():
         name = "_".join(filter(None, (word.strip("_-. ") for word in words)))
@@ -385,8 +375,7 @@ def divisions(
             groups.setdefault((folder, number), {}).setdefault(name, found[0])
     ways.append(("name", groups))
 
-    # 件ごとのフォルダの中で, ファイルの名前が違う (001/mix.wav と
-    # 001/voice.wav)
+    # 件ごとのフォルダの中で, ファイルの名前が違う (001/mix.wav など)
     groups = {}
     for place, key in keys.items():
         if len(key) > 1 and place not in depths:
@@ -450,17 +439,16 @@ def find_parts(
     places: list[str]
         読むディレクトリからの場所
     whole: bool = True
-        全てのファイルが, 欠けの無い組になる分け方だけを選ぶか. False なら,
-        相手の無い件や, 組に関わらないファイルがあってもよい
+        全てのファイルが欠けの無い組になる分け方だけを選ぶか
     depths: Mapping[str, int] = MappingProxyType({})
-        場面の写真なら, 場面のフォルダの深さ (divisions)
+        場面のフォルダの深さ (divisions)
     chosen: str = "pair"
-        読み込みの設定 folders の値 (WAY_SPOTS のキー)
+        読み込みの設定 folders の値
 
     Returns
     ----------
     parts: Optional[Parts]
-        分け方 (無ければ None). 学習用やテスト用のフォルダの違いは組にしない
+        分け方 (無ければ None. 学習用やテスト用のフォルダの違いは組にしない)
     """
     best, found = (False, 0), None
     for way, groups in divisions(places, depths, chosen):
@@ -504,9 +492,9 @@ def choose_parts(
     kind: str
         image か audio
     depths: Mapping[str, int] = MappingProxyType({})
-        場面の写真なら, 場面のフォルダの深さ (divisions)
+        場面のフォルダの深さ (divisions)
     chosen: str = "pair"
-        読み込みの設定 folders の値 (WAY_SPOTS のキー)
+        読み込みの設定 folders の値
     more: str = ""
         組にできないときの文の後ろに足す文
 
@@ -538,7 +526,7 @@ def no_parts_message(place: str, kind: str, chosen: str) -> str:
     kind: str
         image か audio か array
     chosen: str
-        読み込みの設定 folders の値 (WAY_SPOTS のキー)
+        読み込みの設定 folders の値
 
     Returns
     ----------
@@ -566,8 +554,7 @@ def guess_pairs(
     path: Union[str, Path], kind: str, mixed: bool = False
 ) -> Optional[dict]:
     """
-    フォルダの中のファイルが, 名前の 1 か所だけが違う組に見えるかを, 読み込む
-    前に調べる関数
+    フォルダの中のファイルが組に見えるかを, 読み込む前に調べる関数
 
     Parameters
     ----------
@@ -576,19 +563,15 @@ def guess_pairs(
     kind: str
         image か audio
     mixed: bool = False
-        画像と音声のように, 種類の違うファイルの組も調べるか (同じ種類の組と分かると
-        きは調べない)
+        種類の違うファイルの組も調べるか
 
     Returns
     ----------
     guess: Optional[dict]
-        main (件にする側の名前), others (相手の名前), names (組として読んだと
-        きの相手の材料の名前. ほかの列と重なれば変わる), way (名前の違う所),
-        count (相手のそろった組の数), alike (組とみなすか. 写真と深度の組は, 明
-        るさの分かれ方が似ないことも多いので, 名前で分かれば True. ほかは, 同じ
-        組どうしの中身が, ほかの組より似ているかで, 組が少なくて分からなければ
-        None). 組の形でないか, 相手の欠けた件があって alike が True でなければ
-        None. 種類の違う組なら, mixedkinds.mixed_guess の結果
+        main (件にする側の名前), others (相手の名前), names (相手の入力データの
+        名前), way (名前の違う所), count (相手のそろった組の数), alike (組とみな
+        すか. 組が少なくて分からなければ None). 組の形でなければ None. 種類の違う
+        組なら mixedkinds.mixed_guess の結果
     """
     path = Path(path)
     if not path.is_dir():
@@ -628,8 +611,8 @@ def described_guess(
     guess: Optional[dict]
         guess_pairs の記録
     """
-    # 相手の欠けた件があれば, 中身も似ているか, 名前で写真と深度の組と分かるときだけ
-    # 組とみなす (枚数の違うクラスのフォルダに, 同じ番号を付けたデータが多いため)
+    # 相手の欠けた件があれば, 中身が似ているか名前で深度と分かるときだけ組とみなす
+    # (枚数の違うクラスのフォルダに同じ番号を付けたデータが多いため)
     depths = scene_depths(root, places, None) if kind == "image" else {}
     whole = find_parts(places, True, depths)
     parts = whole or find_parts(places, False, depths)
@@ -707,7 +690,7 @@ def extensions_of(kind: str) -> tuple:
     extensions: tuple
         小文字の拡張子
     """
-    # 音声の部品は, この部品を使う側なので使うときに読む
+    # 音声の部品はこの部品を使う側なので使うときに読む
     from ml_eda.audio import AUDIO_EXTENSIONS
 
     kinds = {"image": IMAGE_EXTENSIONS, "pointcloud": CLOUD_EXTENSIONS}
@@ -720,8 +703,8 @@ def is_alike(root: Path, kind: str, parts: Parts) -> Optional[bool]:
     """
     同じ組の件と相手が, ほかの組の相手よりも似ているかを返す関数
 
-    クラスごとのフォルダに 001.png から同じ番号を付けたデータも, 名前だけでは
-    組に見える. 組なら, 中身の大まかな形が, 同じ番号どうしだけ似る
+    クラスごとのフォルダに同じ番号を付けたデータも名前だけでは組に見えるが, 組なら
+    中身の大まかな形が同じ番号どうしだけ似る
 
     Parameters
     ----------
@@ -735,8 +718,8 @@ def is_alike(root: Path, kind: str, parts: Parts) -> Optional[bool]:
     Returns
     ----------
     alike: Optional[bool]
-        どれかの相手で, 半分より多くの件の一番似た相手が同じ組なら True (読める
-        組が ALIKE_LEAST より少なければ None)
+        どれかの相手で, 半分より多くの件の一番似た相手が同じ組なら True (読める組が ALIKE_LEAST
+        より少なければ None)
     """
     places = full_pairs(parts)
     step = max(len(places) // ALIKE_LIMIT, 1)
@@ -784,7 +767,7 @@ def outline(path: Path, kind: str) -> np.ndarray:
     Returns
     ----------
     values: np.ndarray
-        画像は小さな灰色の画素, 音声は先頭の決まった秒から取った点の並び
+        画像は小さな灰色の画素, 音声は先頭から取った点の並び
     """
     if kind == "image":
         from PIL import Image
@@ -810,7 +793,7 @@ def outline(path: Path, kind: str) -> np.ndarray:
 
 def file_head(root: Path, place: str, kind: str, base: Optional[Path]) -> dict:
     """
-    組の相手の 1 件の形を調べる関数 (画像と音声は, 中身を読まずに調べる)
+    組の相手の 1 件の形を調べる関数
 
     Parameters
     ----------
@@ -821,15 +804,14 @@ def file_head(root: Path, place: str, kind: str, base: Optional[Path]) -> dict:
     kind: str
         image, audio, pointcloud のどれか
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート (None なら確かめない)
 
     Returns
     ----------
     head: dict
-        shape (画像は色の数, 高さ, 幅. 音声はチャンネルの数, サンプルの数. 点群は点
-        の数と 3), rate (音声のサンプリング周波数. ほかは None), mode (画像の色の形
-        式. ほかは空), reason (読めない理由. 読めれば None) と, 点群では lost (位置
-        が数でない点の数)
+        shape (1 件の形), rate (音声のサンプリング周波数. ほかは None), mode
+        (画像の色の形式. ほかは空), reason (読めない理由. 読めれば None), 点群では
+        lost (位置が数でない点の数)
     """
     head: dict = {"shape": (), "rate": None, "reason": None, "mode": ""}
     try:
@@ -864,7 +846,7 @@ def table_groups(
     found: dict[str, str]
 ) -> list[Group]:
     """
-    正解の表の列のうち, 組の相手の場所を書いたものを組にする関数
+    正解の表の列のうち, 相手の場所を書いたものを組にする関数
 
     Parameters
     ----------
@@ -882,8 +864,7 @@ def table_groups(
     Returns
     ----------
     groups: list[Group]
-        値のある行が全て, 同じ種類のファイルの場所の列の組 (見つからない
-        ファイルの件は None. 1 つも見つからない列は組にしない)
+        ファイルの場所の列の組 (見つからないファイルの件は None)
     """
     groups = []
     for name in columns:
@@ -916,8 +897,8 @@ def frame_groups(
     Returns
     ----------
     groups: list[Group]
-        項目ごとの組 (件に 1 つも当たらない項目は組にしない). 列の名前は, 項目の
-        名前から終わりの _file_path か _path を除いたもの
+        項目ごとの組. 列の名前は項目の名前から終わりの _file_path か _path を
+        除いたもの
     """
     groups = [
         Group(
@@ -935,7 +916,7 @@ def crossed_groups(
     frame: pd.DataFrame, crossed: Mapping[str, Mapping[str, str]]
 ) -> list[Group]:
     """
-    正解の表の列のうち, 件と種類の違うファイルの場所を書いたものを組にする関数
+    件と種類の違うファイルの場所を書いた列を組にする関数
 
     Parameters
     ----------
@@ -960,7 +941,7 @@ def crossed_groups(
 
 def named_groups(paths: list[str], parts: Parts) -> list[Group]:
     """
-    名前で決めた組の相手を, 相手の名前ごとの組にする関数
+    名前で決めた組の相手を, 名前ごとの組にする関数
 
     Parameters
     ----------
@@ -1006,27 +987,22 @@ def attach_files(
     columns: list[str]
         正解の表から足した列
     found: dict[str, str]
-        正解の表が指すファイルの, metadata_key でそろえた場所から, 場所
+        正解の表が指すファイルの, metadata_key でそろえた場所から場所
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート (None なら確かめない)
     source: dict
-        読み込みの記録に足すもの (attach_arrays が返した記録. depth_files は
-        使って除く. 組があれば paired_files を, 組の置き方に合わないファイルがあ
-        れば unpaired_files を足し, 組にした項目は cameras の unused から外す).
-        paired_files の要素は, describe_group のキーのほかに, kind, main (件に
-        した側の名前. 名前で組にしていなければ空), steps (色の数が混ざっていれば
-        そろえる手順. 数の画像なら, 元の数のまま使う手順. 無ければ空), 数の画
-        像なら numbers (numbers_record), 音声なら rate (最も多いサンプリング周波数)
-        と rates (件と周波数が違う組の数), 件と種類が違えば main_kind (件の種類)
-        と, 同じ種類の組にもできたなら rival (その組の名前 names と way)
+        読み込みの記録に足すもの. 組があれば paired_files を, 組の置き方に合わな
+        いファイルがあれば unpaired_files を足す. paired_files の要素は,
+        describe_group のキーのほかに kind, main (件にした側の名前), steps,
+        numbers, rate, rates, main_kind, rival
     beside: Iterable[FrameFiles] = ()
         transforms.json が写真のほかに指す画像 (split_frames)
     crossed: Mapping[str, Mapping[str, str]] = MappingProxyType({})
         正解の表の列ごとの, 件と種類の違うファイル (mixedkinds.Mixed の columns)
     same: Optional[Parts] = None
-        種類の違う組にしたときに, 組にもできた同じ種類のファイルの分け方
+        組にもできた同じ種類のファイルの分け方
     more: Optional[Parts] = None
-        parts が同じ種類の組のときに, 種類の違う相手も足す分け方
+        種類の違う相手も足す分け方
 
     Returns
     ----------
@@ -1046,7 +1022,7 @@ def attach_files(
     if not groups:
         return frame
 
-    # 名前は, 読み込みが作る列, 正解の表の列, 組にした配列に重ねない
+    # 名前は読み込みが作る列, 正解の表の列, 組にした配列に重ねない
     taken = {*frame.columns, *METADATA_KINDS[kind]["made"], "label"}
     used = {item["name"].lower() for item in source.get("paired_arrays") or []}
     records, frame = [], frame.copy()
@@ -1235,7 +1211,7 @@ def numbers_mark(
     top: Top
         調べた画像の一番大きい値
     low: Top
-        符号を逆にした画像の一番大きい値 (元の一番小さい値)
+        符号を逆にした画像の一番大きい値
     whole: bool
         整数の画像だけか
     depth: bool
@@ -1248,8 +1224,7 @@ def numbers_mark(
     """
     share = top.share if top.value == MARK else 0.0
     if whole:
-        # 0 と 65,535 しか無い画像は, 測った値が無いので, 離れているとしない (マ
-        # スクなど)
+        # 0 と 65,535 しか無い画像 (マスクなど) は, 離れているとしない
         most = top.rest if share else top.value
         apart = -np.inf < most <= MARK * (1 - MARK_GAP)
         return MARK, share, apart
@@ -1279,25 +1254,23 @@ def numbers_record(
     root: Path
         読むディレクトリ
     modes: Mapping[str, str]
-        読める画像の場所から, 色の形式 (1 つ以上)
+        読める画像の場所から, 色の形式
     depths: Mapping[str, tuple[str, Optional[float]]]
-        カメラの位置のファイルに書いた深度の画像の場所から, 場所を書いたキーと,
-        メートルにするために掛ける数 (書いていなければ None)
+        カメラの位置のファイルに書いた深度の画像の場所から, 書いたキーと, メート
+        ルにするために掛ける数
     depth: bool
         名前から深度と分かるか
 
     Returns
     ----------
     record: dict
-        scale (メートルにするために掛ける数. 分からないか, 画像ごとに違えば
-        None), missing (測れなかった所の印とみなして 0 に直す数. 無ければ
-        None), mark (印に見える数. 深度と分からない画像では, 伝えるだけ. 無けれ
-        ば None), seen (調べた画像の数), least と most (0 でない値の最小と最大.
-        印がほかの値から離れていれば, 印も除く. 掛ける前の数), zeros (0 か, 数で
-        ない画素の割合), marks (印に見える数の画素の割合)
+        scale (メートルにする倍率. 分からなければ None), missing (印とみなして
+        0 に直す数. 無ければ None), mark (印に見える数. 無ければ None), seen
+        (調べた画像の数), least と most (0 でない値の最小と最大), zeros (0 か
+        数でない画素の割合), marks (印の画素の割合)
     """
-    # Nerfstudio のキーに書いた整数の深度は, 単位が無ければ, 決まりのミリメートル
-    # とみなす. ほかのキー (depth_path など) には, 単位の決まりが無い
+    # Nerfstudio のキーに書いた整数の深度は, 単位が無ければミリメートルとみなす.
+    # ほかのキーには単位の決まりが無い
     known = set()
     for place, mode in modes.items():
         key, scale = depths.get(place, ("", None))
@@ -1326,8 +1299,7 @@ def numbers_record(
     if mark is not None and is_plain(mark):
         mark = int(mark)
 
-    # 調べた画像に印が無くても, 残りの画像や新しい写真にあれば同じように直るよう
-    # に, 印とみなす数を必ず書く
+    # 調べた画像に印が無くても, 残りの画像にあれば同じように直るように必ず書く
     record = {
         "scale": known.pop() if len(known) == 1 else None,
         "missing": mark if depth and apart else None, "mark": mark,
@@ -1357,23 +1329,21 @@ def main_files(
     kind: str
         image か audio
     joined: bool
-        正解の表が, 組の相手をもう指しているか (True なら, 名前で決まらなくても
-        止めない)
+        正解の表が組の相手をもう指しているか (True なら名前で決まらなくても止め
+        ない)
     base: Optional[Path] = None
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート (None なら確かめない)
     chosen: str = "pair"
-        読み込みの設定 folders の値 (WAY_SPOTS のキー)
+        読み込みの設定 folders の値
     more: str = ""
         組にできないときの文の後ろに足す文
     rows: Container[str] = ()
-        正解の表に自分の行があるファイルの場所 (metadata_key). 表で 1 件としたもの
-        を, 名前だけでほかの件の相手にしない
+        正解の表に自分の行があるファイルの場所 (metadata_key)
 
     Returns
     ----------
     found: tuple[list[Path], Optional[Parts]]
-        件にするファイルと, 分け方 (名前で決まらなければ, ファイルはそのままで
-        None)
+        件にするファイルと, 分け方 (名前で決まらなければ None)
 
     Raises
     ----------
@@ -1416,8 +1386,8 @@ def pair_labels(
     Returns
     ----------
     labels: Optional[list[str]]
-        クラス (決まらなければ None). 件ごとのフォルダ (001/mix.wav) の名前は,
-        件の番号なのでクラスにしない
+        クラス (決まらなければ None). 件ごとのフォルダの名前は, 件の番号なので
+        クラスにしない
     """
     if parts is not None and parts.way == "inside":
         files = [file.parent for file in files]
@@ -1446,11 +1416,10 @@ def split_pointed(
     Returns
     ----------
     split: tuple[list[Path], dict[str, str]]
-        件にする画像と, 指された画像の, metadata_key でそろえた場所から場所
-        (相手を指す列が無ければ, 画像はそのままで空の辞書). 表に自分の行も
-        ある画像 (続きの画像を指す表の 2 枚目など) は, 件にも残す
+        件にする画像と, 指された画像の metadata_key でそろえた場所から場所
+        (相手を指す列が無ければ空の辞書). 表に自分の行もある画像は, 件にも残す
     """
-    # 音声の部品は, この部品を使う側なので使うときに読む
+    # 音声の部品はこの部品を使う側なので使うときに読む
     from ml_eda.audio import split_target_audio
 
     _, record = split_target_audio(table, root, files, kind)
@@ -1468,11 +1437,10 @@ def split_listed(
     table: pd.DataFrame, root: Path, files: list[Path]
 ) -> tuple[list[Path], dict[str, str]]:
     """
-    ラベルの列などもある正解の表で, 画像の行の列が組の相手として指す画像を, 件から
-    外す関数
+    ラベルの列などもある正解の表で, 相手として指す画像を件から外す関数
 
-    点群や音声を件にして画像を相手に書いた表は, 画像の側から読むときに相手と取り違え
-    ないように, 画像の行だけを見る
+    点群や音声を件にして画像を相手に書いた表もあるので, 相手と取り違えないように
+    画像の行だけを見る
 
     Parameters
     ----------
@@ -1500,8 +1468,7 @@ def split_frames(
     root: Path, files: list[Path], base: Optional[Path]
 ) -> tuple[list[Path], list[FrameFiles]]:
     """
-    読む画像のうち, transforms.json が写真のほかに指す画像 (深度, マスクなど) を,
-    件から外す関数
+    transforms.json が写真のほかに指す画像 (深度, マスクなど) を件から外す関数
 
     Parameters
     ----------
@@ -1510,13 +1477,12 @@ def split_frames(
     files: list[Path]
         読むディレクトリの画像
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート (None なら確かめない)
 
     Returns
     ----------
     split: tuple[list[Path], list[FrameFiles]]
-        件にする画像と, 項目ごとの指された画像. 自分も写真である画像 (次の写真を
-        指す項目など) は, 件にも残す
+        件にする画像と, 項目ごとの指された画像. 自分も写真である画像は, 件にも残す
     """
     places = [file.relative_to(root).as_posix() for file in files]
     beside, left = frame_files(root, places, base)
@@ -1528,7 +1494,7 @@ def split_frames(
 
 def files_recipe(source: dict) -> list[dict]:
     """
-    組にした画像と音声を書き出す, 材料の下書きを返す関数
+    組にした画像と音声を書き出す, 入力データの下書きを返す関数
 
     Parameters
     ----------
@@ -1538,9 +1504,9 @@ def files_recipe(source: dict) -> list[dict]:
     Returns
     ----------
     materials: list[dict]
-        レシピの materials の要素. 先頭の材料と同じ種類なら, 大きさをそろえる
-        align を付ける. 種類が違えば, その材料だけをそろえる手順を入れる. 正解の表
-        が指す音声は, 目的変数にもできるので入れない
+        レシピの materials の要素. 同じ種類なら大きさをそろえる align を付け,
+        違えばその入力データだけをそろえる手順を入れる. 正解の表が指す音声は目的
+        変数にもできるので入れない
     """
     materials = [
         {"name": item["name"], "kind": item["kind"],
@@ -1557,8 +1523,7 @@ def files_recipe(source: dict) -> list[dict]:
 
 def is_answer(item: dict) -> bool:
     """
-    正解の表が指す音声 (目的変数に選ぶと, 正解の音声として書き出すもの) かを
-    返す関数
+    正解の表が指す音声 (正解の音声として書き出せるもの) かを返す関数
 
     Parameters
     ----------
@@ -1606,20 +1571,20 @@ def pair_message(item: dict) -> str:
         "beside": f"{owner}を 1 件ずつのデータとし、拡張子だけが違う同じ名前の"
                   f"{noun} {count} 件と組にしました",
         "table": f"正解の表 {METADATA_TABLE} の列「{place}」に場所を書いた{noun} "
-                 f"{count} 件を組にしました。この{noun}は、1 件ずつのデータには"
+                 f"{count} 件を組にしました。この{noun}は 1 件ずつのデータには"
                  "数えていません",
         # 件の側から見た表では, 相手の列の名前が元の表と違うことがある
         "crossed": f"正解の表 {METADATA_TABLE} に場所を書いた{noun} {count} 件"
                    f"を、列「{place}」の相手として組にしました",
         "frame": f"カメラの位置のファイルの項目 {place} に場所を書いた{noun} "
-                 f"{count} 件を、写真と組にしました。この{noun}は、1 件ずつのデー"
+                 f"{count} 件を、写真と組にしました。この{noun}は 1 件ずつのデー"
                  "タには数えていません",
     }
     way = "crossed" if item["layout"] == "table" and (
         "main_kind" in item
     ) else item["layout"]
     message = (
-        f"{ways[way]} (1 件の形は {shape})。書き出しの材料に足す"
+        f"{ways[way]} (1 件の形は {shape})。書き出しの入力データに足す"
         f"と、学習のコードに {item['name']} という名前で届きます。"
         f"{rival_text(item)}"
     )
@@ -1629,8 +1594,7 @@ def pair_message(item: dict) -> str:
 
 def rival_text(item: dict) -> str:
     """
-    種類の違う組にしたときに, 同じ種類のファイルどうしを組にする選び方を伝える文を
-    作る関数
+    同じ種類のファイルどうしを組にする選び方を伝える文を作る関数
 
     Parameters
     ----------
@@ -1697,7 +1661,7 @@ def file_findings(source: dict, kind: str) -> list[dict]:
         if item.get("rates") and "main_kind" in item:
             found.append(("warning", "paired_rates", (
                 f"{METADATA_KINDS[item['kind']]['noun']} {item['name']} のうち "
-                f"{item['rates']:,} 件は、サンプリング周波数がほかと違います (最も"
+                f"{item['rates']:,} 件はサンプリング周波数がほかと違います (最も"
                 f"多いのは {item['rate']:,} Hz)。" + (
                     # 形の気付きがあれば, 手順はそこで伝える
                     "" if item["odd"] else fit_text(item)
@@ -1705,7 +1669,7 @@ def file_findings(source: dict, kind: str) -> list[dict]:
             ), columns))
         elif item.get("rates"):
             found.append(("warning", "paired_rates", (
-                f"{noun} {item['name']} のうち {item['rates']:,} 件は、組の相手と"
+                f"{noun} {item['name']} のうち {item['rates']:,} 件は組の相手と"
                 "サンプリング周波数が違います。同じ時刻の音を比べられるように、"
                 f"1 件ごとの前処理に{quoted_step('resample')}を足してください。"
             ), columns))
@@ -1719,7 +1683,7 @@ def file_findings(source: dict, kind: str) -> list[dict]:
             "main_kind" in item for item in source.get("paired_files") or []
         ) else noun
         found.append(("warning", "unpaired_files", (
-            f"{thing} {outside['count']:,} 件は、組の置き方に合わないので使って"
+            f"{thing} {outside['count']:,} 件は組の置き方に合わないので使って"
             f"いません (例: {'、'.join(outside['examples'])})。"
         ), []))
     findings = [
@@ -1809,7 +1773,7 @@ def shown_share(share: float) -> str:
 
 def number_messages(item: dict) -> list[tuple[str, str, str]]:
     """
-    元の数のまま使う画像の, 数の範囲と単位と, 測れなかった所を伝える文を作る関数
+    元の数のまま使う画像の, 数の範囲と単位を伝える文を作る関数
 
     Parameters
     ----------
@@ -1824,7 +1788,7 @@ def number_messages(item: dict) -> list[tuple[str, str, str]]:
     name, numbers = item["name"], item["numbers"]
     scale, most = numbers["scale"], numbers["most"]
     zeros, marks, mark = numbers["zeros"], numbers["marks"], numbers["mark"]
-    step = f"「書き出す材料」の {name} にある{quoted_step('raw_values')}"
+    step = f"「書き出す入力データ」の {name} にある{quoted_step('raw_values')}"
     told = "" if mark is None else mark_text(mark)
     apart = bool(marks) and not numbers["least"] <= mark <= most
     reason = ("16 ビットの最大の値" if mark == MARK else
@@ -1840,7 +1804,7 @@ def number_messages(item: dict) -> list[tuple[str, str, str]]:
         "なら 0.001)。"
     )
     messages = [("info", "paired_numbers", (
-        f"{name} は、1 色の 16 ビットか浮動小数の画像です。明るさでなく、深度のよ"
+        f"{name} は 1 色の 16 ビットか浮動小数の画像です。明るさでなく、深度のよ"
         "うな数を書いた画像とみなし、0 から 1 に縮めずに、元の数で使います。調べ"
         f"た {numbers['seen']:,} 件では、{f'0 と {told}' if apart else '0'} で"
         f"ない値は {shown_number(numbers['least'])} から {shown_number(most)} で"
@@ -1868,7 +1832,7 @@ def number_messages(item: dict) -> list[tuple[str, str, str]]:
     elif zeros:
         messages.append(("warning", "paired_zeros", (
             f"{name} の画素の約 {shown_share(zeros)} % は 0 です。深度のカメラ"
-            "は、測れなかった所を 0 と書くことが多いです。そのまま正解にすると、測"
+            "は測れなかった所を 0 と書くことが多いです。そのまま正解にすると、測"
             "れなかった所の深度を 0 と学びます。0 より大きい画素だけで、誤差を計算"
             "してください。"
         )))
@@ -1907,10 +1871,10 @@ def odd_message(item: dict) -> str:
     shape = " x ".join(map(str, item["shape"]))
     examples = "、".join(item["odd_examples"])
     if "main_kind" in item and is_scattered(item):
-        told = (f"{noun} {item['name']} は、形が 1 件ごとに違います (先頭の件は "
+        told = (f"{noun} {item['name']} は形が 1 件ごとに違います (先頭の件は "
                 f"{shape}、例: {examples})。")
     else:
-        told = (f"{noun} {item['name']} のうち {item['odd']:,} 件は、形がほかと違"
+        told = (f"{noun} {item['name']} のうち {item['odd']:,} 件は形がほかと違"
                 f"います (最も多い形は {shape}、例: {examples})。")
     message = told + (
         fit_text(item) if "main_kind" in item else
@@ -1924,8 +1888,7 @@ def table_findings(data: Data) -> list[dict]:
     """
     正解の表の列に相手の画像の場所があるのに, 組にしていないときの気付きを返す関数
 
-    ラベルの列などもある表では, 読み込みの設定で組を選ぶまで, 相手の画像も 1 件ずつ
-    のデータとして読む
+    ラベルの列などもある表では, 組を選ぶまで相手の画像も 1 件ずつのデータとして読む
 
     Parameters
     ----------
@@ -1935,10 +1898,9 @@ def table_findings(data: Data) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        列ごとに相手のある件の数と, 組として読む選び方の気付き (画像でないか, 表が
-        無いか, 場所のとおりの画像が 1 つも無ければ空)
+        列ごとに相手のある件の数と, 組として読む選び方の気付き (無ければ空)
     """
-    # 音声の部品は, この部品を使う側なので使うときに読む
+    # 音声の部品はこの部品を使う側なので使うときに読む
     from ml_eda.audio import pointed_keys, target_audio_columns
 
     metadata = data.source.get("metadata")
@@ -1965,7 +1927,7 @@ def table_findings(data: Data) -> list[dict]:
     told = "、".join(f"「{name}」は {count:,} 件"
                     for name, count in counts.items())
     short = "" if min(counts.values()) == total else (
-        "場所を書いていない件と、その場所に画像が無い件は、その列の相手が欠けたま"
+        "場所を書いていない件と、その場所に画像が無い件はその列の相手が欠けたま"
         "まになります。"
     )
     findings = [{
@@ -1994,10 +1956,9 @@ def class_findings(data: Data) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        読んだとおりの読み方と, 組として読む選び方の気付き (組の形でないか,
-        もう組にしているか, クラスとして読むことを設定で選んでいるか, ラベルの
-        表を使っているか, 件がファイルでない実演のデータなら空). 正解の表に相手の
-        場所があれば, ラベルの表を使っていても table_findings の気付き
+        読んだとおりの読み方と, 組として読む選び方の気付き (組の形でないか, もう
+        組にしているなどなら空). 正解の表に相手の場所があれば table_findings の
+        気付き
     """
     source = data.source
     if source.get("paired_files") or not source.get("root") or (
@@ -2008,17 +1969,16 @@ def class_findings(data: Data) -> list[dict]:
     written = table_findings(data)
     if written or "label_table" in source:
         return written
-    # 種類の違う組の部品は, この部品を使う側なので使うときに読む
+    # 種類の違う組の部品はこの部品を使う側なので使うときに読む
     from ml_eda.mixedkinds import mixed_findings
 
-    # 区間に分けた録音は, 元のファイルの名前で見分ける
+    # 区間に分けた録音は元のファイルの名前で見分ける
     column = "file" if source.get("sound_split") else "path"
     guess = described_guess(
         Path(source["root"]), data.kind,
         data.frame[column].drop_duplicates().tolist()
     )
-    # 場面ごとに 001 から番号を付けたデータのように, 同じ種類の組にも種類の違う組に
-    # も見えるときは, 組を選んだときの読み方を伝える
+    # 同じ種類の組にも種類の違う組にも見えるときは, 組を選んだときの読み方を伝える
     crossed = [] if guess and guess["alike"] else mixed_findings(data)
     if crossed or guess is None:
         return crossed
@@ -2060,7 +2020,7 @@ def class_findings(data: Data) -> list[dict]:
 
 def check_files_recipe(data: Data, recipe: dict) -> None:
     """
-    組にした画像か音声の列を, 1 つの値の目的変数に選んでいないかを確かめる関数
+    組にした画像か音声の列を, 目的変数に選んでいないかを確かめる関数
 
     Parameters
     ----------
@@ -2076,8 +2036,8 @@ def check_files_recipe(data: Data, recipe: dict) -> None:
     Raises
     ----------
     ValueError
-        組の列を目的変数に選んだ場合 (場所の文字を, 1 件ずつ別のクラスと取り
-        違えるため. 正解の表が指す音声は, 正解の音声にできるので除く)
+        組の列を目的変数に選んだ場合 (場所の文字を 1 件ずつ別のクラスと取り違えるため.
+        正解の表が指す音声は除く)
     """
     targets = {recipe.get("target") or data.roles.get("target"),
                *(recipe.get("targets") or [])}
@@ -2087,14 +2047,14 @@ def check_files_recipe(data: Data, recipe: dict) -> None:
             raise ValueError(
                 f"列「{item['column']}」は組にした{noun}の場所なので、目的変数に"
                 "選べません。目的変数を空にし、タスクを「決めない」にしてから、"
-                f"材料に {item['name']} を足して書き出してください。学習の式で、"
+                f"入力データに {item['name']} を足して書き出してください。学習の式で、"
                 f"正解としても入力としても {item['name']} を使えます。"
             )
 
 
 def unused_files_notes(data: Data, recipe: dict) -> list[str]:
     """
-    組にしたのに, 材料にも目的変数にも選んでいない画像か音声の注意を返す関数
+    入力データにも目的変数にも選んでいない画像か音声の注意を返す関数
 
     Parameters
     ----------
@@ -2106,7 +2066,7 @@ def unused_files_notes(data: Data, recipe: dict) -> list[str]:
     Returns
     ----------
     notes: list[str]
-        注意 (無ければ空. 正解の表が指す音声は, 選ばなくてもよい列なので除く)
+        注意 (無ければ空. 正解の表が指す音声は除く)
     """
     chosen = {item.get("column") for item in recipe.get("materials") or []}
     unused = [
@@ -2115,7 +2075,7 @@ def unused_files_notes(data: Data, recipe: dict) -> list[str]:
     ]
     notes = [
         f"組にした{METADATA_KINDS[unused[0]['kind']]['noun']} "
-        f"{'、'.join(item['name'] for item in unused)} は、材料に選んでいないの"
+        f"{'、'.join(item['name'] for item in unused)} は、入力データに選んでいないの"
         "で書き出しません。"
     ] if unused else []
 

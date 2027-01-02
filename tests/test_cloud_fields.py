@@ -235,7 +235,7 @@ def test_parted_columns_are_one_value(
     tmp_path: Path, names: Sequence[str], name: str, shown: str
 ) -> None:
     """
-    1 つの量を分けて書いた列は, 書いた順の 1 つの値にまとめ, まとめたことを伝えるか
+    1 つの量を分けて書いた列は書いた順の 1 つの値にまとめ, まとめたことを伝えるか
     """
     data, [record] = load_fields(write_fields(tmp_path / "a", names))
     assert record["name"] == name and record["shape"][1] == len(names)

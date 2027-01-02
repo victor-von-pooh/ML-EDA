@@ -218,7 +218,7 @@ def test_repeated_ends_are_exported(tmp_path: Path) -> None:
     dataset = load_dataset(tmp_path / "out")
     assert sum(map(len, dataset.frames.values())) == 10 * 20
     for frame in dataset.frames.values():
-        # どの値も同じ回の中. 先の行は, 回の最後の行 (19 行目) を超えない
+        # どの値も同じ回の中. 先の行は回の最後の行 (19 行目) を超えない
         for name, offset in (("place_next1", 1), ("place_next2", 2),
                              ("place_prev1", -1)):
             step = frame["place"] % 100 + offset

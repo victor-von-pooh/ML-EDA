@@ -17,8 +17,7 @@ from ml_eda.pipeline import (
 )
 from ml_eda.profile import to_json
 
-# 群の要約の行の, 群を作る列と同じ名前にできない鍵 (ML-Quest のクラスタリングの
-# 骨組みの群の要約と同じ)
+# 群の要約の行の, 群を作る列と同じ名前にできない鍵
 SUMMARY_COLUMNS = ("group", "rows", "share", "stability")
 
 # 群の要約の最後の, 全ての行の行の group
@@ -27,7 +26,7 @@ ALL_ROWS = "全体"
 # 種類の列の欠けた値を 1 つの種類にする文字
 MISSING = "(欠損)"
 
-# 群を作る列の種類の項目の kind (数の列と他の列)
+# 群を作る列の kind (数の列とほかの列)
 NUMBER_KIND = "value"
 CATEGORY_KIND = "class"
 
@@ -38,7 +37,7 @@ ITERATIONS = 100
 SAMPLE = 2000
 FRACTION = 0.8
 
-# 群の安定性の算出方法 (ML-Quest の問題の設定の答え group.stability の値)
+# 群の安定性の算出方法 (group.stability の値)
 STABILITY_METHODS = ("seed", "sample")
 
 # エンコード後の列数の上限 (種類の値の多い列で表が大きくなりすぎないため)
@@ -52,12 +51,12 @@ def table_of(
     source: Union[str, Path, Data], loader: Optional[str], options: dict
 ) -> Data:
     """
-    表を load_data で読むか, 読んだデータを使う関数
+    表を読むか, 読んだデータをそのまま使う関数
 
     Parameters
     ----------
     source: Union[str, Path, Data]
-        表のファイルか, load_data で読んだデータ
+        表のファイルか, 読んだデータ
     loader: Optional[str]
         読み込みの名前 (None は推定)
     options: dict
@@ -114,8 +113,7 @@ def group_columns(
     Raises
     ----------
     ValueError
-        列が無い場合, 同じ列を 2 回渡した場合, 群の要約の鍵と同じ名前の
-        場合, 表に同じ名前の列が 2 つ以上ある場合
+        列が無いか, 重なるか, 群の要約の鍵と同じ名前の場合
     """
     # 1 つ以上の, 別々の列
     if columns is None or isinstance(columns, (str, bytes)):
@@ -242,30 +240,31 @@ def export_group_rows(
     loader: Optional[str] = None, **options: Any
 ) -> dict:
     """
-    群分け (まとめる) の表を, 分析の保存としてバージョン 2 のデータセットに書き出す関数
-    (群分けの学習には使わず, 学習には表のファイルを渡す)
+    群分けの表をデータセットに書き出す関数
+
+    分析の保存用で, 学習には表のファイルを渡す
 
     Parameters
     ----------
     source: Union[str, Path, Data]
-        1 行が 1 つの対象の表のファイルか, load_data で読んだデータ
+        1 行が 1 つの対象の表か, 読んだデータ
     path: Union[str, Path]
         書き出すディレクトリ
     columns: Any
         群を作る列の名前の並び
     id: Optional[Hashable] = None
-        行を見分ける列, None の場合は行の位置 (0 から) を id にする
+        行を見分ける列 (None は行の位置)
     split: Optional[dict] = None
         分割のしかた (method は random か none, valid, test, seed. 既定は
         random で検証用 2 割)
     name: Optional[str] = None
-        データセットの名前 (省略するとディレクトリの名前)
+        データセットの名前 (省略するとディレクトリ名)
     overwrite: bool = False
         既にあるデータセットを置き換えるか
     loader: Optional[str] = None
-        読み込みの名前, None の場合は推定 (load_data と同じ)
+        読み込みの名前 (None は推定)
     **options: Any
-        読み込みの設定 (load_data と同じ)
+        読み込みの設定
 
     Returns
     ----------
@@ -275,8 +274,7 @@ def export_group_rows(
     Raises
     ----------
     ValueError
-        表でない場合, 列のエラー, 行が無い場合, 行を見分ける列に欠けか同じ
-        値がある場合と, 分割のエラー
+        表でないか, 列, 行, 分割にエラーがある場合
     """
     # 表と列
     data = table_of(source, loader, options)
@@ -363,17 +361,17 @@ def export_group_rows(
 
 def dataset_frame(dataset: ItemDataset) -> tuple[pd.DataFrame, list]:
     """
-    群分けのバージョン 2 のデータセットから, 群を作る列の表を取る関数
+    データセットから, 群を作る列の表を取る関数
 
     Parameters
     ----------
     dataset: ItemDataset
-        load_items で読んだデータセット
+        読んだデータセット
 
     Returns
     ----------
     frame: pd.DataFrame
-        全ての件の表 (id, split と, 入力の項目の列. 件の表の順)
+        全ての件の表 (id, split と入力の項目の列)
     names: list
         入力の項目の名前
 
@@ -386,7 +384,7 @@ def dataset_frame(dataset: ItemDataset) -> tuple[pd.DataFrame, list]:
     if dataset.info.get("role") != "group":
         raise ValueError(
             f"役割 (role) が {dataset.info.get('role')} のデータセットです。"
-            "グループの要約は、役割が group のデータセットに限って求めます。"
+            "グループの要約は役割が group のデータセットに限って求めます。"
         )
     names = [key for key, spec in dataset.entries.items()
              if spec.get("role") == "input"]
@@ -407,9 +405,8 @@ def make_encoding(frame: pd.DataFrame) -> dict:
     Returns
     ----------
     encoding: dict
-        numeric (数の列ごとの mean と std. 標準化する) と categories
-        (種類の列ごとの値の並び. 初めて出た順. 値ごとに 0 と 1 の列に
-        する)
+        numeric (数の列ごとの mean と std) と categories (種類の列ごとの
+        値の並び. 初めて出た順)
     """
     # 散らばりの無い数の列は 1 で割る (ML-Quest の骨組みと同じ)
     numeric: dict = {}
@@ -444,8 +441,8 @@ def encode_rows(frame: pd.DataFrame, encoding: dict) -> np.ndarray:
     Returns
     ----------
     features: np.ndarray
-        (行の数, エンコード後の列数) の float64 (float32 に丸めた値. 数の
-        列は標準化して欠けた値は 0, 種類の列は値ごとの 0 と 1)
+        (行の数, エンコード後の列数) の float64 (数の列は標準化, 種類の列
+        は値ごとの 0 と 1)
     """
     # 数の列を前に, 種類の列を後ろに並べる
     parts = []
@@ -541,8 +538,7 @@ def kmeans(
     iterations: int = ITERATIONS, inits: int = INITS
 ) -> np.ndarray:
     """
-    中心の置き方を変えて k-means を繰り返し, 群の中心までの二乗距離の和が
-    最も小さい群の中心を返す関数
+    中心の置き方を変えて k-means を繰り返し, 最も良い中心を返す関数
 
     Parameters
     ----------
@@ -578,7 +574,7 @@ def silhouette(
     rng: np.random.Generator
 ) -> float:
     """
-    群のシルエット係数 (群のまとまり) を数える関数
+    群のまとまり (シルエット係数) を数える関数
 
     Parameters
     ----------
@@ -627,14 +623,14 @@ def silhouette(
 
 def adjusted_rand(first: np.ndarray, second: np.ndarray) -> float:
     """
-    2 つの群の割り当ての一致 (調整ランド指数) を数える関数
+    2 つの群の割り当ての一致 (ARI) を数える関数
 
     Parameters
     ----------
     first: np.ndarray
         (件数,) の群の番号
     second: np.ndarray
-        (件数,) の群の番号 (番号の付け方は first と違ってよい)
+        (件数,) の群の番号 (付け方は first と違ってよい)
 
     Returns
     ----------
@@ -663,7 +659,7 @@ def group_jaccard(
     labels: np.ndarray, again: np.ndarray, k: int
 ) -> np.ndarray:
     """
-    群ごとに, 作り直した群のうち最も重なる群との Jaccard 係数を数える関数
+    群ごとに, 最も重なる作り直した群との Jaccard 係数を数える関数
 
     Parameters
     ----------
@@ -679,7 +675,7 @@ def group_jaccard(
     scores: np.ndarray
         (群の数,) の 0 から 1 (行の無い群は NaN)
     """
-    # 元の群と作り直した群の, 共通の行と合わせた行の数の比の最も大きい値
+    # 共通の行と合わせた行の数の比の, 最も大きい値
     scores = np.full(k, np.nan)
     for group in range(k):
         members = labels == group
@@ -714,19 +710,17 @@ def measure_stability(
     repeats: int
         作り直す回数
     method: str
-        数え方 (seed は種を変えて全ての行で, sample は行の fraction の割合
-        を引き直して作り直す)
+        数え方 (seed は種を変え, sample は行を引き直す)
     fraction: Optional[float]
         sample で引く行の割合 (seed では None)
 
     Returns
     ----------
     found: dict
-        ari (調整ランド指数 (ARI) の平均), ari_min (最も低い値), jaccard (群ごと
-        の Jaccard 係数の平均. 行の無い群は NaN)
+        ari (ARI の平均), ari_min (最も低い値), jaccard (群ごとの Jaccard
+        係数の平均)
     """
-    # 作り直すたびに別の種. 標本を変えるなら行の一部を引き直す (ML-Quest の
-    # 骨組みの stability と同じ. 骨組みの学習用の行はここでは全ての行)
+    # 作り直すたびに別の種. 標本を変えるなら行の一部を引き直す
     scores, overlaps = [], []
     for repeat in range(repeats):
         rng = np.random.default_rng(seed + 1 + repeat)
@@ -753,18 +747,18 @@ def summary_rows(
     jaccard: Optional[np.ndarray]
 ) -> list[dict]:
     """
-    群ごとの行の数, 割合, 安定性と, 群を作った列の要約を作る関数
+    群ごとの行の数, 割合, 安定性と列の要約を作る関数
 
     Parameters
     ----------
     frame: pd.DataFrame
-        全ての行の, 群を作る列 (元の値)
+        全ての行の群を作る列 (元の値)
     labels: np.ndarray
-        (全ての行の数,) の群の位置 (keys の番号)
+        (行の数,) の群の位置 (keys の番号)
     keys: list
         群の位置から群の値 (行の group)
     jaccard: Optional[np.ndarray]
-        (群の数,) の群ごとの Jaccard 係数の平均 (None は数えていない)
+        (群の数,) の Jaccard 係数の平均 (None は数えていない)
 
     Returns
     ----------
@@ -819,7 +813,7 @@ def given_labels(
     Raises
     ----------
     ValueError
-        列が無い場合, 長さが行の数と違う場合, 欠けた群がある場合
+        列が無いか, 長さが違うか, 欠けた群がある場合
     """
     # 並びはそのまま, 他は表の列の名前
     if isinstance(labels, (list, tuple, np.ndarray, pd.Series)):
@@ -850,14 +844,14 @@ def given_labels(
 
 def check_count(value: Any, label: str, lowest: int) -> int:
     """
-    群の数と作り直しの回数が, 決まった値以上の整数かを確かめる関数
+    群の数と作り直しの回数を確かめる関数
 
     Parameters
     ----------
     value: Any
         値
     label: str
-        引数の名前 (エラーメッセージに使う)
+        引数の名前 (エラーに書く)
     lowest: int
         いちばん小さい値
 
@@ -903,7 +897,7 @@ def check_method(method: Any, fraction: Any) -> Optional[float]:
     Raises
     ----------
     ValueError
-        知らない数え方の場合と, 割合が 0 より大きく 1 以下の数でない場合
+        知らない数え方か, 割合が 0 より大きく 1 以下でない場合
     """
     # 割合は sample だけで確かめる (真偽値は数とみなさない)
     if method not in STABILITY_METHODS:
@@ -935,52 +929,46 @@ def describe_groups(
     """
     学習に通さず, 表の列から群を作るか渡した群を使い, 群の要約を返す関数
 
-    群は ML-Quest のクラスタリングの骨組みと同じ符号化 (数の列は標準化,
-    他の列は値ごとの 0 と 1) をかけた列の特徴を, そのまま k-means で分けた
-    もの (骨組みの比べる相手と同じ作り方). 群の要約の行は骨組みの
-    evaluations/group_summary.json の行と同じ形
+    符号化 (数の列は標準化, ほかは値ごとの 0 と 1) をかけた特徴を k-means で
+    分ける (ML-Quest のクラスタリングの骨組みと同じ). 要約の行は
+    group_summary.json と同じ形
 
     Parameters
     ----------
     source: Union[str, Path, Data, ItemDataset]
-        表のファイル, load_data で読んだデータか, export_group_rows で
-        書き出して load_items で読んだデータセット
+        表のファイル, 読んだデータか, 書き出したデータセット
     columns: Any = None
-        群を作る列の名前の並び, None の場合はデータセットの入力の項目
-        (表とデータでは要る)
+        群を作る列の名前の並び (None はデータセットの入力の項目)
     k: Optional[int] = None
-        群の数 (2 以上. labels を渡さなければ要る)
+        群の数 (labels を渡さなければ要る)
     labels: Any = None
-        行ごとの群の並びか表の群の列の名前, None の場合は k-means で作る
+        行ごとの群の並びか列の名前 (None は k-means で作る)
     seed: int = 0
         k-means の乱数の種
     repeats: int = REPEATS
-        群の安定性を数える作り直しの回数 (1 以上)
+        作り直しの回数 (1 以上)
     stability: str = "seed"
-        群の安定性の算出方法 (ML-Quest の問題の設定の答え group.stability と
-        同じ値. seed は種を変えて, sample は行の fraction の割合を引き直して
-        作り直す)
+        安定性の算出方法 (seed は種を変え, sample は行を引き直す)
     fraction: Optional[float] = FRACTION
-        sample で引く行の割合 (0 より大きく 1 以下. seed では使わない)
+        sample で引く行の割合 (seed では使わない)
     loader: Optional[str] = None
-        読み込みの名前, None の場合は推定 (load_data と同じ)
+        読み込みの名前 (None は推定)
     **options: Any
-        読み込みの設定 (load_data と同じ)
+        読み込みの設定
 
     Returns
     ----------
     summary: dict
-        JSON にできる群の要約 (groups, stability, silhouette など).
-        groups は群ごとの行の並びで, 各行は group, rows, share,
-        stability と, 列ごとの平均か最も多い値を持つ. 最後の行は全ての
-        行 (group は「全体」). stability は作り直した群との一致度
-        (ari, ari_min) で, labels を渡した場合は None
+        JSON にできる群の要約 (groups, stability, silhouette など)
+        - groups: 群ごとの行と, 最後に全ての行 (group は「全体」). 各行は
+          group, rows, share, stability と列ごとの平均か最も多い値
+        - stability: 作り直した群との一致度 (labels を渡せば None)
 
     Raises
     ----------
     ValueError
-        列のエラー, 群の数のエラー, 群の数が行の数より多い場合, 符号化した行の
-        幅が大きすぎる場合, 群の割り当てのエラー, 安定性の算出方法のエラー
+        列, 群の数, 群の割り当て, 算出方法のエラーと, 符号化した行の幅が
+        大きすぎる場合
     """
     # 表と群を作る列
     if isinstance(source, ItemDataset):
@@ -1047,8 +1035,7 @@ def describe_groups(
     if len(keys) < 2:
         notes.append("グループが 1 つだけで、グループを比べられません。")
 
-    # 群の安定性とまとまり (点を選ぶ乱数は種から作り直す. ML-Quest の
-    # 骨組みと同じ)
+    # 群の安定性とまとまり (点を選ぶ乱数は種から作り直す)
     summary = {
         "method": "kmeans" if labels is None else "labels",
         "k": len(keys),

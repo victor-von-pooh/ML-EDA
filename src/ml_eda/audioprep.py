@@ -21,12 +21,10 @@ RESAMPLE_METHODS = ("sinc", "linear")
 # 長さをそろえるときに残す位置
 ALIGNS = ("start", "center")
 
-# 読み込んだ既製のモデルの feature extractor (モデルの名前と revision ごとに
-# 1 度だけ. tokenizer とは別)
+# 読み込んだ feature extractor (モデルの名前と revision ごとに 1 度だけ)
 EXTRACTOR_CACHE: dict[tuple[str, Optional[str]], Any] = {}
 
-# feature extractor の入力の名前のうち, 扱えるもの (波形とメルスペクトログラム
-# などの特徴)
+# feature extractor の入力の名前のうち, 扱えるもの
 EXTRACTOR_INPUTS = ("input_values", "input_features")
 
 # 開発者向けのログ (読めなかった元の例外を残す)
@@ -35,14 +33,14 @@ LOGGER = logging.getLogger(__name__)
 
 def audio_parts(audio: Any, op: str) -> tuple[np.ndarray, int]:
     """
-    音声の中身から, 標本と標本化の周波数を取り出す関数
+    音声から標本と標本化の周波数を取り出す関数
 
     Parameters
     ----------
     audio: Any
         samples ((標本の数, チャンネル)) と sample_rate の辞書
     op: str
-        手順の名前 (エラーメッセージに使う)
+        手順の名前
 
     Returns
     ----------
@@ -151,27 +149,26 @@ def positive_number(op: str, name: str, value: Any) -> float:
 @lru_cache(maxsize=16)
 def sinc_bank(up: int, down: int) -> tuple[np.ndarray, int]:
     """
-    多相のフィルタの位相ごとの重みを作る関数 (比ごとに 1 度だけ作り,
-    書き込めない配列を返す)
+    多相のフィルタの位相ごとの重みを作る関数
 
     Parameters
     ----------
     up: int
-        周波数の比の分子 (先の周波数 / 最大公約数)
+        周波数の比の分子
     down: int
-        周波数の比の分母 (元の周波数 / 最大公約数)
+        周波数の比の分母
 
     Returns
     ----------
     bank: tuple[np.ndarray, int]
         (位相, 重み) の配列と, 片側の重みの数
     """
-    # 下げる場合は先の周波数の半分での切り (零点の間を比で広げる)
+    # 下げる場合は先の周波数の半分で切る
     cutoff = min(1.0, up / down)
     half = int(math.ceil(SINC_ZEROS / cutoff))
     offsets = np.arange(-half + 1, half + 1)
 
-    # 位相 p の出力の位置 (元の標本の単位) から見た, 各元の標本の隔たり
+    # 位相 p の出力の位置から見た, 各元の標本の隔たり
     distance = np.arange(up)[:, None] / up - offsets[None, :]
     window = np.i0(
         KAISER_BETA * np.sqrt(np.clip(1.0 - (distance / half) ** 2, 0, 1))
@@ -217,7 +214,7 @@ def resample_sinc(samples: np.ndarray, up: int, down: int) -> np.ndarray:
     padded[half:half + count] = samples
     accumulated = np.zeros((total, samples.shape[1]), dtype=np.float64)
 
-    # 少ない方の軸での繰り返し (重みの列ごとか, 出力の標本ごと)
+    # 少ない方の軸での繰り返し
     if total < 2 * half:
         for number in range(total):
             start = base[number] + 1
@@ -275,7 +272,7 @@ def resample(audio: Any, params: dict, state: dict) -> dict:
     audio: Any
         samples と sample_rate の辞書
     params: dict
-        rate (そろえる周波数), method (sinc か linear. 既定 sinc)
+        rate (そろえる周波数), method (sinc か linear)
     state: dict
         使わない
 
@@ -367,15 +364,14 @@ def fix_length(audio: Any, params: dict, state: dict) -> dict:
     audio: Any
         samples と sample_rate の辞書
     params: dict
-        seconds (そろえる長さの秒), align (start か center. 既定 start)
+        seconds (そろえる長さの秒), align (start か center)
     state: dict
         使わない
 
     Returns
     ----------
     fixed: dict
-        seconds × sample_rate (四捨五入) の標本の数にした samples と
-        sample_rate
+        seconds × sample_rate の標本の数にした samples と sample_rate
 
     Raises
     ----------
@@ -409,7 +405,7 @@ def fix_length(audio: Any, params: dict, state: dict) -> dict:
 
 def audio_array(audio: Any) -> np.ndarray:
     """
-    音声の中身を, 学習に渡す (チャンネル, 標本の数) の配列にする関数
+    音声を, 学習に渡す (チャンネル, 標本の数) の配列にする関数
 
     Parameters
     ----------
@@ -430,15 +426,14 @@ def audio_array(audio: Any) -> np.ndarray:
 
 def pretrained_extractor(model: str, revision: Optional[str]) -> Any:
     """
-    既製のモデルの feature extractor を読み込む関数 (配布元のコードは
-    動かさない)
+    学習済みのモデルの feature extractor を読み込む関数
 
     Parameters
     ----------
     model: str
         モデルの名前 (Hugging Face の名前か, 保存したディレクトリ)
     revision: Optional[str]
-        revision (ブランチ, タグ, コミットのハッシュ. None なら既定)
+        revision (ブランチ, タグ, コミットのハッシュ)
 
     Returns
     ----------
@@ -457,7 +452,7 @@ def pretrained_extractor(model: str, revision: Optional[str]) -> Any:
         return extractor
     if not textunits.has_pretrained():
         raise ValueError(
-            "既製のモデルの特徴の抽出には transformers が必要です "
+            "学習済みのモデルの特徴の抽出には transformers が必要です "
             f"({textunits.PRETRAINED_INSTALL})。"
         )
     from transformers import AutoFeatureExtractor
@@ -475,7 +470,7 @@ def pretrained_extractor(model: str, revision: Optional[str]) -> Any:
         local = Path(model).expanduser()
         shown = local.name if local.is_absolute() or local.is_dir() else model
         raise ValueError(
-            f"既製のモデル {shown} の feature extractor を読めませんでした。"
+            f"学習済みのモデル {shown} の feature extractor を読めませんでした。"
             "モデルの名前とリビジョンが正しいか (Hugging Face の名前の場合は、"
             "ネットワークに接続できるかも) を確認してください。配布元のコードを"
             "動かす必要のあるモデルは使えません。"
@@ -489,15 +484,14 @@ def pretrained_extractor(model: str, revision: Optional[str]) -> Any:
 
 def mono_samples(audio: Any, rate: int) -> np.ndarray:
     """
-    音声の中身が既製のモデルの周波数の 1 チャンネルかを確かめ, 標本を返す
-    関数
+    学習済みのモデルの周波数の 1 チャンネルかを確かめ, 標本を返す関数
 
     Parameters
     ----------
     audio: Any
         samples と sample_rate の辞書
     rate: int
-        既製のモデルの標本化の周波数
+        学習済みのモデルの周波数
 
     Returns
     ----------
@@ -514,14 +508,14 @@ def mono_samples(audio: Any, rate: int) -> np.ndarray:
     values, source = audio_parts(audio, op)
     if source != rate:
         raise ValueError(
-            f"音声の標本化の周波数 {source} Hz が、既製のモデルの周波数 "
+            f"音声の標本化の周波数 {source} Hz が、学習済みのモデルの周波数 "
             f"{rate} Hz と違います。周波数が違うまま学習すると予測だけが"
             f"悪くなるので、前の{quoted_step('resample')}の「標本化の周波数」"
             f"を {rate} にしてください。"
         )
     if values.shape[1] != 1:
         raise ValueError(
-            f"既製のモデルの特徴の抽出は 1 チャンネルの音声だけを受けます "
+            f"学習済みのモデルの特徴の抽出は 1 チャンネルの音声だけを受けます "
             f"(今は {values.shape[1]} チャンネル)。前に"
             f"{quoted_step('mix_channels')}を置き、「チャンネルの数」を 1 に"
             "してください。"
@@ -551,13 +545,12 @@ def extract(
     Returns
     ----------
     encoded: dict
-        入力の名前から, 件数の軸を除いた配列. 波形を埋めた場合は
-        attention_mask も
+        入力の名前から, 件数の軸を除いた配列 (波形を埋めたら attention_mask
+        も)
     """
-    # 波形は決まった長さへのパディングか切り詰め, 特徴はモデルの既定の
-    # 長さ. 波形はマスクを使わないモデルでも常にマスクを返させる指定
-    # (返させないと Wav2Vec2FeatureExtractor が平均と分散をパディングの 0
-    # まで含めて求めるため. 使わないモデルではマスクの行を後で破棄)
+    # 波形は決まった長さへのパディングか切り詰め, 特徴はモデルの既定の長さ.
+    # マスクを使わないモデルでも常にマスクを返させる (返させないと
+    # Wav2Vec2FeatureExtractor が平均と分散をパディングの 0 まで含めるため)
     options: dict = {"sampling_rate": rate, "return_tensors": "np"}
     if length is not None:
         options.update(
@@ -572,25 +565,20 @@ def extract(
 
 def fit_extractor(items: list, params: dict) -> dict:
     """
-    既製のモデルの feature extractor を読み込み, 使ったモデルと 1 件の形の
-    決め方を返す関数
+    feature extractor を読み込み, モデルと 1 件の形の決め方を返す関数
 
     Parameters
     ----------
     items: list
-        学習用の音声 (周波数とチャンネルの確認に使う. 登録簿の fit_count
-        で先頭の 1 件だけ. 推論でも 1 件ごとに確かめる)
+        学習用の音声 (先頭の 1 件だけ周波数とチャンネルを確認)
     params: dict
-        model (モデルの名前), revision (省けば既定), seconds (波形の
-        モデルで長さをそろえる秒数)
+        model, revision, seconds (波形のモデルで長さをそろえる秒数)
 
     Returns
     ----------
     state: dict
-        model, revision (分かればコミットのハッシュに固定したもの),
-        transformers (当てはめたときのバージョン), sampling_rate (モデルの
-        周波数), input (input_values か input_features), attention_mask
-        (マスクの行を書くか)
+        model, revision, transformers (バージョン), sampling_rate, input
+        (input_values か input_features), attention_mask
 
     Raises
     ----------
@@ -609,7 +597,7 @@ def fit_extractor(items: list, params: dict) -> dict:
     name = list(extractor.model_input_names)[0]
     if name not in EXTRACTOR_INPUTS:
         raise ValueError(
-            f"既製のモデル {model} の入力 {name} はまだ扱えません。入力が "
+            f"学習済みのモデル {model} の入力 {name} はまだ扱えません。入力が "
             f"{' か '.join(EXTRACTOR_INPUTS)} のモデルを選んでください。"
         )
 
@@ -621,31 +609,29 @@ def fit_extractor(items: list, params: dict) -> dict:
     step = quoted_step("pretrained_feature_extractor")
     if wave and seconds is None:
         raise ValueError(
-            f"既製のモデル {model} は波形をそのまま受けるので、長さを"
+            f"学習済みのモデル {model} は波形をそのまま受けるので、長さを"
             f"そろえる秒数が要ります。{step}の「そろえる長さ (秒)」を"
             "決めてください。"
         )
     if not wave and seconds is not None:
         raise ValueError(
-            f"既製のモデル {model} は長さをモデルが決めるので、{step}の"
-            "「そろえる長さ (秒)」は書かないでください。長さの決まらないモデルは、"
+            f"学習済みのモデル {model} は長さをモデルが決めるので、{step}の"
+            "「そろえる長さ (秒)」は書かないでください。長さの決まらないモデルは"
             f"前に{quoted_step('fix_length')}を置いてそろえてください。"
         )
     if not wave and mask:
         raise ValueError(
-            f"既製のモデル {model} はメルスペクトログラムなどの特徴と注意の"
+            f"学習済みのモデル {model} はメルスペクトログラムなどの特徴と注意の"
             "マスクの両方を受けるので、まだ扱えません。"
         )
     if seconds is not None:
         positive_number("pretrained_feature_extractor", "seconds", seconds)
 
-    # 学習用の音声の周波数とチャンネル (先頭の 1 件だけ. 推論でも 1 件
-    # ごとに確認)
+    # 学習用の音声の周波数とチャンネル (先頭の 1 件だけ)
     for audio in items[:1]:
         mono_samples(audio, rate)
 
-    # 推論でも同じ特徴になるための, revision のハッシュへの固定と, 当てはめた
-    # ときの transformers のバージョンの記録
+    # 推論でも同じ特徴になるための, revision の固定とバージョンの記録
     state = {
         "model": model,
         "revision": textunits.pinned_revision(
@@ -661,8 +647,7 @@ def fit_extractor(items: list, params: dict) -> dict:
 
 def apply_extractor(audio: Any, params: dict, state: dict) -> np.ndarray:
     """
-    音声に既製のモデルの feature extractor をかけ, 学習に渡す配列にする
-    関数
+    音声に feature extractor をかけ, 学習に渡す配列にする関数
 
     Parameters
     ----------
@@ -676,9 +661,8 @@ def apply_extractor(audio: Any, params: dict, state: dict) -> np.ndarray:
     Returns
     ----------
     array: np.ndarray
-        float32 の配列. 波形でマスクを書く場合は (2, サンプル数) で, 0 行目が
-        input_values, 1 行目が attention_mask. 波形でマスクを書かない場合は
-        (サンプル数,). 特徴は feature extractor の返す形
+        float32 の配列. 波形でマスクを書く場合は (2, サンプル数) の 0 行目が
+        input_values, 1 行目が attention_mask. 書かない場合は (サンプル数,)
 
     Raises
     ----------

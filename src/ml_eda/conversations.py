@@ -1,5 +1,5 @@
-# 1 つのセルに会話 (発言の並び) を持つ列の読み方. 配られているデータの書き方の
-# 違いをそろえ, 言語モデルに学ばせられない会話の理由を返す
+# 1 つのセルに会話 (発言の並び) を持つ列の読み方. 書き方の違いをそろえ, 言語
+# モデルに学ばせられない会話の理由を返す
 import ast
 import json
 from typing import Any, NamedTuple, Optional
@@ -39,9 +39,8 @@ CONVERSATION_FAULTS = {
 
 
 class Conversation(NamedTuple):
-    # messages は学習に使う発言 (role と content の辞書. role は system, user,
-    # assistant), fault は使えない理由 (CONVERSATION_FAULTS のキー. 使えるなら
-    # None), cut は最後に残っていた, 答えの無い発言を除いたか
+    # messages は学習に使う発言 (role と content の辞書), fault は使えない理由
+    # (CONVERSATION_FAULTS のキー), cut は答えの無い最後の発言を除いたか
     messages: list[dict[str, str]]
     fault: Optional[str]
     cut: bool
@@ -54,12 +53,12 @@ def is_conversation(value: Any) -> bool:
     Parameters
     ----------
     value: Any
-        セルの値 (並びか, それを JSON か Python の書き方で書いた文字)
+        セルの値 (並びか, それを文字にしたもの)
 
     Returns
     ----------
     found: bool
-        役割を持つ発言の並びなら True (学習に使えない会話も含む)
+        役割を持つ発言の並びなら True
     """
     found = messages_of(value) is not None
 
@@ -78,10 +77,10 @@ def messages_of(value: Any) -> Optional[list[dict]]:
     Returns
     ----------
     messages: Optional[list[dict]]
-        発言の辞書の並び (発言の並びでなければ None)
+        発言の辞書の並び (並びでなければ None)
     """
     if isinstance(value, str):
-        # 普通の文を 1 つずつ JSON として読むと遅いので, 始まりだけを先に見る
+        # 1 つずつ JSON として読むと遅いので, 始まりだけを先に見る
         if not value.lstrip().startswith(("[", "{")):
             return None
         value = read_text(value)
@@ -102,12 +101,12 @@ def read_text(text: str) -> Any:
     Parameters
     ----------
     text: str
-        JSON か, Python の書き方 ('role' のような引用符) の文字
+        JSON か Python の書き方の文字
 
     Returns
     ----------
     value: Any
-        読んだ値 (どちらでも読めなければ None)
+        読んだ値 (読めなければ None)
     """
     try:
         value = json.loads(text)
@@ -133,7 +132,7 @@ def is_spoken(value: Any) -> bool:
     Returns
     ----------
     spoken: bool
-        1 つ以上の発言が並んでいれば True
+        発言が並んでいれば True
     """
     spoken = isinstance(value, (list, tuple, np.ndarray)) and (
         len(value) > 0
@@ -152,7 +151,7 @@ def conversation_text(value: Any) -> str:
     Parameters
     ----------
     value: Any
-        発言の並び (parquet から読んだ, 配列の入れ子でもよい)
+        発言の並び (配列の入れ子でもよい)
 
     Returns
     ----------
@@ -183,8 +182,8 @@ def read_conversation(value: Any) -> Conversation:
     Returns
     ----------
     conversation: Conversation
-        役割の名前をそろえ, 前後の空白を除いた発言と, 使えない理由. 最後に残っ
-        た user の発言は, 学ぶ答えが無いので除く
+        役割の名前をそろえ, 前後の空白を除いた発言と, 使えない理由. 最後の
+        user の発言は, 学ぶ答えが無いので除く
     """
     found = parts_of(value)
     if found is None:
@@ -230,9 +229,8 @@ def conversation_start(value: Any) -> Optional[str]:
     Returns
     ----------
     start: Optional[str]
-        同じ始まりの会話で同じになる文字. 発言のキーと役割の書き方, 前後の空白
-        の違いは区別しない. system の発言が違えば, 違う始まりとする (会話でな
-        ければ None)
+        同じ始まりの会話で同じになる文字 (会話でなければ None). 書き方と空白
+        の違いは区別しないが, system の発言が違えば別とする
     """
     found = parts_of(value)
     if found is None:
@@ -261,8 +259,7 @@ def parts_of(
     ----------
     parts: Optional[list[tuple[Optional[str], Optional[str]]]]
         role_of と text_of の値の組 (発言の並びでなければ None). 中身が空の
-        system の発言は, 全ての行に付いているデータが多く, 何も伝えないので,
-        無いものとして除く
+        system の発言は, 何も伝えないので除く
     """
     found = messages_of(value)
     if found is None:
@@ -288,8 +285,7 @@ def role_of(message: dict) -> Optional[str]:
     Returns
     ----------
     role: Optional[str]
-        system, user, assistant, tool (知らない名前なら None). 道具を呼ぶ発言
-        は tool
+        system, user, assistant, tool (知らない名前なら None)
     """
     if any(is_filled(message.get(key)) for key in CALL_KEYS):
         return "tool"
@@ -306,12 +302,12 @@ def is_filled(value: Any) -> bool:
     Parameters
     ----------
     value: Any
-        キーの値 (parquet から読むと, 並びは配列になる)
+        キーの値
 
     Returns
     ----------
     filled: bool
-        欠損でも, 空の並びでもなければ True
+        欠損でも空の並びでもなければ True
     """
     filled = not is_empty(value) and bool(
         len(value) if hasattr(value, "__len__") else value
@@ -334,8 +330,7 @@ def value_of(message: dict, keys: tuple[str, ...]) -> Any:
     Returns
     ----------
     value: Any
-        空でない初めの値 (無ければ None). parquet では, 使わないキーも値が空
-        のまま残る
+        空でない初めの値 (無ければ None. parquet では使わないキーも残る)
     """
     value = next((message[key] for key in keys
                   if message.get(key) is not None), None)
@@ -355,7 +350,7 @@ def text_of(message: dict) -> Optional[str]:
     Returns
     ----------
     text: Optional[str]
-        文 (中身が無ければ空. 画像などが混ざっていれば None)
+        文 (中身が無ければ空, 画像などが混ざれば None)
     """
     content = value_of(message, TEXT_KEYS)
     if content is None or isinstance(content, str):
@@ -411,10 +406,9 @@ def describe_conversations(values: pd.Series) -> dict:
     Returns
     ----------
     result: dict
-        rows (欠損でない件数), usable (使える件数), cut (使える会話のうち, 最
-        後の答えの無い発言を除いて使う件数), faults (使えない理由ごとの fault,
-        label (画面の言い方), rows (件数), example (初めの 1 件が, 列の何番目
-        か. 0 から数える). 件数の多い順)
+        rows (欠損でない件数), usable (使える件数), cut (最後の発言を除いて
+        使う件数), faults (使えない理由ごとの fault, label, rows, example.
+        件数の多い順)
     """
     cells = [(place, value) for place, value in enumerate(values)
              if not is_empty(value)]
@@ -452,7 +446,7 @@ def is_empty(value: Any) -> bool:
     Returns
     ----------
     empty: bool
-        欠損なら True (並びの入ったセルは False)
+        欠損なら True
     """
     empty = value is None or isinstance(value, float) and np.isnan(value) or (
         value is pd.NA

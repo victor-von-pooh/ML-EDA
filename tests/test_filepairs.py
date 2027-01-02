@@ -175,7 +175,7 @@ def found_codes(data: Data) -> dict[str, dict]:
 
 def draft(data: Data, **more: object) -> dict:
     """
-    分析の下書きの材料で書き出すレシピを作る関数
+    分析の下書きの入力データで書き出すレシピを作る関数
 
     Parameters
     ----------
@@ -198,7 +198,7 @@ def written(
     data: Data, folder: Path, recipe: Optional[dict] = None
 ) -> dict[str, np.ndarray]:
     """
-    書き出して, 学習用の材料を読む関数
+    書き出して, 学習用の入力データを読む関数
 
     Parameters
     ----------
@@ -212,7 +212,7 @@ def written(
     Returns
     ----------
     arrays: dict[str, np.ndarray]
-        材料の名前から学習用の配列
+        入力データの名前から学習用の配列
     """
     export_dataset(data, recipe or draft(data), folder)
     arrays = load_dataset(folder).materials("train")
@@ -244,7 +244,7 @@ def test_pairs_stay_together(tmp_path: Path, layout: str) -> None:
 
 def test_class_above_pairs_is_kept(tmp_path: Path) -> None:
     """
-    組のフォルダの上のフォルダの名前は, クラスとして残るか
+    組のフォルダの上のフォルダの名前はクラスとして残るか
     """
     for name in ("river", "tower"):
         write_pairs(tmp_path / name)
@@ -294,7 +294,7 @@ def test_folders_are_classes_unless_chosen(tmp_path: Path) -> None:
 
 def test_guess_tells_material_names(tmp_path: Path) -> None:
     """
-    読み込む前に, 材料に使えないフォルダの名前を付け替えた後の名前も分かるか
+    読み込む前に, 入力データに使えないフォルダの名前を付け替えた後の名前も分かるか
     """
     for index in range(3):
         for number, name in enumerate(("input", "target")):
@@ -469,7 +469,7 @@ def test_mixed_colors_are_matched(tmp_path: Path) -> None:
 
 def test_folder_named_target(tmp_path: Path) -> None:
     """
-    フォルダの名前が input と target でも, 使える名前の材料になるか
+    フォルダの名前が input と target でも, 使える名前の入力データになるか
     """
     for index in range(COUNT):
         for name, more in (("input", 0), ("target", 100)):
@@ -484,13 +484,13 @@ def test_folder_named_target(tmp_path: Path) -> None:
 
 def test_partner_is_not_an_answer_column(tmp_path: Path) -> None:
     """
-    相手の画像の列を目的変数に選ぶと止まり, 材料に選ばないと伝えるか
+    相手の画像の列を目的変数に選ぶと止まり, 入力データに選ばないと伝えるか
     """
     data = load_data(write_pairs(tmp_path), folders="pair")
     with pytest.raises(ValueError, match="目的変数に選べません"):
         prepare(data, {**SPLIT, "task": "classification", "target": "sharp"})
     notes = prepare(data, SPLIT).notes
-    assert any("sharp は、材料に選んでいない" in note for note in notes)
+    assert any("sharp は、入力データに選んでいない" in note for note in notes)
 
 
 @pytest.mark.parametrize("column", ["sharp", "target", "label"])
@@ -576,7 +576,7 @@ def test_uneven_sounds_are_noted(tmp_path: Path) -> None:
     data = load_data(root, folders="pair")
     assert "paired_shapes" in found_codes(data)
     notes = prepare(data, draft(data), read_items=False).notes
-    assert any("材料 low" in note and "長さ" in note for note in notes)
+    assert any("入力データ low" in note and "長さ" in note for note in notes)
 
 
 def test_deep_sounds_are_found(tmp_path: Path) -> None:
@@ -594,7 +594,7 @@ def test_deep_sounds_are_found(tmp_path: Path) -> None:
 
 def test_dataset_without_partner_is_unchanged(tmp_path: Path) -> None:
     """
-    材料を足さなければ, データセットの形のバージョンは今までと同じか
+    入力データを足さなければ, データセットの形のバージョンは今までと同じか
     """
     data = load_data(write_pairs(tmp_path / "data"), folders="pair")
     info = export_dataset(data, SPLIT, tmp_path / "out")
@@ -707,7 +707,7 @@ def test_numbers_in_pictures(tmp_path: Path, mode: str) -> None:
     array = dataset.transform_material("depth", place, data.source)
     assert np.array_equal(array, depths[3][None])
 
-    # 8 ビットの深度の画像は, 同じ単位の数ではないので断る
+    # 8 ビットの深度の画像は同じ単位の数ではないので断る
     Image.new("L", (8, 6)).save(root / "depth" / "flat.png")
     with pytest.raises(ValueError, match="1 色の 16 ビットか浮動小数"):
         dataset.transform_material("depth", "depth/flat.png", data.source)

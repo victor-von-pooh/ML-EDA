@@ -1,10 +1,9 @@
 """
 HDF5 (.h5, .hdf5 など) を, 同じ中身の .npz に広げて読む部品
 
-ロボットの動きの記録や計算の結果は, 何回分もの記録を 1 つの HDF5 に入れて配ることが多
-い. グループをフォルダと同じにみて, 同じ種類の配列を持つグループが並んでいれば, 1 つを
-1 回の記録とし, .npz を並べたフォルダに広げる. 並んでいなければ, 全体を 1 つの .npz に
-する. 広げた後は, どの段階も .npz と同じ所を通る
+グループをフォルダと同じにみて, 同じ種類の配列を持つグループが並んでいれば, 1 つを 1
+回の記録とし, .npz を並べたフォルダに広げる. 並んでいなければ全体を 1 つの .npz にす
+る. 広げた後は, どの段階も .npz と同じ所を通る
 """
 import hashlib
 import json
@@ -46,7 +45,7 @@ GONE_MESSAGE = (
 
 # 正解の表を使わないときの文 (画面の文)
 TABLE_MESSAGE = (
-    f"表 {METADATA_TABLE} は使いません。表の行と結び付けられるのは、1 件を 1 つの "
+    f"表 {METADATA_TABLE} は使いません。表の行と結び付けられるのは 1 件を 1 つの "
     "HDF5 にして、2 つ以上並べたときだけです。"
 )
 
@@ -62,8 +61,7 @@ SPARE_BYTES = 2 ** 30
 # .npz の中の配列 1 つに, 中身のほかに要る大きさの見込み (バイト)
 HEAD_BYTES = 512
 
-# たどるグループの深さと, 1 つのファイルから読む配列とグループの数の上限 (同じグループ
-# を何度も指すファイルで終わらなくなることを防ぐ)
+# たどるグループの深さと, 読む配列とグループの数の上限 (終わらなくなるのを防ぐ)
 GROUP_LEVELS, MAX_MEMBERS = 32, 1_000_000
 
 # 番号が付いていても, 1 回の記録の中の部品の名前 (cam_0, joint_1 など)
@@ -147,8 +145,7 @@ def hdf5_files(target: Path) -> list[Path]:
     Returns
     ----------
     files: list[Path]
-        HDF5 のファイル (名前の順). HDF5 でないか, 説明のほかのファイルの方が多い
-        ディレクトリでは空
+        HDF5 のファイル (名前の順. HDF5 でなければ空)
     """
     if not target.is_dir():
         files = [target] if target.is_file() and (
@@ -164,7 +161,7 @@ def hdf5_files(target: Path) -> list[Path]:
 
 def other_files(target: Path) -> list[str]:
     """
-    HDF5 と一緒に置いた, ほかの種類のファイルを並べる関数
+    HDF5 と一緒に置いたほかのファイルを並べる関数
 
     Parameters
     ----------
@@ -174,8 +171,7 @@ def other_files(target: Path) -> list[str]:
     Returns
     ----------
     others: list[str]
-        ディレクトリからの場所 (名前の順). 説明のファイルと, 直下の正解の表は除く. フ
-        ァイルなら空
+        ディレクトリからの場所 (名前の順. 説明と正解の表は除く)
     """
     others = sorted(
         "/".join(parts) for entry, parts in scan_levels(target, IMAGE_LEVELS)
@@ -221,7 +217,7 @@ def is_hdf5(path: Union[str, Path]) -> bool:
     Returns
     ----------
     hdf5: bool
-        HDF5 のファイルか, HDF5 を並べたディレクトリなら True (中は見ない)
+        HDF5 のファイルかディレクトリなら True (中は見ない)
     """
     hdf5 = bool(hdf5_files(Path(path).expanduser()))
 
@@ -296,7 +292,7 @@ def unusable_reason(dataset: Any, h5py: Any) -> Optional[str]:
 
 def photo_form(dataset: Any, h5py: Any) -> Optional[str]:
     """
-    写真を圧縮したまま入れた配列なら, その形式を返す関数
+    圧縮した写真の配列なら, その形式を返す関数
 
     Parameters
     ----------
@@ -332,7 +328,7 @@ def read_branch(
     found: Optional[Counter] = None
 ) -> Branch:
     """
-    グループの下の, 数値の配列の名前, 形, 型を, 中身を読まずに並べる関数
+    グループの下の配列を, 中身を読まずに並べる関数
 
     Parameters
     ----------
@@ -343,9 +339,9 @@ def read_branch(
     skipped: list
         読まない配列の (場所, 理由) を足す並び
     above: tuple = ()
-        上のグループの番地 (自分の上を指すグループで回り続けないため)
+        上のグループの番地 (回り続けないため)
     found: Optional[Counter] = None
-        見つけた配列とグループの数 (上限を見るため)
+        見つけた配列とグループの数
 
     Returns
     ----------
@@ -363,15 +359,14 @@ def read_branch(
     for given in group:
         link = group.get(given, getlink=True)
         place = f"{group.name.rstrip('/')}/{given}"
-        # ほかの場所を指すものは開かない (同じ配列を 2 度読むか, 選んでいないファイ
-        # ルを読むことになる)
+        # ほかの場所を指すものは開かない (同じ配列や選んでいないファイルを読まないため)
         if not isinstance(link, h5py.HardLink):
             skipped.append((place, "ほかの場所を指す名前"))
             continue
         found["members"] += 1
         if found["members"] > MAX_MEMBERS:
             raise ValueError(
-                f"{Path(group.file.filename).name} は、中の配列とグループが "
+                f"{Path(group.file.filename).name} は中の配列とグループが "
                 f"{MAX_MEMBERS:,} 個より多いので読めません。"
             )
 
@@ -401,7 +396,7 @@ def read_branch(
 
 def flat_arrays(branch: Branch) -> dict[str, Held]:
     """
-    グループの下の全ての配列を, グループからの名前 (obs/object) で並べる関数
+    グループの下の全ての配列を, グループからの名前で並べる関数
 
     Parameters
     ----------
@@ -411,8 +406,7 @@ def flat_arrays(branch: Branch) -> dict[str, Held]:
     Returns
     ----------
     arrays: dict[str, Held]
-        名前から配列. 浅い所の配列を先にする (名前の順だと, おまけの infos/qpos が,
-        主な observations より先に来ることがある)
+        名前から配列 (浅い所の配列を先にする. おまけの配列が先に来るのを防ぐため)
     """
     found = []
     pending = [("", branch)]
@@ -439,7 +433,7 @@ def is_numbered(name: str) -> bool:
     Returns
     ----------
     numbered: bool
-        数字が入っていて, カメラや関節などの部品の名前でなければ True
+        数字が入っていて, 部品の名前でなければ True
     """
     words = re.findall(r"[a-z]+", name.lower())
     numbered = re.search(r"[0-9]", name) is not None and (
@@ -470,7 +464,7 @@ def is_split(names: list[str]) -> bool:
 
 def sibling_runs(branch: Branch) -> dict[str, dict[str, Held]]:
     """
-    直下のグループのうち, 1 つを 1 回の記録とみなすものを返す関数
+    1 つを 1 回の記録とみなす直下のグループを返す関数
 
     Parameters
     ----------
@@ -480,13 +474,13 @@ def sibling_runs(branch: Branch) -> dict[str, dict[str, Held]]:
     Returns
     ----------
     runs: dict[str, dict[str, Held]]
-        グループの名前から, 中の配列 (記録が並んでいなければ空)
+        グループの名前から, 中の配列 (並んでいなければ空)
     """
     held = {name: flat_arrays(below)
             for name, below in branch.groups.items()}
     held = {name: arrays for name, arrays in held.items() if arrays}
 
-    # 番号の付いた名前は, 半分以上 (2 つ以上) にある配列を 1 つでも持つもの
+    # 番号の付いた名前は半分以上 (2 つ以上) にある配列を 1 つでも持つもの
     numbered = {name: arrays for name, arrays in held.items()
                 if is_numbered(name)}
     counts = Counter(key for arrays in numbered.values() for key in arrays)
@@ -497,8 +491,8 @@ def sibling_runs(branch: Branch) -> dict[str, dict[str, Held]]:
     if len(runs) >= 2:
         return runs
 
-    # 番号の無い名前は, 学習用とテスト用に分けたものだけ. 速さと渦度のように, 量ごとに
-    # x, y, z を分けたグループも同じ形になるため. 下に記録が並べば, そちらを選ぶ
+    # 番号の無い名前は学習用とテスト用に分けたものだけ (量ごとに x, y, z を分けたグ
+    # ループも同じ形になるため)
     runs = held if len(held) >= 2 and is_split([*held]) and not any(
         sibling_runs(branch.groups[name]) for name in held
     ) and len({frozenset(arrays) for arrays in held.values()}) == 1 else {}
@@ -508,7 +502,7 @@ def sibling_runs(branch: Branch) -> dict[str, dict[str, Held]]:
 
 def lone_run(branch: Branch) -> dict[tuple, dict[str, Held]]:
     """
-    番号の付いた 1 つのグループに全ての配列が入っていれば, そのグループを返す関数
+    全ての配列が番号付きの 1 つのグループにあれば, それを返す関数
 
     Parameters
     ----------
@@ -536,7 +530,7 @@ def lone_run(branch: Branch) -> dict[tuple, dict[str, Held]]:
 
 def find_runs(branch: Branch) -> dict[tuple, dict[str, Held]]:
     """
-    ファイルの中の, 1 つを 1 回の記録とみなすグループを返す関数
+    1 つを 1 回の記録とみなすグループを返す関数
 
     Parameters
     ----------
@@ -548,8 +542,8 @@ def find_runs(branch: Branch) -> dict[tuple, dict[str, Held]]:
     runs: dict[tuple, dict[str, Held]]
         グループの場所 (名前の並び) から, 中の配列 (無ければ空)
     """
-    # 浅い段から見て, 配列の半分より多くが入る初めの段を選ぶ. それより深い段を選ぶの
-    # は, 人ごとなどに分けた下に, 全ての配列がもっと多く並ぶときだけ
+    # 浅い段から見て, 配列の半分より多くが入る初めの段を選ぶ.
+    # それより深い段は, 全ての配列がもっと多く並ぶときだけ選ぶ
     total = len(flat_arrays(branch))
     best = lone_run(branch)
     count = len(best)
@@ -595,7 +589,7 @@ def shared_head(places: list[tuple]) -> int:
 
 def safe_name(name: str) -> str:
     """
-    グループの名前を, ファイルの名前に使える形にする関数
+    グループの名前を, ファイルに使える形にする関数
 
     Parameters
     ----------
@@ -616,7 +610,7 @@ def safe_name(name: str) -> str:
 
 def number_key(parts: tuple) -> tuple:
     """
-    名前の中の番号の順に並べるための鍵を返す関数
+    名前の中の番号の順に並べる鍵を返す関数
 
     Parameters
     ----------
@@ -639,7 +633,7 @@ def number_key(parts: tuple) -> tuple:
 
 def even_numbers(places: list[tuple]) -> list[tuple]:
     """
-    名前の順が番号の順と違うときに, 番号の桁をそろえる関数
+    名前の順と番号の順が違うときに, 桁をそろえる関数
 
     Parameters
     ----------
@@ -649,8 +643,8 @@ def even_numbers(places: list[tuple]) -> list[tuple]:
     Returns
     ----------
     even: list[tuple]
-        同じ順の名前の並び. demo_2 と demo_10 があれば, demo_02 と demo_10 にする.
-        フォルダの中は名前の順に読むため. 名前の順のままでよければ変えない
+        同じ順の名前の並び (demo_2 と demo_10 は demo_02 と demo_10 にする. フォル
+        ダの中は名前の順に読むため)
     """
     if places == sorted(places):
         return places
@@ -740,7 +734,7 @@ def read_plan(target: Path) -> Plan:
     Parameters
     ----------
     target: Path
-        HDF5 のファイルか, HDF5 を並べたディレクトリ
+        HDF5 のファイルかディレクトリ
 
     Returns
     ----------
@@ -750,7 +744,7 @@ def read_plan(target: Path) -> Plan:
     Raises
     ----------
     ValueError
-        h5py が無い場合と, 読めない場合 (理由と直し方)
+        h5py が無い場合と, 読めない場合
     """
     plan = kept_plan(target, file_states(target))
 
@@ -764,12 +758,12 @@ def file_states(target: Path) -> tuple:
     Parameters
     ----------
     target: Path
-        HDF5 のファイルか, HDF5 を並べたディレクトリ
+        HDF5 のファイルかディレクトリ
 
     Returns
     ----------
     states: tuple
-        読むファイルごとの組 (書き直すと変わる) の並びと, 使わないファイルの場所の並び
+        読むファイルごとの組 (書き直すと変わる) と, 使わないファイルの場所
     """
     table = table_of(target)
     states = (tuple(
@@ -785,14 +779,14 @@ def kept_plan(target: Path, states: tuple) -> Plan:
     """
     広げ方を決めて, 覚えておく関数
 
-    入れる前の確認, 読み込み, 写しで, 同じファイルの何万個もの配列を何度も並べるため
+    同じファイルの何万個もの配列を, 確認と読み込みと写しで何度も並べるため
 
     Parameters
     ----------
     target: Path
-        HDF5 のファイルか, HDF5 を並べたディレクトリ
+        HDF5 のファイルかディレクトリ
     states: tuple
-        file_states の結果 (書き直したファイルの古い広げ方を返さないため)
+        file_states の結果 (古い広げ方を返さないため)
 
     Returns
     ----------
@@ -802,7 +796,7 @@ def kept_plan(target: Path, states: tuple) -> Plan:
     Raises
     ----------
     ValueError
-        h5py が無い場合と, 読めない場合 (理由と直し方)
+        h5py が無い場合と, 読めない場合
     """
     files = hdf5_files(target)
     skipped: list = []
@@ -811,8 +805,7 @@ def kept_plan(target: Path, states: tuple) -> Plan:
     if not ways:
         raise ValueError(empty_message(target, skipped))
 
-    # ファイルが 1 つなら, フォルダに入れてあっても, そのファイルを選んだのと同じ.
-    # どのファイルにも記録が 1 つなら, ファイルの名前だけで分かる
+    # ファイルが 1 つなら, フォルダに入れてあってもそのファイルを選んだのと同じ
     single = len(files) == 1
     named = single or "runs" in ways
     packs = []
@@ -845,7 +838,7 @@ def kept_plan(target: Path, states: tuple) -> Plan:
     check_names(target, packs)
     check_steps(target, packs)
 
-    # 表の行は, 1 つのファイルが 1 件のときだけ結び付く
+    # 表の行は 1 つのファイルが 1 件のときだけ結び付く
     skipped += [(place, "ほかの種類のファイル") for place in other_files(target)]
     notes, table = plan_notes(packs, given, ways, skipped), table_of(target)
     if table is not None and not (
@@ -884,7 +877,7 @@ def empty_message(target: Path, skipped: list) -> str:
 
 def check_names(target: Path, packs: list[Pack]) -> None:
     """
-    中の配列の名前がそろわない HDF5 の集まりを断る関数
+    名前のそろわない HDF5 の集まりを断る関数
 
     Parameters
     ----------
@@ -909,7 +902,7 @@ def check_names(target: Path, packs: list[Pack]) -> None:
     shown = [f"{pack.file.name} は {'、'.join([*pack.arrays][:SHOWN_NAMES])}"
              for pack in packs[:2]]
     raise ValueError(
-        f"{target.name} の {len(packs):,} 件は、中の配列の名前がそろっていない"
+        f"{target.name} の {len(packs):,} 件は中の配列の名前がそろっていない"
         f"ので、1 つを 1 件としては読めません (例: {'、'.join(shown)})。同じ種"
         "類の配列を同じ名前で入れた HDF5 だけを選び直してください。"
     )
@@ -919,8 +912,7 @@ def check_steps(target: Path, packs: list[Pack]) -> None:
     """
     観測が動作より 1 つ長い記録を断る関数
 
-    動作の前と後の観測を全て入れた記録では, そのまま長さをそろえると, 観測と動作の時
-    刻がずれる
+    そのまま長さをそろえると, 観測と動作の時刻がずれるため
 
     Parameters
     ----------
@@ -936,7 +928,7 @@ def check_steps(target: Path, packs: list[Pack]) -> None:
     Raises
     ----------
     ValueError
-        動作の配列のある記録の半分より多くで, ほかの配列がちょうど 1 つ長い場合
+        記録の半分より多くで, ほかの配列がちょうど 1 つ長い場合
     """
     longer: list[tuple[str, str, int]] = []
     counted = 0
@@ -968,7 +960,7 @@ def check_steps(target: Path, packs: list[Pack]) -> None:
 
 def skipped_text(skipped: list) -> str:
     """
-    読まない配列を, 理由ごとに名前と数でまとめた文を返す関数
+    読まない配列を, 理由ごとにまとめた文を返す関数
 
     Parameters
     ----------
@@ -980,7 +972,7 @@ def skipped_text(skipped: list) -> str:
     text: str
         画面の文に入れる並び
     """
-    # 記録ごとに繰り返す名前は, 最後の名前でまとめる
+    # 記録ごとに繰り返す名前は最後の名前でまとめる
     held: dict[str, Counter] = {}
     for place, reason in skipped:
         held.setdefault(reason, Counter())[place.split("/")[-1]] += 1
@@ -1069,7 +1061,7 @@ def plan_notes(
 
 def needed_bytes(plan: Plan) -> int:
     """
-    広げるのに要るディスクの大きさを, 形と型から見積もる関数
+    広げるのに要るディスクの大きさを見積もる関数
 
     Parameters
     ----------
@@ -1148,7 +1140,7 @@ def write_pack(file: Any, pack: Pack, place: Path) -> None:
     Parameters
     ----------
     file: Any
-        開いた h5py の File (None なら, 中身を書かずに形と型だけを書く)
+        開いた h5py の File (None なら形と型だけ書く)
     pack: Pack
         書く配列
     place: Path
@@ -1192,7 +1184,7 @@ def write_pack(file: Any, pack: Pack, place: Path) -> None:
 
 def write_table(plan: Plan, target: Path, root: Path) -> None:
     """
-    正解の表を, ファイルの場所を広げた後の名前に直して書く関数
+    正解の表を, 広げた後の名前に直して書く関数
 
     Parameters
     ----------
@@ -1213,7 +1205,7 @@ def write_table(plan: Plan, target: Path, root: Path) -> None:
     try:
         frame = read_metadata(plan.table, "array")
     except ValueError:
-        # 読めない理由は, .npz と一緒に置いた表と同じ所で伝える
+        # 読めない理由は.npz と一緒に置いた表と同じ所で伝える
         shutil.copyfile(plan.table, place)
         return
     moved = {
@@ -1231,13 +1223,12 @@ def hdf5_heads(target: Path) -> Iterator[Path]:
     """
     形と型だけを書いた .npz に広げて, その場所を貸す関数
 
-    読み込みの選び方は, .npz の頭だけで決まる. 大きい中身を広げる前に, 同じ中身の
-    .npz と同じ所で選ぶため
+    読み込みの選び方は .npz の頭だけで決まるので, 大きい中身を広げる前に選ぶため
 
     Parameters
     ----------
     target: Path
-        HDF5 のファイルか, HDF5 を並べたディレクトリ
+        HDF5 のファイルかディレクトリ
 
     Returns
     ----------
@@ -1260,12 +1251,12 @@ def hdf5_heads(target: Path) -> Iterator[Path]:
 
 def hdf5_notes(target: Path) -> list[str]:
     """
-    読む前に伝える, HDF5 の読み方と, 要るディスクの空きの文を返す関数
+    HDF5 の読み方と, 要るディスクの空きの文を返す関数
 
     Parameters
     ----------
     target: Path
-        HDF5 のファイルか, HDF5 を並べたディレクトリ
+        HDF5 のファイルかディレクトリ
 
     Returns
     ----------
@@ -1289,13 +1280,12 @@ def hdf5_notes(target: Path) -> list[str]:
 
 def check_links(target: Path) -> None:
     """
-    HDF5 か正解の表が, 選んだディレクトリの外を指すリンクなら止まる関数 (.npz と同じ決
-    まり)
+    HDF5 か正解の表が, 外を指すリンクなら止まる関数
 
     Parameters
     ----------
     target: Path
-        HDF5 のファイルか, HDF5 を並べたディレクトリ
+        HDF5 のファイルかディレクトリ
 
     Returns
     ----------
@@ -1304,7 +1294,7 @@ def check_links(target: Path) -> None:
     Raises
     ----------
     ValueError
-        外を指すリンクがある場合. 選んだもの自体はリンクでもよい
+        外を指すリンクがある場合 (選んだもの自体はよい)
     """
     if target.is_dir():
         for state in file_states(target)[0]:
@@ -1322,7 +1312,7 @@ def unpack_hdf5(
     Parameters
     ----------
     path: Union[str, Path]
-        HDF5 のファイルか, HDF5 を並べたディレクトリ
+        HDF5 のファイルかディレクトリ
     folder: Union[str, Path]
         広げる先のディレクトリ (無ければ作る)
     follow_links: bool = False
@@ -1331,13 +1321,12 @@ def unpack_hdf5(
     Returns
     ----------
     opened: tuple[Path, list[str]]
-        広げた場所 (.npz を並べたディレクトリか, 1 つの .npz. 同じ名前は置き換える)
-        と, どう読んだかの説明 (画面の文)
+        広げた場所 (.npz を並べたディレクトリか, 1 つの .npz) と, どう読んだかの説明
 
     Raises
     ----------
     ValueError
-        読めない場合と, 空きが足りない場合 (どちらも広げかけを残さない)
+        読めない場合と, 空きが足りない場合
     """
     target = Path(path).expanduser()
     plan = read_plan(target)
@@ -1426,8 +1415,7 @@ def cache_home() -> Path:
     Returns
     ----------
     home: Path
-        一時フォルダの中の, 自分だけが読めるフォルダ (場所は, OS の一時フォルダの設
-        定 (TMPDIR など) で変わる)
+        一時フォルダの中の, 自分だけが読めるフォルダ
     """
     # 同じ PC のほかの人が先に作ったフォルダには置かない
     home = Path(tempfile.gettempdir()) / CACHE_NAME
@@ -1443,17 +1431,17 @@ def cache_home() -> Path:
 
 def entry_names(target: Path) -> tuple[str, str]:
     """
-    広げた物を置く場所の名前を, 元の場所と中身から決める関数
+    広げた物を置く場所の名前を決める関数
 
     Parameters
     ----------
     target: Path
-        HDF5 のファイルか, HDF5 を並べたディレクトリ
+        HDF5 のファイルかディレクトリ
 
     Returns
     ----------
     names: tuple[str, str]
-        元の場所だけで決まる頭と, ファイルの大きさと更新時刻でも変わる名前
+        元の場所だけで決まる頭と, 大きさと更新時刻でも変わる名前
     """
     head = hashlib.sha256(str(target.resolve()).encode()).hexdigest()[:16]
     state = hashlib.sha256(
@@ -1476,8 +1464,7 @@ def kept_place(entry: Path) -> Optional[tuple[Path, list[str]]]:
     Returns
     ----------
     kept: Optional[tuple[Path, list[str]]]
-        広げた場所と, どう読んだかの説明 (OS が一時フォルダを片付けて, 一部でも無く
-        なっていれば None)
+        広げた場所と, どう読んだかの説明 (一部でも無くなっていれば None)
     """
     try:
         record = json.loads((entry / DONE_NAME).read_text(encoding="utf-8"))
@@ -1528,7 +1515,7 @@ def fill_entry(target: Path, entry: Path) -> tuple[Path, list[str]]:
     Parameters
     ----------
     target: Path
-        HDF5 のファイルか, HDF5 を並べたディレクトリ
+        HDF5 のファイルかディレクトリ
     entry: Path
         広げた物を置く場所
 
@@ -1540,7 +1527,7 @@ def fill_entry(target: Path, entry: Path) -> tuple[Path, list[str]]:
     Raises
     ----------
     ValueError
-        読めない場合と, 空きが足りない場合 (置く場所も残さない)
+        読めない場合と, 空きが足りない場合
     """
     try:
         place, notes = unpack_hdf5(target, entry, True)
@@ -1569,7 +1556,7 @@ def open_hdf5(
     """
     HDF5 を一時フォルダに広げて, 広げた場所を返す関数
 
-    同じファイルを続けて読むときは, 前に広げた物を使う. 広げた物は, 元のファイルが変
+    同じファイルを続けて読むときは, 前に広げた物を使う. 広げた物は元のファイルが変
     わったときと, 1 日使わなかったときに, 次に HDF5 を開くときに消す
 
     Parameters
@@ -1582,8 +1569,7 @@ def open_hdf5(
     Returns
     ----------
     opened: tuple[Path, list[str]]
-        広げた場所と, どう読んだかの説明. HDF5 として読む場所でなければ, 渡した場所
-        と空
+        広げた場所と, どう読んだかの説明 (HDF5 でなければ渡した場所と空)
 
     Raises
     ----------
@@ -1611,16 +1597,16 @@ def read_restored(
     loader: Callable[[Any], Any], target: Path, place: Path, key: Any
 ) -> Any:
     """
-    1 件の中身を読み, 読めなければ, 広げた物を確かめてから読み直す関数
+    1 件の中身を読み, 読めなければ広げ直して読む関数
 
-    一時フォルダの物は, 読み込んでから長く経つと, OS などが消すことがある
+    一時フォルダの物は OS などが消すことがあるため
 
     Parameters
     ----------
     loader: Callable[[Any], Any]
         1 件の中身を読む関数
     target: Path
-        HDF5 のファイルか, HDF5 を並べたディレクトリ
+        HDF5 のファイルかディレクトリ
     place: Path
         読み込んだときに広げた場所
     key: Any

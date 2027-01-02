@@ -1,15 +1,13 @@
 """
 長い録音を, 決まった秒数の区間に分けて 1 件ずつ読む部品
 
-10 分の録音を 1 件として学習すると, メモリが足りなくなり, 件数も増えない. 音声の
-ファイルは書き換えずに, 表の行だけを区間ごとに増やし, 場所の列に区間を付ける
-(frames.sound_part). 組の相手と正解の音声も, 同じ秒の区間にする
+1 件が長いとメモリが足りない. ファイルは書き換えずに, 表の行を区間ごとに
+増やし, 場所の列に区間を付ける (frames.sound_part)
 
-- 最後の余りは, 録音の終わりに合わせて手前へずらした区間にする. 捨てる音も, 足す無
-  音も無い代わりに, 1 つ前の区間と重なる
-- 分ける長さより短い録音だけは, 後ろに無音を足して 1 件にする
-- 隣の区間と重ねて分けることもできる. 区間の端は, モデルが外側の音を見られず, 周波数を
-  そろえる計算でも値が崩れるので, 推論で答えをつなぐときに, 端の答えを使わずに済む
+- 最後の余りは録音の終わりに合わせるので, 1 つ前の区間と重なる
+- 分ける長さより短い録音は, 後ろに無音を足して 1 件にする
+- 隣の区間と重ねて分けられる (区間の端は値が崩れるので, 推論で答えをつなぐ
+  ときに端を使わずに済む)
 """
 import math
 import struct
@@ -30,8 +28,8 @@ from ml_eda.names import OPTION_NAMES, SPLIT_METHOD_NAMES
 # 読み込みの設定の名前 (分ける長さと, 隣の区間と重ねる長さ)
 SECONDS_OPTION, OVERLAP_OPTION = "split_seconds", "split_overlap"
 
-# 足す列. 録音の場所, 区間の番号, 始まりの秒, 足した無音の秒, 録音の全体の秒. 1 つの
-# 正解の音声を何本もの録音で使うときだけ, 同じ音を使う録音のまとまりの列も足す
+# 足す列 (録音の場所, 区間の番号, 始まりの秒, 無音の秒, 全体の秒). 同じ音を使う
+# 録音があるときだけ, まとまりの列も足す
 FILE_COLUMN, START_COLUMN, SILENCE_COLUMN, WHOLE_COLUMN, GROUP_COLUMN = (
     "file", "start", "silence", "whole_seconds", "sound_group"
 )
@@ -41,8 +39,8 @@ PART_COLUMNS = [FILE_COLUMN, FRAME_COLUMN, START_COLUMN, SILENCE_COLUMN,
 # 組の長さが同じとみなす差 (秒). 録音の道具によって, 終わりが数サンプル違うことがある
 NEAR_SECONDS = 0.05
 
-# 重ねて分けるときに, 区間の始まりを合わせる細かさ (1 秒をいくつに分けるか). 8000,
-# 11025, 16000, 22050, 44100, 48000 など, よく使う周波数は 25 で割り切れる
+# 重ねて分けるときに, 区間の始まりを合わせる細かさ (よく使う周波数は 25 で
+# 割り切れる)
 GRID_RATE = 25
 
 # 無音を足した割合を注意にする下限. 正解も無音なら, RMSE が 5% ほど小さく出る
@@ -57,7 +55,7 @@ FEW_SOUNDS = 2
 
 def chosen_seconds(given: Any) -> Optional[float]:
     """
-    読み込みの設定に書いた, 録音を分ける長さを読む関数
+    読み込みの設定の, 録音を分ける長さを読む関数
 
     Parameters
     ----------
@@ -67,7 +65,7 @@ def chosen_seconds(given: Any) -> Optional[float]:
     Returns
     ----------
     seconds: Optional[float]
-        秒 (設定が無いか空なら None. 1 つの音声を 1 件にする)
+        秒 (無いか空なら None. 1 つの音声を 1 件にする)
 
     Raises
     ----------
@@ -91,24 +89,24 @@ def chosen_seconds(given: Any) -> Optional[float]:
 
 def chosen_overlap(given: Any, seconds: Optional[float]) -> float:
     """
-    読み込みの設定に書いた, 隣の区間と重ねる長さを読む関数
+    読み込みの設定の, 隣の区間と重ねる長さを読む関数
 
     Parameters
     ----------
     given: Any
-        設定の値 (画面の欄からは文字で届く)
+        設定の値
     seconds: Optional[float]
-        録音を分ける長さ (分けないなら None)
+        分ける長さ (分けないなら None)
 
     Returns
     ----------
     overlap: float
-        秒 (設定が無いか空なら 0. 重ねない)
+        秒 (無いか空なら 0)
 
     Raises
     ----------
     ValueError
-        0 以上で, 分ける長さの半分までの数でない場合と, 録音を分けていない場合
+        分ける長さの半分までの数でないか, 録音を分けていない場合
     """
     if given is None or given == "":
         return 0.0
@@ -121,14 +119,14 @@ def chosen_overlap(given: Any, seconds: Optional[float]) -> float:
     label, whole = OPTION_NAMES[OVERLAP_OPTION], OPTION_NAMES[SECONDS_OPTION]
     if seconds is None:
         raise ValueError(
-            f"「{label}」は、録音を分けるときだけ使えます。「{whole}」も入れてくだ"
+            f"「{label}」は録音を分けるときだけ使えます。「{whole}」も入れてくだ"
             "さい。"
         )
 
     # 半分より長く重ねると, 1 つの所を 3 つ以上の区間が含む
     if not 0 < overlap <= seconds / 2:
         raise ValueError(
-            f"「{label}」は、0 以上で、「{whole}」の半分 ({seconds / 2:g}) までの"
+            f"「{label}」は 0 以上で、「{whole}」の半分 ({seconds / 2:g}) までの"
             f"数にしてください: {given}"
         )
 
@@ -137,11 +135,10 @@ def chosen_overlap(given: Any, seconds: Optional[float]) -> float:
 
 def lapped_step(length: int, overlap: int, rate: int) -> tuple[int, int]:
     """
-    重ねて分けるときの, 隣の区間の始まりまでのサンプルの数を返す関数
+    重ねて分けるときの, 隣の区間の始まりまでのサンプル数を返す関数
 
-    前処理で周波数をそろえても, 区間の始まりがそろえた後のサンプルの番号と合うように,
-    始まりを 1/GRID_RATE 秒の倍数にする. 合わないと, つなぐときに 1 サンプルより短い
-    ずれが残る
+    始まりを 1/GRID_RATE 秒の倍数にする (合わないと, 周波数をそろえた後に
+    つなぐときのずれが残る)
 
     Parameters
     ----------
@@ -155,8 +152,8 @@ def lapped_step(length: int, overlap: int, rate: int) -> tuple[int, int]:
     Returns
     ----------
     step: tuple[int, int]
-        始まりまでのサンプルの数と, 始まりをそろえるサンプルの数 (重ねないか, 区間が
-        短くてそろえられなければ 1)
+        始まりまでのサンプル数と, 始まりをそろえるサンプル数
+        (そろえられなければ 1)
     """
     if not overlap:
         return length, 1
@@ -191,9 +188,8 @@ def part_starts(
     Returns
     ----------
     starts: list[int]
-        始まりのサンプルの番号. 余りがあれば, 最後の区間は録音の終わりに合わせる
-        (grid の倍数にするために, 終わりを少しだけ越えることがある. 録音が区間より短
-        ければ, 初めからの 1 つだけ)
+        始まりのサンプルの番号 (余りがあれば, 最後の区間は録音の終わりに
+        合わせる. 録音が区間より短ければ 1 つだけ)
     """
     starts = list(range(0, max(count - length, 0) + 1, step))
     if starts[-1] + length < count:
@@ -212,24 +208,23 @@ def split_sounds(
     Parameters
     ----------
     frame: pd.DataFrame
-        読み込みの表 (path, sample_rate, frames, duration, error など)
+        読み込みの表
     root: Path
         読むディレクトリ
     seconds: float
         分ける長さ (秒)
     columns: list[str]
-        組の相手と正解の音声の場所の列 (同じ秒の区間に分ける)
+        組の相手と正解の音声の場所の列
     pairs: list[dict]
-        組にした音声の記録 (paired_files). 1 件の形と, 形の違う数を書き替える
+        組にした音声の記録 (paired_files. 形と形の違う数を書き替える)
     overlap: float = 0.0
         隣の区間と重ねる長さ (秒)
 
     Returns
     ----------
     split: tuple[pd.DataFrame, dict]
-        区間ごとの表 (PART_COLUMNS を足す. 読めない音声は 1 行のまま) と, 記録
-        (seconds, files: 録音の数, uneven: 組の長さが違う録音の数,
-        uneven_examples, 重ねたときだけ overlap)
+        区間ごとの表 (PART_COLUMNS を足す. 読めない音声は 1 行のまま) と,
+        記録 (seconds, files, uneven, uneven_examples, overlap)
 
     Raises
     ----------
@@ -240,12 +235,12 @@ def split_sounds(
                if name in frame.columns]
     if clashes:
         raise ValueError(
-            f"正解の表 {METADATA_TABLE} の列 {'、'.join(clashes)} は、録音を分け"
+            f"正解の表 {METADATA_TABLE} の列 {'、'.join(clashes)} は録音を分け"
             "るときに読み込みが作る列と名前が重なります。表の列の名前を変えてから、"
             "選び直してください。"
         )
 
-    # 録音ごとの区間. 読めない音声は, 理由を残したまま 1 行にする
+    # 録音ごとの区間. 読めない音声は理由を残したまま 1 行にする
     heads: dict[str, Optional[dict]] = {}
     places: dict[str, list] = {name: [] for name in ("path", *columns)}
     rows: list[int] = []
@@ -339,8 +334,7 @@ def partner_head(
     Returns
     ----------
     head: Optional[dict]
-        audio_chunks の結果 (相手が無いか, 読めなければ None. 読めない理由は, 1 件
-        を読むときに伝わる)
+        audio_chunks の結果 (相手が無いか, 読めなければ None)
     """
     if not isinstance(value, str):
         return None
@@ -359,7 +353,7 @@ def shape_parts(
     seconds: float
 ) -> None:
     """
-    組にした音声の記録の, 1 件の形と, 形の違う数を, 区間のものに書き替える関数
+    組にした音声の記録を, 区間のものに書き替える関数
 
     Parameters
     ----------
@@ -395,10 +389,9 @@ def shared_groups(
     frame: pd.DataFrame, columns: list[str]
 ) -> Optional[pd.Series]:
     """
-    同じ相手の音声を使う録音を, 1 つのまとまりにする関数
+    同じ相手の音声を使う録音を 1 つのまとまりにする関数
 
-    1 つの雑音の無い音声に, 違う雑音を足した録音などは, 学習用と検証用に分かれると,
-    正解が同じになる
+    同じ音を使う録音が学習用と検証用に分かれると, 両方に同じ正解が入るため
 
     Parameters
     ----------
@@ -410,7 +403,7 @@ def shared_groups(
     Returns
     ----------
     groups: Optional[pd.Series]
-        行ごとの, まとまりの先頭の録音の場所 (同じ相手を使う録音が無ければ None)
+        行ごとの, まとまりの先頭の録音の場所 (無ければ None)
     """
     # 相手を通してつながる録音を, 先に出た録音の番号へまとめる
     owner = list(range(len(frame)))
@@ -476,8 +469,7 @@ def sounds_split(frame: pd.DataFrame) -> dict:
     """
     録音を区間に分けたデータの, 分割の下書きを返す関数
 
-    同じ録音の区間は似ているので, 件ごとに無作為に分けると, 新しい録音での誤差が実際
-    より小さく出る
+    同じ録音の区間は似ているので, 件ごとに無作為に分けると誤差が小さく出る
 
     Parameters
     ----------
@@ -487,8 +479,7 @@ def sounds_split(frame: pd.DataFrame) -> dict:
     Returns
     ----------
     split: dict
-        録音 (同じ相手を使う録音があれば, そのまとまり) ごとの分割. 2 つまでなら, 時
-        刻の後ろを検証用とテスト用にする分割
+        録音 (同じ相手を使う録音があればそのまとまり) ごとの分割
     """
     parts = frame[frame["error"].isna()]
     column = group_name(frame)
@@ -498,8 +489,8 @@ def sounds_split(frame: pd.DataFrame) -> dict:
                  "test": TEST_RATIO, "seed": 0}
         return split
 
-    # 分け目で重なる最後の区間を除いても (part_boundary), どの分割も 0 件にならない
-    # だけの割合にする. 学習用が 4 割を切るなら, テスト用を作らない
+    # 最後の区間を除いてもどの分割も 0 件にならない割合にする (学習用が 4 割を
+    # 切るなら, テスト用を作らない)
     needed = needed_share(parts)
     valid, test = max(VALID_RATIO, needed), max(TEST_RATIO, needed)
     if valid + test > 0.6:
@@ -522,7 +513,7 @@ def needed_share(parts: pd.DataFrame) -> float:
     Returns
     ----------
     share: float
-        割合 (小数の 2 桁に切り上げ. 重なる区間があれば, 録音 1 本につき 2 件の分)
+        割合 (小数の 2 桁に切り上げ)
     """
     each = 2 if is_lapped(parts).any() else 1
     least = parts[FILE_COLUMN].nunique() * each
@@ -538,7 +529,7 @@ def previous_ends(parts: pd.DataFrame) -> pd.Series:
     Parameters
     ----------
     parts: pd.DataFrame
-        区間の表 (録音ごとに, 始まりの順に並んでいる)
+        区間の表 (録音ごとに始まりの順)
 
     Returns
     ----------
@@ -559,7 +550,7 @@ def is_lapped(parts: pd.DataFrame) -> pd.Series:
     Parameters
     ----------
     parts: pd.DataFrame
-        区間の表 (録音ごとに, 始まりの順に並んでいる)
+        区間の表 (録音ごとに始まりの順)
 
     Returns
     ----------
@@ -575,16 +566,16 @@ def part_boundary(
     data: Data, rows: list[int], assigned: pd.Series, mark: str
 ) -> pd.Series:
     """
-    前の区間と違う分割に入った, 前の区間と重なる区間に目印を付ける関数
+    前の区間と違う分割に入り, 前の区間と重なる区間に目印を付ける関数
 
-    同じ音が学習用と検証用の両方に入ると, 誤差が実際より小さく出る
+    同じ音が学習用と検証用の両方に入ると, 誤差が小さく出るため
 
     Parameters
     ----------
     data: Data
         読み込んだデータ
     rows: list[int]
-        行ごとの, 元のデータの位置
+        元のデータの位置
     assigned: pd.Series
         行ごとの分割の名前
     mark: str
@@ -593,12 +584,12 @@ def part_boundary(
     Returns
     ----------
     marked: pd.Series
-        除く行を mark にした分割の名前 (録音を分けていなければ, 渡したもの)
+        除く行を mark にした分割の名前 (分けていなければ渡したもの)
     """
     if not data.source.get("sound_split"):
         return assigned
 
-    # 手順で落とした区間は, 比べる相手にも除く行にもしない
+    # 手順で落とした区間は比べる相手にも除く行にもしない
     names = pd.Series(None, index=range(len(data.frame)), dtype=object)
     names.iloc[rows] = assigned.to_numpy()
     before = names.shift()
@@ -615,7 +606,7 @@ def divided_text(
     data: Data, rows: Any, splits: pd.Series, group: Optional[str]
 ) -> str:
     """
-    同じ録音の区間が複数の分割に分かれていることを伝える文を返す関数
+    同じ録音の区間が複数の分割に分かれたことを伝える文を返す関数
 
     Parameters
     ----------
@@ -631,7 +622,7 @@ def divided_text(
     Returns
     ----------
     text: str
-        文 (録音を分けていないか, 分かれていなければ空)
+        文 (分けていないか, 分かれていなければ空)
     """
     if not data.source.get("sound_split"):
         return ""
@@ -676,7 +667,7 @@ def silent_share(
     wholes: np.ndarray, seconds: float, overlap: float = 0.0
 ) -> float:
     """
-    録音を分けたときに, 足した無音が全体に占める割合を返す関数
+    足した無音が全体に占める割合を返す関数
 
     Parameters
     ----------
@@ -702,7 +693,7 @@ def silent_share(
 
 def shorter_seconds(wholes: np.ndarray, seconds: float) -> float:
     """
-    足す無音の割合が SILENT_SHARE より少なくなる, 一番大きい秒数を返す関数
+    足す無音が SILENT_SHARE より少なくなる, 一番大きい秒数を返す関数
 
     Parameters
     ----------
@@ -728,7 +719,7 @@ def shorter_seconds(wholes: np.ndarray, seconds: float) -> float:
 
 def sound_split_findings(data: Data, longest: float) -> list[dict]:
     """
-    録音を区間に分けたことか, 分けられることの気付きを返す関数
+    録音を区間に分けたか, 分けられることの気付きを返す関数
 
     Parameters
     ----------
@@ -740,8 +731,8 @@ def sound_split_findings(data: Data, longest: float) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        split_sounds, few_parts, silent_parts, uneven_sounds (分けたとき) か,
-        long_sounds (分けずに読んだ長い録音があるとき) の気付き
+        split_sounds, few_parts, silent_parts, uneven_sounds (分けたとき)
+        か long_sounds (長い録音があるとき) の気付き
     """
     found: list[tuple[str, str, str, list[str]]] = []
     if data.source.get("sound_split"):
@@ -763,7 +754,7 @@ def sound_split_findings(data: Data, longest: float) -> list[dict]:
 
 def split_messages(data: Data) -> list[tuple[str, str, str, list[str]]]:
     """
-    録音を区間に分けたことと, 分割のしかたを伝える文を作る関数
+    録音を区間に分けたことと分割のしかたを伝える文を作る関数
 
     Parameters
     ----------
@@ -788,7 +779,7 @@ def split_messages(data: Data) -> list[tuple[str, str, str, list[str]]]:
         f"録音 {record['files']:,} 本を、{record['seconds']:g} 秒ごとの "
         f"{len(parts):,} 件に分けて読みました。"
         + (overlap_text(parts, record["overlap"]) if record.get("overlap") else
-           "最後の余りは、録音の終わりに合わせて手前へずらした区間にしました (1 つ前の"
+           "最後の余りは録音の終わりに合わせて手前へずらした区間にしました (1 つ前の"
            "区間と重なります)。" if is_lapped(parts).any() else "")
         + "同じ録音の区間はよく似ているので、分割は"
         f"{split_text(split)}にしてください。"
@@ -814,9 +805,9 @@ def overlap_text(parts: pd.DataFrame, chosen: float) -> str:
     Parameters
     ----------
     parts: pd.DataFrame
-        区間の表 (録音ごとに, 始まりの順に並んでいる)
+        区間の表 (録音ごとに始まりの順)
     chosen: float
-        設定で選んだ, 重ねる長さ (秒)
+        設定で選んだ重ねる長さ (秒)
 
     Returns
     ----------
@@ -825,8 +816,8 @@ def overlap_text(parts: pd.DataFrame, chosen: float) -> str:
     """
     laps = previous_ends(parts) - parts[START_COLUMN]
 
-    # 最後の区間は録音の終わりに合わせるので, ほかより長く重なることがある. どの録音も
-    # 2 つまでにしか分かれなければ, その長さを言う
+    # 最後の区間はほかより長く重なることがある (2 つまでにしか分かれなければ,
+    # その長さを言う)
     inner = laps[parts[FILE_COLUMN].duplicated(keep="last")].dropna()
     laps = (inner if len(inner) else laps.dropna()).round(3)
     if laps.empty:
@@ -873,7 +864,7 @@ def length_messages(data: Data) -> list[tuple[str, str, str, list[str]]]:
         messages.append(("warning", "silent_parts", (
             f"録音 {int((wholes < seconds).sum()):,} 本は {seconds:g} 秒より短いので、"
             f"後ろに無音を足しました。無音は全体の {share:.0%} です。正解の音も無音に"
-            "なるので、RMSE は、無音が無いときより約 "
+            "なるので、RMSE は無音が無いときより約 "
             f"{1 - math.sqrt(1 - share):.0%} 小さく出ます。「"
             f"{OPTION_NAMES[SECONDS_OPTION]}」を "
             f"{shorter_seconds(wholes, seconds):g} 秒以下にすると、無音を減らせます。"

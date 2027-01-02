@@ -49,9 +49,9 @@ def zero_one(values: pd.Series) -> tuple[Optional[pd.Series], list[str]]:
     Returns
     ----------
     labels: Optional[pd.Series]
-        int64 の 0 と 1 (真偽値でも 0 と 1 だけの数でもなければ None)
+        int64 の 0 と 1 (読めなければ None)
     others: list[str]
-        0 と 1 に読めない値の例 (最大 3 つ)
+        0 と 1 に読めない値の例
     """
     # 真偽値と, 0 と 1 だけの数
     labels: Optional[pd.Series] = None
@@ -78,14 +78,14 @@ def zero_one(values: pd.Series) -> tuple[Optional[pd.Series], list[str]]:
 
 def treatment_values(values: pd.Series, name: str) -> pd.Series:
     """
-    処置の列の値を確かめ, 処置の群は 1, 対照の群は 0 の整数にする関数
+    処置の列の値を, 処置の群は 1, 対照の群は 0 の整数にする関数
 
     Parameters
     ----------
     values: pd.Series
         処置の列の値
     name: str
-        処置の列の名前 (エラーメッセージに使う)
+        処置の列の名前
 
     Returns
     ----------
@@ -107,7 +107,7 @@ def treatment_values(values: pd.Series, name: str) -> pd.Series:
     labels, others = zero_one(values)
     if labels is None:
         raise ValueError(
-            f"処置の列 {name} は、処置群を 1 か真、対照群を 0 か偽に"
+            f"処置の列 {name} は処置群を 1 か真、対照群を 0 か偽に"
             f"してください (他の値: {', '.join(others)})。"
         )
 
@@ -125,9 +125,9 @@ def choose_outcome_kind(
     values: pd.Series
         欠けの無い結果の列の値
     name: str
-        結果の列の名前 (エラーメッセージに使う)
+        結果の列の名前
     kind: Optional[str] = None
-        書いた結果の種類, None の場合は値から決める
+        書いた結果の種類 (None なら値から決める)
 
     Returns
     ----------
@@ -137,8 +137,7 @@ def choose_outcome_kind(
     Raises
     ----------
     ValueError
-        知らない種類の場合, binary で 0 と 1 (か真偽値) でない値がある
-        場合, 数でない場合
+        知らない種類の場合と, 値が種類に合わない場合
     """
     # 書いた種類の確認
     if kind is not None and kind not in OUTCOME_KINDS:
@@ -148,7 +147,7 @@ def choose_outcome_kind(
     labels, others = zero_one(values)
     if kind == "binary" and labels is None:
         raise ValueError(
-            f"結果の列 {name} は、binary では 1 か真、0 か偽にしてください "
+            f"結果の列 {name} は binary では 1 か真、0 か偽にしてください "
             f"(他の値: {', '.join(others)})。"
         )
     numeric = labels is not None or (
@@ -174,7 +173,7 @@ def outcome_values(values: pd.Series, kind: str) -> pd.Series:
     Parameters
     ----------
     values: pd.Series
-        欠けの無い結果の列の値 (choose_outcome_kind で確かめたもの)
+        欠けの無い結果の列の値
     kind: str
         binary か amount
 
@@ -197,19 +196,18 @@ def uplift_table(
     label: str = "介入の記録"
 ) -> Data:
     """
-    介入の記録 (や値段を変えた記録) の表を load_data で読むか, 読んだ
-    データを使う関数
+    介入の記録の表を load_data で読むか, 読んだデータを使う関数
 
     Parameters
     ----------
     source: Union[str, Path, Data]
         表のファイルか, load_data で読んだデータ
     loader: Optional[str]
-        読み込みの名前 (None は推定)
+        読み込みの名前
     options: dict
         読み込みの設定
     label: str = "介入の記録"
-        記録の呼び名 (エラーメッセージに使う)
+        記録の呼び名
 
     Returns
     ----------
@@ -221,7 +219,7 @@ def uplift_table(
     ValueError
         読んだデータに読み込みの名前か設定を渡した場合と, 表でない場合
     """
-    # 読んだデータ (読み方は読んだときのもの)
+    # 読んだデータはそのまま使う
     if isinstance(source, Data):
         if loader is not None or options:
             raise ValueError(
@@ -250,7 +248,7 @@ def column_of(frame: pd.DataFrame, name: Any, label: str) -> pd.Series:
     name: Any
         列の名前
     label: str
-        列の呼び名 (エラーメッセージに使う)
+        列の呼び名
 
     Returns
     ----------
@@ -282,7 +280,7 @@ def balance_columns(
     frame: pd.DataFrame
         列の名前を文字にそろえた表
     columns: Any
-        列の名前の並び, None の場合は数, 真偽, カテゴリの型の全ての列
+        列の名前の並び (None なら数, 真偽, カテゴリの型の全ての列)
     reserved: list[str]
         除く列 (処置, 結果, 行の id)
     roles: dict
@@ -298,7 +296,7 @@ def balance_columns(
     ValueError
         渡した列が無いか, 除く列を渡した場合
     """
-    # 省いた場合の, 除く列の他の数, 真偽, カテゴリの列
+    # 省いた場合は数, 真偽, カテゴリの列
     if columns is None:
         chosen = []
         for name in frame.columns:
@@ -335,8 +333,8 @@ def smd(treated: np.ndarray, control: np.ndarray) -> Optional[float]:
     Returns
     ----------
     value: Optional[float]
-        (処置の群の平均 − 対照の群の平均) / √((分散 + 分散) / 2). 群に値が
-        2 つ未満か, 分母が 0 で平均が違う場合は None
+        (処置の群の平均 − 対照の群の平均) / √((分散 + 分散) / 2). 求められ
+        なければ None
     """
     # 不偏の分散と, 分母が 0 の場合の扱い
     if len(treated) < 2 or len(control) < 2:
@@ -357,7 +355,7 @@ def column_balance(
     column: pd.Series, kind: str, treated: np.ndarray
 ) -> dict:
     """
-    1 つの列の処置の群と対照の群の釣り合いを求める関数
+    1 つの列の群どうしの釣り合いを求める関数
 
     Parameters
     ----------
@@ -371,7 +369,7 @@ def column_balance(
     Returns
     ----------
     result: dict
-        column, type, smd, value (カテゴリの列で SMD の最も大きい値)
+        column, type, smd, value (SMD の最も大きい値)
     """
     # 数と, 数か真偽値の 2 値の列の値
     result = {"column": str(column.name), "type": kind, "smd": None,
@@ -406,7 +404,7 @@ def column_balance(
 
 def splits_constant(column: pd.Series, treated: np.ndarray) -> bool:
     """
-    片方の群でだけ値が変わる (もう片方は値が 1 つか全て欠け) かを返す関数
+    片方の群でだけ値が変わるかを返す関数
 
     Parameters
     ----------
@@ -418,9 +416,9 @@ def splits_constant(column: pd.Series, treated: np.ndarray) -> bool:
     Returns
     ----------
     found: bool
-        片方の群が 5 行以上で値が 1 つ以下, もう片方の値が 2 つ以上
+        5 行以上の片方の群だけ値が 1 つ以下か
     """
-    # 群ごとの行の数と異なる値の数 (値が 1 つ以下の側だけ 5 行以上を見る)
+    # 群ごとの行の数と異なる値の数
     text = column.astype(str).where(column.notna(), None)
     found = False
     for flags in (treated, ~treated):
@@ -438,8 +436,7 @@ def post_treatment_findings(
     treatment: pd.Series, outcome: pd.Series, kind: str
 ) -> list[dict]:
     """
-    処置の後に決まる列 (処置か結果とほぼ同じ情報, 片方の群でだけ値が
-    変わる) を気付きにする関数
+    処置の後に決まる列を気付きにする関数
 
     Parameters
     ----------
@@ -498,7 +495,7 @@ def group_findings(
     treated_rows: int, control_rows: int, treatment: str
 ) -> list[dict]:
     """
-    処置の群か対照の群が少なすぎることを気付きにする関数
+    群の行が少なすぎることを気付きにする関数
 
     Parameters
     ----------
@@ -598,7 +595,7 @@ def missing_findings(
     findings: list[dict]
         treatment_missing と outcome_missing の気付き
     """
-    # 処置の欠け (書き出しではエラー) と結果の欠け (落とすか残す)
+    # 処置の欠けと結果の欠け
     findings = []
     if treatment_missing:
         findings.append(finding(
@@ -624,8 +621,7 @@ def describe_uplift(
     id: Optional[str] = None, loader: Optional[str] = None, **options: Any
 ) -> dict:
     """
-    介入の記録の表の, 処置の群と対照の群の行の数, 結果の平均と差, 特徴の
-    釣り合いと気付きを返す関数
+    介入の記録の表の群ごとの数, 結果の差, 釣り合い, 気付きを返す関数
 
     Parameters
     ----------
@@ -636,31 +632,27 @@ def describe_uplift(
     outcome: str
         結果の列
     outcome_kind: Optional[str] = None
-        結果の種類 (binary か amount), None の場合は値から決める
+        結果の種類 (binary か amount)
     columns: Any = None
-        釣り合いを求める列, None の場合は処置, 結果, 行の id の列を除く
-        数, 真偽, カテゴリの列
+        釣り合いを求める列 (None なら数, 真偽, カテゴリの列)
     id: Optional[str] = None
         行の id の列 (釣り合いの列から除く)
     loader: Optional[str] = None
-        読み込みの名前, None の場合は推定 (load_data と同じ)
+        読み込みの名前 (load_data と同じ)
     **options: Any
         読み込みの設定 (load_data と同じ)
 
     Returns
     ----------
     summary: dict
-        JSON にできる介入の記録の要約 (groups, effect, balance, findings
-        など). groups は treated と control それぞれの rows と mean
-        (結果の平均). effect は結果の平均の差 (処置群 - 対照群).
-        balance は列ごとの標準化平均差 smd を, 絶対値の大きい順に並べた
-        もの
+        JSON にできる介入の記録の要約 (groups は群ごとの rows と mean,
+        effect は結果の平均の差, balance は列ごとの smd, ほかに findings など)
 
     Raises
     ----------
     ValueError
-        表でない場合, 列が無い場合, 処置と結果が同じ列の場合, 処置か結果の
-        値が読み方に合わない場合
+        表でない場合, 列が無い場合, 処置と結果が同じ列の場合, 値が読み方に
+        合わない場合
     """
     # 表と, 処置と結果の列
     data = uplift_table(source, loader, options)

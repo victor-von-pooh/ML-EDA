@@ -245,8 +245,8 @@ def test_items_after_stacks(tmp_path: Path) -> None:
 
 def test_three_kinds(tmp_path: Path) -> None:
     """
-    3 種類の配列は, 今までどおりに読めるなら設定を選ぶまで読み方を変えず, 選べば残
-    りも材料になることを確認する関数
+    3 種類の配列は今までどおりに読めるなら設定を選ぶまで読み方を変えず, 選べば残
+    りも入力データになることを確認する関数
 
     Parameters
     ----------
@@ -283,7 +283,7 @@ def test_three_kinds(tmp_path: Path) -> None:
 @pytest.mark.parametrize("waves", [False, True])
 def test_series_are_asked(tmp_path: Path, waves: bool) -> None:
     """
-    件数 x 長さの波形をまとめた配列は, 選ばなければ 1 つのファイルを 1 件として読
+    件数 x 長さの波形をまとめた配列は選ばなければ 1 つのファイルを 1 件として読
     み, まとめた配列としての読み方も伝えることを確認する関数
 
     値の大きさが違うだけでは, 明るさの違う画像を 1 枚ずつ置いたものと区別できない
@@ -328,7 +328,7 @@ def test_series_are_asked(tmp_path: Path, waves: bool) -> None:
 
 def test_single_values_are_not_series(tmp_path: Path) -> None:
     """
-    1 件に 1 つの値だけの配列は, 波形をまとめた配列とみなさないことを確認する関数
+    1 件に 1 つの値だけの配列は波形をまとめた配列とみなさないことを確認する関数
 
     Parameters
     ----------
@@ -378,7 +378,7 @@ def test_values(tmp_path: Path, wide: bool) -> None:
 @pytest.mark.parametrize("kind", ["U", "S", "wide"])
 def test_words(tmp_path: Path, kind: str, options: dict) -> None:
     """
-    1 件に 1 つの文字の配列は, 1 つの .npz に入れたときと同じく表の列になり, 正解に
+    1 件に 1 つの文字の配列は 1 つの .npz に入れたときと同じく表の列になり, 正解に
     も使えることを確認する関数
 
     Parameters
@@ -415,7 +415,7 @@ def test_words(tmp_path: Path, kind: str, options: dict) -> None:
 
 def test_unread_arrays(tmp_path: Path) -> None:
     """
-    読めない型の配列は, 入力と正解でなければ除いて伝え, 入力か正解なら, 読み方を選
+    読めない型の配列は入力と正解でなければ除いて伝え, 入力か正解なら, 読み方を選
     ばせる前に本当の理由を伝えて止まることを確認する関数
 
     Parameters
@@ -434,7 +434,7 @@ def test_unread_arrays(tmp_path: Path) -> None:
     }))
     assert len(data.frame) == 12
     assert not {"about", "metals"} & {*data.frame.columns}
-    assert "about、metals は、読めない型" in messages(data)["skipped_arrays"]
+    assert "about、metals は読めない型" in messages(data)["skipped_arrays"]
     kinds = write(tmp_path / "kinds", {
         **{name: stack(name) for name in ("force", "heat", "moved")},
         "about": objects, "metal": pairs[:, 0]
@@ -478,7 +478,7 @@ def test_unread_beside_alike(tmp_path: Path, unread: np.ndarray) -> None:
     data = load_data(root, target="moved")
     assert len(data.frame) == 12
     assert data.source["array_kinds"]["names"] == sorted(kinds)
-    assert "about は、読めない型" in messages(data)["skipped_arrays"]
+    assert "about は読めない型" in messages(data)["skipped_arrays"]
 
     # 1 件ずつの画像か, まとめた配列か決まらなければ, 読めない理由を伝えるまま
     for name, held in (
@@ -782,7 +782,7 @@ def test_not_times(tmp_path: Path, options: dict) -> None:
 
 def test_faults(tmp_path: Path) -> None:
     """
-    件の数が違う入力と正解, 件の無い配列, 置き方の合わないフォルダは, 直し方を伝え
+    件の数が違う入力と正解, 件の無い配列, 置き方の合わないフォルダは直し方を伝え
     て止まることを確認する関数
 
     Parameters

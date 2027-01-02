@@ -581,7 +581,7 @@ def test_group_split(tmp_path: Path) -> None:
 
     # 読み込みが作る列と同じ名前の配列は止める
     write_pair(tmp_path / "b.npz", a, a, mean=np.arange(50))
-    with pytest.raises(ValueError, match="配列 mean は、読み込みが作る列"):
+    with pytest.raises(ValueError, match="配列 mean は読み込みが作る列"):
         load_data(tmp_path / "b.npz")
 
 
@@ -878,7 +878,7 @@ def test_other_folder_names(tmp_path: Path, names: tuple[str, str]) -> None:
     assert f"「{names[0]}」を入力、「{names[1]}」を正解として" in told
     assert load_data(root, target="targets").roles["target"] == "target"
 
-    # 片方だけの件は, 今の名前で伝える
+    # 片方だけの件は今の名前で伝える
     (root / targets[2]).unlink()
     with pytest.raises(ValueError, match=f"{names[1]} に組の無い入力が 1 件"):
         load_data(root)

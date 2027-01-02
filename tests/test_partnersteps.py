@@ -107,7 +107,7 @@ def told(data: object) -> str:
      [{"op": "resample", "rate": 8000}, MONO,
       {"op": "fix_length", "seconds": 0.05}],
      ("一番多い形", "終わりを切ります")),
-    # 形が同じ 2 件は, 周波数をそろえると違う長さになる
+    # 形が同じ 2 件は周波数をそろえると違う長さになる
     (((400, 16000, 1), *((400 + 8 * index, 8000, 1)
                          for index in range(COUNT - 1))),
      [{"op": "resample", "rate": 8000}, MONO,
@@ -220,7 +220,7 @@ def test_common_length_or_middle(
     (((8, 8, 3), (8, 8, 3), (16, 16, 3), (12, 8, 3)),
      [COLORS, {"op": "resize", "width": 8, "height": 8}],
      ("一番多い形", "大きさの違う 10 件を伸び縮みさせます",
-      "縦横の比が違う 5 件は、形がゆがみます")),
+      "縦横の比が違う 5 件は形がゆがみます")),
     # 白黒の画像は白黒のまま
     (((8, 8), (8, 8), (16, 16)),
      [{"op": "grayscale"}, {"op": "resize", "width": 8, "height": 8}],
@@ -228,13 +228,13 @@ def test_common_length_or_middle(
     # 色の数だけの違い. 読み込みが付けた手順を 2 度書かない
     (((8, 8, 3), (8, 8, 3), (8, 8)),
      [COLORS, {"op": "resize", "width": 8, "height": 8}], ("3 つの色に",)),
-    # 大きい画像は, そろっていても縮める
+    # 大きい画像はそろっていても縮める
     (((300, 400, 3),), [{"op": "resize", "width": 256, "height": 192}],
      ("400 x 300 と大きいので、縮めてあります",)),
     (((300, 400, 3), (300, 400, 3), (200, 400, 3)),
      [COLORS, {"op": "resize", "width": 256, "height": 192}],
      ("縦横の比が違う 6 件は", "縮めてあります")),
-    # 細長い画像は, そろっていれば縮めない
+    # 細長い画像はそろっていれば縮めない
     (((40, 300, 3),), [], ()),
 ))
 def test_pictures_are_matched(
@@ -302,7 +302,7 @@ def test_counts_follow_the_real_resampling(source: int, rate: int) -> None:
 @pytest.mark.parametrize("kind", LOADERS)
 def test_advice_can_be_replaced(tmp_path: Path, kind: str) -> None:
     """
-    手順の文は「材料 … の 1 件ごとの前処理に」で始まるか (ML-Quest が, そこから後ろを
+    手順の文は「入力データ … の 1 件ごとの前処理に」で始まるか (ML-Quest が, そこから後ろを
     自分の下書きの文に替える)
     """
     data = load_data(write_takes(
@@ -310,5 +310,5 @@ def test_advice_can_be_replaced(tmp_path: Path, kind: str) -> None:
         ((8, 8, 3), (8, 8, 3), (12, 8, 3))
     ), loader=LOADERS[kind], folders="pair")
     message = found_codes(data)["paired_shapes"]["message"]
-    left = re.sub(r"材料 \S+ の 1 件ごとの前処理に.*$", "", message)
+    left = re.sub(r"入力データ \S+ の 1 件ごとの前処理に.*$", "", message)
     assert left.endswith("。") and "手順" not in left

@@ -1,9 +1,8 @@
 """
 頂点と辺の表を, つながりを保ったまま読むグラフの読み込みと分析
 
-頂点の名前は, グラフごとに 0 から数えた番号に直し, 元の名前を別に残す.
-グラフの大きさはそろえず, 全てのグラフの頂点と辺をつなげた表と, グラフの
-区切りの位置で持つ
+頂点の名前はグラフごとに 0 から数えた番号に直し, 元の名前を別に残す. 全てのグラフの
+頂点と辺をつなげた表と, グラフの区切りの位置で持つ
 """
 import json
 from dataclasses import dataclass
@@ -31,12 +30,10 @@ NODES_COLUMN = "nodes"
 EDGES_COLUMN = "edges"
 NETWORK_COLUMN = "network"
 
-# フォルダの中の表の数の上限 (頂点, 辺, グラフの 3 つより多いものは, 1 枚ごとに
-# 分けたファイルか, 種類の違う頂点の表)
+# フォルダの中の表の数の上限 (これより多いものはグラフとして読まない)
 MAX_TABLES = 3
 
-# 列の名前の無い表を, 辺の表とみなす列の数の上限 (これより多いものは, 数を
-# 並べた行列とみなす)
+# 列の名前の無い表を, 辺の表とみなす列の数の上限 (多いものは行列とみなす)
 GUESSED_WIDTH = 4
 
 # 説明の文のファイルの名前の始まり
@@ -51,23 +48,20 @@ COLUMN_ROWS = 100_000
 
 @dataclass
 class Graphs:
-    # 全てのグラフをつなげた頂点の値と, グラフごとの始まりの位置 (最後は全体の
-    # 数. 全てのグラフが同じ頂点の表を使うなら None で, 表は 1 枚分)
+    # つなげた頂点の値と, グラフごとの始まりの位置 (全て同じ表なら None)
     nodes: pd.DataFrame
     node_starts: Optional[np.ndarray]
     # 頂点の元の名前 (nodes の行の順)
     node_names: np.ndarray
-    # 全てのグラフをつなげた辺の値と, グラフごとの始まりの位置 (持ち方は頂点と
-    # 同じ)
+    # つなげた辺の値と, グラフごとの始まりの位置 (頂点と同じ)
     edges: pd.DataFrame
     edge_starts: Optional[np.ndarray]
-    # 辺の始まりと終わりの頂点の, グラフの中の番号 (0 から. edges の行の順)
+    # 辺の両端の頂点の, グラフの中の番号 (edges の行の順)
     src: np.ndarray
     dst: np.ndarray
     # グラフの元の名前
     names: list[str]
-    # グラフごとの, 元の網の番号 (頂点の名前と辺のつながりが同じなら同じ番号.
-    # 辺の向きは見ない)
+    # グラフごとの, 元の網の番号 (つながりが同じなら同じ番号. 向きは見ない)
     networks: np.ndarray
 
     def __len__(self) -> int:
@@ -89,7 +83,7 @@ class Graphs:
 
     def span(self, part: str, index: int) -> slice:
         """
-        1 枚のグラフの頂点か辺が, つなげた表のどこにあるかを返す関数
+        1 枚の頂点か辺が, つなげた表のどこにあるかを返す関数
 
         Parameters
         ----------
@@ -142,7 +136,7 @@ class Graphs:
 class Rows(NamedTuple):
     # グラフごとの並びにした行の番号
     order: np.ndarray
-    # グラフごとの始まりの位置 (全てのグラフで同じ表なら None)
+    # グラフごとの始まりの位置 (全てのグラフが同じ表なら None)
     starts: Optional[np.ndarray]
     # 並べた後の, 行ごとのグラフの番号
     owner: np.ndarray
@@ -157,7 +151,7 @@ class Parts(NamedTuple):
 
 def graph_files(root: Path) -> list[Path]:
     """
-    フォルダの直下の, 表のファイルを名前の順に返す関数
+    フォルダの直下の表を, 名前の順に返す関数
 
     Parameters
     ----------
@@ -167,7 +161,7 @@ def graph_files(root: Path) -> list[Path]:
     Returns
     ----------
     files: list[Path]
-        表のファイル (隠しのファイルと, README などの説明の文は除く)
+        表のファイル (隠しのファイルと説明の文は除く)
     """
     suffixes = TEXT_SUFFIXES + tuple(OTHER_SUFFIXES)
     files = sorted(
@@ -184,9 +178,8 @@ def edge_score(path: Path) -> float:
     """
     ファイルが辺の表に見える確率を返す関数
 
-    source と target, from と to は, 出どころと正解, 期間の始まりと終わりなどの
-    普通の表にもある名前なので, 列の名前だけでは普通の表を先にし, 選び直せる
-    ように候補に残す
+    source と target, from と to は普通の表にもある名前なので, 列の名前だけでは普通
+    の表を先にし, 選び直せるように候補に残す
 
     Parameters
     ----------
@@ -196,7 +189,7 @@ def edge_score(path: Path) -> float:
     Returns
     ----------
     score: float
-        確率 (置き方で辺の表だと分かるものだけ, 普通の表より高い)
+        確率 (置き方で辺の表だと分かるものだけ高い)
     """
     # 辺の両端の列があり, 値が名前の形か
     frame = peek_table(path)
@@ -207,8 +200,7 @@ def edge_score(path: Path) -> float:
     if names[0] is None or names[1] is None:
         return 0.0
 
-    # 拡張子, 注釈の付いた空白区切りの一覧, グラフの番号の列が目印. 列の名前が
-    # 無い表は, 注釈があっても, 両端に同じ名前が出てくるものだけ
+    # 拡張子, 注釈の付いた空白区切りの一覧, グラフの番号の列が目印
     suffix = path.suffix.lower()
     peek = peek_text(path) if suffix in TEXT_SUFFIXES else None
     guessed = peek is not None and peek.guessed
@@ -244,8 +236,7 @@ def sniff_graph(
     Returns
     ----------
     score: float
-        確率 (辺の両端の列を選んでいれば 1. 選び間違いは, 読むときに直し方と一
-        緒に伝える)
+        確率 (辺の両端の列を選んでいれば 1)
     """
     if from_column or to_column:
         score = float(bool(table_files(path)))
@@ -256,8 +247,8 @@ def sniff_graph(
         score = edge_score(path)
         return score
 
-    # フォルダは, 直下の表の 1 つだけが辺の表で, 他の表に頂点が並ぶもの.
-    # 1 つしか無い表は, フォルダを開いて選ぶ (普通の表としても読めるため)
+    # フォルダは直下の表の 1 つだけが辺の表で, 他の表に頂点が並ぶもの.
+    # 1 つしか無い表はフォルダを開いて選ぶ (普通の表としても読めるため)
     files = graph_files(path)
     if not 2 <= len(files) <= MAX_TABLES or (path / "dataset.yaml").is_file():
         return 0.0
@@ -274,7 +265,7 @@ def sniff_graph(
 
 def table_files(path: Path) -> list[Path]:
     """
-    頂点と辺の表として読むかもしれない, 表のファイルを返す関数
+    頂点と辺の表として読むかもしれないファイルを返す関数
 
     Parameters
     ----------
@@ -284,7 +275,7 @@ def table_files(path: Path) -> list[Path]:
     Returns
     ----------
     files: list[Path]
-        表のファイル (書き出したデータセットのフォルダなら空)
+        表のファイル (データセットのフォルダなら空)
     """
     if path.is_file():
         known = path.suffix.lower() in TEXT_SUFFIXES + tuple(OTHER_SUFFIXES)
@@ -297,7 +288,7 @@ def table_files(path: Path) -> list[Path]:
 
 def graph_tables(path: Union[str, Path]) -> dict[str, list[str]]:
     """
-    頂点と辺の表として読むときに選べる列を, 表ごとに返す関数
+    頂点と辺の表として選べる列を, 表ごとに返す関数
 
     大きな表でもすぐに返るように, 表の先頭だけを読む
 
@@ -309,8 +300,7 @@ def graph_tables(path: Union[str, Path]) -> dict[str, list[str]]:
     Returns
     ----------
     tables: dict[str, list[str]]
-        表のファイルの名前から, 列の名前 (先頭だけでは列の分からない表は空の並
-        び). 表が無いか, 多すぎてグラフとして読めないフォルダなら空
+        表のファイルの名前から, 列の名前 (グラフとして読めないフォルダなら空)
 
     Raises
     ----------
@@ -342,10 +332,9 @@ def record_names(file: Path) -> list[str]:
     Returns
     ----------
     names: list[str]
-        列の名前 (壊れていて読めないものと, 大きくて先頭にレコードが並んでいな
-        いものは空)
+        列の名前 (読めないものと, 先頭にレコードが並んでいないものは空)
     """
-    # 小さいファイルは, 読み込みと同じ読み方
+    # 小さいファイルは読み込みと同じ読み方
     head = read_head(file)
     text = head.decode("utf-8-sig", errors="ignore").strip()
     if len(head) == file.stat().st_size:
@@ -357,7 +346,7 @@ def record_names(file: Path) -> list[str]:
         names = [str(name) for name in frame.columns]
         return names
 
-    # 大きいファイルは, 先頭で切れていないレコードだけ
+    # 大きいファイルは先頭で切れていないレコードだけ
     text, decoder, rows = text.removeprefix("["), json.JSONDecoder(), []
     while text := text.lstrip(", \t\r\n"):
         try:
@@ -385,7 +374,7 @@ def columns_in(file: Path) -> list[str]:
     Returns
     ----------
     names: list[str]
-        列の名前 (壊れていて読めない表と, 先頭だけを読めない JSON は空)
+        列の名前 (読めない表と, 先頭だけを読めない JSON は空)
     """
     try:
         frame = peek_table(file)
@@ -429,8 +418,7 @@ def part_files(edges: Path, files: list[Path]) -> list[Path]:
     Returns
     ----------
     parts: list[Path]
-        辺の表と, 同じ表を分けたものに見える表 (id と target だけの提出の見本
-        など) を除いたもの
+        辺の表と, 同じ表を分けたものに見える表を除いたもの
     """
     columns = columns_in(edges)
     ends = {plain_name(name) for name in edge_columns(columns)}
@@ -446,7 +434,7 @@ def part_files(edges: Path, files: list[Path]) -> list[Path]:
 
 def names_listed(edges: Path, files: list[Path]) -> bool:
     """
-    辺の表の両端の名前の大半が, 同じフォルダの別の表に並んでいるかを返す関数
+    辺の表の両端の名前の大半が, 別の表に並んでいるかを返す関数
 
     Parameters
     ----------
@@ -458,7 +446,7 @@ def names_listed(edges: Path, files: list[Path]) -> bool:
     Returns
     ----------
     listed: bool
-        頂点の表があるか. グラフの番号の列が両方の表にある場合も含む
+        頂点の表があるか
     """
     frame = peek_table(edges)
     texts = frame if edges.suffix.lower() in TEXT_SUFFIXES else None
@@ -476,7 +464,7 @@ def names_listed(edges: Path, files: list[Path]) -> bool:
 
 def folder_hint(files: list[Path]) -> str:
     """
-    まとめて読めない表のフォルダで, グラフとして読む方法の案内を返す関数
+    まとめて読めない表のフォルダで, 読み方の案内を返す関数
 
     Parameters
     ----------
@@ -486,7 +474,7 @@ def folder_hint(files: list[Path]) -> str:
     Returns
     ----------
     hint: str
-        案内の文 (同じ表を分けたものに見えるフォルダでは空の文字)
+        案内の文 (同じ表を分けたものに見えれば空)
     """
     edges = edge_files(files)
     if not 2 <= len(files) <= MAX_TABLES or len(edges) > 1:
@@ -663,9 +651,8 @@ def node_column(
     """
     頂点の表の, 頂点の名前の列を返す関数
 
-    名前で決めず, 辺の表が指す名前を最も多く含む列を選ぶ. 頂点の表には番号と
-    駅名のように名前になる列が 2 つあることが多く, どちらで指すかは辺の表で
-    決まるため
+    名前で決めず, 辺の表が指す名前を最も多く含む列を選ぶ. 名前になる列は 2 つあるこ
+    とが多く, どちらで指すかは辺の表で決まるため
 
     Parameters
     ----------
@@ -732,8 +719,7 @@ def group_column(table: Table, options: dict) -> Optional[str]:
 
 def divided_options(tables: list[Table], options: dict) -> dict:
     """
-    グラフの番号の列を名前から決められないときに, 値から見つけた列を設定に
-    足して返す関数
+    グラフの番号の列を, 値から見つけて設定に足して返す関数
 
     Parameters
     ----------
@@ -808,7 +794,7 @@ def sort_tables(tables: list[Table], options: dict) -> Parts:
     ValueError
         どれにも見えない表と, 頂点の表が 2 つある場合
     """
-    # 辺の表が指す名前を含む表が頂点の表. 残りはグラフの番号が 1 行ずつの表
+    # 辺の表が指す名前を含む表が頂点の表 (残りはグラフの表)
     position = pick_edges(tables, options)
     edges = tables[position]
     pair = edge_pair(edges, options)
@@ -845,7 +831,7 @@ def sort_tables(tables: list[Table], options: dict) -> Parts:
         names = "、".join(table.name for table in max(nodes, graphs, key=len))
         raise ValueError(
             f"頂点の表に見える表が 2 つあります ({names})。種類の違う頂点を持つ"
-            "グラフは、まだ読めません。1 つの表にまとめ、種類の列を足してください。"
+            "グラフはまだ読めません。1 つの表にまとめ、種類の列を足してください。"
             if len(nodes) > 1 else
             f"グラフの表に見える表が 2 つあります ({names})。1 つの表にまとめて"
             "ください。"
@@ -863,7 +849,7 @@ def group_rows(groups: Optional[np.ndarray], count: int, rows: int) -> Rows:
     Parameters
     ----------
     groups: Optional[np.ndarray]
-        行ごとのグラフの番号 (全てのグラフで同じ表なら None)
+        行ごとのグラフの番号 (全てのグラフが同じ表なら None)
     count: int
         グラフの数
     rows: int
@@ -918,7 +904,7 @@ def filled_names(
     if empty.any():
         shown = "、".join(f"「{column}」" for column in columns)
         raise ValueError(
-            f"{label} ({table.name}) の {int(empty.sum()):,} 行は、列 {shown} が"
+            f"{label} ({table.name}) の {int(empty.sum()):,} 行は列 {shown} が"
             "空です。値を入れるか、その行を消してから、選び直してください。"
         )
     names = [column.to_numpy(dtype=object) for column in names]
@@ -940,7 +926,7 @@ def name_order(names: np.ndarray, owner: np.ndarray) -> np.ndarray:
     Returns
     ----------
     order: np.ndarray
-        行の順. 番号の名前は小さい順, 文字の名前は初めに出てきた順
+        行の順 (番号の名前は小さい順, 文字は初めに出てきた順)
     """
     text = pd.Series(names, dtype=object).astype(str)
     if text.str.fullmatch(r"\d{1,18}").all():
@@ -978,7 +964,7 @@ def check_same_nodes(
     ValueError
         グラフごとに頂点が違う場合
     """
-    # 1 枚目の頂点の順を全体の順にする. 1 枚目に無い頂点は後ろに置かれて合わない
+    # 1 枚目の頂点の順を全体の順にする (無い頂点は後ろで合わない)
     starts, held = placed.starts, codes[placed.order]
     first = held[:starts[1]]
     rank = np.full(codes.max() + 1 if len(codes) else 1, len(codes))
@@ -1001,7 +987,7 @@ def check_same_nodes(
 
 def hashed(values: np.ndarray, seed: int) -> np.ndarray:
     """
-    整数を, 足し合わせても重なりにくい 64 ビットの数にする関数
+    整数を, 足しても重なりにくい 64 ビットの数にする関数
 
     Parameters
     ----------
@@ -1032,16 +1018,14 @@ def network_codes(
     """
     頂点の名前と辺のつながりが同じグラフに, 同じ番号を付ける関数
 
-    行の順と辺の向きには依らない (向きは, 渡す側でそろえる). 頂点の番号だけを
-    付け替えたものは, 違う網とする
+    行の順と辺の向き (渡す側でそろえる) には依らない. 頂点の番号だけを付け替えたものは違う網とする
 
     Parameters
     ----------
     nodes: tuple[np.ndarray, Optional[np.ndarray]]
         頂点の名前の番号と, グラフごとの始まりの位置
     edges: tuple[np.ndarray, Optional[np.ndarray]]
-        辺の両端の名前の番号を, 小さい方を先にして 1 つにした数と, グラフごとの
-        始まりの位置
+        辺の両端の名前の番号を 1 つにした数と, グラフごとの始まりの位置
     count: int
         グラフの数
 
@@ -1050,8 +1034,7 @@ def network_codes(
     codes: np.ndarray
         グラフごとの網の番号 (0 から, 初めに出てきた順)
     """
-    # グラフごとに, 混ぜた数の合計を 2 通り作って比べる. 1 枚分の表を全ての
-    # グラフで使うなら, その分は同じ
+    # グラフごとに, 混ぜた数の合計を 2 通り作って比べる
     columns = {}
     for part, (values, starts) in enumerate((nodes, edges)):
         if starts is None:
@@ -1074,7 +1057,7 @@ def network_codes(
 
 
 class Joined(NamedTuple):
-    # 頂点の表の行の順 (頂点の表が無ければ None) と, グラフごとの始まりの位置
+    # 頂点の表の行の順 (無ければ None) と, グラフごとの始まりの位置
     order: Optional[np.ndarray]
     starts: Optional[np.ndarray]
     # 並べた後の頂点ごとの, グラフと名前の番号を 1 つにした数
@@ -1204,10 +1187,9 @@ def join_graphs(
     Raises
     ----------
     ValueError
-        頂点の表に無い頂点を指す辺がある場合, 同じ頂点が頂点の表に 2 行以上
-        ある場合, 名前が空の場合
+        頂点の表に無い頂点を指す辺, 2 行以上ある頂点, 空の名前がある場合
     """
-    # 名前の列. グラフの番号は, 初めに出てきた順
+    # 名前の列. グラフの番号は初めに出てきた順
     edges, nodes = parts.edges, parts.nodes
     used = (columns["from"], columns["to"], columns["edge_graph"])
     left, right, *edge_group = filled_names(edges, used, "辺の表")
@@ -1234,8 +1216,8 @@ def join_graphs(
                               node_owner, words, names, placed.starts is None)
         frame = value_frame(nodes, node_used, joined.order)
 
-    # 辺の両端が頂点の並びのどこにあるか. 1 枚分の頂点の表を全てのグラフで
-    # 使うなら, どのグラフの辺も同じ並びを指す
+    # 辺の両端が頂点の並びのどこにあるか. 1 枚分の頂点の表を全てのグラフで使う
+    # なら, どのグラフの辺も同じ並びを指す
     owner = placed.owner if joined.starts is not None else 0 * placed.owner
     index = pd.Index(joined.keys)
     spots = [index.get_indexer(owner * total + end) for end in ends]
@@ -1245,7 +1227,7 @@ def join_graphs(
                             edges.name, nodes.name)
     code = joined.keys % total
 
-    # 同じ網の判定だけは, 辺の向きを見ない (両端の小さい番号を先にする)
+    # 同じ網の判定だけは辺の向きを見ない (小さい番号を先にする)
     tips = [code[spot] for spot in spots]
     pairs = np.minimum(*tips) * total + np.maximum(*tips)
     first = 0 if joined.starts is None else joined.starts[owner]
@@ -1323,7 +1305,7 @@ def check_missing_nodes(
     names: list[np.ndarray]
         辺の始まりと終わりの, 頂点の名前
     graphs: Optional[np.ndarray]
-        辺ごとのグラフの名前 (頂点の表がグラフごとに分かれているときだけ)
+        辺ごとのグラフの名前 (頂点の表がグラフごとのときだけ)
     edges: str
         辺の表のファイルの名前
     nodes: str
@@ -1348,7 +1330,7 @@ def check_missing_nodes(
         owners = np.concatenate([graphs[missing] for missing in lost])
         words = [f"グラフ {owner} の {word}"
                  for owner, word in zip(owners, words)]
-    # 片方の端が全て無いのは, 頂点でない列を選んだときのことが多い
+    # 片方の端が全て無いのは, 頂点でない列を選んだときが多い
     way = (
         "辺の両端の列が違うなら、読み込みの設定の「辺の始まりの列」と「辺の"
         "終わりの列」を選び直してください。列が合っているなら、頂点の表にその"
@@ -1380,9 +1362,8 @@ def graph_frame(
     Returns
     ----------
     frame: pd.DataFrame
-        グラフの名前, 頂点と辺の数, 元の網の番号 (2 枚以上のとき). グラフの
-        表の列と, どのグラフの中でも値が 1 つに決まる頂点と辺の列も足す
-        (同じ都市の記録など, まとめて分けるときに選ぶため)
+        グラフの名前, 頂点と辺の数, 元の網の番号. グラフの表の列と, どのグラフの中
+        でも値が 1 つに決まる頂点と辺の列も足す (まとめて分けるときに選ぶため)
 
     Raises
     ----------
@@ -1431,7 +1412,7 @@ def graph_frame(
 
 def constant_columns(part: pd.DataFrame, starts: np.ndarray) -> pd.DataFrame:
     """
-    どのグラフの中でも値が 1 つに決まり, グラフの間で違う列を選ぶ関数
+    どのグラフの中でも値が 1 つで, グラフの間で違う列を選ぶ関数
 
     Parameters
     ----------
@@ -1458,7 +1439,7 @@ def constant_columns(part: pd.DataFrame, starts: np.ndarray) -> pd.DataFrame:
 
 def load_graph(path: Path, **options: Any) -> Data:
     """
-    頂点の表と辺の表のフォルダか, 辺の表のファイルを読み込む関数
+    頂点と辺の表のフォルダか, 辺の表のファイルを読み込む関数
 
     Parameters
     ----------
@@ -1476,7 +1457,7 @@ def load_graph(path: Path, **options: Any) -> Data:
     Raises
     ----------
     ValueError
-        辺の表が見つからない場合と, 頂点の表に無い頂点を指す辺がある場合など
+        辺の表が無い場合と, 頂点の表に無い頂点を指す辺がある場合など
     """
     # 表を読み, 役割を決める
     files = [path] if path.is_file() else graph_files(path)

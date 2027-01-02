@@ -324,7 +324,7 @@ def test_many_graphs(tmp_path: Path) -> None:
     (["県", "町", "駅", "人"], ["県", "町", "始点", "終点"], "町"),
     # どの町の番号も含む通し番号もある (1 枚と読むと, 全ての辺が初めの町を指す)
     (["通し", "町", "駅", "人"], ["町", "始点", "終点"], "町"),
-    # 種類の列は, 分けるのに使えない
+    # 種類の列は分けるのに使えない
     (["種類", "町", "駅"], ["種類", "町", "始点", "終点"], "町"),
 ])
 def test_graph_column_from_values(
@@ -819,7 +819,7 @@ def test_large_network_stays_choosable(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 初めの 1 万行は, 始まりと終わりの頂点が 1 つも重ならない
+    # 初めの 1 万行は始まりと終わりの頂点が 1 つも重ならない
     names = np.array([f"station_{number:05}" for number in range(20_000)])
     start = np.r_[np.arange(10_000), np.arange(10_000, 20_000)]
     end = np.r_[np.arange(10_000, 20_000), np.arange(10_000)]
@@ -898,7 +898,7 @@ def test_notes_are_not_names(tmp_path: Path, note: str) -> None:
 
 
 @pytest.mark.parametrize(("train", "other", "graph"), [
-    # 提出の見本と, 正解の無い表は, 番号の列に両端の値があっても頂点の表では
+    # 提出の見本と, 正解の無い表は番号の列に両端の値があっても頂点の表では
     # ない
     ("id,source,target\n1,3,1\n2,1,0\n3,2,1\n", "id,target\n1,0\n2,0\n3,0\n",
      False),
@@ -1020,8 +1020,8 @@ def test_split_tables_keep_guide(tmp_path: Path) -> None:
      "1 本が.*「グラフ 南 の z」"),
     ({"nodes": "町,駅\n北,a\n北,b\n南,a\n南,\n南,\n",
       "edges": "町,始点,終点\n北,a,b\n南,a,a\n"}, {},
-     "2 行は、列 「駅」、「町」 が空です"),
-    ({"edges": "source,target\na,b\nb,\n"}, {}, "1 行は、列.*空です"),
+     "2 行は列 「駅」、「町」 が空です"),
+    ({"edges": "source,target\na,b\nb,\n"}, {}, "1 行は列.*空です"),
     ({"one": "source,target\na,b\n", "two": "from,to\na,b\n"}, {},
      "2 つあります"),
     ({"nodes": "id\nx\ny\n", "edges": "source,target\na,b\nb,a\n"}, {},

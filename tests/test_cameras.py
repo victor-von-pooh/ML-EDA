@@ -493,7 +493,7 @@ def test_written_values(tmp_path: Path) -> None:
     # 下書きは, 位置か焦点距離の無い 3 枚を除く
     held = exported(data, tmp_path / "out")
     assert len(held) == COUNT - 3
-    with pytest.raises(ValueError, match="材料に camera_pose を足して"):
+    with pytest.raises(ValueError, match="入力データに camera_pose を足して"):
         prepare(data, {
             **SPLIT, "task": "regression", "target": "camera_pose"
         })
@@ -946,7 +946,7 @@ def test_cropped_photos_do_not_fit_the_lens(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    既製のモデルの前処理が写真の端を切り抜くときは, 焦点距離と主点が合わなくな
+    学習済みのモデルの前処理が写真の端を切り抜くときは, 焦点距離と主点が合わなくな
     ることと直し方を伝えて止め, 写真の全体が残るときは書き出せることを確かめる
     関数
 

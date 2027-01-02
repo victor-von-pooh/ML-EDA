@@ -11,7 +11,7 @@ from ml_eda.loaders import (
 # 推定に使う先頭の行の数
 SHAPE_LINES = 60
 
-# 気象庁の CSV で, 値ではなく値の補足を表す列の印 (補足の行に書かれる)
+# 値の補足を表す列の印 (気象庁の CSV の補足の行に書かれる)
 NOTE_WORDS = ("品質情報", "均質番号", "現象なし情報")
 
 # 日付らしいセル (2016/1/1, 2016-01-01, 2016年1月1日 など)
@@ -86,7 +86,7 @@ def match_ratio(row: list[str], usual: list[str]) -> Optional[float]:
     Parameters
     ----------
     row: list[str]
-        行のセル (列の数は usual と同じ)
+        行のセル
     usual: list[str]
         列ごとの多い種類
 
@@ -122,9 +122,7 @@ def is_data_row(row: list[str], usual: list[str]) -> bool:
     ----------
     data: bool
         列の数が多くなく, 補足の印が無く, 多い種類と合うセルが十分にある
-        行なら True. 列の数が同じ行は空でないセルの半分以上, 末尾の欄が
-        欠けた行は全ての列の半分より多く合えばよい (先頭の行の欠損を,
-        データでないと取り違えないため)
+        行なら True
     """
     # 空行, 空のセルだけの行, 補足の行, 単位の行はデータでない
     if len(row) > len(usual) or any(
@@ -136,8 +134,8 @@ def is_data_row(row: list[str], usual: list[str]) -> bool:
         return False
     if len(row) == len(usual):
         return ratio >= 0.5
-    # 末尾の欠けた欄と空のセルは合わないセルとして数える (1 欄だけの注の
-    # 行を, データと取り違えないため)
+    # 末尾の欠けた欄と空のセルは合わないとして数える (注の行をデータと
+    # 取り違えないため)
     matched = sum(
         cell_class(cell) == usual[index] for index, cell in enumerate(row)
     )
@@ -160,8 +158,7 @@ def find_anchor(rows: list[list[str]], usual: list[str]) -> Optional[int]:
     Returns
     ----------
     anchor: Optional[int]
-        列の数が同じで, 空でないセルの 8 割以上が多い種類と合う最初の行
-        (見つからなければ None)
+        列の数が同じで, 8 割以上が多い種類と合う最初の行 (無ければ None)
     """
     # 列の名前の行は種類が合わないので選ばない
     for index, row in enumerate(rows):
@@ -188,8 +185,7 @@ def find_header_row(rows: list[list[str]], anchor: int) -> Optional[int]:
     Returns
     ----------
     header_row: Optional[int]
-        anchor より前で, 数でないセルが最も多い行 (同じ数なら後ろの行.
-        無ければ None)
+        anchor より前で, 数でないセルが最も多い行 (無ければ None)
     """
     # 地点の行のように 1 つ欠けた行より, 全てが埋まった列の名前の行を選ぶ
     best, best_count = None, 0
@@ -224,8 +220,7 @@ def find_data_start(
     Returns
     ----------
     start: int
-        列の名前の行と anchor の間で, データでない最後の行の次の行
-        (データでない行が無ければ列の名前の行の次)
+        データでない最後の行の次の行 (無ければ列の名前の行の次)
     """
     # 間の行のうち, 空行や補足の行だけを飛ばす
     first = 0 if header_row is None else header_row + 1
@@ -241,8 +236,7 @@ def column_notes(
     rows: list[list[str]], first: int, start: int, width: int
 ) -> list[str]:
     """
-    列の名前の行とデータの始まる行の間に書かれた, 列ごとの文字列を返す
-    関数
+    列の名前の行とデータの間に書かれた, 列ごとの文字列を返す関数
 
     Parameters
     ----------
@@ -279,9 +273,8 @@ def suggest_shape(
     """
     生の CSV を表に整える読み込みの設定の案を返す関数
 
-    先頭に説明の行, 空行, 補足の行がある CSV (気象庁の CSV など) で, 列の
-    名前の行, データの始まる行, 使う列, 列の名前を推定する. 返す設定は
-    そのまま load_data の csv の読み込みの設定に渡せる
+    先頭に説明の行や補足の行がある CSV で, 列の名前の行, データの始まる行,
+    使う列, 列の名前を推定する. 返す設定はそのまま load_data に渡せる
 
     Parameters
     ----------
@@ -292,38 +285,32 @@ def suggest_shape(
     samples: int = 5
         列ごとに返すサンプルの値の数
     sep: Optional[str] = None
-        区切り文字 (None なら推定する. 読み込みの設定で選んだ値を渡す)
+        区切り文字 (None なら推定)
     encoding: Optional[str] = None
-        文字コード (None なら推定する. 読み込みの設定で選んだ値を渡す)
+        文字コード (None なら推定)
 
     Returns
     ----------
     shape: dict[str, Any]
         次のキーを持つ辞書
-        - encoding: 使った文字コード (渡した値か, 推定した値)
-        - sep: 使った区切り文字 (渡した値か, 推定した値)
-        - rows: 先頭の lines 行を, セルに分けたリスト (空行は空の
-          リスト. 行の位置は設定の header_row と data_start の数え方と
-          同じ)
-        - options: おすすめの設定 (header_row, data_start, columns,
-          names, headers)
-        - needed: 設定なしでは表として読めないか, 読み違えるか (説明の
-          行や外す列がある場合に True)
-        - columns: 列ごとの辞書のリスト (position: 位置, header: 列の
-          名前の行の文字列, note: 補足の行の文字列, values: サンプルの
-          値, used: おすすめの設定で使うか)
+        - encoding, sep: 使った文字コードと区切り文字
+        - rows: 先頭の lines 行を, セルに分けたリスト (行の位置の数え方は
+          header_row と data_start と同じ)
+        - options: おすすめの設定 (header_row, data_start, columns, names,
+          headers)
+        - needed: 設定なしでは表として読めないか, 読み違えるか
+        - columns: 列ごとの position, header, note, values, used
 
     Raises
     ----------
     FileNotFoundError
         ファイルが無い場合
     ValueError
-        空の場合, 表の形の行が見つからない場合, 使えない文字コードか
-        2 文字以上の区切り文字を渡した場合
+        空の場合, 表の形の行が見つからない場合, 文字コードか区切り文字が
+        使えない場合
     """
-    # 先頭を文字コードを推定して読み, 行ごとにセルに分ける (途中で切れた
-    # 最後の行は除く. 行の数え方は pandas の skiprows と同じで, 引用符の
-    # 中の改行は行の区切りとしない)
+    # 先頭を文字コードを推定して読み, 行ごとにセルに分ける (行の数え方は
+    # pandas の skiprows と同じ)
     target = Path(path).expanduser()
     if not target.is_file():
         raise FileNotFoundError(f"{place_name(target)} がありません。")
@@ -336,8 +323,7 @@ def suggest_shape(
             f"文字コード「{encoding}」は使えません。"
             "読み込みの設定で文字コードを選び直してください。"
         ) from error
-    # BOM は pandas と同じく除く (utf-8 を選んだ BOM 付きのファイルでも,
-    # 列の名前を load_data と同じにするため)
+    # BOM は pandas と同じく除く (列の名前を load_data と同じにするため)
     text = text.removeprefix("\ufeff")
     sep = sep or guess_delimiter(text)
     if len(sep) != 1:
@@ -364,15 +350,15 @@ def suggest_shape(
     header_row = find_header_row(rows, anchor)
     start = find_data_start(rows, usual, header_row, anchor)
 
-    # 全ての列が文字列の表は, 先頭の行を列の名前の行とする (pandas と同じ)
+    # 全ての列が文字列の表は先頭の行を列の名前の行とする (pandas と同じ)
     if header_row is None and start + 1 < len(rows) and all(
         cell.strip() for cell in rows[start]
     ):
         header_row, start = start, start + 1
     header = rows[header_row] if header_row is not None else []
 
-    # 補足の行の印 (品質情報など) がある列だけを外す. 空の列は外さない
-    # (先頭だけ空の列や, まばらな列を黙って消さないため)
+    # 補足の行の印がある列だけを外す. 空の列は, まばらな列を黙って消さない
+    # ために外さない
     first = 0 if header_row is None else header_row + 1
     notes = column_notes(rows, first, start, width)
     used = [
@@ -393,9 +379,8 @@ def suggest_shape(
     if header_row is not None:
         options["headers"] = [texts[position] for position in positions]
 
-    # 設定なしで読めるのは, 先頭の行が列の名前の行で, その後に空行を
-    # 挟んでデータが始まり, 全ての列を使い, 列の名前の行と列の数が同じ
-    # 場合 (pandas は空行を飛ばして読む)
+    # 設定なしで読めるのは, 先頭の行が列の名前の行で, 全ての列を使い, 列の数
+    # が同じ場合
     nonblank = next(index for index, row in enumerate(rows) if row)
     needed = not (
         header_row == nonblank

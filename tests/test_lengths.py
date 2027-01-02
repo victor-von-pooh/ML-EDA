@@ -145,7 +145,7 @@ def test_uneven_items_are_fitted(
     for value in item[30:]:
         np.testing.assert_allclose(value, raw.mean(axis=0), rtol=1e-6)
 
-    # 長さだけで正解が当たるデータに気付けるように, 自動では正解にも材料にもしない
+    # 長さだけで正解が当たるデータに気付けるように, 自動では正解にも入力データにもしない
     assert "length" not in value_columns(data)
     found = told(data)["fitted_lengths"]
     assert found["severity"] == "info"
@@ -367,7 +367,7 @@ def test_long_items_are_weighed(
 
 def test_deep_arrays_are_fitted_when_asked(tmp_path: Path) -> None:
     """
-    軸が 3 つ以上の配列は, 時刻ごとの場のこともあるので, 長さを書いたときだけそろえ
+    軸が 3 つ以上の配列は時刻ごとの場のこともあるので, 長さを書いたときだけそろえ
     ることを確かめる関数
 
     Parameters
@@ -733,7 +733,7 @@ def test_whole_measurements_are_told(
         not options
     )
     assert (
-        "短い件は、後ろを端の値で埋めました" if options else
+        "短い件は後ろを端の値で埋めました" if options else
         "短い件の後ろは、入力を 0、正解をその件の平均で埋めました"
     ) in message
 
@@ -788,7 +788,7 @@ def test_fit_length(count: int, expected: list) -> None:
 
 def test_equal_lengths_are_not_touched() -> None:
     """
-    長さのそろった配列は, 長さを書かなければ何も変えないことを確かめる関数
+    長さのそろった配列は長さを書かなければ何も変えないことを確かめる関数
 
     Parameters
     ----------

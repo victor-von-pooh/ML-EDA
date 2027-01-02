@@ -99,7 +99,7 @@ def test_materials_exported(tmp_path: Path) -> None:
     ]
     assert [item["name"] for item in info["features"]] == ["price"]
 
-    # 読み戻した材料は同じ行の順で, 入力の並びと形が合う
+    # 読み戻した入力データは同じ行の順で, 入力の並びと形が合う
     dataset = load_dataset(tmp_path / "set")
     x, y = dataset.arrays("train")
     inputs = model_inputs(tmp_path / "set")["inputs"]
@@ -119,7 +119,7 @@ def test_materials_exported(tmp_path: Path) -> None:
 
 def test_material_tensors(tmp_path: Path) -> None:
     """
-    学習に渡すテンソルも材料の順の組で, 配列と同じ値なことを確かめる関数
+    学習に渡すテンソルも入力データの順の組で, 配列と同じ値なことを確かめる関数
     (torch があるときだけ)
 
     Parameters
@@ -144,7 +144,7 @@ def test_material_tensors(tmp_path: Path) -> None:
 
 def test_single_material_unchanged(tmp_path: Path) -> None:
     """
-    材料を足さないデータセットが, 今までの形のままなことを確かめる関数
+    入力データを足さないデータセットが, 今までの形のままなことを確かめる関数
 
     Parameters
     ----------
@@ -299,10 +299,10 @@ def test_mixed_photos(tmp_path: Path) -> None:
     notes = prepare(photos, main, read_items=False).notes
     mixed = [note for note in notes if note.startswith("灰色とカラー")]
     assert len(mixed) == 1
-    assert f"材料 photo: {mixed[0]}" in prepare(
+    assert f"入力データ photo: {mixed[0]}" in prepare(
         table, photo_recipe(IMAGE), read_items=False
     ).notes
-    with pytest.raises(ValueError, match="材料 photo: チャンネル数がそろい"):
+    with pytest.raises(ValueError, match="入力データ photo: チャンネル数がそろい"):
         export_dataset(table, photo_recipe(IMAGE), tmp_path / "none")
 
     # 手順を足す: 注意が消え, 同じ写真を先頭にしたときと同じ配列になる
@@ -342,7 +342,7 @@ def test_unreadable_photo(tmp_path: Path) -> None:
             export_dataset(load_data(folder / "metadata.csv"), recipe,
                            tmp_path / "set")
         assert str(error.value) == (
-            "材料 photo: 列 file_name の値 item_03.png の中身を読めません "
+            "入力データ photo: 列 file_name の値 item_03.png の中身を読めません "
             f"({reason})。ファイルを直すか、「行の絞り込み」でその行を除いて"
             "ください。"
         )
@@ -456,14 +456,14 @@ def test_material_errors(
     tmp_path: Path, material: dict, message: str
 ) -> None:
     """
-    書けない材料を, 書き出す前に止めることを確かめる関数
+    書けない入力データを, 書き出す前に止めることを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
     material: dict
-        足す材料
+        足す入力データ
     message: str
         エラーの文に含まれる言葉
 
@@ -480,7 +480,7 @@ def test_material_errors(
 
 def test_same_names(tmp_path: Path) -> None:
     """
-    大文字と小文字だけが違う名前の材料を, 同じファイルに書く前に止める
+    大文字と小文字だけが違う名前の入力データを, 同じファイルに書く前に止める
     ことを確かめる関数
 
     Parameters
@@ -499,13 +499,13 @@ def test_same_names(tmp_path: Path) -> None:
         steps=[], materials=[{"name": "Words", **text},
                              {"name": "words", **text}]
     )
-    with pytest.raises(ValueError, match="材料の名前 words が重なって"):
+    with pytest.raises(ValueError, match="入力データの名前 words が重なって"):
         export_dataset(data, recipe, tmp_path / "set")
 
 
 def test_answers_as_material(tmp_path: Path) -> None:
     """
-    複数の正解の列も, 足す材料に選べないことを確かめる関数
+    複数の正解の列も, 足す入力データに選べないことを確かめる関数
 
     Parameters
     ----------
@@ -542,7 +542,7 @@ def test_answers_as_material(tmp_path: Path) -> None:
 ])
 def test_lost_columns(tmp_path: Path, name: str, reason: str) -> None:
     """
-    表の材料に選んだ列の一部だけが学習に使えないときも, 列の名前を挙げて
+    表の入力データに選んだ列の一部だけが学習に使えないときも, 列の名前を挙げて
     止まることを確かめる関数
 
     Parameters
@@ -569,11 +569,11 @@ def test_lost_columns(tmp_path: Path, name: str, reason: str) -> None:
     with pytest.raises(ValueError) as error:
         prepare(data, goods_recipe(steps=steps, materials=materials),
                 read_items=False)
-    assert "表の材料に使えない列があります" in str(error.value)
+    assert "表の入力データに使えない列があります" in str(error.value)
     assert reason in str(error.value)
     assert "price は" not in str(error.value)
 
-    # 元の列を選べば, 手順で作った列も材料に入る
+    # 元の列を選べば, 手順で作った列も入力データに入る
     materials[0]["columns"] = ["price"]
     found = prepare(data, goods_recipe(steps=steps, materials=materials),
                     read_items=False)
@@ -601,7 +601,7 @@ def test_empty_texts(tmp_path: Path) -> None:
     data = load_data(folder, loader="image_folder")
     notes = prepare(data, goods_recipe(), read_items=False).notes
     assert [note for note in notes if "空の文" in note] == [
-        "材料 text: 空の文が 3 件あります。全てがパディングになるので、"
+        "入力データ text: 空の文が 3 件あります。全てがパディングになるので、"
         "「行の絞り込み」で列 description に文のある行だけを残すことを検討して"
         "ください。"
     ]

@@ -15,7 +15,7 @@ import pandas as pd
 
 from ml_eda.profile import to_json
 
-# 開発者向けのログ (読めなかった元の例外を残す)
+# 開発者向けのログ (読めなかった例外を残す)
 LOGGER = logging.getLogger(__name__)
 
 # 読める軌跡の説明のバージョン
@@ -48,14 +48,14 @@ REQUIRED_COLUMNS = ("episode", "step", "reward", "terminated", "truncated")
 # 列の型
 COLUMN_TYPES = ("integer", "number", "boolean", "string")
 
-# 守りで止めた判断 (行動と報酬が空で, 環境を進めていない行)
+# 守りで止めた判断 (環境を進めていない行)
 STOPPED_RESULTS = ("stop", "handover")
 
 # 守りが働いた理由のつなぎ
 REASON_SEPARATOR = "; "
 
-# 値の入る理由の文の形と, 値を除いた理由の型 (ML-Found の守りの理由.
-# 要素の番号, 行動の番号, 例外の種類は残す. 他の形の文はそのまま)
+# 値の入る理由の文の形と, 値を除いた理由の型 (要素や行動の番号と例外の
+# 種類は残し, 知らない形はそのまま)
 REASON_KINDS = (
     (re.compile(r"(観測の要素 \d+ が範囲の外) \(.*\)", re.S), r"\1"),
     (
@@ -71,10 +71,10 @@ REASON_KINDS = (
     (re.compile(r"(モデルの出力を数にできない) \(.*\)", re.S), r"\1"),
 )
 
-# 行動の値ごとの数を返す, 異なる値の数の上限
+# 値ごとの数を返す, 異なる値の数の上限
 MAX_ACTION_VALUES = 50
 
-# Parquet の行の数の上限 (64 MiB の CSV の最も短い行と同じ程度)
+# Parquet の行の数の上限 (64 MiB の CSV と同じ程度)
 MAX_PARQUET_ROWS = 4_000_000
 
 # 表が大きさの上限を超えた場合の直し方 (画面の文)
@@ -101,7 +101,7 @@ BOOLEAN_TEXT = {"true": True, "false": False}
 
 @dataclass
 class Trajectory:
-    # 軌跡の名前 (表のファイルの名前から拡張子を除いたもの)
+    # 軌跡の名前 (表のファイル名から拡張子を除く)
     name: str
     # 表の形式 (csv か parquet)
     format: str
@@ -115,7 +115,7 @@ class Trajectory:
     action_columns: list
     # 守りの結果の列 (guard, guard_reasons) があるか
     guarded: bool
-    # 説明 (<名前>.json) の中身. 無いか読まなかった場合は None
+    # 説明 (<名前>.json) の中身 (無ければ None)
     info: Optional[dict] = None
     # 読むときに気付いたこと (日本語の文)
     notes: list = field(default_factory=list)
@@ -138,7 +138,7 @@ def read_regular(
     what: str
         エラーに書くファイルの呼び名
     fix: str = ""
-        上限を超えた場合のエラーに足す直し方 (画面の文)
+        上限を超えた場合に足す直し方 (画面の文)
 
     Returns
     ----------
@@ -150,9 +150,9 @@ def read_regular(
     FileNotFoundError
         無い場合
     ValueError
-        リンク, 普通でないファイル, 上限を超える場合
+        リンクか, 普通でないか, 上限を超える場合
     """
-    # リンクは辿らず, FIFO で待たないように開く. 文には手元の場所を書かない
+    # リンクは辿らず FIFO で待たないように開く (文に手元の場所は書かない)
     if path.is_symlink():
         raise ValueError(
             f"{what}がシンボリックリンクなので読みません: {path.name}。"
@@ -236,7 +236,7 @@ def parse_info(raw: bytes, path: Path) -> dict:
 
 def table_of_info(info: dict, path: Path) -> Path:
     """
-    説明の file から, 同じディレクトリの表のファイルを返す関数
+    説明の file から表のファイルを返す関数
 
     Parameters
     ----------
@@ -284,9 +284,9 @@ def optional_info(path: Path, notes: list) -> Optional[dict]:
     Returns
     ----------
     info: Optional[dict]
-        説明の中身. 無いか読めない場合は None (説明の無い表として読む)
+        説明の中身 (無いか読めなければ None)
     """
-    # 無ければユーザーの表. 読めなければ理由を残して説明の無い表として
+    # 無ければユーザーの表. 読めなければ理由を残して説明の無い表として読む
     if not path.exists() and not path.is_symlink():
         return None
     try:
@@ -311,7 +311,7 @@ def text_values(
     kind: Optional[str]
         列の型 (None なら値から決める)
     name: str
-        列の名前 (エラーに書く)
+        列の名前
 
     Returns
     ----------
@@ -335,7 +335,7 @@ def text_values(
     if kind is None:
         kind = guess_type(filled, lower)
 
-    # 型ごとに読み, 読めない値は列の名前と値を挙げてエラー
+    # 型ごとに読み, 読めない値は列と値を挙げてエラー
     if kind == "boolean":
         bad = ~lower.isin(list(BOOLEAN_TEXT))
         found = lower.map(BOOLEAN_TEXT)
@@ -371,9 +371,9 @@ def guess_type(filled: pd.Series, lower: pd.Series) -> str:
     Returns
     ----------
     kind: str
-        真偽値, 整数, 数, 文字の順に, 全ての値が読める型
+        真偽値, 整数, 数, 文字の順で, 全ての値が読める型
     """
-    # 値が無い列は数 (観測, 行動, 報酬の空の列と同じ)
+    # 値が無い列は数 (空の列と同じ)
     if filled.empty:
         return "number"
     if bool(lower.isin(list(BOOLEAN_TEXT)).all()):
@@ -400,7 +400,7 @@ def arrow_values(
     kind: Optional[str]
         列の型 (None なら Parquet の型から決める)
     name: str
-        列の名前 (エラーに書く)
+        列の名前
 
     Returns
     ----------
@@ -428,14 +428,14 @@ def arrow_values(
         values, missing, kind = text_values(text, kind, name)
         return values, missing, kind
 
-    # 全て null の列は, 欠けだけの列として決まった型で
+    # 全て null の列は決まった型で
     missing = array.is_null().to_numpy(zero_copy_only=False)
     if pa.types.is_null(arrow_type):
         values = np.full(len(array), None, dtype=object)
         return values, missing, kind or "number"
 
-    # 型の合う列だけ. 整数は数としても読み, 値が全て整数の浮動小数は
-    # 整数としても読む (pandas が欠けのある整数を浮動小数で書くため)
+    # 型の合う列だけ. 整数は数として, 全て整数の浮動小数は整数としても読む
+    # (pandas が欠けのある整数を浮動小数で書くため)
     found = (
         "boolean" if pa.types.is_boolean(arrow_type)
         else "integer" if pa.types.is_integer(arrow_type)
@@ -483,13 +483,13 @@ def typed_series(
     kind: str
         列の型
     name: str
-        列の名前 (エラーに書く)
+        列の名前
 
     Returns
     ----------
     series: pd.Series
-        欠けの無い列は int64, float64, bool, 文字の object. 欠けのある列は
-        Int64, Float64 (nan は欠けと別に残す), boolean, None を持つ object
+        欠けの無い列は int64, float64, bool, object. 欠けのある列は Int64,
+        Float64 (nan は欠けと別に残す), boolean, object
 
     Raises
     ----------
@@ -544,7 +544,7 @@ def element_columns(columns: list, prefix: str, notes: list) -> list:
     Returns
     ----------
     elements: list
-        prefix か, prefix_<番号> の列を番号の順に並べたもの
+        prefix か prefix_<番号> の列を番号の順に並べたもの
 
     Raises
     ----------
@@ -614,8 +614,8 @@ def read_columns(
     if len(set(columns)) != len(columns):
         raise ValueError(f"表の列の名前が重なっています: {columns}")
 
-    # 説明の型, 名前で決まった型, 値から決めた型の順. 説明の型で読め
-    # なければ, 表を使う決まりに合わせて決め直す
+    # 説明の型, 名前で決まった型, 値から決めた型の順 (説明の型で読めなければ
+    # 決め直す)
     data = {}
     types = {}
     for name in columns:
@@ -636,7 +636,7 @@ def read_columns(
             values, missing, kind = read(column, fallback, name)
             series = typed_series(values, missing, kind, name)
 
-        # 守りの理由の空は, 働かなかったことなので空の文字
+        # 守りの理由の空は働かなかったことなので空の文字
         if name == "guard_reasons" and kind == "string":
             series = series.fillna("")
         data[name] = series
@@ -755,7 +755,7 @@ def parquet_table(raw: bytes) -> Any:
 
 def declared_types(info: Optional[dict], notes: list) -> dict:
     """
-    説明の列ごとの型のうち, 知っている型だけを返す関数
+    説明の型のうち, 知っている型だけを返す関数
 
     Parameters
     ----------
@@ -787,7 +787,7 @@ def check_columns(
     frame: pd.DataFrame, types: dict, observation: list, action: list
 ) -> None:
     """
-    要る列があり, 型と欠けが決まりに合うかを確かめる関数
+    要る列があるか, 型と欠けが決まりに合うかを確かめる関数
 
     Parameters
     ----------
@@ -814,7 +814,7 @@ def check_columns(
     if lacking:
         raise ValueError(f"軌跡の表に必要な列がありません: {lacking}")
 
-    # 番号と終わりの目印は欠けの無い整数と真偽値, 観測, 行動, 報酬, 確率は数
+    # 番号と目印は欠けの無い整数と真偽値, ほかは数
     expected = {
         "episode": ("integer",), "step": ("integer",),
         "terminated": ("boolean",), "truncated": ("boolean",),
@@ -845,7 +845,7 @@ def order_rows(frame: pd.DataFrame, notes: list) -> pd.DataFrame:
     frame: pd.DataFrame
         型の値の表
     notes: list
-        並べ直したことと, 重なる歩を足す並び
+        並べ直しと重なる歩を足す並び
 
     Returns
     ----------
@@ -925,7 +925,7 @@ def compare_info(
 
 def short_text(value: Any) -> str:
     """
-    気付きに書く値を, 長さの上限までの文字にする関数
+    気付きに書く値を上限までの文字にする関数
 
     Parameters
     ----------
@@ -952,16 +952,14 @@ def load_trajectory(path: Union[str, Path]) -> Trajectory:
     Parameters
     ----------
     path: Union[str, Path]
-        表のファイル (<名前>.csv か <名前>.parquet) か, 説明 (<名前>.json.
-        その file の表を読む). 表を渡した場合は, 隣に説明 (<名前>.json)
-        があれば列の型をそこから読み, 無ければ値から決める. 観測と行動の
-        列は名前 (obs か obs_<番号>, action か action_<番号>) で見分ける
+        表のファイル (<名前>.csv か <名前>.parquet) か, その表を指す説明
+        (<名前>.json). 列の型は隣の説明から読み, 無ければ値から決める. 観測と行動
+        の列は名前 (obs か obs_<番号>, action か action_<番号>) で見分ける
 
     Returns
     ----------
     trajectory: Trajectory
-        型の値の表, 観測と行動の列, 安全上の制約と確率の列があるか, 説明,
-        気付き
+        型の値の表, 観測と行動の列, 説明, 気付きなど
 
     Raises
     ----------
@@ -970,10 +968,9 @@ def load_trajectory(path: Union[str, Path]) -> Trajectory:
     ImportError
         Parquet の表で pyarrow が無い場合
     ValueError
-        リンク, 普通でないファイル, 上限を超えるファイル, 表として読め
-        ないか, 列の決まりに合わない場合
+        ファイルを読めないか, 列の決まりに合わない場合
     """
-    # 説明を渡した場合は, その file の表. 表の場合は, 隣の説明があれば
+    # 説明を渡した場合はその file の表, 表の場合は隣の説明
     path = Path(path)
     notes = []
     if path.suffix.lower() == ".json":
@@ -1026,7 +1023,7 @@ def load_trajectory(path: Union[str, Path]) -> Trajectory:
 
 def float_values(series: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     """
-    数の列を, 欠けを除いた float の値と欠けの目印にする関数
+    数の列を float の値と欠けの目印にする関数
 
     Parameters
     ----------
@@ -1040,7 +1037,7 @@ def float_values(series: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     missing: np.ndarray
         欠けの目印 (nan は欠けにしない)
     """
-    # 欠けは欠けを持てる型の目印だけ (numpy の float64 の nan は値)
+    # 欠けは欠けを持てる型の目印だけ (float64 の nan は値)
     if isinstance(series.dtype, np.dtype):
         missing = np.zeros(len(series), dtype=bool)
     else:
@@ -1052,7 +1049,7 @@ def float_values(series: pd.Series) -> tuple[np.ndarray, np.ndarray]:
 
 def number_summary(values: np.ndarray) -> dict:
     """
-    数の並びの最小, 最大, 平均, 標準偏差, 中央値を求める関数
+    数の並びを要約する関数
 
     Parameters
     ----------
@@ -1093,9 +1090,8 @@ def describe_element(series: pd.Series, name: str, kind: str) -> dict:
     Returns
     ----------
     element: dict
-        name, type, missing (空の数), nan, infinite, min, max, mean,
-        std, median (有限の値で), counts (整数の列で, 異なる値が上限以下
-        なら値ごとの数の並び. 他は None)
+        name, type, missing (空の数), nan, infinite, min, max, mean, std,
+        median (有限の値で), counts (整数の列の値ごとの数. ほかは None)
     """
     # 欠け, nan, 無限大を分けて数え, 有限の値で要約
     values, missing = float_values(series)
@@ -1127,15 +1123,14 @@ def episode_rows(trajectory: Trajectory) -> list[dict]:
     Parameters
     ----------
     trajectory: Trajectory
-        load_trajectory で読んだ軌跡
+        読んだ軌跡
 
     Returns
     ----------
     episodes: list[dict]
-        episode, rows (行の数), length (環境を進めた歩数. 報酬のある行),
-        return (報酬の和. 空を除き, nan か無限大を含めば None), end
-        (terminated, truncated, stop, handover か, 終わりの目印の無い open),
-        seed (最初の行の種か None) の並び
+        episode, rows (行の数), length (環境を進めた歩数), return (報酬の和.
+        nan か無限大を含めば None), end (terminated, truncated, stop,
+        handover, open), seed (最初の行の種か None) の並び
     """
     # 報酬の和と歩数は報酬のある行で
     frame = trajectory.frame
@@ -1148,7 +1143,7 @@ def episode_rows(trajectory: Trajectory) -> list[dict]:
         total = float(present.sum())
         last = index[-1]
 
-        # 最後の行で終わり方 (守りで止めた判断, 終了, 打ち切りの順)
+        # 最後の行で終わり方 (止めた判断, 終了, 打ち切りの順)
         result = guard.iloc[last] if guard is not None else None
         if result in STOPPED_RESULTS:
             end = result
@@ -1182,8 +1177,8 @@ def reason_kind(reason: str) -> str:
     Returns
     ----------
     kind: str
-        観測や行動の値と例外の文を除いた文 (例: 観測の要素 0 が範囲の外).
-        知らない形の文はそのまま
+        値と例外の文を除いた文 (例: 観測の要素 0 が範囲の外). 知らない形は
+        そのまま
     """
     # 値の入る形に合えば値を除く
     for pattern, replacement in REASON_KINDS:
@@ -1206,9 +1201,8 @@ def describe_guard(frame: pd.DataFrame) -> dict:
     Returns
     ----------
     guard: dict
-        results (結果ごとの行の数. 知らない結果もそのまま数え, 空は
-        missing), reasons (値を除いた理由の型ごとの行の数と, 最初の理由の
-        文の並び. 多い順)
+        results (結果ごとの行の数. 空は missing), reasons (理由の型ごとの
+        行の数と最初の理由の文. 多い順)
     """
     # 結果ごとの行の数
     results = {}
@@ -1216,7 +1210,7 @@ def describe_guard(frame: pd.DataFrame) -> dict:
         key = "missing" if value is None or pd.isna(value) else str(value)
         results[key] = results.get(key, 0) + 1
 
-    # 理由は ; でつないだものを分け, 値を除いた型で数える
+    # 理由は ; で分け, 値を除いた型で数える
     reasons = {}
     examples = {}
     if "guard_reasons" in frame:
@@ -1251,8 +1245,8 @@ def describe_action_prob(series: pd.Series) -> dict:
     Returns
     ----------
     prob: dict
-        missing (空の数), out_of_range (0 より大きく 1 以下でない値の数.
-        nan と無限大も含む), 範囲の中の値の min, max, mean, std, median
+        missing (空の数), out_of_range (0 < p <= 1 でない値の数), 範囲の中の
+        値の min, max, mean, std, median
     """
     # 空を除いた値を, 範囲の中と外に分ける
     values, missing = float_values(series)
@@ -1269,29 +1263,23 @@ def describe_action_prob(series: pd.Series) -> dict:
 
 def describe_trajectory(trajectory: Trajectory) -> dict:
     """
-    軌跡のエピソード, 長さ, 報酬, 観測と行動, 安全上の制約の結果, 行動を
-    選んだ確率をまとめる関数
+    軌跡の中身をまとめる関数
 
     Parameters
     ----------
     trajectory: Trajectory
-        load_trajectory で読んだ軌跡
+        読んだ軌跡
 
     Returns
     ----------
     summary: dict
         JSON にできる辞書. 主な鍵は次の通り
-        - length, return: エピソードごとの長さと報酬の和の min, max,
-          mean, std, median
-        - ends: 終わり方 (terminated, truncated, stop, handover, open)
-          ごとのエピソードの数
+        - length, return: 長さと報酬の和の min, max, mean, std, median
+        - ends: 終わり方ごとのエピソードの数
         - observations, actions: 観測と行動の要素ごとの値の要約
-        - per_episode: エピソードごとの長さ, 報酬の和, 終わり方 (先頭から
-          MAX_EPISODE_ROWS 件まで)
-        - guard: 安全上の制約の結果ごと, 理由ごとに数えた行数 (guard の
-          列が無ければ None)
-        - action_prob: 行動を選んだ確率について, 欠損の数, 範囲外の数,
-          範囲内の値の要約 (確率の列が無ければ None)
+        - per_episode: エピソードごとの長さ, 報酬の和, 終わり方
+        - guard: 安全上の制約の結果と理由ごとの行数 (無ければ None)
+        - action_prob: 確率の欠損, 範囲外, 範囲の中の要約 (無ければ None)
     """
     # エピソードごとの値
     frame = trajectory.frame
@@ -1356,7 +1344,7 @@ def describe_trajectory(trajectory: Trajectory) -> dict:
         "notes": list(trajectory.notes),
     }
 
-    # 範囲の外の確率 (方策の見積もりに使えない値)
+    # 範囲の外の確率 (見積もりに使えない値)
     prob = summary["action_prob"]
     if prob is not None and prob["out_of_range"]:
         summary["notes"].append(
@@ -1364,7 +1352,7 @@ def describe_trajectory(trajectory: Trajectory) -> dict:
             f"{prob['out_of_range']} 件あります。"
         )
 
-    # エピソードごとの並びは先頭の上限まで (要約の値は全てのエピソードで)
+    # エピソードごとの並びは上限まで (要約は全てのエピソードで)
     if summary["per_episode_truncated"]:
         summary["notes"].append(
             f"エピソードが {len(episodes)} 件あるので、per_episode には先頭"

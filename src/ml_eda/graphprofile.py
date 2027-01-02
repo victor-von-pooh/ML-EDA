@@ -1,8 +1,8 @@
 """
 グラフの分析と気付き
 
-重複した辺や, どこともつながっていない頂点は, 直さずに数を伝える. 間違いか,
-意味のある記録かは, データを持つ人にしか決められないため
+重複した辺やつながっていない頂点は, 直さずに数を伝える. 間違いかどうかはデータを
+持つ人にしか決められないため
 """
 from pathlib import Path
 from typing import Any, Optional
@@ -81,8 +81,7 @@ def joined_ends(graphs: Graphs) -> tuple[np.ndarray, np.ndarray, int]:
     Returns
     ----------
     ends: tuple[np.ndarray, np.ndarray, int]
-        辺の始まりと終わりの番号と, 頂点の数 (頂点の表が全てのグラフで
-        同じなら, グラフごとに別の頂点と数える. 辺の表が同じなら 1 枚分)
+        辺の始まりと終わりの番号と, 頂点の数 (辺の表が全て同じなら 1 枚分)
     """
     # 辺が 1 枚分だけなら, 頂点も 1 枚分
     size = graphs.span("nodes", 0).stop
@@ -100,7 +99,7 @@ def joined_ends(graphs: Graphs) -> tuple[np.ndarray, np.ndarray, int]:
 
 def link_facts(graphs: Graphs) -> dict[str, Any]:
     """
-    重複した辺, 自分に戻る辺, つながっていない頂点などを数える関数
+    重複した辺や自分に戻る辺, つながっていない頂点を数える関数
 
     Parameters
     ----------
@@ -110,12 +109,10 @@ def link_facts(graphs: Graphs) -> dict[str, Any]:
     Returns
     ----------
     facts: dict[str, Any]
-        repeated_edges (余分な行の数 rows と, うち値も同じ行の数
-        same_values), self_loops (始まりと終わりが同じ辺の数), both_ways
-        (逆向きの辺もある辺の数), neighbors (頂点ごとの辺の数の広がり),
-        isolated_nodes (つながっていない頂点の数 count と, 名前の例 names).
-        グラフが 2 枚以上なら全ての合計で, 全てのグラフが同じ辺の表を使う
-        なら 1 枚の数
+        repeated_edges (余分な行の数 rows と, 値も同じ行の数 same_values),
+        self_loops, both_ways (逆向きの辺もある辺の数), neighbors (頂点ごとの
+        辺の数の広がり), isolated_nodes (count と名前の例 names). 辺の表が全てのグラフ
+        で同じなら 1 枚の数
     """
     # 始まりと終わりの組を 1 つの数にして数える
     src, dst, total = joined_ends(graphs)
@@ -125,7 +122,7 @@ def link_facts(graphs: Graphs) -> dict[str, Any]:
     extra = int(rows[""].duplicated().sum())
     same = int(rows.astype(str).duplicated().sum())
 
-    # つながっている頂点は, 自分以外の頂点との辺があるもの
+    # つながっている頂点は, 自分以外との辺があるもの
     loops = src == dst
     counts = np.bincount(
         np.concatenate([src[~loops], dst[~loops]]), minlength=total
@@ -151,7 +148,7 @@ def shared_names(graphs: Graphs) -> list[str]:
     """
     つながりの違う 2 つ以上の網に出てくる, 頂点の名前を返す関数
 
-    番号だけの名前は, 違う網でも 0 から付けるのが普通なので数えない
+    番号だけの名前は違う網でも 0 から付けるので数えない
 
     Parameters
     ----------
@@ -163,7 +160,7 @@ def shared_names(graphs: Graphs) -> list[str]:
     names: list[str]
         頂点の名前 (初めに出てきた順)
     """
-    # 網が 1 つなら無い. 頂点の表が全てのグラフで同じなら, 数えるまでもない
+    # 網が 1 つか, 頂点の表が全てのグラフで同じなら数えるまでもない
     if graphs.networks.max() == 0 or graphs.node_starts is None:
         return []
     names = pd.Series(graphs.node_names, dtype=object).astype(str)
@@ -231,7 +228,7 @@ def link_findings(graphs: Graphs, facts: dict[str, Any]) -> list[dict]:
 
 def missing_places(graphs: Graphs, part: str, rows: np.ndarray) -> str:
     """
-    値の無い行がどこにあるかを, 元の名前で書いた文を返す関数
+    値の無い行がどこにあるかを, 元の名前で書く関数
 
     Parameters
     ----------
@@ -245,10 +242,9 @@ def missing_places(graphs: Graphs, part: str, rows: np.ndarray) -> str:
     Returns
     ----------
     text: str
-        グラフごとに別の行なら, グラフの数と名前の例. 1 枚か, 全てのグラフが
-        同じ表を使うなら, 頂点の名前か辺の両端の例
+        グラフごとに別の行ならグラフの数と名前の例, それ以外は頂点か辺の例
     """
-    # 行ごとのグラフの番号 (グラフの値は, 1 行が 1 枚)
+    # 行ごとのグラフの番号 (グラフの値は 1 行が 1 枚)
     held, starts = rows, {
         "nodes": graphs.node_starts, "edges": graphs.edge_starts
     }.get(part)
@@ -272,7 +268,7 @@ def missing_places(graphs: Graphs, part: str, rows: np.ndarray) -> str:
 
 def missing_findings(data: Data) -> list[dict]:
     """
-    学習に使う列に, 値の無い行があることについての気付きを返す関数
+    学習に使う列に値の無い行があるときの気付きを返す関数
 
     Parameters
     ----------
@@ -287,8 +283,7 @@ def missing_findings(data: Data) -> list[dict]:
     # 循環の import を避けるため, ここで読む
     from ml_eda.graphset import COUNTED, PART_LABELS, chosen_columns
 
-    # 選ばなくても書き出す列だけを見る. 行ごとに違う文の列などは, 選ばなければ
-    # 学習に使わない
+    # 選ばなくても書き出す列だけを見る
     graphs = data.graphs
     held = {*COUNTED, *graphs.nodes.columns, *graphs.edges.columns}
     frames = {
@@ -313,7 +308,7 @@ def missing_findings(data: Data) -> list[dict]:
     if len(found) > EXAMPLES:
         listed += f"。ほかに {len(found) - EXAMPLES:,} 列にもあります"
 
-    # 欠けた値に入れる数は, 書き出し (coded) と同じ
+    # 欠けた値に入れる数は書き出し (coded) と同じ
     numeric = {pd.api.types.is_numeric_dtype(frames[part][name])
                for part, name, _ in found}
     code = "どの種類とも違う番号"
@@ -324,7 +319,7 @@ def missing_findings(data: Data) -> list[dict]:
     findings = [finding(
         "warning", "graph_missing_values",
         f"値の無い行があります。{listed}。学習では、{kept}値の無い所を{filled}"
-        "として計算します。値があるかどうかは、名前の終わりに _known を付けた値 "
+        "として計算します。値があるかどうかは名前の終わりに _known を付けた値 "
         "(1 か 0) で分かるので、答えにする列なら、値のある所だけで学習できます。"
         "間違って空になっているなら、元の表に値を入れてから、選び直してください。",
         []
@@ -357,15 +352,15 @@ def network_findings(graphs: Graphs, group: str) -> list[dict]:
     if networks == 1:
         findings.append(finding(
             "info", "graph_one_network",
-            f"{count:,} 枚のグラフは、頂点と辺のつながりが全て同じなので、1 つの"
-            "網を何度も記録したものです。学習していない網でも当たるかは、この"
+            f"{count:,} 枚のグラフは頂点と辺のつながりが全て同じなので、1 つの"
+            "網を何度も記録したものです。学習していない網でも当たるかはこの"
             "データでは確認できません。", [NETWORK_COLUMN]
         ))
     elif networks < count:
         findings.append(finding(
             "info", "graph_same_networks",
             f"{count:,} 枚のグラフの中に、頂点と辺のつながりが同じものがあり、"
-            f"元の網は {networks:,} 個です。どれが同じ網かは、列 "
+            f"元の網は {networks:,} 個です。どれが同じ網かは列 "
             f"{NETWORK_COLUMN} の番号で分かります。同じ網が学習用とテスト用の"
             "両方に入ると、学習していない網でも当たるかが分からなくなります。",
             [NETWORK_COLUMN]
@@ -375,7 +370,7 @@ def network_findings(graphs: Graphs, group: str) -> list[dict]:
         findings.append(finding(
             "info", "graph_same_nodes",
             "全てのグラフが同じ頂点を使い、つながりだけが違います。学習していない"
-            "頂点でも当たるかは、このデータでは確認できません。", []
+            "頂点でも当たるかはこのデータでは確認できません。", []
         ))
     elif names:
         findings.append(finding(
@@ -401,8 +396,8 @@ def dividing_values(graphs: Graphs) -> Optional[tuple[str, int]]:
     Returns
     ----------
     found: Optional[tuple[str, int]]
-        列の名前と, 分けた枚数. 頂点の表と辺の表の両方にあり, どの辺の値も
-        両端の頂点の値と同じ列 (無ければ None)
+        列の名前と分けた枚数. 頂点と辺の両方にあり, どの辺の値も両端と同じ列
+        (無ければ None)
     """
     for name in graphs.nodes.columns:
         if name not in graphs.edges.columns:
@@ -431,8 +426,7 @@ def dividing_findings(data: Data) -> list[dict]:
     Returns
     ----------
     findings: list[dict]
-        気付きの並び. 分け方が名前や設定で決まっているときと, 1 枚のグラフ
-        で, 分けられる列も無いときは空
+        気付きの並び (分けられないときは空)
     """
     # 1 枚として読んだが, 分けることもできる表
     findings: list[dict] = []
@@ -478,12 +472,12 @@ def value_columns(frame: pd.DataFrame, seed: int) -> dict[str, dict]:
     frame: pd.DataFrame
         頂点か辺の値の表
     seed: int
-        見本を選ぶ乱数のシード
+        乱数のシード
 
     Returns
     ----------
     columns: dict[str, dict]
-        列の名前から, 分析の結果 (行が多ければ, 無作為に選んだ見本で求める)
+        列の名前から, 分析の結果
     """
     if len(frame) > COLUMN_ROWS:
         frame = frame.sample(COLUMN_ROWS, random_state=seed)
@@ -503,16 +497,15 @@ def describe_graphs(data: Data, seed: int = 0) -> dict[str, Any]:
     data: Data
         グラフのデータ
     seed: int = 0
-        見本を選ぶ乱数のシード
+        乱数のシード
 
     Returns
     ----------
     result: dict[str, Any]
-        count (グラフの数), networks (元の網の数), files (頂点, 辺, グラフの
-        表のファイル), name_columns (両端などに使った列), shared (全てのグラフで
-        同じ表を使うもの. nodes か edges), nodes と edges (グラフごとの数の
-        広がり), node_columns と edge_columns (値の列ごとの統計), link_facts の
-        数, findings (気付き)
+        count (グラフの数), networks (元の網の数), files, name_columns (両端
+        などに使った列), shared (全てのグラフで同じ表), nodes と edges (グラフ
+        ごとの数の広がり), node_columns と edge_columns (列ごとの統計),
+        link_facts の数, findings (気付き)
     """
     graphs = data.graphs
     facts = link_facts(graphs)
@@ -545,12 +538,12 @@ def describe_graphs(data: Data, seed: int = 0) -> dict[str, Any]:
 
 def table_finding(frame: pd.DataFrame) -> Optional[dict]:
     """
-    普通の表として読んだ表が, 辺の表としても読めるときの気付きを返す関数
+    普通の表として読んだ表が, 辺の表にも見えるときの気付きを返す関数
 
     Parameters
     ----------
     frame: pd.DataFrame
-        表 (大きな網では, 同じ頂点が離れた行に出てくるので全ての行)
+        表 (見本ではなく全ての行)
 
     Returns
     ----------
@@ -576,7 +569,7 @@ def table_finding(frame: pd.DataFrame) -> Optional[dict]:
 
 def graph_finding(data: Data) -> Optional[dict]:
     """
-    グラフとして読んだものを, 普通の表として読み直す方法の気付きを返す関数
+    グラフを普通の表として読み直す方法の気付きを返す関数
 
     Parameters
     ----------

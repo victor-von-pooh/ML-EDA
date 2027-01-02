@@ -64,7 +64,7 @@ def found_codes(data: object) -> dict[str, str]:
 def test_columns_are_read_and_exported(tmp_path: Path) -> None:
     """
     表の数と文字の列が点群の行に付き, 点群と一緒に書き出せる. 読み込みが作る列と
-    同じ名前は, 後ろに _ を付ける
+    同じ名前は後ろに _ を付ける
     """
     root = tmp_path / "boxes"
     heights = write_boxes(root, [f"{index:02}.xyz" for index in range(8)])

@@ -1,13 +1,11 @@
 """
-点群のファイルの中に, 座標と並べて書いた点ごとの値 (.ply の property float pressure な
-ど) を, 点群と組にした配列として読む部品
+点群のファイルの中に, 座標と並べて書いた点ごとの値 (.ply の property float pressure
+など) を, 点群と組にした配列として読む部品
 
-- 座標, 色, 法線のほかの列を, 点ごとの値とみなす. ux, uy, uz や f_dc_0, f_dc_1, f_dc_2
-  のように 1 つの量を分けて書いた列は, 1 点に 3 個の値としてまとめる
-- 表の列には shape/000.ply/pressure のように, ファイルの場所と値の名前を書く. 中身は使う
-  ときに読む
-- 正解がほかにあるデータと, 全ての点で同じ値は, 書き出しの下書きに入れない. 強度や印の列
-  を持つファイルは多く, 今まで読めていたデータの課題を変えないため
+- 座標, 色, 法線のほかの列を点ごとの値とみなす. ux, uy, uz のように 1 つの量を分け
+  て書いた列は, 1 点に 3 個の値としてまとめる
+- 表の列には shape/000.ply/pressure のように書き, 中身は使うときに読む
+- 正解がほかにあるデータと, 全ての点で同じ値は書き出しの下書きに入れない
 """
 import re
 from pathlib import Path
@@ -23,7 +21,7 @@ from ml_eda.paired import (
     CLOUD_LAYOUT, Group, describe_group, free_column, material_name
 )
 
-# 値とみなさない列. 詰めた色と透明度は, 色の列があるときだけ
+# 値とみなさない列 (詰めた色と透明度は色の列があるときだけ)
 PACKED_COLORS = ("rgb", "rgba", "alpha", "a")
 
 # 1 つの量を分けて書いた列の名前. 前半が量の名前
@@ -37,13 +35,13 @@ class Field(NamedTuple):
     Attributes
     ----------
     columns: list[str]
-        まとめた列の名前 (1 点に 1 個の値なら 1 つ)
+        まとめた列の名前
     shape: tuple[int, ...]
         配列の形
     dtype: Any
         型
     low: float
-        最小 (数でない値は除く. 数の値が無ければ inf)
+        最小 (数の値が無ければ inf)
     high: float
         最大 (数の値が無ければ -inf)
     """
@@ -66,19 +64,19 @@ def value_columns(names: Sequence[str]) -> dict[str, list[str]]:
     Returns
     ----------
     groups: dict[str, list[str]]
-        値の名前から, まとめる列の名前. x, y, z が全てそろう量と, 番号が 0 か 1 から続
-        く量だけをまとめる. まとめた名前がほかの列と重なれば, 分けたままにする
+        値の名前から, まとめる列の名前. x, y, z がそろう量と, 番号が続く量だけを
+        まとめ, 名前がほかの列と重なれば分けたままにする
     """
     known = {*"xyz"}
     for keys in (*COLOR_KEYS, *NORMAL_KEYS):
         if {*keys} <= {*names}:
             known.update(keys)
             known.update(PACKED_COLORS if keys in COLOR_KEYS else ())
-    # (PCD は, 詰め物の列を _ と書く. 数が 2 つ以上なら __0, __1 の列になる)
+    # (PCD は詰め物の列を _ や __0 と書く)
     rest = [name for name in names
             if name not in known and name.strip("_0123456789")]
 
-    # 分けて書いた量の候補. 前半と区切りが同じ列を集める
+    # 分けて書いた量の候補 (前半と区切りが同じ列)
     parts: dict[tuple[str, str, bool], dict[str, str]] = {}
     for name in rest:
         match = PARTED.fullmatch(name)
@@ -120,7 +118,7 @@ def field_array(table: dict, columns: list[str]) -> np.ndarray:
     Returns
     ----------
     array: np.ndarray
-        (点の数) か, 2 つ以上の列なら (点の数, 列の数) の配列
+        (点の数) か (点の数, 列の数) の配列
     """
     array = np.asarray(table[columns[0]]) if len(columns) == 1 else (
         np.stack([table[name] for name in columns], axis=1)
@@ -141,7 +139,7 @@ def cloud_fields(table: dict) -> dict[str, Field]:
     Returns
     ----------
     fields: dict[str, Field]
-        値の名前から, 列と形と範囲 (座標と色と法線だけの点群なら空)
+        値の名前から, 列と形と範囲
     """
     fields = {}
     for name, columns in value_columns([*table]).items():
@@ -164,12 +162,12 @@ def read_cloud_values(path: Union[str, Path], name: str) -> np.ndarray:
     path: Union[str, Path]
         点群のファイル
     name: str
-        値の名前. ux, uy, uz のように分けて書いた量は u
+        値の名前 (ux, uy, uz のように分けて書いた量は u)
 
     Returns
     ----------
     values: np.ndarray
-        (点の数) か (点の数, 1 点の値の数) の配列 (点群のファイルの順)
+        (点の数) か (点の数, 1 点の値の数) の配列
 
     Raises
     ----------
@@ -202,18 +200,18 @@ def attach_fields(
     items: list[str]
         行ごとの点群の場所
     fields: list[dict[str, Field]]
-        行ごとの cloud_fields の結果 (読めない点群は空)
+        行ごとの cloud_fields の結果
     records: list[dict]
-        組にした .npy の記録 (describe_group. 名前を重ねないために使う)
+        組にした .npy の記録 (名前を重ねないために使う)
     answered: bool
-        クラスのフォルダか, 正解の表か, 組にした .npy があるか
+        正解がほかにあるか
 
     Returns
     ----------
     attached: tuple[pd.DataFrame, list[dict]]
-        列を足した表と, 値ごとの記録. describe_group の記録に, columns_inside (まと
-        めた列の名前) と, 書き出しの下書きに入れないなら aside (全ての点で同じ値なら
-        constant, ほかは answered) を足したもの
+        列を足した表と, 値ごとの記録. describe_group の記録に columns_inside
+        (まとめた列の名前) と, 下書きに入れないなら aside (constant か
+        answered) を足したもの
     """
     # 点群の件の順に初めて出てきた順
     names = [*dict.fromkeys(name for held in fields for name in held)]

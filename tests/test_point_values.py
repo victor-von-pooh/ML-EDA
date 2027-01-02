@@ -145,9 +145,9 @@ def check_pairs(arrays: dict[str, np.ndarray], name: str) -> None:
     Parameters
     ----------
     arrays: dict[str, np.ndarray]
-        材料の名前から配列
+        入力データの名前から配列
     name: str
-        値の材料の名前
+        値の入力データの名前
 
     Returns
     ----------
@@ -217,7 +217,7 @@ def test_matrices_are_laid_out_by_rows(
     assert record["along"] == "points" and record["shape"][1] == width
     assert record["value_shape"] == [*sides] and not record["odd"]
     message = found_codes(data)["paired_arrays"]["message"]
-    assert (f"1 点に {sides[0]} x {sides[1]} の値は、行ごとに並べて、{width} 個の"
+    assert (f"1 点に {sides[0]} x {sides[1]} の値は行ごとに並べて、{width} 個の"
             "値にします。") in message
     recipe = draft(data, item_steps=PICK)
     arrays = written(data, tmp_path / "out", recipe)
@@ -319,7 +319,7 @@ def test_new_values_use_their_cloud(tmp_path: Path) -> None:
 
 def test_wrong_counts_are_left_out(tmp_path: Path) -> None:
     """
-    値の数が点の数と違う件は, 理由を伝え, 下書きの手順で除いて書き出すか. 除か
+    値の数が点の数と違う件は理由を伝え, 下書きの手順で除いて書き出すか. 除か
     なければ止まるか
     """
     data, record = load_clouds(
@@ -340,7 +340,7 @@ def test_wrong_counts_are_left_out(tmp_path: Path) -> None:
     sizes = [len(load_dataset(tmp_path / "out").materials(split)["x"])
              for split in ("train", "valid", "test")]
     assert sum(sizes) == COUNT - 2
-    with pytest.raises(ValueError, match="材料 pressure: "):
+    with pytest.raises(ValueError, match="入力データ pressure: "):
         export_dataset(data, {**recipe, "steps": []}, tmp_path / "bad")
 
 
@@ -403,7 +403,7 @@ def test_along_points_decides_by_majority() -> None:
     assert (along.values, along.different, along.near) == (True, [2], False)
     along = along_points({0: (11, 3, 3), 1: (21, 3, 3)}, counts)
     assert (along.values, along.near) == (False, True)
-    # 写真のような配列は, 数が近くても書き間違いとみなさない
+    # 写真のような配列は数が近くても書き間違いとみなさない
     along = along_points({0: (11, 32, 3), 1: (21, 32, 3)}, counts)
     assert (along.values, along.near) == (False, False)
     along = along_points({3: (5,)}, counts)

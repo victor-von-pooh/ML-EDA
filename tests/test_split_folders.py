@@ -92,7 +92,7 @@ def exported(data: Data, folder: Path) -> dict[str, np.ndarray]:
     Returns
     ----------
     held: dict[str, np.ndarray]
-        入力 (x), 正解 (y), 残りの材料の配列の, 1 件ごとの先頭の値
+        モデルの入力 (x), 正解 (y), 残りの入力データの配列の, 1 件ごとの先頭の値
     """
     export_dataset(data, {
         **profile(data)["items"]["recommended"], "item_steps": [],
@@ -169,7 +169,7 @@ def test_written_as_divided(
 ) -> None:
     """
     分けたフォルダの名前を列に入れ, その列を選ぶと, フォルダのとおりに書き出せること
-    を確認する関数. 名前の列は, 目的変数にもグループにも勧めない
+    を確認する関数. 名前の列は目的変数にもグループにも勧めない
 
     Parameters
     ----------

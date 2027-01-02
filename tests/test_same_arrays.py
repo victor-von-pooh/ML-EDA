@@ -129,10 +129,10 @@ def test_shared_axes_are_left(
     held = {item["code"]: item["message"]
             for item in profile(data)["findings"]}
     same = "、".join(sorted(name for name in kinds if name in axes))
-    assert f"{same} は、調べた全ての件で同じ値なので" in held["array_kinds"]
+    assert f"{same} は調べた全ての件で同じ値なので" in held["array_kinds"]
     if found[1] is None:
         told = "選べる配列: heat、moved)" if "heat" in kinds else (
-            f"正解にする配列がありません ({same} は、調べた全ての件で同じ値です)。"
+            f"正解にする配列がありません ({same} は調べた全ての件で同じ値です)。"
         )
         assert told in held["no_target_array"]
 
@@ -167,10 +167,10 @@ def test_only_y_varies(tmp_path: Path, layout: str) -> None:
     assert sides(data) == ("y", None, ["x"])
     told = {item["code"]: item["message"]
             for item in profile(data)["findings"]}["no_target_array"]
-    assert "(x は、調べた全ての件で同じ値です)" in told
+    assert "(x は調べた全ての件で同じ値です)" in told
     assert "y だけを使う課題" in told
 
-    # x から y を求める読み方は, 選べば今までどおり
+    # x から y を求める読み方は選べば今までどおり
     data = load_data(tmp_path, folders="pair", target="y")
     assert sides(data) == ("x", "y", [])
 

@@ -286,7 +286,7 @@ def test_two_arrays(tmp_path: Path) -> None:
     truth = exported(data, tmp_path / "xy_out").arrays("train")
     np.testing.assert_array_equal(truth[0][:, 0], truth[1][:, 0])
 
-    # 1 つだけの配列は, .npy 1 つと同じ. フォルダの名前はクラスになる
+    # 1 つだけの配列は.npy 1 つと同じ. フォルダの名前はクラスになる
     for folder in ("ng", "ok"):
         write_runs(tmp_path / "classes" / folder, "{item:03}", 8,
                    {"arr_0": (4, 5)})
@@ -340,7 +340,7 @@ def test_not_items(tmp_path: Path) -> None:
     message = found(data)["array_kinds"]["message"]
     assert "先頭の軸の番号" in message and "1 つの .npz を" not in message
 
-    # .npz が 1 つだけのフォルダは, 今までどおりそのファイルを選んでもらう
+    # .npz が 1 つだけのフォルダは今までどおりそのファイルを選んでもらう
     root = write_runs(tmp_path / "one", count=1)
     words = "その .npz を選んでください"
     with pytest.raises(ValueError, match=words):
@@ -442,7 +442,7 @@ def test_times(tmp_path: Path) -> None:
 def test_complex_and_real(tmp_path: Path) -> None:
     """
     複素数の波と実数の材質を一緒に入れた .npz も, .npy を入れたフォルダと同じ値で読め
-    ることを確認する関数. 同じ種類の中で混ざった件は, .npz の名前で伝える
+    ることを確認する関数. 同じ種類の中で混ざった件は.npz の名前で伝える
 
     Parameters
     ----------
@@ -611,7 +611,7 @@ def test_whole_is_read_directly(
 
 def test_values(tmp_path: Path) -> None:
     """
-    1 件に 1 つの値 (計算の速さや材料の名前) を一緒に入れた .npz では, その値が表の
+    1 件に 1 つの値 (計算の速さや入力データの名前) を一緒に入れた .npz では, その値が表の
     列になり, 正解にも使えることを確認する関数
 
     Parameters

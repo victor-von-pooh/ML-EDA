@@ -110,7 +110,7 @@ def test_files_give_same_conversations(
     elif name.endswith("json"):
         path.write_text(json.dumps(rows), encoding="utf-8")
     elif name.endswith("csv"):
-        # 並びは, Python の書き方 ('role': 'user') の文字になる
+        # 並びは Python の書き方 ('role': 'user') の文字になる
         pd.DataFrame(rows).to_csv(path, index=False)
     else:
         pytest.importorskip("pyarrow")

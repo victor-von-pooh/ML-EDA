@@ -24,12 +24,11 @@ SHORTER = 0.2
 # 当てはめた部分語の区切り (同じ語彙は 1 度だけ作る)
 SUBWORD_CACHE: dict[str, Any] = {}
 
-# 読み込んだ既製のモデルの tokenizer (モデルの名前と revision ごとに 1 度だけ)
+# 読み込んだ学習済みのモデルの tokenizer (名前と revision ごとに 1 度だけ)
 PRETRAINED_CACHE: dict[tuple[str, Optional[str]], Any] = {}
 
-# 既製のモデルの tokenizer を入れる入れ方. extra の名前ではなくパッケージを
-# 挙げる. ML-EDA を git や path から入れたアプリの環境では, extra の形で入れ
-# 直しても何も入らないため. 中身は extra huggingface と同じ
+# 学習済みのモデルの tokenizer を入れる入れ方. git や path から入れた環境では
+# extra の形で入れ直しても何も入らないので, パッケージを挙げる
 PRETRAINED_INSTALL = 'pip install "transformers>=4.40" "sentencepiece>=0.2"'
 
 # コミットのハッシュ (revision を固定した値)
@@ -41,7 +40,7 @@ LOGGER = logging.getLogger(__name__)
 
 def has_subword() -> bool:
     """
-    部分語の区切りに使うライブラリ (tokenizers) があるかを返す関数
+    部分語に使うライブラリ (tokenizers) があるかを返す関数
 
     Parameters
     ----------
@@ -52,7 +51,7 @@ def has_subword() -> bool:
     available: bool
         tokenizers を読み込めるか
     """
-    # 入っていない場合は部分語の候補の除外
+    # 無ければ部分語を候補から外す
     try:
         import tokenizers  # noqa: F401
     except ImportError:
@@ -78,14 +77,13 @@ def fit_subword(texts: list[str], size: int) -> str:
         区切りの JSON (レシピに保存する)
     """
     # 0 は埋め草, 1 は語彙に無い語. 空白と記号で区切ってから部分語へ
-    # (1 つの部分語は 16 文字まで)
     from tokenizers import Tokenizer, models, pre_tokenizers, trainers
 
     tokenizer = Tokenizer(models.BPE(unk_token="<unk>"))
     tokenizer.pre_tokenizer = pre_tokenizers.Sequence([
         pre_tokenizers.Metaspace(), pre_tokenizers.Punctuation()
     ])
-    # 文字も語彙の上限に含める (多い文字から. 外れた文字は語彙に無い語)
+    # 文字も語彙の上限に含める (外れた文字は語彙に無い語)
     size = max(int(size), 3)
     trainer = trainers.BpeTrainer(
         vocab_size=size, special_tokens=["<pad>", "<unk>"],
@@ -156,12 +154,12 @@ def round_length(tokens: float) -> int:
     Parameters
     ----------
     tokens: float
-        1 つの文のトークンの数 (95 % 点)
+        1 つの文のトークンの数
 
     Returns
     ----------
     length: int
-        8 の倍数に切り上げた長さ (8 以上 512 以下)
+        8 の倍数に切り上げた長さ
     """
     # 8 の倍数は計算の効率のため
     length = int(min(MAX_LENGTH, max(8, math.ceil(tokens / 8) * 8)))
@@ -187,13 +185,13 @@ def measure(
     lowercase: bool
         小文字にするか
     size: int
-        部分語の語彙の大きさ (char と word では使わない)
+        部分語の語彙の大きさ
 
     Returns
     ----------
     result: dict
         unit, vocabulary (語彙の大きさ), tokens_mean, tokens_p95,
-        unknown_rate, length (勧める長さ), truncated_rate, max_tokens
+        unknown_rate, length, truncated_rate, max_tokens
     """
     # 語彙に無いトークンは 1 番
     from ml_eda.itemprep import encode_tokens, fit_vocabulary
@@ -236,7 +234,7 @@ def unit_label(candidate: dict) -> str:
     Returns
     ----------
     label: str
-        文字, 語, 部分語 (部分語は語彙の大きさも)
+        文字, 語, 部分語 (語彙の大きさも)
     """
     # 部分語は語彙の大きさで区別
     names = {"char": "文字", "word": "語", "subword": "サブワード"}
@@ -254,7 +252,7 @@ def recommend(candidates: list[dict]) -> tuple[dict, str]:
     Parameters
     ----------
     candidates: list[dict]
-        measure の結果 (1 つ以上)
+        measure の結果
 
     Returns
     ----------
@@ -263,8 +261,7 @@ def recommend(candidates: list[dict]) -> tuple[dict, str]:
     reason: str
         勧めた理由 (画面に出す)
     """
-    # 語彙に無い語が少ない候補を語彙の小さい順にたどり, 並びが 2 割以上
-    # 短くなる場合だけ大きい語彙へ
+    # 語彙の小さい順にたどり, 並びが 2 割以上短くなるときだけ大きい語彙へ
     usable = [c for c in candidates if c["unknown_rate"] <= UNKNOWN_LIMIT]
     if not usable:
         best = min(candidates, key=lambda c: c["unknown_rate"])
@@ -292,7 +289,7 @@ def recommend(candidates: list[dict]) -> tuple[dict, str]:
             )
         else:
             reason = (
-                f"{unit_label(best)}は、語彙に無い語が 1 % 以下で、語彙の"
+                f"{unit_label(best)}は語彙に無い語が 1 % 以下で、語彙の"
                 f"小さい{unit_label(previous)}より並びが 2 割以上短い "
                 f"(95 % の文が {best['tokens_p95']:.0f} 個以下。"
                 f"{unit_label(previous)}は {previous['tokens_p95']:.0f} 個)"
@@ -311,9 +308,9 @@ def compare_tokenizers(
     Parameters
     ----------
     texts: list[str]
-        文 (空の文は除く)
+        文
     seed: int = 0
-        見本を選び, 分ける乱数のシード
+        乱数のシード
     sample: int = COMPARE_SAMPLE
         比べる見本の件数の上限
 
@@ -321,7 +318,7 @@ def compare_tokenizers(
     ----------
     result: dict
         candidates (区切り方ごとの measure の結果), recommended
-        (vocabulary の手順), reason (勧めた理由), notes (注意)
+        (vocabulary の手順), reason, notes
     """
     # 見本を 8 対 2 に分け, 8 割で語彙の作成, 2 割で計測
     values = [str(text) for text in texts if str(text).strip()]
@@ -340,11 +337,11 @@ def compare_tokenizers(
     test_texts = [values[int(k)] for k in order[cut:]]
     notes = []
     if len(test_texts) < 10:
-        # 少ない文は, 語彙を作った文での計測 (語彙に無い割合は甘くなる)
+        # 少ない文は語彙を作った文での計測 (語彙に無い割合は甘くなる)
         fit_texts = test_texts = values
         notes.append("文が少ないので、語彙を作った文で測りました。")
 
-    # 部分語は語彙の大きさを変えての比較 (文字の種類より十分に大きいもの)
+    # 部分語は語彙の大きさを変えて比べる
     kinds = len({c for text in fit_texts for c in text.lower()})
     units = [("char", 0), ("word", 0)]
     if has_subword():
@@ -359,7 +356,7 @@ def compare_tokenizers(
     candidates: list[dict] = []
     for unit, size in units:
         measured = measure(unit, fit_texts, test_texts, True, size)
-        # 文が少なく語彙が上限まで育たない場合は, 同じ部分語を 1 つに
+        # 語彙が上限まで育たないときは, 同じ部分語を 1 つに
         grown = [c["vocabulary"] for c in candidates if c["unit"] == unit]
         if unit == "subword" and measured["vocabulary"] in grown:
             continue
@@ -380,8 +377,7 @@ def compare_tokenizers(
 
 def has_pretrained() -> bool:
     """
-    既製のモデルの tokenizer と feature extractor に使うライブラリ
-    (transformers) があるかを返す関数
+    学習済みのモデルに使うライブラリ (transformers) があるかを返す関数
 
     Parameters
     ----------
@@ -402,14 +398,14 @@ def has_pretrained() -> bool:
 
 def pretrained_tokenizer(model: str, revision: Optional[str]) -> Any:
     """
-    既製のモデルの tokenizer を読み込む関数 (配布元のコードは動かさない)
+    学習済みのモデルの tokenizer を読み込む関数 (配布元のコードは動かさない)
 
     Parameters
     ----------
     model: str
-        モデルの名前 (Hugging Face の名前か, 保存したディレクトリ)
+        モデルの名前 (Hugging Face の名前か, ディレクトリ)
     revision: Optional[str]
-        revision (ブランチ, タグ, コミットのハッシュ. None なら既定)
+        revision (None なら既定)
 
     Returns
     ----------
@@ -428,7 +424,7 @@ def pretrained_tokenizer(model: str, revision: Optional[str]) -> Any:
         return tokenizer
     if not has_pretrained():
         raise ValueError(
-            "既製のモデルの tokenizer には transformers が必要です "
+            "学習済みのモデルの tokenizer には transformers が必要です "
             f"({PRETRAINED_INSTALL})。"
         )
     from transformers import AutoTokenizer
@@ -445,7 +441,7 @@ def pretrained_tokenizer(model: str, revision: Optional[str]) -> Any:
         local = Path(model).expanduser()
         shown = local.name if local.is_absolute() or local.is_dir() else model
         raise ValueError(
-            f"既製のモデル {shown} の tokenizer を読めませんでした。"
+            f"学習済みのモデル {shown} の tokenizer を読めませんでした。"
             "モデルの名前とリビジョンが正しいか (Hugging Face の名前の場合は、"
             "ネットワークに接続できるかも) を確認してください。配布元のコードを"
             "動かす必要のある tokenizer は使えません。"
@@ -462,8 +458,7 @@ def pinned_revision(
     filename: str = "tokenizer_config.json"
 ) -> Optional[str]:
     """
-    読み込んだ tokenizer か feature extractor の revision を, コミットの
-    ハッシュに固定する関数
+    読み込んだ revision を, コミットのハッシュに固定する関数
 
     Parameters
     ----------
@@ -472,14 +467,14 @@ def pinned_revision(
     revision: Optional[str]
         書かれた revision (None なら既定)
     filename: str = "tokenizer_config.json"
-        読み込みで手元のキャッシュに入る設定のファイルの名前 (feature
-        extractor は preprocessor_config.json)
+        キャッシュに入る設定のファイルの名前 (feature extractor は
+        preprocessor_config.json)
 
     Returns
     ----------
     pinned: Optional[str]
-        手元のキャッシュから分かるコミットのハッシュ. 分からない場合 (保存
-        したディレクトリなど) は書かれた revision
+        キャッシュから分かるコミットのハッシュ (分からなければ書かれた
+        revision)
     """
     # ハッシュならそのまま. 保存したディレクトリは revision を持たない
     pinned = revision
@@ -488,8 +483,7 @@ def pinned_revision(
     if Path(model).expanduser().is_dir():
         return pinned
 
-    # 読み込み後のキャッシュのパス (snapshots/<ハッシュ>/...) からハッシュを
-    # 取る
+    # キャッシュのパス (snapshots/<ハッシュ>/...) からハッシュを取る
     try:
         from huggingface_hub import try_to_load_from_cache
 

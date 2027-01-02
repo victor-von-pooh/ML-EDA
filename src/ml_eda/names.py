@@ -1,13 +1,9 @@
-# 画面に出す日本語の名前の表. 前処理の手順と引数, 列の型, データの種類,
-# 項目の種類, データセットの形, 読み込みと読み込みの設定, 分割のしかた,
-# 正解の出どころ, エピソードの終わり方, 安全上の制約の結果の名前はこの
-# 1 か所にだけ置き, このライブラリの文と ML-Fathom などの画面はここから
-# 読む. キーは保存するレシピ, 分析の結果, データセットの説明に書く名前で,
-# 変えない.
+# 画面に出す日本語の名前の表. 名前はこの 1 か所にだけ置き, このライブラリの文と
+# ML-Fathom などの画面はここから読む. キーは保存するレシピ, 分析の結果, データ
+# セットの説明に書く名前で, 変えない.
 
-# 前処理の手順の名前 (キーは表の手順 STEPS, 1 件ごとの前処理 ITEM_STEPS,
-# 正解の手順 TARGET_STEPS の op. normalize_text は表の手順と 1 件ごとの前処理
-# に, pretrained_tokenizer は 1 件ごとの前処理と正解の手順にある)
+# 前処理の手順の名前 (キーは STEPS, ITEM_STEPS, TARGET_STEPS の op. 2 つの種類
+# に入る手順もある)
 STEP_NAMES = {
     # 表の手順
     "aggregate_rows": "行の集計",
@@ -37,18 +33,18 @@ STEP_NAMES = {
     "raw_values": "元の数のまま使う",
     "normalize": "画素の正規化",
     "vocabulary": "語彙の作成とトークン化",
-    "pretrained_tokenizer": "既製のモデルの tokenizer でトークン化",
+    "pretrained_tokenizer": "学習済みのモデルの tokenizer でトークン化",
     "resize_mask": "マスクのリサイズ",
     "sample_points": "点の数の統一",
     "normalize_cloud": "点群の正規化",
     "resample": "リサンプリング",
     "mix_channels": "チャンネル数の統一",
     "fix_length": "長さの統一",
-    "pretrained_feature_extractor": "既製のモデルの特徴の抽出",
-    "pretrained_image_processor": "既製のモデルの画像の前処理",
+    "pretrained_feature_extractor": "学習済みのモデルの特徴の抽出",
+    "pretrained_image_processor": "学習済みのモデルの画像の前処理",
     "standardize_array": "配列の標準化",
     "coarsen_array": "格子を粗くする",
-    # 正解の手順 (pretrained_tokenizer は 1 件ごとの前処理と同じ名前)
+    # 正解の手順
     "segment_frames": "区間を刻みごとのクラスに変換",
     "align_audio": "正解の音声を入力にそろえる",
     "align_array": "正解の配列をそろえる",
@@ -82,10 +78,8 @@ KIND_NAMES = {
     "reactions": "反応の表",
 }
 
-# 項目の種類の名前 (キーはバージョン 2 と 3 のデータセットの説明の
-# entries.<名前>.kind. 書き出しが書く種類と, 形を決めてある種類の全て.
-# model_inputs の target_kind も同じ表で名前を引くので, 区間の正解の
-# segments, 音声の正解の audio, 数値の配列の正解の array も載せる)
+# 項目の種類の名前 (キーはデータセットの説明の entries.<名前>.kind.
+# model_inputs の target_kind もここから引くので, 正解の種類も載せる)
 ENTRY_KIND_NAMES = {
     "image": "画像",
     "mask": "領域",
@@ -104,9 +98,7 @@ ENTRY_KIND_NAMES = {
 }
 
 
-# データセットの形の名前 (キーは書き出したデータセットの形. table はバージョン
-# 1 の表, items はバージョン 2 と 3 のファイルの組, group はバージョン 2 の
-# role: group のクラスタリングの表)
+# データセットの形の名前 (キーは書き出したデータセットの形)
 DATASET_FORM_NAMES = {
     "table": "表",
     "items": "ファイルの組",
@@ -132,9 +124,9 @@ LOADER_NAMES = {
 }
 
 # 正解の出どころの名前 (キーはデータセットの説明の target.origin.type と,
-# 学習のプロジェクトの task.yaml と推論パッケージの正解の出どころ).
-# environment, self, none は task.yaml だけが使う値で, データセットには
-# 書けない. torch を入れない画面からも読めるよう, ここにまとめて置く
+# task.yaml と推論パッケージの正解の出どころ). environment, self, none は
+# task.yaml だけが使う. torch を
+# 入れない画面からも読めるよう, ここに置く
 ORIGIN_NAMES = {
     "process": "今ある処理の出力",
     "annotation": "人が付けた",
@@ -146,8 +138,8 @@ ORIGIN_NAMES = {
     "unknown": "分からない",
 }
 
-# エピソードの終わり方の名前 (キーは記録した軌跡の要約の ends と, ML-Found
-# の安全上の制約付きの評価の end. max_steps はその評価だけが返す値)
+# エピソードの終わり方の名前 (キーは記録した軌跡の要約の ends と, ML-Found の
+# 評価の end)
 END_NAMES = {
     "terminated": "終了 (terminated)",
     "truncated": "打ち切り (truncated)",
@@ -158,7 +150,7 @@ END_NAMES = {
 }
 
 # 安全上の制約の結果の名前 (キーは記録した軌跡の guard の列の値と, 推論の
-# 1 回ごとの結果. missing は guard の列が空の行)
+# 1 回ごとの結果)
 GUARD_NAMES = {
     "ok": "通過",
     "clipped": "範囲内に補正",
@@ -169,8 +161,8 @@ GUARD_NAMES = {
 }
 
 
-# 前処理の手順の引数の名前 (キーは表の手順, 1 件ごとの前処理, 正解の手順の
-# 引数の名前. 手順ごとに意味の違う引数は STEP_PARAM_NAMES を先に引く)
+# 前処理の手順の引数の名前 (手順ごとに意味の違う引数は STEP_PARAM_NAMES を
+# 先に引く)
 PARAM_NAMES = {
     # 表の手順
     "columns": "列",
@@ -224,7 +216,7 @@ PARAM_NAMES = {
     "length": "並びの長さ",
     "prefix": "文の前に付ける言葉",
     "unit": "区切りの単位",
-    "model": "既製のモデルの名前",
+    "model": "学習済みのモデルの名前",
     "revision": "モデルのリビジョン",
     "language": "言語",
     "task": "課題",
@@ -232,8 +224,7 @@ PARAM_NAMES = {
     "step": "刻みの秒",
 }
 
-# 手順ごとに意味の違う引数の名前 (キーは手順の op. value は行の絞り込みと
-# 条件で列を作るでは比べる値, 欠損の補完では埋める定数の値)
+# 手順ごとに意味の違う引数の名前 (キーは手順の op)
 STEP_PARAM_NAMES = {
     "impute": {"value": "定数の値"},
     "aggregate_rows": {
@@ -289,7 +280,7 @@ OPTION_NAMES = {
     "graph_column": "グラフの番号の列",
 }
 
-# 分割のしかたの名前 (キーはレシピの split.method. SPLIT_METHODS の全て)
+# 分割のしかたの名前 (キーはレシピの split.method)
 SPLIT_METHOD_NAMES = {
     "random": "無作為",
     "stratified": "層化",
@@ -317,23 +308,21 @@ GRAPH_SPLIT_NAMES = {
     "none": "全て学習用",
 }
 
-# 同じ網を何度も記録したグラフの扱いの名前 (キーはグラフのレシピの
-# split.same_network)
+# 同じ網を何度も記録したグラフの扱いの名前 (キーは split.same_network)
 SAME_NETWORK_NAMES = {
     "separate": "同じ分割にまとめる",
     "shared": "別の分割に入ってもよい",
 }
 
-# 正解の欠けた行の扱いの名前 (キーはレシピの split.unlabeled.
-# UNLABELED_MODES の全て. normal は異常の検知だけ)
+# 正解の欠けた行の扱いの名前 (キーはレシピの split.unlabeled. normal は
+# 異常の検知だけ)
 UNLABELED_NAMES = {
     "drop": "削除する",
     "keep": "unlabeled の分割に残す",
     "normal": "正常と見なす",
 }
 
-# 異常の検知の行の分け方の名前 (キーはデータセットの説明の anomaly.rows の
-# 分割ごとの鍵)
+# 異常の検知の行の分け方の名前 (キーは anomaly.rows の分割ごとの鍵)
 ANOMALY_ROW_NAMES = {
     "normal": "正常",
     "presumed": "正常 (見なし)",
@@ -368,7 +357,7 @@ def param_name(name: str, op: str = "") -> str:
 
 def quoted_step(op: str) -> str:
     """
-    前処理の手順の名前をかぎ括弧で囲む関数 (このライブラリの文に手順を書くため)
+    前処理の手順の名前をかぎ括弧で囲む関数
 
     Parameters
     ----------
@@ -394,7 +383,7 @@ def unset_params(op: str, names: list[str]) -> str:
     op: str
         手順の名前 (STEP_NAMES のキー)
     names: list[str]
-        決めていない引数の名前 (1 つ以上)
+        決めていない引数の名前
 
     Returns
     ----------

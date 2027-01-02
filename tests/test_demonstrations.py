@@ -454,7 +454,7 @@ def test_draft_is_exported(tmp_path: Path) -> None:
     assert [len(episodes) for episodes in kept] == [4, 1, 1]
     assert len(set.union(*kept)) == EPISODES
 
-    # 足した材料の新しい 1 件も, 同じ場所の書き方で読める
+    # 足した入力データの新しい 1 件も, 同じ場所の書き方で読める
     place = data.frame["camera_wrist"].iloc[0]
     assert dataset.transform_material(
         "camera_wrist", place, data.source
@@ -835,7 +835,7 @@ def test_outside_file_is_refused(tmp_path: Path) -> None:
     ({"episode_end": "zero"}, "repeat"),
     ({"cameras": "side"}, "top、wrist"),
     ({"goal": "side"}, "「目標の写真にするカメラ」は、top、wrist から"),
-    ({"goal": "top", "cameras": "wrist"}, "top は、使うカメラの中にありません"),
+    ({"goal": "top", "cameras": "wrist"}, "top は使うカメラの中にありません"),
     ({"goal": "top", "cameras": "none"}, "使うカメラが無い"),
     ({"chunk": 11, "episode_end": "drop"}, "11 歩の行動がそろう"),
 ])
@@ -1021,7 +1021,7 @@ def test_coarse_depth_is_told(
     assert codes == ["camera_numbers"]
     assert findings[0]["severity"] == "warning"
     message = findings[0]["message"]
-    assert message.startswith(f"camera_{camera} は、1 色の 16 ビットか 32 ビ")
+    assert message.startswith(f"camera_{camera} は 1 色の 16 ビットか 32 ビ")
     assert told in message and "「使うカメラ」から外して" in message
     assert '"is_depth_map": true を書き足すと' in message
 

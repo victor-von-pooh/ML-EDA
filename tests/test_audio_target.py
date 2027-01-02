@@ -284,7 +284,7 @@ def test_export_aligns_target_audio(tmp_path: Path) -> None:
     assert y.dtype == np.float32
     assert dataset.recipe["target_steps"][0]["state"] == {}
 
-    # 書き出しの正解は, 公開の関数で 1 件をそろえたものと同じ
+    # 書き出しの正解は公開の関数で 1 件をそろえたものと同じ
     frame = dataset.frames["train"]
     first = tmp_path / "data" / frame["clean"].iloc[0]
     aligned = align_target_audio(first, dataset.recipe["item_steps"])
@@ -434,7 +434,7 @@ def test_load_ignores_copies_of_file_name(tmp_path: Path) -> None:
     assert list(data.frame["audio"]) == ["a.wav", "b.wav"]
     assert "target_audio" not in data.source["metadata"]
 
-    # 読み込みが作る列と重なる列は, 正解の表の決まりどおりに止める
+    # 読み込みが作る列と重なる列は正解の表の決まりどおりに止める
     (tmp_path / "metadata.csv").write_text(
         "file_name,path\na.wav,a.wav\nb.wav,b.wav\n"
     )

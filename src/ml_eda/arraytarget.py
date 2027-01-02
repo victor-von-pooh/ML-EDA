@@ -1,8 +1,7 @@
 """
 数値の配列の正解. 読み込みが読んだ正解の配列を, 正解の手順 align_array で
-(チャンネル, 空間...) の配列にする (温度や流れの場のように, 入力も正解も
-数値の配列の課題のため). 値は元の単位のまま書く (標準化は学習の側が
-学習用の正解から決めるため)
+(チャンネル, 空間...) の配列にする. 値は元の単位のまま書く (標準化は学習の
+側が決めるため)
 """
 from pathlib import Path
 from typing import Any, Callable, Optional, Union
@@ -17,13 +16,13 @@ from ml_eda.names import quoted_step
 # 正解の配列をそろえる正解の手順の名前
 ARRAY_STEP = "align_array"
 
-# 正解の配列の件の名前を持つ列 (読み込みが作る. 目的変数にする)
+# 正解の配列の件の名前を持つ列 (読み込みが作る)
 TARGET_COLUMN = "target"
 
-# 正解の配列のファイルの名前 (分割ごと. 正解の文の手順と同じ)
+# 正解の配列のファイルの名前 (分割ごと)
 TARGET_FILE = "{split}_target"
 
-# 正解の配列を書く分割 (正解の無い unlabeled にはかけない)
+# 正解の配列を書く分割 (unlabeled には正解が無い)
 TARGET_SPLITS = ("train", "valid", "test")
 
 
@@ -45,10 +44,10 @@ def check_array_step(kind: str) -> None:
     ValueError
         数値の配列でない場合
     """
-    # 正解の配列を読めるのは, 数値の配列の読み込みだけ
+    # 正解の配列を読めるのは数値の配列の読み込みだけ
     if kind != "array":
         raise ValueError(
-            f"{quoted_step(ARRAY_STEP)}は、数値の配列のデータだけで使え"
+            f"{quoted_step(ARRAY_STEP)}は数値の配列のデータだけで使え"
             "ます。"
         )
 
@@ -57,29 +56,26 @@ def align_target_array(
     item: Union[str, Path, np.ndarray], side: dict
 ) -> np.ndarray:
     """
-    正解の配列の 1 件を, 学習の正解と同じ並びにする関数 (推論の結果と
-    比べる正解を, 書き出しと同じ形で読むため)
+    正解の配列の 1 件を, 学習の正解と同じ並びにする関数
 
     Parameters
     ----------
     item: Union[str, Path, np.ndarray]
-        元の軸の並びの .npy の場所か配列. (チャンネル, 空間...) にそろえた
-        配列も渡せる
+        元の軸の並びの .npy の場所か配列 (そろえた配列も渡せる)
     side: dict
         dataset.yaml の arrays の target
 
     Returns
     ----------
     array: np.ndarray
-        (チャンネル, 空間...) の float32 (複素数は complex64) の配列 (値は
-        元の単位. 格子を粗くして学習したときは, 同じ割合で粗くした配列)
+        (チャンネル, 空間...) の float32 (複素数は complex64) の配列. 値は
+        元の単位で, 格子を粗くして学習したときは同じ割合で粗くする
 
     Raises
     ----------
     ValueError
-        数値の配列でない場合, 学習のときと実数か複素数かが違う場合, 形が
-        違う場合, NaN か無限大がある場合, float32 で表せない大きさの値が
-        ある場合
+        数値の配列でない場合, 学習のときと形か, 実数か複素数かが違う場合, NaN
+        か無限大がある場合, float32 で表せない値がある場合
     """
     # 入力と同じそろえ方. 正解は引き算をせずに書くので単精度
     aligned = array_item(item, side)
@@ -136,14 +132,14 @@ def read_target_array(
     Returns
     ----------
     array: np.ndarray
-        (チャンネル, 空間...) の float32 の配列 (複素数は complex64)
+        (チャンネル, 空間...) の配列
 
     Raises
     ----------
     ValueError
         正解の配列を読めない場合
     """
-    # 読めない件 (読み込んだ後に消したファイルなど) は名前と理由を添える
+    # 読めない件には名前と理由を添える
     from ml_eda.loaders import error_reason
 
     try:
@@ -170,23 +166,22 @@ def run_array_step(
     Parameters
     ----------
     frames: dict
-        分割の名前から分割の表 (目的変数の列を持つ)
+        分割の名前から分割の表
     target: str
         目的変数の列 (正解の件の名前)
     step: dict
         正解の配列をそろえる手順 (空の state を書き込む)
     reader: Optional[Callable[[str], Any]]
-        正解の件の名前で配列を読む関数 (読み込みの Data.file_loader)
+        正解の件の名前で配列を読む関数 (Data.file_loader)
     out_dir: Optional[Any] = None
-        配列を書くディレクトリ (Path). 指定すると分割ごとのファイルに書く
+        配列を書くディレクトリ (Path)
     item_steps: Optional[list] = None
         1 件ごとの前処理 (入力の格子を粗くする手順があれば, 正解も粗くする)
 
     Returns
     ----------
     arrays: dict
-        分割の名前から (件数, チャンネル, 空間...) の float32 の配列
-        (複素数は complex64)
+        分割の名前から (件数, チャンネル, 空間...) の配列
 
     Raises
     ----------

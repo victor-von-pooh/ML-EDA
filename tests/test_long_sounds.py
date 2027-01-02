@@ -408,7 +408,7 @@ def test_real_overlap_is_told(
     tmp_path: Path
 ) -> None:
     """
-    重ねた長さは, 入れた秒数でなく, 実際の長さと, 違うわけを伝える
+    重ねた長さは入れた秒数でなく, 実際の長さと, 違うわけを伝える
     """
     root = write_pairs(tmp_path / "data", counts)
     data = load_pairs(root, seconds, split_overlap=overlap)
@@ -457,7 +457,7 @@ def test_bad_overlaps_are_refused(
     options: dict, message: str, tmp_path: Path
 ) -> None:
     """
-    使えない重なりの長さは, 理由を伝えて止まる. 0 なら重ねない
+    使えない重なりの長さは理由を伝えて止まる. 0 なら重ねない
     """
     root = write_pairs(tmp_path / "data", [3000])
     with pytest.raises(ValueError, match=message):
@@ -626,7 +626,7 @@ def test_pairs_read_as_classes_are_still_told(tmp_path: Path) -> None:
 @pytest.mark.parametrize("seconds", [0, -1, "短く", float("nan"), "inf"])
 def test_bad_seconds_are_refused(seconds: Any, tmp_path: Path) -> None:
     """
-    0 より大きい数でない長さは, 設定の名前を挙げて止める
+    0 より大きい数でない長さは設定の名前を挙げて止める
     """
     root = write_pairs(tmp_path / "data", [500] * 2)
     with pytest.raises(ValueError, match="録音を分ける長さ .* 0 より大きい数"):
@@ -646,7 +646,7 @@ def test_unsplittable_data_is_refused(
         with pytest.raises(ValueError, match="上限の 5 件を超えます"):
             load_pairs(root)
     write_table(root, ["file_name,start", "mix/00.wav,1"])
-    with pytest.raises(ValueError, match="列 start は、録音を分けるとき"):
+    with pytest.raises(ValueError, match="列 start は録音を分けるとき"):
         load_pairs(root)
     (root / "metadata.csv").unlink()
     segments = root / "segments.csv"

@@ -151,7 +151,7 @@ def test_profile_findings(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("name", "kind"), [
     ("会員番号", "id"), ("商品コード", "id"), ("顧客ＩＤ", "id"),
     ("受付No.", "id"), ("member_id", "id"),
-    # 番号の列らしくない名前は, 全て異なっても値として扱う
+    # 番号の列らしくない名前は全て異なっても値として扱う
     ("番号札の枚数", "numeric"), ("年収", "numeric"), ("piano", "numeric"),
 ])
 def test_shuffled_numbers(tmp_path: Path, name: str, kind: str) -> None:
@@ -181,7 +181,7 @@ def test_shuffled_numbers(tmp_path: Path, name: str, kind: str) -> None:
                if item["code"] == "id_like"]
     assert noticed == ([[name]] if kind == "id" else [])
 
-    # 同じ番号の行が 2 つある列は, 今までどおり値として扱う
+    # 同じ番号の行が 2 つある列は今までどおり値として扱う
     frame.loc[0, name] = frame.loc[1, name]
     frame.to_csv(tmp_path / "twice.csv", index=False)
     twice = profile(load_data(tmp_path / "twice.csv"))
@@ -798,7 +798,7 @@ def test_transform_with_lag(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="sales の過去の値"):
         dataset.transform(data.frame.drop(columns=["sales"]))
 
-    # 学習のときに落とした列は, 新しいデータに無くてよい
+    # 学習のときに落とした列は新しいデータに無くてよい
     recipe["steps"] = [
         {"op": "drop_columns", "columns": ["temp"]}, *recipe["steps"]
     ]

@@ -1,6 +1,6 @@
 """
 画像と説明文の組 (画像のフォルダに正解の表 metadata.csv を添えたもの) と,
-既製のモデルの画像の前処理, 正解の並びの終わりの番号のテスト
+学習済みのモデルの画像の前処理, 正解の並びの終わりの番号のテスト
 """
 import json
 from pathlib import Path
@@ -75,7 +75,7 @@ def image_processor() -> Any:
     processor: Any
         transformers の ViTImageProcessor
     """
-    # 既製のモデルが学んだ値の代わり
+    # 学習済みのモデルが学んだ値の代わり
     import transformers
 
     processor = transformers.ViTImageProcessor(
@@ -254,13 +254,13 @@ def save_vit_bert(place: Path, cls: bool = True) -> Any:
 
 def caption_recipe(model: str, length: int = 24) -> dict:
     """
-    画像を既製のモデルの画像の前処理器で pixel_values にし, 説明文を同じ
+    画像を学習済みのモデルの画像の前処理器で pixel_values にし, 説明文を同じ
     モデルの tokenizer で番号にするレシピを返す関数
 
     Parameters
     ----------
     model: str
-        既製のモデルの名前 (手元のディレクトリ)
+        学習済みのモデルの名前 (手元のディレクトリ)
     length: int = 24
         正解の並びの長さ
 
@@ -376,7 +376,7 @@ def test_image_metadata_table(tmp_path: Path) -> None:
         load_data(root)
     assert str(tmp_path) not in str(error.value)
 
-    # 読み込みの列と重なる列は, 名前の後ろに _ を付けて読む
+    # 読み込みの列と重なる列は名前の後ろに _ を付けて読む
     (root / "metadata.csv").write_text(
         "file_name,width,caption\n00.png,3,a\n", encoding="utf-8"
     )
@@ -386,7 +386,7 @@ def test_image_metadata_table(tmp_path: Path) -> None:
         20, "3", "a"
     )
     assert data.source["metadata"]["renamed"] == {"width": "width_"}
-    renamed = ("表 metadata.csv の、読み込みが作る列と同じ名前の列は、名前の後"
+    renamed = ("表 metadata.csv の、読み込みが作る列と同じ名前の列は名前の後"
                "ろに _ を付けて読みます (width は width_)。")
     assert check_place(root)["notes"][0].endswith(f"結び付けます。{renamed}")
     assert renamed in [item["message"] for item in profile(data)["findings"]]
@@ -471,7 +471,7 @@ def test_image_metadata_kept_label_table(tmp_path: Path) -> None:
 
 def test_label_numbers_are_columns(tmp_path: Path) -> None:
     """
-    数のラベルの列は, ラベルに使った上で数の列にもなり, 残りの列と一緒に, 推論
+    数のラベルの列はラベルに使った上で数の列にもなり, 残りの列と一緒に, 推論
     の読み方 (label_table=False) でも同じ名前で同じ写真に付くことを確認する関数
 
     Parameters
@@ -483,7 +483,7 @@ def test_label_numbers_are_columns(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 02 は正解が空, ghost は画像が無い. 名前は, ラベルの表と同じく拡張子が無くて
+    # 02 は正解が空, ghost は画像が無い. 名前はラベルの表と同じく拡張子が無くて
     # もよい
     pytest.importorskip("PIL")
     root = tmp_path / "photos"
@@ -591,7 +591,7 @@ def test_columns_beside_labels_never_stop(tmp_path: Path) -> None:
 
 def test_image_processor_export(tmp_path: Path, offline: Any) -> None:
     """
-    既製のモデルの画像の前処理器で, 学習と推論の画像が前処理器を直接
+    学習済みのモデルの画像の前処理器で, 学習と推論の画像が前処理器を直接
     呼んだときと同じ pixel_values になり, model_inputs が image_processor
     の鍵で前処理器を返すことを確認する関数 (transformers か Pillow が無けれ
     ば飛ばす. ネットワークも PyTorch も使わない)
@@ -655,7 +655,7 @@ def test_image_processor_export(tmp_path: Path, offline: Any) -> None:
 
 def test_image_processor_placement() -> None:
     """
-    既製のモデルの画像の前処理を, 最後でない所や正規化と一緒に置くと止まる
+    学習済みのモデルの画像の前処理を, 最後でない所や正規化と一緒に置くと止まる
     ことを確認する関数
 
     Parameters
@@ -678,7 +678,7 @@ def test_image_processor_placement() -> None:
     ):
         with pytest.raises(ValueError, match="最後に 1 つだけ"):
             check_item_steps(steps, "image")
-    with pytest.raises(ValueError, match="既製のモデルの名前"):
+    with pytest.raises(ValueError, match="学習済みのモデルの名前"):
         check_item_steps([{"op": "pretrained_image_processor"}], "image")
 
 

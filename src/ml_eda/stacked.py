@@ -2,9 +2,8 @@
 全ての件を 1 つにまとめた .npy を, 配列ごとに分けて置いたフォルダを読む部品 (力の
 force.npy と動いた量の moved.npy など)
 
-ファイルの名前を配列の名前, 先頭の軸を件とみなす. 1 つの .npz に入れた配列と同じ
-読み方になる. 学習用とテスト用に分けたもの (X_train.npy, train/X.npy) は, つないで
-1 つのデータにする
+ファイルの名前を配列の名前, 先頭の軸を件とみなす. 学習用とテスト用に分けたもの
+(X_train.npy, train/X.npy) は, つないで 1 つのデータにする
 """
 import re
 from collections import Counter
@@ -36,8 +35,7 @@ STACKED_WAY, STACKED_NAME = "stacked", "まとめた配列"
 # 設定で選んでいないときに, まとめた配列かを調べるファイルの数の上限
 STACKED_LIMIT = 24
 
-# 1 件に使う配列の種類の数の目安. 大きさの違うファイルがこれより多ければ, 1 件ずつの
-# ファイルとみなす
+# 1 件に使う配列の種類の数の目安 (これより多ければ 1 件ずつのファイル)
 KINDS_LIMIT = 8
 
 # 配列の名前の前か後ろに付けた, 学習用やテスト用の言葉 (train_x と x_train)
@@ -49,14 +47,13 @@ SPLIT_MARKS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
 
 
 class Stacks(NamedTuple):
-    # 学習用やテスト用の言葉 (分けていなければ空の 1 つ) ごとの, 配列の名前から場
-    # 所への辞書と, 件の数. 1 件に 1 つの値の配列も入る
+    # 学習用やテスト用の言葉ごとの, 配列の名前から場所への辞書と, 件の数.
+    # 1 件に 1 つの値の配列も入る
     groups: dict[str, dict[str, str]]
     counts: dict[str, int]
     # 1 件に 1 つの値の配列の名前 (表の列にする)
     values: list[str]
-    # 使わないファイル (先頭の軸の長さが件の数と違うもの) と, 読めない型の配列の
-    # 名前
+    # 使わないファイルと, 読めない型の配列の名前
     outside: list[str]
     skipped: list[str]
 
@@ -73,8 +70,8 @@ def split_mark(place: str) -> Optional[tuple[str, str]]:
     Returns
     ----------
     parts: Optional[tuple[str, str]]
-        言葉 (小文字. 分けていなければ空) と配列の名前. 学習用とテスト用のほかの
-        フォルダに入っていれば None
+        言葉 (小文字. 分けていなければ空) と配列の名前 (ほかのフォルダに
+        入っていれば None)
     """
     # .npz の中の配列の名前には, 拡張子が無い
     path = PurePosixPath(place)
@@ -95,18 +92,18 @@ def split_mark(place: str) -> Optional[tuple[str, str]]:
 
 def stacked_groups(places: list[str]) -> dict[str, dict[str, str]]:
     """
-    ファイルの場所を, 学習用やテスト用の言葉ごとの, 配列の名前からの辞書にする関数
+    ファイルの場所を, 言葉ごとの配列の名前からの辞書にする関数
 
     Parameters
     ----------
     places: list[str]
-        読むディレクトリからの, 配列のファイルの場所
+        読むディレクトリからの配列の場所
 
     Returns
     ----------
     groups: dict[str, dict[str, str]]
-        言葉から, 配列の名前から場所への辞書. 一部だけを分けてあれば, 分けていな
-        いファイル (座標など) は入れない. まとめた配列の置き方でなければ空
+        言葉から, 配列の名前から場所への辞書 (一部だけを分けてあれば, 分けて
+        いないファイルは入れない. 置き方が合わなければ空)
     """
     groups: dict[str, dict[str, str]] = {}
     for place in places:
@@ -131,11 +128,11 @@ def find_stacks(
     root: Path
         読むディレクトリ
     places: list[str]
-        読むディレクトリからの, 配列のファイルの場所
+        読むディレクトリからの配列の場所
     options: dict
-        読み込みの設定 (input と target. 名前で決めるときは無くてよい)
+        読み込みの設定 (input と target)
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート (None なら確かめない)
 
     Returns
     ----------
@@ -145,8 +142,7 @@ def find_stacks(
     Raises
     ----------
     ValueError
-        読めないファイルがある場合, 入力か正解が読めない型の場合, 件が無い場合,
-        入力と正解の件の数が違う場合
+        読めないファイルがあるか, 件が無いか, 入力と正解の件の数が違う場合
     """
     groups = stacked_groups(places)
     if not groups:
@@ -169,7 +165,7 @@ def find_stacks(
         groups, headers, {main, answer_named(likely, options)}
     )
 
-    # 件の数は入力の配列から. 入力の名前が分からなければ, 座標を除いて一番多い長さ
+    # 件の数は入力の配列から (名前が分からなければ, 一番多い長さ)
     counts, outside = {}, []
     for split, held in groups.items():
         lengths = {name: shapes[place][0] for name, place in held.items()}
@@ -255,7 +251,7 @@ def readable_groups(
     """
     読めない型の配列を除いて, まとめた配列を返す関数
 
-    件の説明などを入れた配列が 1 つ混ざっただけで, 全体を止めないため
+    読めない配列が 1 つ混ざっただけで, 全体を止めないため
 
     Parameters
     ----------
@@ -264,7 +260,7 @@ def readable_groups(
     headers: dict
         場所ごとの形と型 (placed_header)
     needed: set
-        入力と正解の配列の名前. 決まらなければ None
+        入力と正解の配列の名前 (決まらなければ None)
 
     Returns
     ----------
@@ -276,7 +272,7 @@ def readable_groups(
     Raises
     ----------
     ValueError
-        入力か正解が読めない場合, 読める配列が 1 つも無い場合
+        入力か正解が読めないか, 読める配列が 1 つも無い場合
     """
     kept, skipped = {}, []
     for split, held in groups.items():
@@ -352,7 +348,7 @@ def attach_values(
     Parameters
     ----------
     frame: pd.DataFrame
-        件の行 (stacks の groups の順に, 側ごとの件が並ぶ)
+        件の行 (stacks の groups の順)
     root: Path
         読むディレクトリ
     stacks: Stacks
@@ -374,7 +370,7 @@ def attach_values(
     clashes = [name for name in stacks.values if name in made]
     if clashes:
         raise ValueError(
-            f"配列 {'、'.join(clashes)} は、読み込みが作る列 "
+            f"配列 {'、'.join(clashes)} は読み込みが作る列 "
             f"({'、'.join(made)}) と名前が重なります。ファイルの名前を変えて"
             "から、読み込み直してください。"
         )
@@ -391,7 +387,7 @@ def attach_values(
                 values = decode_column(values, held[name])
             column = pd.Series(values)
             if values.dtype.kind in "SU":
-                # 空か空白だけの文字は, 空の名前のクラスを作らないように欠損
+                # 空か空白だけの文字は, 空の名前のクラスを作らないため欠損
                 column[np.char.strip(values.astype(str)) == ""] = np.nan
             parts.append(column)
         columns[name] = pd.concat(parts, ignore_index=True)
@@ -402,12 +398,10 @@ def attach_values(
 
 def with_stacked(root: Path, options: dict) -> dict:
     """
-    読み方を選んでいないフォルダがまとめた配列なら, その設定を足して返す関数
+    読み方を選んでいないフォルダがまとめた配列なら, その設定を足す関数
 
-    1 つのファイルを 1 件として読めるフォルダの読み方は変えない. 入力と正解の名前
-    のファイルがあるか, ファイルごとに大きさが違って 1 件ずつには読めないときだけ,
-    まとめた配列とみなす. 1 つのファイルが 1 件のこともあれば, そろえる長さを書いた
-    ときは, まとめた配列とみなさない
+    入力と正解の名前のファイルがあるか, 大きさが違って 1 件ずつには読めない
+    ときだけ, まとめた配列とみなす
 
     Parameters
     ----------
@@ -434,7 +428,7 @@ def with_stacked(root: Path, options: dict) -> dict:
     )
     length = options.get("item_length")
     if stacked and length:
-        # 学習のときの記録 (辞書) があれば, 1 つのファイルを 1 件として読んだもの
+        # 学習のときの記録があれば, 1 つのファイルを 1 件として読んだもの
         from ml_eda.arraykinds import guess_kinds
 
         stacked = not isinstance(length, dict) and not (
@@ -447,8 +441,7 @@ def with_stacked(root: Path, options: dict) -> dict:
 
 def with_placed_way(root: Path, options: dict) -> dict:
     """
-    まとめた配列で学習した後の, 1 件ずつのファイルに分けた新しいデータを, その置き
-    方で読む設定にして返す関数
+    1 件ずつのファイルに分けた新しいデータを, その置き方で読む設定にする関数
 
     Parameters
     ----------
@@ -460,9 +453,8 @@ def with_placed_way(root: Path, options: dict) -> dict:
     Returns
     ----------
     placed: dict
-        読み込みの設定. 入力の種類のファイルが 1 件に 1 つずつあれば folders を組
-        にし, 番号だけの名前なら, 1 つのファイルを 1 件とする. ほかの場合は変えな
-        い
+        読み込みの設定 (入力の種類のファイルが 1 件に 1 つずつあれば folders を
+        組にし, 番号だけの名前なら 1 つのファイルを 1 件とする)
     """
     from ml_eda.arraykinds import is_series, name_ways, names_of
 
@@ -500,15 +492,15 @@ def looks_stacked(
     root: Path
         読むディレクトリ
     places: list[str]
-        読むディレクトリからの, 配列のファイルの場所
+        読むディレクトリからの配列の場所
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート (None なら確かめない)
 
     Returns
     ----------
     stacked: bool
-        まとめた配列なら True (名前から分からず, 読めないファイルがあれば False.
-        理由は, この後の読み込みが伝える)
+        まとめた配列なら True (名前から分からず, 読めないファイルがあれば
+        False)
     """
     groups = stacked_groups(places)
     names = list(dict.fromkeys(
@@ -526,8 +518,8 @@ def looks_stacked(
     except ValueError:
         return False
 
-    # 名前で分からなければ, 1 件ずつには読めないときだけ. 使わない配列 (座標など)
-    # があってもよいが, 先頭の軸だけが違うなら, 長さの違う計算のこともある
+    # 名前で分からなければ, 1 件ずつには読めないときだけ. 使わない配列が
+    # あってもよいが, 先頭の軸だけが違うなら長さの違う計算のこともある
     shapes = {place: headers[place][0] or (1,)
               for held in groups.values() for place in held.values()}
     if len(listed) != len(places) or (
@@ -537,8 +529,8 @@ def looks_stacked(
     if len(set(shapes.values())) < 2 and (
         not skipped or min(map(len, shapes.values())) < 3
     ):
-        # 同じ形だけなら, 読めない型が混ざって 1 件ずつには読めないときに限る. 軸が
-        # 2 つの配列は, 1 件ずつの画像を分けて置いたものと区別できない
+        # 同じ形だけなら, 読めない型が混ざって 1 件ずつには読めないときに限る
+        # (軸が 2 つの配列は 1 件ずつの画像と区別できない)
         return False
     for held in groups.values():
         sizes = [shapes[place] for place in held.values()]
@@ -557,11 +549,10 @@ def looks_single(
     groups: dict[str, dict[str, str]], shapes: dict[str, tuple]
 ) -> bool:
     """
-    先頭の軸の長さがそろう配列が, まとめた配列でなく, 大きさの違う 1 件ずつのファイル
-    に見えるかを返す関数
+    先頭の軸の長さがそろう配列が, 1 件ずつのファイルに見えるかを返す関数
 
-    メルスペクトログラム (80 x 212, 80 x 347 など) は, 周波数の軸の長さがどのファイル
-    でも同じなので, 80 件をまとめた配列と形では区別できない
+    メルスペクトログラム (80 x 212 など) は, 周波数の軸の長さがそろうので,
+    80 件をまとめた配列と形では区別できない
 
     Parameters
     ----------
@@ -573,8 +564,8 @@ def looks_single(
     Returns
     ----------
     single: bool
-        uneven_items で, 種類にしては数が多いか, 件の数より種類が多いか, 学習用とテ
-        スト用に同じ名前が 1 つも無ければ True
+        種類にしては数が多いか, 件の数より種類が多いか, 学習用とテスト用に
+        同じ名前が無ければ True
     """
     forms, total = {}, 0
     for held in groups.values():
@@ -597,13 +588,12 @@ def looks_single(
 
 def uneven_items(forms: dict[str, tuple]) -> bool:
     """
-    まとめた配列とみなしたファイルが, 大きさの違う 1 件ずつのファイルのこともあるかを
-    返す関数
+    まとめた配列とみなしたファイルが, 1 件ずつのこともあるかを返す関数
 
     Parameters
     ----------
     forms: dict[str, tuple]
-        配列の名前から, 先頭の軸を除いた形への辞書. 1 件に 1 つの値の配列は見ない
+        配列の名前から, 先頭の軸を除いた形への辞書
 
     Returns
     ----------
@@ -624,8 +614,8 @@ def mostly_numbered(names: list[str]) -> bool:
     """
     半分より多くが, 番号だけの違う名前 (000, 001 など) かを返す関数
 
-    番号の付いた件ごとのファイルの横に, クラスの番号の labels.npy などを 1 つ置いた
-    フォルダを, まとめた配列と取り違えないため
+    件ごとのファイルの横に labels.npy を 1 つ置いたフォルダを, まとめた配列と
+    取り違えないため
 
     Parameters
     ----------
@@ -656,17 +646,17 @@ def even_counts(
     root: Path
         読むディレクトリ
     places: list[str]
-        読むディレクトリからの, 配列のファイルの場所
+        読むディレクトリからの配列の場所
     base: Optional[Path]
-        外を指すリンクを確かめるときのルート (None なら確かめない)
+        外を指すリンクを確かめるルート (None なら確かめない)
     axes: int = 3
         配列の軸の数の下限
 
     Returns
     ----------
     even: bool
-        番号だけの違いでない名前が 2 つ以上あり, どの配列も軸が axes 個以上で, 側
-        ごとに先頭の軸の長さがそろうなら True. 1 件に 1 つの値の配列があれば False
+        番号だけの違いでない名前が 2 つ以上, どの配列も軸が axes 個以上で,
+        側ごとに先頭の軸の長さがそろうなら True
     """
     from ml_eda.arraykinds import is_series
 
@@ -708,13 +698,12 @@ def stacked_pairs(root: Path, options: dict) -> dict:
     Returns
     ----------
     pairs: dict
-        arrays の kinds_pairs と同じ項目に, stacks (Stacks) と, 入力のファイルごと
-        の件の数の counts を足したもの
+        arrays の kinds_pairs と同じ項目に, stacks と counts を足したもの
 
     Raises
     ----------
     ValueError
-        配列のファイルが無い場合, 置き方が合わない場合と, find_stacks と
+        配列のファイルが無いか, 置き方が合わない場合と, find_stacks と
         choose_kinds が止める場合
     """
     from ml_eda.arraykinds import choose_kinds
@@ -729,7 +718,7 @@ def stacked_pairs(root: Path, options: dict) -> dict:
     stacks = find_stacks(root, places, options, base)
     if stacks is None:
         raise ValueError(
-            f"{root.name} のファイルは、全ての件を 1 つにまとめた配列の置き方に"
+            f"{root.name} のファイルは全ての件を 1 つにまとめた配列の置き方に"
             "合いません。force.npy と moved.npy のように、配列ごとに 1 つの"
             "ファイルにして、フォルダの直下か、train と test のフォルダに置いて"
             f"ください。違う置き方なら、読み込みの設定「{OPTION_NAMES['folders']}"
@@ -745,7 +734,7 @@ def stacked_pairs(root: Path, options: dict) -> dict:
     if not listed:
         raise ValueError(
             f"{root.name} に、1 件が 2 つ以上の値を持つ配列がありません。1 件に "
-            "1 つの値だけのデータは、表 (csv など) にしてから選んでください。"
+            "1 つの値だけのデータは表 (csv など) にしてから選んでください。"
         )
     names = {name for held in groups.values() for name in held}
     if not options.get("input") and names == {options.get("target")}:
