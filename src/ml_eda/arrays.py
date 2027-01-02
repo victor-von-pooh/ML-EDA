@@ -716,9 +716,10 @@ def front_source(
             and not is_behind(key, others)
         ), source)
 
-        # 1 件を 1 列に並べた配列だけが相手なら, 表と取り違えないように替えない
+        # 1 件を 1 列に並べた配列と元の配列だけなら, 表と配列の読み分けが変わらない
+        # ように替えない
         if not {*headers[source][0][:1]} & counts and (
-            len(headers[front][0]) < len(headers[source][0])
+            len(headers[front][0]) != len(headers[source][0])
         ):
             front = source
 

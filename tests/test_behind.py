@@ -252,6 +252,54 @@ def test_other_counts(tmp_path: Path, shapes: dict, options: dict) -> None:
     assert len(load_data(path, **options).frame) == 12
 
 
+def test_flat_first_stays_table(tmp_path: Path) -> None:
+    """
+    1 件を 1 列に並べた後の側が先にあれば, 表のまま読むことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    path = tmp_path / "log.npz"
+    np.savez(path, next_obs=np.ones((12, 30)), obs=np.ones((12, 6, 5)))
+    assert load_data(path).kind == "table"
+
+
+@pytest.mark.parametrize("front, back, shape", [
+    (("state", (12, 3)), "next_obs", (12, 6, 5)),
+    (("start", (12, 4)), "end", (12, 4)),
+])
+def test_other_axes(
+    tmp_path: Path, front: tuple, back: str, shape: tuple
+) -> None:
+    """
+    条件の表と, 2 次元どうしの組でも, 前の側を入力にすることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    front: tuple
+        前の側の名前と形
+    back: str
+        後の側の名前
+    shape: tuple
+        後の側の形
+
+    Returns
+    ----------
+    None
+    """
+    path = tmp_path / "log.npz"
+    np.savez(path, **{back: np.ones(shape), front[0]: np.ones(front[1])})
+    assert input_of(path) == front[0]
+
+
 def test_same_count_is_chosen(tmp_path: Path) -> None:
     """
     件数の違う配列が間にあっても, 件数の同じ前の側を入力にすることを確認する関数
