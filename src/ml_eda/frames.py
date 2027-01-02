@@ -30,7 +30,7 @@ FRAME_FORM = re.compile(
 
 # 録音の区間を指す場所の, 最後の部分の形
 PART_FORM = re.compile(
-    r"(?P<name>.+\.(?:wav|wave|flac|mp3|ogg|opus|aif|aiff))#"
+    r"(?P<name>.+\.(?:wav|wave|flac|mp3|ogg|opus|aif|aiff|m4a))#"
     r"t=(?P<start>\d+(?:\.\d+)?),(?P<end>\d+(?:\.\d+)?)", re.IGNORECASE
 )
 
