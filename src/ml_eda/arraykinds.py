@@ -858,12 +858,12 @@ def common_main(groups: dict, names: list[str]) -> str:
     Returns
     ----------
     main: str
-        入力によく使う名前 (無ければ, 一番多い種類の 4 分の 3 以上の件にある名前).
-        どちらも, next_obs や temperature_end のような後の時刻の側は, ほかに無いと
-        きだけ選ぶ
+        入力によく使う名前 (無いか, next_image や image_end のような後の時刻の側な
+        ら, 一番多い種類の 4 分の 3 以上の件にある名前. 後の時刻の側は, その中でほ
+        かに無いときだけ選ぶ)
     """
-    main = main_part(front_names(names))
-    if is_known(main, MAIN_WORDS):
+    main = main_part(names)
+    if is_known(main, MAIN_WORDS) and main in front_names(names):
         return main
     counts = {name: sum(name in held for held in groups.values())
               for name in names}

@@ -21,12 +21,14 @@ TURNS = (
     ("始めの形", "終わりの形"), ("前の形", "後の形"),
 )
 
-# 名前だけでは前と後が分からない組 (並びの初めを入力にする). 名前の順
+# 名前だけでは前と後が分からない組 (並びの初めを入力にする). 書く順
 PLAIN = (
     ("depth", "rgb"), ("clean", "noisy"), ("high", "low"),
     ("edited", "original"), ("gt", "wave"), ("faces", "vertices"),
     ("nextile", "obs"), ("end_time", "start_pos"),
     ("run1_end", "run2_start"), ("backend", "frontstart"),
+    ("end", "start_pos"), ("二次の応力", "変位"), ("2次の応力", "変位"),
+    ("年次の気温", "降水量"), ("2次状態", "変位"),
 )
 
 # 件の数と, 1 件の形
@@ -135,7 +137,7 @@ def test_first_is_input(tmp_path: Path, names: tuple) -> None:
     tmp_path: Path
         一時ディレクトリ
     names: tuple
-        名前の順に並べた 2 つの名前
+        書く順に並べた 2 つの名前
 
     Returns
     ----------
@@ -186,10 +188,69 @@ def test_only_later_names(tmp_path: Path) -> None:
     assert front_names([*names]) == [*names]
 
 
-def test_few_front_files(tmp_path: Path) -> None:
+@pytest.mark.parametrize("names", [
+    ("temperature_start", "temperature_end"), ("image_start", "image_end"),
+    ("input_start", "input_end"), ("photo", "next_image"),
+])
+def test_few_front_files(tmp_path: Path, names: tuple) -> None:
     """
-    前の側のファイルが半分も無ければ, 後の側を入力にして残りの件を捨てないことを確認
-    する関数
+    前の側のファイルが半分も無ければ, 入力にして残りの件を捨てないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    names: tuple
+        前の側と後の側の名前
+
+    Returns
+    ----------
+    None
+    """
+    path = write(tmp_path, (*names, "valve"), "folders")
+    for index in range(2, COUNT):
+        (path / names[0] / f"{index:03}.npy").unlink()
+    data = load_data(path, "array_folder", folders="pair")
+    assert data.source["array_kinds"]["main"] != names[0]
+    assert len(data.frame) == COUNT
+
+
+@pytest.mark.parametrize("shapes, options", [
+    ({"next_obs": (12, 6, 5), "obs": (12, 6, 5), "zmesh": (8, 9, 2)},
+     {"target": "obs"}),
+    ({"next_obs": (12, 6, 5), "target": (12, 6, 5), "zmesh": (8, 9, 2)}, {}),
+    ({"next_obs": (12, 6, 5), "zparams": (7, 3)}, {}),
+    ({"next_obs": (12, 6, 5), "start_obs": (1, 6, 5)}, {}),
+    ({"next_obs": (12, 6, 5), "obs_val": (12, 6, 5)}, {}),
+])
+def test_other_counts(tmp_path: Path, shapes: dict, options: dict) -> None:
+    """
+    件数の違う配列と検証用の配列は, 後の側の代わりに入力にしないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    shapes: dict
+        配列の名前から形への辞書
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    None
+    """
+    path = tmp_path / "log.npz"
+    np.savez(path, **{
+        name: np.random.default_rng(0).normal(size=shape)
+        for name, shape in shapes.items()
+    })
+    assert input_of(path, **options) == "next_obs"
+
+
+def test_same_count_is_chosen(tmp_path: Path) -> None:
+    """
+    件数の違う配列が間にあっても, 件数の同じ前の側を入力にすることを確認する関数
 
     Parameters
     ----------
@@ -200,11 +261,12 @@ def test_few_front_files(tmp_path: Path) -> None:
     ----------
     None
     """
-    names = ("temperature_start", "temperature_end", "valve")
-    path = write(tmp_path, names, "folders")
-    for index in range(2, COUNT):
-        (path / names[0] / f"{index:03}.npy").unlink()
-    assert input_of(path) == "temperature_end"
+    path = tmp_path / "log.npz"
+    np.savez(
+        path, next_obs=np.ones((12, 6, 5)), node=np.ones((8, 9, 2)),
+        obs=np.ones((12, 6, 5))
+    )
+    assert input_of(path) == "obs"
 
 
 def test_pictures_are_unchanged(tmp_path: Path) -> None:

@@ -656,8 +656,7 @@ def choose_input(
         found = (pool[0], True)
         return found
 
-    # 名前で決まらなければ, 正解でない最初の配列 (next_obs や temperature_end の
-    # ような後の時刻の値は後)
+    # 名前で決まらなければ, 正解でない最初の配列
     ordered = source is None
     if source is None:
         others = [key for key in pool if key != target] or pool or broken
@@ -669,10 +668,7 @@ def choose_input(
                 f"「{option}」で、ある配列 ({'、'.join(pool)}) から選んで"
                 "ください。"
             )
-        others = sorted(
-            others, key=lambda key: (is_held(key), is_behind(key, others))
-        )
-        source = others[0]
+        source = min(others, key=is_held)
 
         # 件数の違う 2 次元の配列が先にあっても, 件数の同じ配列を入力にする
         counts = field_counts(headers, usable)
@@ -680,10 +676,44 @@ def choose_input(
         if paired and source not in paired and (
             len(headers[source][0]) == 2 and headers[source][1].kind != "c"
         ):
-            source = paired[0]
+            source = min(paired, key=is_held)
+        source = front_source(headers, source, others)
     found = (source, ordered and len(pool) > 1)
 
     return found
+
+
+def front_source(
+    headers: dict[str, tuple], source: str, others: list[str]
+) -> str:
+    """
+    並びの順で決めた入力が後の時刻の側なら, 前の側に替える関数
+
+    Parameters
+    ----------
+    headers: dict[str, tuple]
+        配列の名前から, 形と型への辞書
+    source: str
+        並びの順で決めた入力の配列の名前
+    others: list[str]
+        入力にできる配列の名前
+
+    Returns
+    ----------
+    front: str
+        next_obs や temperature_end のような後の時刻の側でない, 件数の同じ最初の配
+        列 (source が後の側でないか, 替える配列が無ければ source)
+    """
+    front = source
+    if is_behind(source, others):
+        kind = (headers[source][0][:1], is_held(source))
+        front = next((
+            key for key in others
+            if (headers[key][0][:1], is_held(key)) == kind
+            and not is_behind(key, others)
+        ), source)
+
+    return front
 
 
 def guess_channel_axis(shape: tuple) -> Optional[int]:

@@ -39,7 +39,7 @@ from ml_eda.paired import (
 from ml_eda.partnersteps import (
     fit_text, is_scattered, large_message, partner_fit, uneven_text
 )
-from ml_eda.runs import words_of
+from ml_eda.runs import NEXT_WORD, words_of
 
 # 読み込みの設定 folders の値と, 画面に出す名前. pair は名前の違う所を推定し,
 # 続く 2 つは推定が違ったときに選ぶ
@@ -74,8 +74,8 @@ ANSWER_WORDS = (
     "right", "original", "depth", "正解", "出力", "元", "きれい", "後", "深度",
 )
 
-# 次の時刻の値の名前に付く語
-NEXT_WORD, NEXT_LETTERS = "next", "次の"
+# 「二次の」や「2次の」のような次数 (次の時刻の「次の」と取り違えない)
+ORDER = re.compile(r"[^\W_A-Za-z]次")
 
 # 1 語だけが違う 2 つの名前で, 前の側と後の側と分かる語の組. 語で分けられない名前
 # は, 文字のまま入れ替えて比べる
@@ -233,12 +233,12 @@ def is_behind(name: str, names: Iterable[str]) -> bool:
     Returns
     ----------
     behind: bool
-        next の語か「次の」があるか, start と end のような 1 語だけが違う, 前の側の
-        名前が names にあれば True
+        next の語か「次の」(「二次の」などの次数は除く) があるか, start と end の
+        ような 1 語だけが違う, 前の側の名前が names にあれば True
     """
     # 数字と英字でない文字は, 同じでなければ組とみなさない
     words, rest = words_of(name), re.findall(r"[^\W_A-Za-z]+", name)
-    behind = NEXT_WORD in words or NEXT_LETTERS in name
+    behind = NEXT_WORD in words_of(ORDER.sub(" ", name))
     for other in names:
         parted = words_of(other)
         apart = [pair for pair in zip(parted, words) if pair[0] != pair[1]]
