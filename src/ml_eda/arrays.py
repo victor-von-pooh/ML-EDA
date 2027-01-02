@@ -677,14 +677,15 @@ def choose_input(
             len(headers[source][0]) == 2 and headers[source][1].kind != "c"
         ):
             source = min(paired, key=is_held)
-        source = front_source(headers, source, others)
+        source = front_source(headers, source, others, counts)
     found = (source, ordered and len(pool) > 1)
 
     return found
 
 
 def front_source(
-    headers: dict[str, tuple], source: str, others: list[str]
+    headers: dict[str, tuple], source: str, others: list[str],
+    counts: set[int]
 ) -> str:
     """
     並びの順で決めた入力が後の時刻の側なら, 前の側に替える関数
@@ -697,12 +698,14 @@ def front_source(
         並びの順で決めた入力の配列の名前
     others: list[str]
         入力にできる配列の名前
+    counts: set[int]
+        field_counts の結果
 
     Returns
     ----------
     front: str
         next_obs や temperature_end のような後の時刻の側でない, 件数の同じ最初の配
-        列 (source が後の側でないか, 替える配列が無ければ source)
+        列. source が後の側でないか, 相手が検証用やテスト用の配列だけなら source
     """
     front = source
     if is_behind(source, others):
@@ -712,6 +715,12 @@ def front_source(
             if (headers[key][0][:1], is_held(key)) == kind
             and not is_behind(key, others)
         ), source)
+
+        # 1 件を 1 列に並べた配列だけが相手なら, 表と取り違えないように替えない
+        if not {*headers[source][0][:1]} & counts and (
+            len(headers[front][0]) < len(headers[source][0])
+        ):
+            front = source
 
     return front
 

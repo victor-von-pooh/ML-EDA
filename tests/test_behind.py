@@ -28,7 +28,8 @@ PLAIN = (
     ("nextile", "obs"), ("end_time", "start_pos"),
     ("run1_end", "run2_start"), ("backend", "frontstart"),
     ("end", "start_pos"), ("二次の応力", "変位"), ("2次の応力", "変位"),
-    ("年次の気温", "降水量"), ("2次状態", "変位"),
+    ("年次の気温", "降水量"), ("2次状態", "変位"), ("n次の応力", "変位"),
+    ("2 次の応力", "変位"),
 )
 
 # 件の数と, 1 件の形
@@ -222,10 +223,12 @@ def test_few_front_files(tmp_path: Path, names: tuple) -> None:
     ({"next_obs": (12, 6, 5), "zparams": (7, 3)}, {}),
     ({"next_obs": (12, 6, 5), "start_obs": (1, 6, 5)}, {}),
     ({"next_obs": (12, 6, 5), "obs_val": (12, 6, 5)}, {}),
+    ({"next_obs": (12, 6, 5), "obs": (12, 30)}, {}),
 ])
 def test_other_counts(tmp_path: Path, shapes: dict, options: dict) -> None:
     """
-    件数の違う配列と検証用の配列は, 後の側の代わりに入力にしないことを確認する関数
+    件数の違う配列, 検証用の配列, 1 件を 1 列に並べた配列は, 後の側の代わりに入力にし
+    ないことを確認する関数
 
     Parameters
     ----------
@@ -246,6 +249,7 @@ def test_other_counts(tmp_path: Path, shapes: dict, options: dict) -> None:
         for name, shape in shapes.items()
     })
     assert input_of(path, **options) == "next_obs"
+    assert len(load_data(path, **options).frame) == 12
 
 
 def test_same_count_is_chosen(tmp_path: Path) -> None:
