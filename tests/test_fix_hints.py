@@ -95,7 +95,7 @@ def assert_unreadable(path: Path, words: str) -> str:
 
 
 @pytest.mark.parametrize(("name", "content", "words"), [
-    ("voice.m4a", b"\0\0\0\x20ftypM4A ", "ffmpeg -i 入力.m4a 出力.wav"),
+    ("voice.aac", b"\xff\xf1\x50\x80", "ffmpeg -i 入力.aac 出力.wav"),
     ("clip.mp4", b"\0\0\0\x20ftypisom", "動画 1 本につき 1 つのフォルダを作り"),
     ("move.mov", b"\0\0\0\x14ftypqt  ",
      "ffmpeg -i 入力.mov 動画1/%05d.png)。1 枚ずつの写真として使うなら"),
@@ -184,7 +184,7 @@ def test_sqlite_db(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(("name", "content"), [
-    ("voice.m4a", b"\0\0\0\x20ftypM4A "),
+    ("voice.aac", b"\xff\xf1\x50\x80"),
     ("clip.mp4", b"\0\0\0\x20ftypisom"),
     ("scan.dcm", b"\0" * 128 + b"DICM"),
     ("brain.nii.gz", gzip.compress(b"\x5c\x01\0\0")),
@@ -213,7 +213,7 @@ def test_fixed_formats(tmp_path: Path, name: str, content: bytes) -> None:
     path = tmp_path / name
     path.write_bytes(content)
     assert check_place(path)["readable"] is False
-    if name.endswith(".m4a"):
+    if name.endswith(".aac"):
         fixed = tmp_path / "voice.wav"
         write_wav(fixed)
         loader = "audio_folder"

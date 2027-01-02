@@ -31,8 +31,10 @@ text = [
     # 1.0 で trainers が無くなり, 部分語の区切りの学習が動かないため 1 未満
     "tokenizers>=0.20,<1"
 ]
+# m4a は soundfile では読めないので, PyAV で読む
 audio = [
-    "soundfile>=0.12"
+    "soundfile>=0.12",
+    "av>=14"
 ]
 # HDF5 を読む場合 (ロボットの動きの記録や計算の結果). 3.8 より前には Python
 # 3.11 の配布物が無い

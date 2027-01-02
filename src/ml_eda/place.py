@@ -44,7 +44,7 @@ OTHER_IMAGE_EXTENSIONS = (".heic", ".heif", ".avif", ".dng", ".cr2",
                           ".cr3", ".nef", ".arw", ".raf", ".orf", ".rw2")
 
 # 読めない音声の拡張子 (ffmpeg で wav に変換できるもの)
-OTHER_AUDIO_EXTENSIONS = (".m4a", ".aac", ".wma", ".amr", ".caf")
+OTHER_AUDIO_EXTENSIONS = (".aac", ".wma", ".amr", ".caf")
 
 # 動画の拡張子
 VIDEO_EXTENSIONS = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".wmv",

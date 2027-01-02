@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from ml_eda.data import Data
-from ml_eda.frames import Part, frame_file, part_of
+from ml_eda.frames import Part, frame_file, import_av, part_of
 from ml_eda.loaders import (
     FOLLOW_LINKS_HELP, Loader, check_inside, error_reason, register_loader
 )
@@ -31,8 +31,13 @@ WAVE_EXTENSIONS = (".wav", ".wave")
 # soundfile (libsndfile) で読む拡張子 (FLAC, MP3, Ogg, AIFF)
 LIBRARY_EXTENSIONS = (".flac", ".mp3", ".ogg", ".opus", ".aif", ".aiff")
 
+# PyAV (FFmpeg) で読む拡張子 (iTunes の曲やスマートフォンの録音)
+CONTAINER_EXTENSIONS = (".m4a",)
+
 # 音声の拡張子
-AUDIO_EXTENSIONS = WAVE_EXTENSIONS + LIBRARY_EXTENSIONS
+AUDIO_EXTENSIONS = (
+    WAVE_EXTENSIONS + LIBRARY_EXTENSIONS + CONTAINER_EXTENSIONS
+)
 
 # libsndfile の中身の形式 (subtype) ごとの形式と bit 数 (他は compressed)
 SUBTYPES = {
@@ -60,6 +65,10 @@ OVERLAP_HELP = (
 # MP3 を途中から読むときに, 余分に手前から読むサンプルの数. 前の枠の続きに書かれた値
 # があり, 飛んだ先の初めは正しく戻らない. 1 枠 (1,152 サンプル) 手前から読めば合うが, 余裕を見て 4 枠にする
 LEAD_SAMPLES = 4 * 1152
+
+# m4a を途中から読むときに, 余分に手前から読む秒. 隣の枠と重ねて音に戻す形式な
+# ので, 飛んだ先の初めの 1 枠 (8 kHz の録音でも 0.13 秒) は正しく戻らない
+LEAD_SECONDS = 0.5
 
 # 形式の番号 (WAVE の fmt の欄)
 PCM = 1
@@ -243,6 +252,85 @@ def library_chunks(path: Path) -> dict:
     return chunks
 
 
+def container_module() -> Any:
+    """
+    m4a を読む PyAV を読み込む関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    module: Any
+        PyAV のモジュール
+
+    Raises
+    ----------
+    ImportError
+        PyAV が無い場合
+    """
+    try:
+        module = import_av()
+    except ImportError as error:
+        raise ImportError(
+            "m4a の音声を読むには PyAV が必要です (pip install av か "
+            "ml-eda[audio])。"
+        ) from error
+
+    return module
+
+
+def container_chunks(path: Path) -> dict:
+    """
+    PyAV で読む音声のヘッダーを読む関数
+
+    Parameters
+    ----------
+    path: Path
+        音声のファイル (m4a)
+
+    Returns
+    ----------
+    chunks: dict
+        format (compressed), sample_rate, channels, bits (None), frames (ヘッダ
+        ーの長さ. 読んだ音より 1 枠まで長いことがある)
+
+    Raises
+    ----------
+    ImportError
+        PyAV が無い場合
+    ValueError
+        読めないファイルか, 音の入っていないファイルの場合
+    """
+    # 名前の「:」を通信の宛先と取り違えないように, 絶対パスで開く (PyAV の英語の
+    # 文はログだけに残す)
+    module = container_module()
+    try:
+        with module.open(str(path.absolute())) as container:
+            stream = next(iter(container.streams.audio), None)
+            if stream is None:
+                raise ValueError(f"{path.name} に音が入っていません。")
+            rate = int(stream.codec_context.sample_rate)
+            channels = int(stream.codec_context.channels)
+            length = (stream.duration or 0) - (stream.start_time or 0)
+            frames = round(float(length * stream.time_base) * rate)
+    except module.FFmpegError as error:
+        LOGGER.warning("音声の形式を読めません: %s", error)
+        raise ValueError(
+            f"{path.name} を音声として読めません。壊れているか、"
+            "読めない形式のファイルです。"
+        ) from error
+    if rate < 1 or channels < 1:
+        raise ValueError(f"{path.name} の周波数かチャンネルが正しくありません。")
+    chunks = {
+        "format": "compressed", "sample_rate": rate, "channels": channels,
+        "bits": None, "frames": max(frames, 0),
+    }
+
+    return chunks
+
+
 def audio_chunks(path: Path) -> dict:
     """
     音声のファイルのヘッダーを, 拡張子に合う読み方で読む関数
@@ -261,7 +349,7 @@ def audio_chunks(path: Path) -> dict:
     Raises
     ----------
     ImportError
-        soundfile で読む形式で, soundfile が無い場合
+        その形式を読む soundfile か PyAV が無い場合
     ValueError
         読めないファイルの場合
     """
@@ -272,11 +360,14 @@ def audio_chunks(path: Path) -> dict:
         chunks["frames"] = part_span(part, chunks["sample_rate"])[1]
         return chunks
 
-    # WAVE は標準ライブラリと numpy, 他は soundfile
-    if path.suffix.lower() in LIBRARY_EXTENSIONS:
+    # WAVE は標準ライブラリと numpy, m4a は PyAV, 他は soundfile
+    suffix = path.suffix.lower()
+    if suffix in LIBRARY_EXTENSIONS:
         chunks = library_chunks(path)
-        return chunks
-    chunks = wave_chunks(path)
+    elif suffix in CONTAINER_EXTENSIONS:
+        chunks = container_chunks(path)
+    else:
+        chunks = wave_chunks(path)
 
     return chunks
 
@@ -358,6 +449,104 @@ def read_library(
     return audio
 
 
+def read_container(
+    path: Path, chunks: dict, first: int, count: Optional[int]
+) -> dict:
+    """
+    PyAV で読む音声 (m4a) の音を読む関数
+
+    Parameters
+    ----------
+    path: Path
+        音声のファイル
+    chunks: dict
+        container_chunks のヘッダー
+    first: int
+        読み始めるサンプルの番号
+    count: Optional[int]
+        読む長さ (サンプルの数. None は最後まで)
+
+    Returns
+    ----------
+    audio: dict
+        samples ((標本の数, チャンネル) の float32) と sample_rate
+
+    Raises
+    ----------
+    ImportError
+        PyAV が無い場合
+    ValueError
+        読めないファイルの場合
+    """
+    # 読み始める所の手前の枠から, 要る長さがそろうまで音に戻す. place は読んだ音
+    # の先頭の, end は末尾の次のサンプルの番号
+    module = container_module()
+    rate, channels = chunks["sample_rate"], chunks["channels"]
+    parts = [np.zeros((0, channels), np.float32)]
+    place = end = None
+    try:
+        with module.open(str(path.absolute())) as container:
+            stream = container.streams.audio[0]
+            start, unit = stream.start_time or 0, stream.time_base
+            back = first / rate - LEAD_SECONDS
+            if back > 0:
+                container.seek(start + int(back / unit), stream=stream)
+            for frame in container.decode(stream):
+                found = (frame.sample_rate, len(frame.layout.channels))
+                if found != (rate, channels):
+                    raise ValueError(
+                        f"{path.name} は、書いてある形式 ({rate} Hz、{channels} "
+                        f"チャンネル) と音の形式 ({found[0]} Hz、{found[1]} チャン"
+                        "ネル) が違うので読めません。wav に変換してから選び直して"
+                        "ください。"
+                    )
+                if end is None:
+                    place = end = round(
+                        float((frame.pts - start) * unit) * rate
+                    )
+                parts.append(frame_samples(frame))
+                end += frame.samples
+                if count is not None and end >= first + count:
+                    break
+    except module.FFmpegError as error:
+        LOGGER.warning("音声の中身を読めません: %s", error)
+        raise ValueError(
+            f"{path.name} の音声を最後まで読めません。ファイルが途中で"
+            "切れているか、壊れています。"
+        ) from error
+
+    # 余分に読んだ手前と後ろを除く
+    samples = np.concatenate(parts)[max(first - (place or 0), 0):][:count]
+    audio = {"samples": np.ascontiguousarray(samples), "sample_rate": rate}
+
+    return audio
+
+
+def frame_samples(frame: Any) -> np.ndarray:
+    """
+    PyAV で読んだ 1 枠の音を, 満点を 1 にそろえた値にする関数
+
+    Parameters
+    ----------
+    frame: Any
+        PyAV の AudioFrame
+
+    Returns
+    ----------
+    samples: np.ndarray
+        (標本の数, チャンネル) の float32
+    """
+    # チャンネルごとに分かれた形式は (チャンネル, 標本の数), 混ざった形式は 1 行
+    values = frame.to_ndarray()
+    values = (values.T if frame.format.is_planar
+              else values.reshape(frame.samples, -1))
+    samples = values.astype(np.float32)
+    if np.issubdtype(values.dtype, np.integer):
+        samples /= np.float32(1 << (8 * values.dtype.itemsize - 1))
+
+    return samples
+
+
 def read_audio(
     path: Union[str, Path], seconds: Optional[float] = None
 ) -> dict:
@@ -367,8 +556,9 @@ def read_audio(
     Parameters
     ----------
     path: Union[str, Path]
-        音声のファイル (WAVE の PCM と 32 bit の浮動小数. 他は soundfile で). 録
-        音の区間を指す場所 (`<音声>#t=<始まりの秒>,<終わりの秒>`) もよい
+        音声のファイル (WAVE の PCM と 32 bit の浮動小数. m4a は PyAV, 他は
+        soundfile で). 録音の区間を指す場所 (`<音声>#t=<始まりの秒>,<終わりの
+        秒>`) もよい
     seconds: Optional[float] = None
         先頭から読む長さ (秒. None は全て)
 
@@ -381,7 +571,7 @@ def read_audio(
     Raises
     ----------
     ImportError
-        soundfile で読む形式で, soundfile が無い場合
+        その形式を読む soundfile か PyAV が無い場合
     ValueError
         読めない形式の場合
     """
@@ -397,11 +587,14 @@ def read_audio(
         most = max(int(seconds * chunks["sample_rate"]), 0)
         count = most if count is None else min(count, most)
 
-    # WAVE の他の形式は soundfile
-    audio = (
-        read_library if place.suffix.lower() in LIBRARY_EXTENSIONS
-        else read_wave
-    )(place, chunks, first, count)
+    # 拡張子に合う読み方
+    suffix = place.suffix.lower()
+    if suffix in LIBRARY_EXTENSIONS:
+        audio = read_library(place, chunks, first, count)
+    elif suffix in CONTAINER_EXTENSIONS:
+        audio = read_container(place, chunks, first, count)
+    else:
+        audio = read_wave(place, chunks, first, count)
     if part is not None and len(audio["samples"]) < count:
         # 録音の終わりより先は無音 (分ける長さより短い録音や, 少し短い組の相手)
         samples = np.zeros((count, audio["samples"].shape[1]), np.float32)
@@ -497,7 +690,7 @@ def sniff_audio(path: Path) -> float:
     score: float
         確率
     """
-    # 1 つの音声か, 音声が多いディレクトリ (soundfile が無くても拡張子で見る)
+    # 1 つの音声か, 音声が多いディレクトリ (読むライブラリが無くても拡張子で見る)
     if path.is_file():
         if path.suffix.lower() not in AUDIO_EXTENSIONS:
             return 0.0
@@ -779,7 +972,7 @@ def load_audio(
         音声のファイルが無い場合, 全ての音声が正解の音声の場合, 設定の値が使えな
         い場合, 正解の表か区間の表を読めない場合
     ImportError
-        全てのファイルが soundfile で読む形式で, soundfile が無い場合
+        全てのファイルが, 読む soundfile か PyAV の無い形式の場合
     """
     # 組の部品はこの部品を使う側なので使うときに読む
     from ml_eda.filepairs import (
@@ -849,7 +1042,7 @@ def load_audio(
 
     # ファイルごとのヘッダー (読めない件は数える)
     rows = []
-    missing = 0
+    lacking: list[ImportError] = []
     for index, file in enumerate(files):
         row: dict = {"path": file.relative_to(root).as_posix()}
         if labels:
@@ -866,12 +1059,12 @@ def load_audio(
             })
         except ImportError as error:
             row["error"] = str(error)
-            missing += 1
+            lacking.append(error)
         except (ValueError, OSError, struct.error) as error:
             row["error"] = error_reason(error)
         rows.append(row)
-    if missing == len(files):
-        soundfile_module()
+    if len(lacking) == len(files):
+        raise lacking[0]
     frame = pd.DataFrame(rows)
     for name in ("sample_rate", "duration", "error"):
         if name not in frame.columns:
@@ -948,7 +1141,7 @@ def load_audio(
         file_loader=lambda place: read_partner(base, root, place, "audio")
     )
     data.source = {
-        "root": str(root), "capped": capped, "missing_reader": missing,
+        "root": str(root), "capped": capped, "missing_reader": len(lacking),
         **folders
     }
     if record is not None:
@@ -1162,7 +1355,7 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
     # 区間に分ける部品はこの部品を使う側なので使うときに読む
     from ml_eda.longsounds import sound_split_findings
 
-    # ファイルの上限と読めないファイル (soundfile が無い件は別)
+    # ファイルの上限と読めないファイル (読むライブラリが無い件は別)
     findings = []
     missing = result.get("missing_reader", 0)
     unreadable = result["unreadable"] - missing
@@ -1191,9 +1384,9 @@ def audio_findings(data: Data, result: dict) -> list[dict]:
         findings.append({
             "severity": "info", "code": "missing_reader",
             "message": (
-                f"soundfile が無いので、{missing} 件の音声 (FLAC, MP3, Ogg, "
-                "AIFF) を読んでいません (pip install soundfile か "
-                "ml-eda[audio])。"
+                f"音声を読むライブラリが無いので、{missing} 件の音声を読んでい"
+                "ません (理由は error の列。pip install ml-eda[audio] で入りま"
+                "す)。"
             ),
             "columns": ["error"],
         })
@@ -1274,13 +1467,13 @@ def register_audio() -> None:
     ----------
     None
     """
-    # WAVE は標準ライブラリと numpy, 他の形式は soundfile で読む
+    # WAVE は標準ライブラリと numpy, 他の形式は soundfile か PyAV で読む
     register_loader(Loader(
         "audio_folder", "audio", AUDIO_EXTENSIONS, sniff_audio, load_audio,
         {"follow_links": FOLLOW_LINKS_HELP, "folders": FOLDERS_HELP,
          "split_seconds": SPLIT_HELP, "split_overlap": OVERLAP_HELP},
         "音声 (.wav の PCM と 32 bit の浮動小数。.flac, .mp3, .ogg, .opus, "
-        ".aif, .aiff は soundfile が必要。1 つか、<クラス>/<音声> の"
+        ".aif, .aiff は soundfile、.m4a は PyAV が必要。1 つか、<クラス>/<音声> の"
         "ディレクトリか、混ざった音と元の音のような音声の組のディレクトリ。"
         "直下に metadata.csv があれば、その列も音声ごとに読み"
         " (音声の場所を書いた列の音声は正解の音声とし、入力にしない)、"
